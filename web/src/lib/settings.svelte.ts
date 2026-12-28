@@ -23,6 +23,8 @@ export interface Settings {
   time_format: 'auto' | '12' | '24'
   /** Number of tasks to complete on a day, or 0 for no goal. */
   goal: number
+  /** Tells the API what "tomorrow" is. Follows the browser, not chosen. */
+  timezone?: string
 }
 
 const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5 }
@@ -33,6 +35,12 @@ export function updateSettings(input: Partial<Settings>) {
   change('PATCH', '/me', { settings: input }, () => {
     store.user!.settings = { ...store.user!.settings, ...input }
   }, 'your settings')
+}
+
+/** Let the server know where the user is. */
+export function shareTimezone() {
+  const { timeZone: timezone } = Intl.DateTimeFormat().resolvedOptions()
+  if (timezone && timezone !== settings().timezone) updateSettings({ timezone })
 }
 
 /** Make the settings take effect, except for those that are read in place. */

@@ -118,8 +118,11 @@ write. It can also be limited to certain projects, and expire.
 ```sh
 curl https://todo.example.com/api/v1/tasks \
   -H "Authorization: Bearer $KEY" \
-  --json '{"content": "Water the plants", "due_date": "2027-01-31"}'
+  --json '{"content": "Water the plants tomorrow at 9:00 p2 @home"}'
 ```
+
+Dates, repeats, priorities, labels and such in `content` are recognized, as in the
+app. Use `title` instead of `content` to keep the text exactly as it is.
 
 Your server has the OpenAPI specification at `/api/v1/openapi.json`, also found in
 [`docs/openapi.json`](docs/openapi.json). Version 1 stays compatible. Other paths

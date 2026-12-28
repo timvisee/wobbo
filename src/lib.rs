@@ -15,6 +15,7 @@ mod labels;
 mod oidc;
 mod password;
 mod projects;
+mod quickadd;
 mod recurrence;
 mod sessions;
 mod stats;

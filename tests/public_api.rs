@@ -213,6 +213,8 @@ async fn everything_in_the_spec() {
         json!({}),
         json!({ "content": " " }),
         json!({ "content": "x", "titel": "y" }),
+        json!({ "content": "x", "title": "y" }),
+        json!({ "title": " " }),
         json!({ "content": "x", "due_time": "09:00" }),
         json!({ "content": "x", "due_date": "2026-02-30" }),
         json!({ "content": "x", "priority": 5 }),
@@ -236,6 +238,60 @@ async fn everything_in_the_spec() {
         }
     }
     assert_eq!(*api.used.borrow(), all);
+}
+
+#[tokio::test]
+async fn details_in_the_content() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let home = anna.project("Home").await;
+    let input = json!({ "name": "Chores" });
+    let path = format!("/projects/{home}/sections");
+    let section = anna.ok("POST", &path, input).await;
+    let zone = json!({ "settings": { "timezone": "Pacific/Kiritimati" } });
+    anna.ok("PATCH", "/me", zone).await;
+    let api = Api::new(&mut anna, json!({ "name": "All", "access": "write" })).await;
+    let add = async |input: Value| api.ok("POST", "/tasks", input).await;
+
+    // Fourteen hours ahead of UTC.
+    let today = || (chrono::Utc::now() + chrono::Duration::hours(14)).date_naive();
+    let before = today();
+    let task =
+        add(json!({ "content": "Mop today p2 @wet #home /chores +anna", "labels": ["floor"] }))
+            .await;
+    let due = task["due_date"].as_str().unwrap();
+    assert!(due == before.to_string() || due == today().to_string());
+    assert_eq!(task["content"], "Mop");
+    assert_eq!(task["priority"], 2);
+    assert_eq!(task["labels"], json!(["floor", "wet"]));
+    assert_eq!(task["project_id"], home);
+    assert_eq!(task["section_id"], section["id"]);
+    assert!(task["assignee_id"].is_string());
+    let task = add(json!({ "content": "Mop every monday at 9" })).await;
+    assert_eq!(task["recurrence"], "FREQ=WEEKLY;BYDAY=MO");
+    assert_eq!(task["due_time"], "09:00");
+
+    // A title is left alone, as are details that have a field.
+    let task = add(json!({ "title": "Mop today p2 @wet #home" })).await;
+    assert_eq!(task["content"], "Mop today p2 @wet #home");
+    assert!(task["due_date"].is_null() && task["labels"] == json!([]));
+    let input = json!({ "content": "Mop today at 9 p2 #home", "due_date": "2027-01-31", "priority": 1, "project_id": home });
+    let task = add(input).await;
+    assert_eq!(task["content"], "Mop today at 9 p2 #home");
+    assert!(task["due_date"] == "2027-01-31" && task["due_time"].is_null());
+    let task = add(json!({ "content": "Tomorrow" })).await;
+    assert!(task["content"] == "Tomorrow" && task["due_date"].is_null());
+
+    // Keys don't recognize names that they have no access to.
+    let work = anna.project("Work").await;
+    let other = json!({ "name": "Work", "access": "write", "project_ids": [work] });
+    for key in [json!({ "name": "Add", "access": "add" }), other] {
+        let key = Api::new(&mut anna, key).await;
+        let task = json!({ "content": "Mop #home tomorrow" });
+        let task = key.ok("POST", "/tasks", task).await;
+        assert!(task["content"] == "Mop #home" && task["due_date"].is_string());
+        assert_ne!(task["project_id"], home);
+    }
 }
 
 #[tokio::test]

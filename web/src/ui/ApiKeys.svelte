@@ -79,7 +79,7 @@
     .catch(() => {})
   const example = $derived(`curl ${location.origin}/api/v1/tasks \\
   -H "Authorization: Bearer ${token || '<key>'}" \\
-  --json '{"content": "Water the plants"}'`)
+  --json '{"content": "Water the plants tomorrow at 9:00 p2 @home"}'`)
 </script>
 
 <section>
@@ -143,6 +143,7 @@
   <h2><Icon name="list" />Reference</h2>
   <p class="muted">For example, to add a task to your inbox:</p>
   <pre>{example}</pre>
+  <p class="muted">Dates, times, repeats, priorities and labels in <code>content</code> are recognized, as when typing a task. Use <code>title</code> instead to keep the text exactly as it is.</p>
   {#if operations.length}
     <table>
       <thead><tr><th>Request</th><th>What it does</th><th>Access</th></tr></thead>

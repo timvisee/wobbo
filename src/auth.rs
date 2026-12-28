@@ -61,6 +61,16 @@ impl From<String> for Settings {
     }
 }
 
+impl Settings {
+    /// The current time for the user, as far as the app told us their timezone.
+    pub fn now(&self) -> chrono::NaiveDateTime {
+        let name = self.0.get("timezone").and_then(|name| name.as_str());
+        let zone = name.and_then(|name| name.parse().ok());
+        let zone: chrono_tz::Tz = zone.unwrap_or(chrono_tz::UTC);
+        chrono::Utc::now().with_timezone(&zone).naive_local()
+    }
+}
+
 const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings,
         CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
         CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,

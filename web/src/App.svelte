@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
   import { inbox, openTasks, project, remembered, store } from './lib/store.svelte'
   import { onTaskKey } from './lib/keys'
-  import { applySettings, settings } from './lib/settings.svelte'
+  import { applySettings, settings, shareTimezone } from './lib/settings.svelte'
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection } from './lib/selection.svelte'
@@ -61,6 +62,11 @@
 
   // Before anything shows a time.
   $effect.pre(applySettings)
+  // Once per visit, or two open devices could keep correcting each other.
+  const signedIn = $derived(!!store.user)
+  $effect(() => {
+    if (signedIn) untrack(shareTimezone)
+  })
   $effect(() => {
     void route.path
     menuOpen = false

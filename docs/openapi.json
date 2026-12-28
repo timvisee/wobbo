@@ -1093,9 +1093,7 @@
       },
       "NewTask": {
         "type": "object",
-        "required": [
-          "content"
-        ],
+        "required": [],
         "properties": {
           "id": {
             "type": "string",
@@ -1106,7 +1104,15 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
-            "description": "Name of the task."
+            "description": "Name of the task, in which details are recognized and taken out, as when typing a task in the app. For example dates (`tomorrow`, `next friday`, `5 feb`), times (`at 9:00`), repeats (`every monday`), priorities (`p1`) and labels (`@home`). Unless the key can only add tasks, also names that exist: `#Project`, `/Section` and `+Person`. Fields that are given win: their kind of detail then stays in the text. Labels are combined, and with a `due_date` no times or repeats are recognized either. If nothing else would be left, the text is kept as it is. Uses the timezone of the browser in which the user last opened the app, or UTC.",
+            "example": "Water the plants tomorrow at 9:00 p2 @home"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Name of the task, exactly as given. Nothing is recognized in it.",
+            "example": "Read \"The Day After Tomorrow\""
           },
           "description": {
             "type": "string",
@@ -1164,7 +1170,20 @@
             "description": "Has to be a member of the project."
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "content"
+            ]
+          },
+          {
+            "required": [
+              "title"
+            ]
+          }
+        ],
+        "description": "Needs either `content` or `title`, not both."
       },
       "TaskChanges": {
         "type": "object",
@@ -1174,7 +1193,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
-            "description": "Name of the task."
+            "description": "Name of the task. Nothing is recognized in it, unlike with new tasks."
           },
           "description": {
             "type": "string",

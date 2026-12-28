@@ -177,6 +177,8 @@ pub struct TaskInput {
     pub labels: Option<Vec<String>>,
 }
 
+pub const MAX_CONTENT: usize = 2000;
+
 pub fn parse_date(date: &str) -> Result<NaiveDate> {
     // Chrono accepts missing zeros, but we compare dates as text.
     NaiveDate::parse_from_str(date, "%Y-%m-%d")
@@ -197,7 +199,7 @@ impl TaskInput {
     /// Apply this input to a task, validating the result.
     pub async fn apply(self, conn: &mut Conn, user_id: &str, task: &mut Task) -> Result<()> {
         if let Some(content) = self.content {
-            task.content = clean_text(&content, "Task name", 2000)?;
+            task.content = clean_text(&content, "Task name", MAX_CONTENT)?;
         }
         if let Some(description) = self.description {
             if description.chars().count() > 20_000 {

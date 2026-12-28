@@ -21,10 +21,12 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    auth::clean_text,
     db::{client_id, id_taken},
     error::{Error, Result},
     keys::{Access, Key},
     projects::{self, Project},
+    quickadd::{self, Named, Parsed},
     tasks::{self, Complete, Reopen, Task, TaskInput, nullable},
 };
 
@@ -449,7 +451,9 @@ async fn show_task(
 #[serde(deny_unknown_fields)]
 struct NewTask {
     id: Option<String>,
-    content: String,
+    /// Recognizes dates and such, unlike a title.
+    content: Option<String>,
+    title: Option<String>,
     description: Option<String>,
     priority: Option<i64>,
     project_id: Option<String>,
@@ -460,6 +464,95 @@ struct NewTask {
     due_time: Option<String>,
     recurrence: Option<String>,
     assignee_id: Option<String>,
+}
+
+/// Find what is mentioned in the text of a new task. Fields that were given win,
+/// what the text says about those is left in place.
+async fn recognize(
+    app: &App,
+    key: &Key,
+    input: &NewTask,
+    text: &str,
+    project_id: Option<&str>,
+) -> Result<Parsed> {
+    let now = key.user.settings.now();
+    let mut context = quickadd::Context {
+        today: now.date(),
+        now: now.time(),
+        schedule: input.due_date.is_none(),
+        priority: input.priority.is_none(),
+        projects: Vec::new(),
+        sections: Vec::new(),
+        people: Vec::new(),
+        project_id: project_id.unwrap_or_default().to_owned(),
+    };
+    // Would tell keys that can only add which names exist.
+    if key.access != Access::Add {
+        let mut conn = app.db.acquire().await?;
+        let mut projects = projects::load_all(&mut conn, &key.user.id).await?;
+        projects.retain(|project| key.allows(&project.id));
+        let fixed = [&input.project_id, &input.section_id, &input.parent_id];
+        if fixed.iter().all(|id| id.is_none()) {
+            let open = projects.iter().filter(|project| !project.archived.0);
+            context.projects = open
+                .map(|project| Named {
+                    id: project.id.clone(),
+                    names: vec![project.name.clone()],
+                    project_id: String::new(),
+                })
+                .collect();
+        }
+        let allowed = |id: &String| projects.iter().any(|project| project.id == *id);
+        if input.section_id.is_none() && input.parent_id.is_none() {
+            let sections: Vec<SectionOut> = sqlx::query_as(
+                "SELECT s.id, s.project_id, s.name FROM sections s
+                 JOIN project_members m ON m.project_id = s.project_id
+                 WHERE m.user_id = $1 ORDER BY s.position, s.id",
+            )
+            .bind(&key.user.id)
+            .fetch_all(&mut *conn)
+            .await?;
+            let sections = sections.into_iter().filter(|s| allowed(&s.project_id));
+            context.sections = sections
+                .map(|section| Named {
+                    id: section.id,
+                    names: vec![section.name],
+                    project_id: section.project_id,
+                })
+                .collect();
+        }
+        if input.assignee_id.is_none() {
+            let people: Vec<(String, String, String, String)> = sqlx::query_as(
+                "SELECT u.id, u.name, u.email, p.project_id FROM project_members m
+                 JOIN project_members p ON p.project_id = m.project_id
+                 JOIN users u ON u.id = p.user_id
+                 WHERE m.user_id = $1 ORDER BY u.name, u.id",
+            )
+            .bind(&key.user.id)
+            .fetch_all(&mut *conn)
+            .await?;
+            let people = people.into_iter().filter(|person| allowed(&person.3));
+            context.people = people
+                .map(|(id, name, email, project_id)| {
+                    let first = name.split(' ').next().unwrap_or_default().to_owned();
+                    Named {
+                        id,
+                        names: vec![name, first, email],
+                        project_id,
+                    }
+                })
+                .collect();
+        }
+    }
+    let parsed = quickadd::parse(text, &context);
+    // Rather a task called "Tomorrow" than none.
+    if parsed.content.is_empty() {
+        return Ok(Parsed {
+            content: text.to_owned(),
+            ..Default::default()
+        });
+    }
+    Ok(parsed)
 }
 
 async fn create_task(
@@ -473,12 +566,13 @@ async fn create_task(
     if input.due_date.is_none() && (input.due_time.is_some() || input.recurrence.is_some()) {
         return Err(Error::bad("due_time and recurrence need a due_date"));
     }
-    let id = client_id(input.id)?;
+    let id = client_id(input.id.clone())?;
     let mut conn = app.db.acquire().await?;
     // Says nothing about the task, as it may not be visible.
     if id_taken(&mut conn, "tasks", &id).await? {
         return Err(Error::conflict("A task with this ID exists already"));
     }
+    // Where it goes, unless the text says otherwise.
     let project_id = if let Some(parent_id) = &input.parent_id {
         if key.access == Access::Add {
             return Err(Error::forbidden(
@@ -486,38 +580,61 @@ async fn create_task(
             ));
         }
         let parent = tasks::find(&mut conn, &key.user.id, parent_id).await?;
-        if input.project_id.is_some_and(|id| id != parent.project_id) {
+        if (input.project_id.as_ref()).is_some_and(|id| *id != parent.project_id) {
             return Err(Error::bad("The parent task is in another project"));
         }
-        parent.project_id
-    } else if let Some(id) = input.project_id {
-        id
+        Some(parent.project_id)
+    } else if let Some(id) = &input.project_id {
+        Some(id.clone())
     } else {
         let inbox = projects::inbox_id(&mut conn, &key.user.id).await?;
         match &key.projects {
-            Some(ids) if !ids.contains(&inbox) && ids.len() == 1 => ids.iter().cloned().collect(),
             Some(ids) if !ids.contains(&inbox) => {
-                return Err(Error::bad("This key needs a project_id"));
+                ids.iter().next().filter(|_| ids.len() == 1).cloned()
             }
-            _ => inbox,
+            _ => Some(inbox),
         }
     };
     drop(conn);
-    key.require_project(&project_id)?;
+    if let Some(id) = &project_id {
+        key.require_project(id)?;
+    }
+    let parsed = match (&input.content, &input.title) {
+        (Some(_), Some(_)) => {
+            return Err(Error::bad("Use either content or title, not both"));
+        }
+        (None, None) => return Err(Error::bad("A task needs content or a title")),
+        (Some(text), None) => {
+            let text = clean_text(text, "Content", tasks::MAX_CONTENT)?;
+            recognize(&app, &key, &input, &text, project_id.as_deref()).await?
+        }
+        (None, Some(title)) => Parsed {
+            content: clean_text(title, "Title", tasks::MAX_CONTENT)?,
+            ..Default::default()
+        },
+    };
+    let project_id = parsed
+        .project_id
+        .or(project_id)
+        .ok_or_else(|| Error::bad("This key needs a project_id"))?;
+    let mut labels = input.labels.unwrap_or_default();
+    labels.extend(parsed.labels);
+    let due_date = parsed.due_date.map(|date| date.to_string());
+    let due_time = parsed.due_time.map(|time| time.format("%H:%M").to_string());
     let input = TaskInput {
         id: Some(id),
         at: None,
-        content: Some(input.content),
+        content: Some(parsed.content),
         description: input.description,
-        priority: input.priority,
+        priority: input.priority.or(parsed.priority),
         project_id: Some(project_id),
-        section_id: input.section_id.map(Some),
+        section_id: input.section_id.or(parsed.section_id).map(Some),
         parent_id: input.parent_id.map(Some),
-        due_date: input.due_date.map(Some),
-        due_time: input.due_time.map(Some),
-        recurrence: input.recurrence.map(Some),
-        assignee_id: input.assignee_id.map(Some),
-        labels: input.labels,
+        due_date: input.due_date.or(due_date).map(Some),
+        due_time: input.due_time.or(due_time).map(Some),
+        recurrence: input.recurrence.or(parsed.recurrence).map(Some),
+        assignee_id: input.assignee_id.or(parsed.assignee_id).map(Some),
+        labels: Some(labels),
     };
     let Json(task) = tasks::create(State(app.clone()), key.user, Json(input)).await?;
     Ok((StatusCode::CREATED, Json(TaskOut::new(&app, task))))

@@ -1,0 +1,557 @@
+//! Understands task details typed as text, such as "Pay rent every 1st 9:00 p1",
+//! for the API.
+//!
+//! The app does the same in `web/src/lib/quickadd.ts`, to work offline and while
+//! typing. Keep them equal, both are tested with `tests/quickadd.json`.
+
+use std::sync::LazyLock;
+
+use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime};
+use fancy_regex::{Captures, Regex};
+
+#[derive(Default)]
+pub struct Named {
+    pub id: String,
+    /// What it can be called.
+    pub names: Vec<String>,
+    /// For sections and people.
+    pub project_id: String,
+}
+
+/// What the text can refer to. Leave out what should not be recognized.
+pub struct Context {
+    pub today: NaiveDate,
+    /// To move times that have passed to tomorrow.
+    pub now: NaiveTime,
+    pub schedule: bool,
+    pub priority: bool,
+    pub projects: Vec<Named>,
+    pub sections: Vec<Named>,
+    pub people: Vec<Named>,
+    /// Where the task goes unless the text says otherwise.
+    pub project_id: String,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Parsed {
+    /// What is left of the text.
+    pub content: String,
+    pub due_date: Option<NaiveDate>,
+    pub due_time: Option<NaiveTime>,
+    pub recurrence: Option<String>,
+    pub priority: Option<i64>,
+    pub project_id: Option<String>,
+    pub section_id: Option<String>,
+    pub assignee_id: Option<String>,
+    pub labels: Vec<String>,
+}
+
+const DAY: &str = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?";
+const MONTH: &str = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const NTH: &str = "([0-9]{1,2})(?:st|nd|rd|th)";
+const MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
+const DAYS: [&str; 7] = ["mo", "tu", "we", "th", "fr", "sa", "su"];
+
+/// The texts of the groups in a pattern.
+struct Groups<'a>(Captures<'a, str>);
+
+impl<'a> Groups<'a> {
+    fn get(&self, index: usize) -> Option<&'a str> {
+        self.0.get(index).map(|group| group.as_str())
+    }
+
+    fn number(&self, index: usize) -> Option<u32> {
+        self.get(index)?.parse().ok()
+    }
+}
+
+/// Matches whole words. A space stands for any amount of them.
+fn words(pattern: &str) -> Regex {
+    let pattern = pattern.replace(' ', r"\s+");
+    Regex::new(&format!(r"(?i)(?<!\S)(?:{pattern})(?!\S)")).expect("patterns are valid")
+}
+
+fn day_index(text: &str) -> u32 {
+    let start = text[..2].to_lowercase();
+    DAYS.iter().position(|day| *day == start).unwrap_or(0) as u32
+}
+
+fn month_number(text: &str) -> u32 {
+    let start = text[..3].to_lowercase();
+    MONTHS.iter().position(|month| *month == start).unwrap_or(0) as u32 + 1
+}
+
+/// From 0 for Monday.
+fn weekday(date: NaiveDate) -> u32 {
+    date.weekday().num_days_from_monday()
+}
+
+fn add_days(date: NaiveDate, days: u32) -> Option<NaiveDate> {
+    date.checked_add_days(Days::new(days.into()))
+}
+
+/// The first day matching a weekday, on or after a date.
+fn next_weekday(from: NaiveDate, day: u32) -> Option<NaiveDate> {
+    add_days(from, (day + 7 - weekday(from)) % 7)
+}
+
+/// A century, which is also the most that a rule accepts.
+fn most(unit: &str) -> u32 {
+    match unit {
+        "day" => 36_500,
+        "week" => 5_200,
+        "month" => 1_200,
+        _ => 100,
+    }
+}
+
+fn with_interval(rule: &str, interval: u32) -> String {
+    match interval {
+        1 => rule.to_owned(),
+        _ => format!("{rule};INTERVAL={interval}"),
+    }
+}
+
+type Repeat = Option<(String, NaiveDate)>;
+
+/// On a day of the month, or the last one without.
+fn monthly(interval: u32, day: Option<u32>, today: NaiveDate) -> Repeat {
+    if day.is_some_and(|day| !(1..=31).contains(&day)) {
+        return None;
+    }
+    let on = |month: NaiveDate| {
+        let last = u32::from(month.num_days_in_month());
+        month.with_day(day.map_or(last, |day| day.min(last)))
+    };
+    let first = today.with_day(1)?;
+    let start = on(first)
+        .filter(|date| *date >= today)
+        .or_else(|| on(first.checked_add_months(Months::new(1))?))?;
+    let rule = with_interval("FREQ=MONTHLY", interval);
+    let day = day.map_or("-1".to_owned(), |day| day.to_string());
+    Some((format!("{rule};BYMONTHDAY={day}"), start))
+}
+
+fn weekly(interval: u32, list: &str, today: NaiveDate) -> Repeat {
+    static NAMES: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!("(?i){DAY}")).expect("patterns are valid"));
+    let mut days: Vec<u32> = NAMES
+        .find_iter(list)
+        .map_while(Result::ok)
+        .map(|day| day_index(day.as_str()))
+        .collect();
+    days.sort_unstable();
+    days.dedup();
+    let start = days
+        .iter()
+        .filter_map(|day| next_weekday(today, *day))
+        .min()?;
+    let codes: Vec<_> = days
+        .iter()
+        .map(|day| DAYS[*day as usize].to_uppercase())
+        .collect();
+    let rule = with_interval("FREQ=WEEKLY", interval);
+    Some((format!("{rule};BYDAY={}", codes.join(",")), start))
+}
+
+fn next_year_day(from: NaiveDate, month: u32, day: u32) -> Option<NaiveDate> {
+    // Up to eight years ahead, for February 29.
+    (0..=8)
+        .filter_map(|n| NaiveDate::from_ymd_opt(from.year() + n, month, day))
+        .find(|date| *date >= from)
+}
+
+/// Reads the groups of `month_day`, starting at one of them.
+fn month_and_day(groups: &Groups, first: usize) -> Option<(u32, u32)> {
+    let month = groups.get(first).or(groups.get(first + 3))?;
+    let day = groups.number(first + 1).or(groups.number(first + 2))?;
+    Some((month_number(month), day))
+}
+
+type Pattern<T> = (Regex, fn(&Groups, NaiveDate) -> Option<T>);
+
+/// Such as "apr 15", "april 15th", "15 apr" and "15th of april".
+fn month_day() -> String {
+    format!(
+        "(?:({MONTH}) (?:the )?([0-9]{{1,2}})(?:st|nd|rd|th)?|([0-9]{{1,2}})(?:st|nd|rd|th)? (?:of )?({MONTH}))"
+    )
+}
+
+/// What can follow "every". The first group is for "every!".
+static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
+    let every = |pattern: &str| words(&format!("every(!)? {pattern}"));
+    let days = format!("{DAY}(?:(?:, ?| and |, and ){DAY})*");
+    let month_day = month_day();
+    vec![
+        (every("(?:weekday|workday)s?"), |_, today| {
+            let start = if weekday(today) > 4 {
+                next_weekday(today, 0)?
+            } else {
+                today
+            };
+            Some(("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into(), start))
+        }),
+        (every("weekend"), |_, today| {
+            Some(("FREQ=WEEKLY;BYDAY=SA".into(), next_weekday(today, 5)?))
+        }),
+        // Before days of the month, as "every 15th apr" starts with one of those.
+        (
+            every(&format!("(?:year on (?:the )?)?{month_day}")),
+            |groups, today| {
+                let (month, day) = month_and_day(groups, 2)?;
+                Some(("FREQ=YEARLY".into(), next_year_day(today, month, day)?))
+            },
+        ),
+        // Before single days, as this also starts with a number.
+        (
+            every(&format!("{NTH}(?: day)?(?: of (?:the|every|each) month)?")),
+            |groups, today| monthly(1, Some(groups.number(2)?), today),
+        ),
+        (every("last day(?: of (?:the|every) month)?"), |_, today| {
+            monthly(1, None, today)
+        }),
+        (
+            every(&format!(
+                "(?:(other|[0-9]{{1,5}}) )?(day|week|month|year)s?(?: on (?:the )?(?:{NTH}|(last day)|({days})))?"
+            )),
+            |groups, today| {
+                let interval = match groups.get(2) {
+                    None => 1,
+                    Some(count) if count.eq_ignore_ascii_case("other") => 2,
+                    Some(count) => count.parse().ok()?,
+                };
+                let unit = groups.get(3)?.to_lowercase();
+                if interval < 1 || interval > most(&unit) {
+                    return None;
+                }
+                if let Some(days) = groups.get(6) {
+                    return (unit == "week").then(|| weekly(interval, days, today))?;
+                }
+                if groups.get(4).is_some() || groups.get(5).is_some() {
+                    return (unit == "month")
+                        .then(|| monthly(interval, groups.number(4), today))?;
+                }
+                let freq = match unit.as_str() {
+                    "day" => "FREQ=DAILY",
+                    "week" => "FREQ=WEEKLY",
+                    "month" => return monthly(interval, Some(today.day()), today),
+                    _ => "FREQ=YEARLY",
+                };
+                Some((with_interval(freq, interval), today))
+            },
+        ),
+        (every(&format!("(?:(other) )?({days})")), |groups, today| {
+            let interval = if groups.get(2).is_some() { 2 } else { 1 };
+            weekly(interval, groups.get(3)?, today)
+        }),
+    ]
+});
+
+static DATES: LazyLock<Vec<Pattern<NaiveDate>>> = LazyLock::new(|| {
+    let on = |pattern: &str| words(&format!("(?:(?:on|by|from|starting) )?{pattern}"));
+    let month_day = month_day();
+    vec![
+        (on("(?:today|tod)"), |_, today| Some(today)),
+        (on("(?:tomorrow|tmrw?|tom)"), |_, today| add_days(today, 1)),
+        (on("next week"), |_, today| {
+            add_days(today, 7 - weekday(today))
+        }),
+        (on("next month"), |_, today| {
+            today.with_day(1)?.checked_add_months(Months::new(1))
+        }),
+        (on("(?:this |the )?weekend"), |_, today| {
+            next_weekday(today, 5)
+        }),
+        (on(&format!("next ({DAY})")), |groups, today| {
+            add_days(today, 7 - weekday(today) + day_index(groups.get(1)?))
+        }),
+        (
+            on("in ([0-9]{1,5}|an?) (day|week|month|year)s?"),
+            |groups, today| {
+                // Zero counts as one, like "a".
+                let count = groups.number(1).unwrap_or(1).max(1);
+                let unit = groups.get(2)?.to_lowercase();
+                if count > most(&unit) {
+                    return None;
+                }
+                match unit.as_str() {
+                    "day" => add_days(today, count),
+                    "week" => add_days(today, count * 7),
+                    "month" => today.checked_add_months(Months::new(count)),
+                    _ => today.checked_add_months(Months::new(count * 12)),
+                }
+            },
+        ),
+        (on("([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})"), |groups, _| {
+            let year = groups.get(1)?.parse().ok()?;
+            NaiveDate::from_ymd_opt(year, groups.number(2)?, groups.number(3)?)
+        }),
+        (
+            on(&format!("{month_day}(?:,? ([0-9]{{4}}))?")),
+            |groups, today| {
+                let (month, day) = month_and_day(groups, 1)?;
+                match groups.get(5) {
+                    Some(year) => NaiveDate::from_ymd_opt(year.parse().ok()?, month, day),
+                    None => next_year_day(today, month, day),
+                }
+            },
+        ),
+        (on(&format!("(?:this )?({DAY})")), |groups, today| {
+            next_weekday(add_days(today, 1)?, day_index(groups.get(1)?))
+        }),
+    ]
+});
+
+static TIME: LazyLock<Regex> = LazyLock::new(|| {
+    words(
+        r"(?:at )?([0-9]{1,2})(?::([0-9]{2}))?\s?(am|pm)|(?:at )?([0-9]{1,2}):([0-9]{2})|at ([0-9]{1,2})",
+    )
+});
+static PRIORITY: LazyLock<Regex> = LazyLock::new(|| words("p([1-4])"));
+static LABEL: LazyLock<Regex> = LazyLock::new(|| words(r"@([^\s@]+)"));
+
+fn time(groups: &Groups) -> Option<NaiveTime> {
+    let mut hour = groups.number(1).or(groups.number(4)).or(groups.number(6))?;
+    let minute = groups.number(2).or(groups.number(5)).unwrap_or(0);
+    if let Some(half) = groups.get(3) {
+        if !(1..=12).contains(&hour) {
+            return None;
+        }
+        hour = hour % 12
+            + if half.eq_ignore_ascii_case("pm") {
+                12
+            } else {
+                0
+            };
+    }
+    NaiveTime::from_hms_opt(hour, minute, 0)
+}
+
+struct Parser<'a> {
+    text: &'a str,
+    /// Pieces of the text that were recognized.
+    claimed: Vec<(usize, usize)>,
+}
+
+impl Parser<'_> {
+    /// Claim a piece of text, unless it is taken.
+    fn claim(&mut self, start: usize, end: usize) -> bool {
+        let free = self.claimed.iter().all(|(s, e)| start >= *e || end <= *s);
+        if free {
+            self.claimed.push((start, end));
+        }
+        free
+    }
+
+    /// Everything in the text that means something and isn't taken yet.
+    fn scan<T>(&mut self, regex: &Regex, read: impl Fn(&Groups) -> Option<T>) -> Vec<T> {
+        let mut found = Vec::new();
+        for captures in regex.captures_iter(self.text).map_while(Result::ok) {
+            let Some(all) = captures.get(0) else { continue };
+            let (start, end) = (all.start(), all.end());
+            if let Some(value) = read(&Groups(captures))
+                && self.claim(start, end)
+            {
+                found.push(value);
+            }
+        }
+        found
+    }
+
+    /// The first of those.
+    fn first<T>(&mut self, regex: &Regex, read: impl Fn(&Groups) -> Option<T>) -> Option<T> {
+        for captures in regex.captures_iter(self.text).map_while(Result::ok) {
+            let Some(all) = captures.get(0) else { continue };
+            let (start, end) = (all.start(), all.end());
+            if let Some(value) = read(&Groups(captures))
+                && self.claim(start, end)
+            {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    /// Find a name after a symbol. Names may contain spaces, the longest wins.
+    fn named(&mut self, symbol: char, options: &[&Named]) -> Option<String> {
+        let mut candidates: Vec<(&Named, String)> = options
+            .iter()
+            .flat_map(|option| option.names.iter().map(|name| (*option, name)))
+            .map(|(option, name)| (option, name.to_lowercase()))
+            .filter(|(_, name)| !name.is_empty())
+            .collect();
+        candidates.sort_by_key(|(_, name)| std::cmp::Reverse(name.chars().count()));
+        for (at, _) in self.text.match_indices(symbol) {
+            if self.text[..at].ends_with(|c: char| !c.is_whitespace()) {
+                continue;
+            }
+            let start = at + symbol.len_utf8();
+            let rest = &self.text[start..];
+            let found = candidates.iter().find_map(|(option, name)| {
+                let length = starts_with(rest, name)?;
+                let ends = !rest[length..].starts_with(|c: char| !c.is_whitespace());
+                ends.then_some((option, length))
+            });
+            if let Some((option, length)) = found
+                && self.claim(at, start + length)
+            {
+                return Some(option.id.clone());
+            }
+        }
+        None
+    }
+
+    fn rest(mut self) -> String {
+        self.claimed.sort_unstable();
+        let mut rest = String::new();
+        let mut from = 0;
+        for (start, end) in self.claimed {
+            rest += &self.text[from..start];
+            from = end;
+        }
+        rest += &self.text[from..];
+        rest.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+}
+
+/// How much of the text a lowercase name takes, if the text starts with it.
+fn starts_with(text: &str, name: &str) -> Option<usize> {
+    let mut name = name.chars().peekable();
+    for (at, char) in text.char_indices() {
+        if name.peek().is_none() {
+            return Some(at);
+        }
+        for lower in char.to_lowercase() {
+            if name.next() != Some(lower) {
+                return None;
+            }
+        }
+    }
+    name.peek().is_none().then_some(text.len())
+}
+
+pub fn parse(text: &str, context: &Context) -> Parsed {
+    let today = context.today;
+    let mut parsed = Parsed::default();
+    let mut parser = Parser {
+        text,
+        claimed: Vec::new(),
+    };
+
+    if context.schedule {
+        let repeat = REPEATS.iter().find_map(|(regex, read)| {
+            parser.first(regex, |groups| {
+                let (rule, start) = read(groups, today)?;
+                let from_done = if groups.get(1).is_some() {
+                    ";FROM=DONE"
+                } else {
+                    ""
+                };
+                Some((rule + from_done, start))
+            })
+        });
+        let date = DATES
+            .iter()
+            .find_map(|(regex, read)| parser.first(regex, |groups| read(groups, today)));
+        parsed.due_time = parser.first(&TIME, time);
+        let (rule, start) = repeat.unzip();
+        parsed.recurrence = rule;
+        parsed.due_date = date.or(start);
+        if let (Some(time), None) = (parsed.due_time, parsed.due_date) {
+            let passed = time <= context.now;
+            parsed.due_date = if passed {
+                add_days(today, 1)
+            } else {
+                Some(today)
+            };
+        }
+    }
+    if context.priority {
+        parsed.priority = parser.first(&PRIORITY, |groups| groups.number(1).map(i64::from));
+    }
+    for label in parser.scan(&LABEL, |groups| groups.get(1).map(str::to_owned)) {
+        if !parsed.labels.contains(&label) {
+            parsed.labels.push(label);
+        }
+    }
+    parsed.project_id = parser.named('#', &context.projects.iter().collect::<Vec<_>>());
+    let project_id = parsed.project_id.as_ref().unwrap_or(&context.project_id);
+    let within = |options: &'_ [Named]| -> Vec<usize> {
+        let inside = |(i, option): (usize, &Named)| (option.project_id == *project_id).then_some(i);
+        options.iter().enumerate().filter_map(inside).collect()
+    };
+    let sections: Vec<_> = within(&context.sections)
+        .into_iter()
+        .map(|i| &context.sections[i])
+        .collect();
+    let people: Vec<_> = within(&context.people)
+        .into_iter()
+        .map(|i| &context.people[i])
+        .collect();
+    parsed.section_id = parser.named('/', &sections);
+    parsed.assignee_id = parser.named('+', &people);
+    parsed.content = parser.rest();
+    parsed
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn named(id: &str, names: &[&str], project_id: &str) -> Named {
+        Named {
+            id: id.into(),
+            names: names.iter().map(|name| (*name).to_owned()).collect(),
+            project_id: project_id.into(),
+        }
+    }
+
+    #[test]
+    fn same_as_the_app() {
+        let path = std::env::var("QUICKADD_CASES").unwrap_or("tests/quickadd.json".into());
+        let cases: Vec<(String, Value)> =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // The same as in quickadd.test.ts.
+        let context = Context {
+            today: NaiveDate::from_ymd_opt(2026, 1, 7).unwrap(),
+            now: NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
+            schedule: true,
+            priority: true,
+            projects: vec![
+                named("home", &["Home"], ""),
+                named("garden", &["Home garden"], ""),
+            ],
+            sections: vec![named("doing", &["In progress"], "home")],
+            people: vec![named(
+                "anna",
+                &["Anna Smith", "Anna", "a@example.com"],
+                "home",
+            )],
+            project_id: "inbox".into(),
+        };
+        assert!(cases.len() > 50);
+        for (text, expected) in cases {
+            let parsed = parse(&text, &context);
+            let mut actual = json!({ "content": parsed.content });
+            let mut set = |name: &str, value: Value| {
+                if !value.is_null() && value != json!([]) {
+                    actual[name] = value;
+                }
+            };
+            set("due_date", json!(parsed.due_date));
+            let time = parsed.due_time.map(|time| time.format("%H:%M").to_string());
+            set("due_time", json!(time));
+            set("recurrence", json!(parsed.recurrence));
+            set("priority", json!(parsed.priority));
+            set("project_id", json!(parsed.project_id));
+            set("section_id", json!(parsed.section_id));
+            set("assignee_id", json!(parsed.assignee_id));
+            set("labels", json!(parsed.labels));
+            assert_eq!(actual, expected, "{text:?}");
+        }
+    }
+}

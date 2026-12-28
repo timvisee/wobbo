@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import cases from '../../../tests/quickadd.json'
 import { addMonths, describeRule, formatDate } from './dates'
 import { parse, recognized, reschedule, type Context } from './quickadd'
 
@@ -13,6 +14,12 @@ const context: Context = {
   sections: [{ id: 'doing', name: 'In progress', project_id: 'home' }],
   people: (id) => (id === 'home' ? [{ id: 'anna', name: 'Anna Smith', email: 'a@example.com' }] : []),
 }
+
+// The API recognizes the same, in quickadd.rs.
+test.each(cases as [string, Record<string, unknown>][])('shared: %s', (text, expected) => {
+  const { matches: _, labels, ...rest } = parse(text, context)
+  expect(JSON.parse(JSON.stringify({ ...rest, ...(labels.length && { labels }) }))).toEqual(expected)
+})
 
 describe('dates', () => {
   test.each([
