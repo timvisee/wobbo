@@ -66,13 +66,15 @@
 </script>
 
 <div class="welcome" style:color={inkOf(light)} style:background={groundOf(light)}>
-  <Landscape {hour} />
-  <div class="greeting">
-    <p class="hello">{greeting}</p>
-    <p>{format(store.today, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+  <div class="view">
+    <Landscape {hour} />
+    <div class="greeting">
+      <p class="hello">{greeting}</p>
+      <p>{format(store.today, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+    </div>
   </div>
   <main>
-    <img src="/icon.svg" alt="" width="44" height="44" />
+    <img src="/icon.svg" alt="" width="48" height="48" />
     <h1>
       {#if isReset}Choose a new password{:else if auth.needs_setup}Welcome to Wobbo{:else if register}Create your account{:else}Sign in to Wobbo{/if}
     </h1>
@@ -110,21 +112,32 @@
 </div>
 
 <style>
-  .welcome { position: relative; display: grid; grid-template-columns: 1fr minmax(360px, 420px); align-items: center; gap: 40px; min-height: 100dvh; padding: 32px clamp(20px, 7vw, 110px); overflow: hidden; }
-  .greeting { position: relative; align-self: start; padding-top: 7vh; font-size: 18px; }
-  .hello { font-size: clamp(40px, 5.4vw, 76px); font-weight: 700; line-height: 1.08; letter-spacing: -0.035em; }
-  main { position: relative; display: grid; gap: 14px; padding: 34px 32px 30px; border-radius: 22px; background: var(--bg); color: var(--text); box-shadow: 0 24px 70px rgb(10 16 34 / 0.3); animation: arrive 0.5s ease-out; }
+  /* Keeps the form close to the view on very wide screens. */
+  .welcome { --side: clamp(24px, 7vw, 110px); position: relative; display: grid; grid-template-columns: 1fr minmax(360px, 420px); align-items: center; gap: 48px; min-height: 100dvh; padding: 40px max(var(--side), (100vw - 1480px) / 2) 40px var(--side); overflow: hidden; }
+  .view { align-self: start; }
+  .greeting { position: relative; padding-top: 6vh; font-size: 18px; }
+  .hello { margin-bottom: 10px; font-size: clamp(38px, min(5.4vw, 9.5vh), 76px); font-weight: 700; line-height: 1.08; letter-spacing: -0.035em; }
+  main { position: relative; display: grid; gap: 20px; padding: 40px 38px 38px; border-radius: 24px; background: var(--bg); color: var(--text); box-shadow: 0 24px 70px rgb(10 16 34 / 0.3); animation: arrive 0.5s ease-out; }
   @keyframes arrive { from { opacity: 0; transform: translateY(16px); } }
-  form { display: grid; gap: 13px; }
-  .btn { padding: 10px; }
+  h1 { margin-top: 2px; }
+  form { display: grid; gap: 18px; }
+  form label { gap: 6px; }
+  .btn { padding: 11px; }
+  form .btn { margin-top: 6px; }
   .sso { border: 1px solid var(--line); }
   .or { text-align: center; }
   .link { justify-self: center; }
   @media (max-width: 860px) {
-    /* The form at the bottom, near the thumbs, below a strip of the view. */
-    .welcome { grid-template: minmax(200px, 1fr) auto / 1fr; gap: 0; padding: 0; }
-    .greeting { padding: 34px 22px 0; font-size: 16px; }
-    main { width: 100%; max-width: 480px; justify-self: center; padding: 26px 22px calc(28px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; }
+    /* The form at the bottom, near the thumbs, and the view in what is left. */
+    .welcome { grid-template: minmax(270px, 1fr) auto / 1fr; gap: 0; padding: 0; }
+    .view { position: relative; align-self: stretch; }
+    .greeting { padding: 36px 24px 0; font-size: 16px; }
+    .hello { margin-bottom: 6px; }
+    main { width: 100%; max-width: 480px; justify-self: center; gap: 18px; padding: 30px 24px calc(32px + env(safe-area-inset-bottom)); margin-top: -22px; border-radius: 24px 24px 0 0; }
+  }
+  @media (min-width: 540px) and (max-width: 860px) {
+    .greeting { padding: 56px 48px 0; }
+    main { padding: 40px 38px 38px; margin-bottom: 56px; border-radius: 24px; }
   }
   .error { color: var(--danger); font-weight: 600; }
 </style>

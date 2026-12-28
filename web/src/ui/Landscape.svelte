@@ -22,14 +22,17 @@
 
   const light = $derived(lightAt(hour))
   const { sky, hills, sun, window, wall, roof } = $derived(LIGHT[light])
-  // The sun passes from 6 to 21, and the moon in between.
+  // The sun passes from 6 to 21, and the moon in between. It stays clear of the
+  // greeting above and the form on the right.
   const progress = $derived(light === 'night' ? ((hour + 3) % 24) / 9 : (hour - 6) / 15)
-  const x = $derived(200 + progress * 1200)
-  const y = $derived(560 - Math.sin(progress * Math.PI) * 210)
+  const x = $derived(330 + progress * 520)
+  const y = $derived(570 - Math.sin(progress * Math.PI) * 190)
+  /** Trees on the front hill: where they stand, and their size. */
+  const trees = [[150, 806, 1], [212, 800, 0.68], [668, 815, 0.95], [728, 818, 0.64], [1180, 806, 0.8]]
   const stars = [[140, 90, 2], [300, 210, 1.5], [420, 70, 2.5], [560, 160, 1.5], [690, 60, 2], [830, 190, 2], [960, 90, 1.5], [1090, 230, 2.5], [1210, 70, 2], [1330, 170, 1.5], [1470, 100, 2.5], [1540, 260, 1.5], [220, 330, 1.5], [1010, 330, 1.5], [620, 300, 1.5]]
 </script>
 
-<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<svg viewBox="0 0 1600 900" preserveAspectRatio="xMinYMax slice" aria-hidden="true">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color={sky[0]} /><stop offset="0.45" stop-color={sky[1]} /><stop offset="0.8" stop-color={sky[2]} />
@@ -38,27 +41,32 @@
   <rect width="1600" height="900" fill="url(#sky)" />
   {#if light === 'night'}{#each stars as [x, y, r]}<circle cx={x} cy={y} {r} fill="#fff" opacity="0.8" />{/each}{/if}
   <g class="sun">
-    <circle cx={x} cy={y} r="120" fill={sun} opacity="0.14" />
-    <circle cx={x} cy={y} r="82" fill={sun} opacity="0.18" />
-    <circle cx={x} cy={y} r="52" fill={sun} />
+    <circle cx={x} cy={y} r="104" fill={sun} opacity="0.14" />
+    <circle cx={x} cy={y} r="74" fill={sun} opacity="0.18" />
+    <circle cx={x} cy={y} r="47" fill={sun} />
   </g>
-  <path fill={hills[0]} d="M0 610C180 540 330 520 520 590s330 60 520-20 380-60 560 20V900H0Z" />
-  <path fill={hills[1]} d="M0 720C220 640 420 640 640 700s420 50 600-20 260-50 360-20V900H0Z" />
-  <g transform="translate(600 604)">
-    <path fill={wall} d="M0 34h92v56H0z" />
-    <path fill={roof} d="M64 -8h13v32H64zM-13 38L46 -12l59 50z" />
-    <path fill={window} d="M16 48h20v20H16zM58 48h18v42H58z" />
+  <path fill={hills[0]} d="M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V900H0Z" />
+  <!-- The house stands on top of the hill, which is drawn over its foot. -->
+  <g transform="translate(430 664)">
+    <g class="smoke" fill={sky[2]}><circle cx="36" cy="-128" r="7" /><circle cx="45" cy="-148" r="10" /><circle cx="60" cy="-172" r="13" /></g>
+    <path fill={roof} d="M28 -112h15v44H28z" />
+    <path fill={wall} d="M-50 -60H50V14H-50z" />
+    <path fill={roof} d="M-66 -54L0 -108L66 -54z" />
+    <path fill={window} d="M-33 -40h11v11h-11zM-20 -40h11v11h-11zM-33 -27h11v11h-11zM-20 -27h11v11h-11zM12 -40h22V14H12z" />
   </g>
-  <path fill={hills[2]} d="M0 810C260 740 520 790 800 800s560-80 800-60V900H0Z" />
+  <path fill={hills[1]} d="M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V900H0Z" />
+  <path fill={sky[2]} opacity="0.3" d="M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z" />
+  <path fill={hills[2]} d="M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z" />
   <g fill={hills[2]}>
-    <path d="M730 668l36 136h-72zM800 706l26 96h-52zM214 660l36 124h-72zM286 700l26 90h-52z" />
+    {#each trees as [x, y, size]}
+      <path transform="translate({x} {y}) scale({size})" d="M0 -138L27 -76H15L40 6H-40L-15 -76H-27Z" />
+    {/each}
   </g>
 </svg>
 
 <style>
   svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  /* On phones, only the part above the form. */
-  @media (max-width: 860px) { svg { height: 350px; } }
   .sun { animation: rise 1.4s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .smoke { opacity: 0.45; }
   @keyframes rise { from { transform: translateY(110px); opacity: 0; } }
 </style>
