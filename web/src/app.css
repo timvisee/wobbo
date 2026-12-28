@@ -28,6 +28,14 @@
   font: 15px/1.45 system-ui, sans-serif;
   accent-color: var(--accent);
 }
+/* Accents. Also used for the choices in the settings. */
+[data-accent] { --accent-soft: color-mix(in oklab, var(--accent) 17%, var(--bg)); --today: var(--accent); }
+[data-accent='green'] { --accent: light-dark(#2c7a5f, #6cc3a3); --on-accent: light-dark(#ffffff, #10201a); }
+[data-accent='blue'] { --accent: light-dark(#2766b8, #7fb2f0); --on-accent: light-dark(#ffffff, #0f1d2e); }
+[data-accent='violet'] { --accent: light-dark(#6d4bb5, #b39bea); --on-accent: light-dark(#ffffff, #1b1330); }
+[data-accent='rose'] { --accent: light-dark(#b03468, #ef93b7); --on-accent: light-dark(#ffffff, #2d0f1c); }
+[data-accent='amber'] { --accent: light-dark(#8f5a00, #e0b04f); --on-accent: light-dark(#ffffff, #251a05); }
+[data-accent='slate'] { --accent: light-dark(#4a5866, #aebccb); --on-accent: light-dark(#ffffff, #171d24); }
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
 

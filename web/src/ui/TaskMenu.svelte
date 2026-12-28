@@ -14,10 +14,10 @@
   let moving = $state(false)
   const { today } = store
   const dates = [
-    ['Today', today],
-    ['Tomorrow', addDays(today, 1)],
-    ['Next week', addDays(today, 7 - weekday(today))],
-  ]
+    ['Today', today, 'today'],
+    ['Tomorrow', addDays(today, 1), 'tomorrow'],
+    ['Next week', addDays(today, 7 - weekday(today)), 'week'],
+  ] as const
 
   function run(action: () => void) {
     close()
@@ -38,9 +38,9 @@
     <button type="button" onclick={() => run(() => openTask(task.id))}><Icon name="edit" size={16} />Open</button>
     <hr />
     <div class="choices" role="group" aria-label="Date">
-      {#each dates as [name, date]}
+      {#each dates as [name, date, icon]}
         <button type="button" class={{ active: task.due_date === date }} onclick={() => run(() => updateTask(task, { due_date: date }))}>
-          {name}<span class="muted">{format(date, { weekday: 'short', day: 'numeric' })}</span>
+          <Icon name={icon} />{name}<span class="muted">{format(date, { weekday: 'short', day: 'numeric' })}</span>
         </button>
       {/each}
     </div>
@@ -51,7 +51,7 @@
       {/each}
     </div>
     <hr />
-    <button type="button" onclick={() => (moving = true)}><Icon name="right" size={16} />Move to…</button>
+    <button type="button" onclick={() => (moving = true)}><Icon name="move" size={16} />Move to…</button>
     <button type="button" onclick={() => run(duplicate)}><Icon name="copy" size={16} />Duplicate</button>
     <hr />
     <button type="button" class="danger" onclick={() => run(() => deleteTask(task))}><Icon name="trash" size={16} />Delete</button>

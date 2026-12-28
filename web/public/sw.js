@@ -38,6 +38,18 @@ self.addEventListener('install', (event) => {
   event.waitUntil(fetch('/').then(store))
 })
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+// Reminders, see lib/reminders.svelte.ts.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const { task } = event.notification.data
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async ([client]) => {
+      if (!client) return self.clients.openWindow(`/today?task=${task}`)
+      client.postMessage({ task })
+      await client.focus()
+    }),
+  )
+})
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return

@@ -6,16 +6,18 @@
     due_date?: string
     assignee_id?: string
     labels?: string[]
+    /** Text to start with. */
+    text?: string
   }
 </script>
 
 <script lang="ts">
   // Add a task. Details can be typed as text or picked with the buttons.
-  import { flushSync } from 'svelte'
+  import { untrack } from 'svelte'
   import { describeRule, formatSchedule } from '../lib/dates'
-  import { parse, type Match } from '../lib/quickadd'
+  import { parse } from '../lib/quickadd'
   import { addTask } from '../lib/actions'
-  import { activeProjects, allLabels, inbox, isShared, membersOf, person, project, sectionsOf, store } from '../lib/store.svelte'
+  import { inbox, isShared, parseContext, person, project, store } from '../lib/store.svelte'
   import { toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
   import type { Schedule } from '../lib/types'
@@ -27,13 +29,14 @@
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
+  import TaskText from './TaskText.svelte'
 
   let { defaults = {}, onclose }: { defaults?: Defaults; onclose: () => void } = $props()
 
-  let text = $state('')
+  let text = $state(untrack(() => defaults.text ?? ''))
   let description = $state('')
   let ignored = $state<string[]>([])
-  let input: HTMLTextAreaElement
+  let input: TaskText
 
   // Choices made with the buttons, which win over what was typed.
   let picked = $state<{
@@ -44,18 +47,9 @@
     labels?: string[]
   }>({})
 
-  const clock = () => new Date().toTimeString().slice(0, 5)
   const base = $derived(picked.location ?? { project_id: defaults.project_id ?? inbox().id, section_id: defaults.section_id ?? null })
   const parsed = $derived(
-    parse(text, {
-      today: store.today,
-      now: clock(),
-      projects: defaults.parent_id ? [] : activeProjects(),
-      sections: defaults.parent_id ? [] : store.sections,
-      people: membersOf,
-      projectId: base.project_id,
-      ignored,
-    }),
+    parse(text, { ...parseContext(base.project_id, !!defaults.parent_id), ignored }),
   )
   const location = $derived.by(() => {
     const project_id = parsed.project_id ?? base.project_id
@@ -118,94 +112,6 @@
     }
     toast(`${lines.length} tasks added`)
   }
-
-  // Suggestions for the word at the cursor.
-
-  let caret = $state(0)
-  let active = $state(0)
-  let hidden = $state('')
-  const word = $derived(/(?:^|\s)([#@+/][^\s#@+/]*)$/.exec(text.slice(0, caret))?.[1] ?? '')
-  const suggestions = $derived.by(() => {
-    if (!word || word === hidden) return []
-    const names = {
-      '#': () => (defaults.parent_id ? [] : activeProjects().map(({ name }) => name)),
-      '@': allLabels,
-      '+': () => membersOf(location.project_id).map(({ name }) => name),
-      '/': () => (defaults.parent_id ? [] : sectionsOf(location.project_id).map(({ name }) => name)),
-    }[word[0]]!()
-    const query = word.slice(1).toLowerCase()
-    return names.filter((name) => name.toLowerCase().includes(query) && name.toLowerCase() !== query).slice(0, 7)
-  })
-  $effect(() => {
-    void word
-    active = 0
-  })
-
-  function accept(name: string) {
-    const before = `${text.slice(0, caret - word.length)}${word[0]}${name} `
-    text = before + text.slice(caret)
-    hidden = ''
-    // Right away, or the caret would jump while typing on.
-    flushSync()
-    input.focus()
-    input.setSelectionRange(before.length, before.length)
-    caret = before.length
-  }
-
-  function onkeydown(event: KeyboardEvent) {
-    if (event.isComposing) return
-    if (suggestions.length) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        active = (active + (event.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length
-        event.preventDefault()
-        return
-      }
-      if (event.key === 'Enter' || event.key === 'Tab') {
-        accept(suggestions[active])
-        event.preventDefault()
-        return
-      }
-      if (event.key === 'Escape') {
-        hidden = word
-        event.preventDefault()
-        event.stopPropagation()
-        return
-      }
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      submit()
-    }
-  }
-
-  const track = () => (caret = input.selectionStart)
-
-  // The text cut up in pieces, to draw recognized words as labels.
-  const pieces = $derived.by(() => {
-    const pieces: { text: string; match?: Match }[] = []
-    let end = 0
-    for (const match of parsed.matches) {
-      pieces.push({ text: text.slice(end, match.start) }, { text: match.text, match })
-      end = match.end
-    }
-    return [...pieces, { text: text.slice(end) }]
-  })
-
-  /** Clicking a recognized word makes it plain text, or the other way around. */
-  function onclick() {
-    track()
-    if (input.selectionEnd !== caret) return
-    const within = (start: number, length: number) => start < caret && caret < start + length
-    const match = parsed.matches.find(({ start, text }) => within(start, text.length))
-    if (match) {
-      ignored.push(match.text.toLowerCase())
-      return
-    }
-    ignored = ignored.filter((word) => {
-      const near = text.toLowerCase().indexOf(word, Math.max(0, caret - word.length))
-      return near < 0 || !within(near, word.length)
-    })
-  }
 </script>
 
 <form class="editor" onsubmit={(event) => { event.preventDefault(); submit() }}>
@@ -214,23 +120,10 @@
     if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onclose() }
   }}>
     <div class="name">
-      <!-- Shows the text, as a text field can't style parts of it. -->
-      <div class="shown" aria-hidden="true">{#each pieces as { text, match }}{#if match}<mark style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else}{text}{/if}{/each}&#8203;</div>
-      <textarea rows="1" maxlength="2000" data-autofocus bind:this={input} bind:value={text} {onkeydown} {onpaste} oninput={() => { track(); if (!text) pasted = [] }} onkeyup={track} {onclick}
-        placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} aria-label="Task name"
-        {@attach (element) => element.focus()}></textarea>
-      {#if suggestions.length}
-        <div class="menu suggestions" role="listbox">
-          {#each suggestions as name, i (name)}
-            <button type="button" role="option" aria-selected={i === active} class={{ active: i === active }}
-              onmousedown={(event) => { event.preventDefault(); accept(name) }}>
-              <span class="muted">{word[0]}</span>{name}
-            </button>
-          {/each}
-        </div>
-      {/if}
+      <TaskText bind:this={input} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id}
+        placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} autofocus onsubmit={() => submit()} {onpaste} />
     </div>
-    {#if pasted.length}
+    {#if pasted.length && text}
       <p class="pasted small">
         <button type="button" class="link" onclick={addPasted}>Add {pasted.length} separate tasks</button>
         <button type="button" class="muted" onclick={() => { pasted = []; input.focus() }}>Keep as one</button>
@@ -292,21 +185,8 @@
   .editor:focus-within { border-color: var(--muted); }
   .body { position: relative; padding: 11px 12px 10px; }
   textarea { display: block; width: 100%; border: 0; padding: 0; background: none; resize: none; outline: none; field-sizing: content; max-height: 200px; }
-  .name { position: relative; display: grid; font-weight: 600; font-size: 16px; }
-  .shown, .name textarea { grid-area: 1 / 1; min-width: 0; font: inherit; white-space: pre-wrap; overflow-wrap: break-word; }
-  .name textarea { position: relative; height: 100%; max-height: none; overflow: hidden; color: transparent; caret-color: var(--text); }
-  .name textarea::placeholder { color: var(--muted); font-weight: 400; }
-  .name textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
-  /* Drawn around the word without taking space, to stay aligned with the field. */
-  mark {
-    --color: var(--accent);
-    --tint: color-mix(in srgb, var(--color) 17%, transparent);
-    color: var(--color); background: var(--tint); box-shadow: 0 0 0 1.5px var(--tint); border-radius: 3px;
-    box-decoration-break: clone; -webkit-box-decoration-break: clone;
-  }
+  .name { font-weight: 600; font-size: 16px; }
   .description { font-size: 14px; margin-top: 3px; }
-  .suggestions { position: absolute; z-index: 5; top: calc(100% + 6px); left: -4px; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; }
-  .suggestions button { gap: 3px; }
   .pasted { display: flex; gap: 14px; margin: 7px 0 4px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   footer { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line); }

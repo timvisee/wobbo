@@ -5,7 +5,7 @@
 
   const keys = [
     ['q', 'Add a task'], ['/ or Ctrl K', 'Search and jump to'], ['g then i', 'Go to inbox'], ['g then t', 'Go to today'],
-    ['g then u', 'Go to upcoming'], ['m', 'Show or hide the sidebar'],
+    ['g then u', 'Go to upcoming'], ['g then s', 'Go to settings'], ['m', 'Show or hide the sidebar'],
     ['Esc', 'Close'], ['?', 'Show this help'],
   ]
   const taskKeys = [

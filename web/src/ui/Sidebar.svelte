@@ -3,6 +3,7 @@
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
   import { route } from '../lib/router.svelte'
   import { reorderProjects } from '../lib/actions'
+  import { settings } from '../lib/settings.svelte'
   import { activeProjects, allLabels, inbox, isShared, openTasks, store } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
   import { applyTheme, color, theme } from '../lib/theme.svelte'
@@ -27,9 +28,10 @@
   const pages = $derived<[string, string, IconName, number][]>([
     ['Inbox', '/inbox', 'inbox', counts[inbox().id] ?? 0],
     ['Today', '/today', 'today', open.filter((task) => task.due_date && task.due_date <= store.today).length],
-    ['Upcoming', '/upcoming', 'calendar', 0],
+    ['Upcoming', '/upcoming', 'upcoming', 0],
     ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
     ['Completed', '/completed', 'done', 0],
+    ['Statistics', '/statistics', 'chart', 0],
   ])
   const own = $derived(activeProjects().filter((project) => !project.is_inbox))
   const favorites = $derived(own.filter((project) => project.favorite))
@@ -94,7 +96,7 @@
   <button type="button" class="add" title="Add task (q)" onclick={onadd}><span><Icon name="plus" size={16} /></span>Add task<kbd>q</kbd></button>
 
   {#each pages as [name, path, icon, count] (path)}
-    <a href={path} class={{ active: route.path === path || (path === '/today' && route.path === '/') }}>
+    <a href={path} class={{ active: route.path === path || (route.path === '/' && path === `/${settings().home}`) }}>
       <Icon name={icon} /><span class="grow">{name}</span><span class="count">{count || ''}</span>
     </a>
   {/each}

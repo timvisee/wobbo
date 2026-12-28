@@ -2,6 +2,8 @@
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
   import { inbox, openTasks, project, remembered, store } from './lib/store.svelte'
   import { onTaskKey } from './lib/keys'
+  import { applySettings, settings } from './lib/settings.svelte'
+  import { startReminders } from './lib/reminders.svelte'
   import { start } from './lib/sync.svelte'
   import { toast } from './lib/toasts.svelte'
   import CompletedList from './ui/CompletedList.svelte'
@@ -19,10 +21,13 @@
   import Admin from './views/Admin.svelte'
   import ProjectView from './views/ProjectView.svelte'
   import Settings from './views/Settings.svelte'
+  import Statistics from './views/Statistics.svelte'
   import TaskQuery from './views/TaskQuery.svelte'
   import Today from './views/Today.svelte'
   import Upcoming from './views/Upcoming.svelte'
   import Welcome from './views/Welcome.svelte'
+
+  startReminders()
 
   let failed = $state('')
   start()
@@ -31,21 +36,25 @@
       const error = new URLSearchParams(location.search).get('sso_error')
       if (store.user && error) {
         toast(error, { error: true })
-        go('/settings', true)
+        go('/settings/account', true)
       }
     })
     .catch((error: Error) => (failed = error.message))
 
   let overlay = $state<'add' | 'search' | 'help' | null>(null)
+  /** What was typed in the search, to add as a task. */
+  let typed = $state('')
   let menuOpen = $state(false)
   const sidebar = remembered<'shown' | 'hidden'>('sidebar', 'shown')
   const toggleSidebar = () => (sidebar.value = sidebar.value === 'shown' ? 'hidden' : 'shown')
 
-  const page = $derived(route.path.split('/')[1])
+  const page = $derived(route.path.split('/')[1] || settings().home)
   const param = $derived(decodeURIComponent(route.path.split('/')[2] ?? ''))
   const task = $derived(route.task ? store.tasks.find(({ id }) => id === route.task) : undefined)
   const current = $derived(page === 'project' ? project(param) : undefined)
 
+  // Before anything shows a time.
+  $effect.pre(applySettings)
   $effect(() => {
     void route.path
     menuOpen = false
@@ -56,7 +65,7 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', settings: 'Settings', admin: 'People', label: `@${param}`,
+      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', statistics: 'Statistics', settings: 'Settings', admin: 'People', label: `@${param}`,
     }
     const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
     document.title = name ? `${name} · Wobbo` : 'Wobbo'
@@ -65,7 +74,7 @@
   // Quick add starts from what is on screen.
   const defaults = $derived.by<Defaults>(() => {
     if (page === 'project' && current) return { project_id: current.id }
-    if (page === '' || page === 'today') return { due_date: store.today }
+    if (page === 'today') return { due_date: store.today }
     if (page === 'label') return { labels: [param] }
     return {}
   })
@@ -83,7 +92,7 @@
     const afterG = Date.now() - chord < 1000
     chord = 0
     const actions: Record<string, () => void> = afterG
-      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming') }
+      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming'), s: () => go('/settings') }
       : {
           q: () => (overlay = 'add'),
           '/': () => (overlay = 'search'),
@@ -97,7 +106,10 @@
       actions[event.key]()
     }
   }
-  const close = () => (overlay = null)
+  const close = () => {
+    overlay = null
+    typed = ''
+  }
 </script>
 
 <svelte:window {onkeydown} />
@@ -118,7 +130,7 @@
         <button type="button" class="icon-btn show" aria-label="Show sidebar" title="Show sidebar (m)" onclick={toggleSidebar}><Icon name="sidebar" /></button>
       {/if}
       <ConnectionStatus />
-      {#if page === '' || page === 'today'}
+      {#if page === 'today'}
         <Today />
       {:else if page === 'inbox'}
         <ProjectView project={inbox()} />
@@ -133,7 +145,9 @@
       {:else if page === 'completed'}
         <div class="page"><header><h1>Completed</h1></header><CompletedList /></div>
       {:else if page === 'settings'}
-        <Settings />
+        <Settings tab={param} />
+      {:else if page === 'statistics'}
+        <Statistics />
       {:else if page === 'admin' && store.user.is_admin}
         <Admin />
       {:else if page === 'invite'}
@@ -147,9 +161,9 @@
 
   {#if task}{#key task.id}<TaskDetail {task} />{/key}{/if}
   {#if overlay === 'add'}
-    <Modal title="Add task" bare width={560} onclose={close}><TaskEditor {defaults} onclose={close} /></Modal>
+    <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} /></Modal>
   {:else if overlay === 'search'}
-    <Search onclose={close} />
+    <Search onclose={close} onadd={(text) => { typed = text; overlay = 'add' }} />
   {:else if overlay === 'help'}
     <Help onclose={close} />
   {/if}

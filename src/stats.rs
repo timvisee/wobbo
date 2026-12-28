@@ -1,0 +1,51 @@
+//! Statistics about completed tasks, and exporting everything.
+
+use axum::{Json, extract::State, http::header, response::IntoResponse};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::{
+    App,
+    auth::User,
+    db::{DAY_MS, now},
+    error::Result,
+    projects, tasks,
+};
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Completion {
+    at: i64,
+    project_id: Option<String>,
+}
+
+/// What the user completed in the past year. The client counts these per day,
+/// because it knows the timezone.
+pub async fn stats(State(app): State<App>, user: User) -> Result<Json<Value>> {
+    let recent: Vec<Completion> = sqlx::query_as(
+        "SELECT completed_at AS at, project_id FROM completions
+         WHERE user_id = $1 AND completed_at > $2 ORDER BY completed_at",
+    )
+    .bind(&user.id)
+    .bind(now() - 400 * DAY_MS)
+    .fetch_all(&app.db)
+    .await?;
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM completions WHERE user_id = $1")
+        .bind(&user.id)
+        .fetch_one(&app.db)
+        .await?;
+    Ok(Json(json!({ "total": total, "recent": recent })))
+}
+
+/// Everything the user has access to, as a file.
+pub async fn export(State(app): State<App>, user: User) -> Result<impl IntoResponse> {
+    let Json(mut data) = projects::state(State(app.clone()), user.clone()).await?;
+    let mut tx = app.db.begin().await?;
+    data["tasks"] = json!(tasks::load_all(&mut tx, &user.id).await?);
+    data["comments"] = json!(tasks::load_all_comments(&mut tx, &user.id).await?);
+    tx.commit().await?;
+    let headers = [(
+        header::CONTENT_DISPOSITION,
+        "attachment; filename=\"wobbo.json\"",
+    )];
+    Ok((headers, Json(data)))
+}

@@ -1,10 +1,12 @@
 <script lang="ts">
   import {
-    DAY_CODES, DAY_NAMES, addDays, addMonths, daysInMonth, describeRule, format, formatDate, ordinal, weekday,
+    DAY_CODES, DAY_NAMES, addDays, addMonths, daysInMonth, describeRule, format, formatDate, formatTime, ordinal, weekday,
   } from '../lib/dates'
   import { parse } from '../lib/quickadd'
+  import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import type { Schedule } from '../lib/types'
+  import Icon from './Icon.svelte'
 
   let { value, onchange, close }: { value: Schedule; onchange: (value: Schedule) => void; close: () => void } = $props()
 
@@ -12,14 +14,16 @@
   // svelte-ignore state_referenced_locally
   let month = $state(`${(value.due_date ?? store.today).slice(0, 8)}01`)
   let text = $state('')
+  const weekStart = $derived(settings().week_start)
+  const names = $derived(DAY_NAMES.map((_, i) => DAY_NAMES[(i + weekStart) % 7]))
   const typed = $derived(parse(text, { today }))
 
   const shortcuts = $derived([
-    ['Today', today],
-    ['Tomorrow', addDays(today, 1)],
-    ['Weekend', addDays(today, (5 - weekday(today) + 7) % 7)],
-    ['Next week', addDays(today, 7 - weekday(today))],
-  ])
+    ['Today', today, 'today'],
+    ['Tomorrow', addDays(today, 1), 'tomorrow'],
+    ['Weekend', addDays(today, (5 - weekday(today) + 7) % 7), 'weekend'],
+    ['Next week', addDays(today, 7 - weekday(today)), 'week'],
+  ] as const)
   const days = $derived(Array.from({ length: daysInMonth(month) }, (_, i) => addDays(month, i)))
 
   const repeats = $derived.by(() => {
@@ -63,7 +67,7 @@
     {#if text}
       <p class="small muted">
         {#if typed.due_date}
-          ↵ {formatDate(typed.due_date, today)} {typed.due_time ?? ''} {typed.recurrence ? `· ${describeRule(typed.recurrence)}` : ''}
+          ↵ {formatDate(typed.due_date, today)} {typed.due_time ? formatTime(typed.due_time) : ''} {typed.recurrence ? `· ${describeRule(typed.recurrence)}` : ''}
         {:else}
           Try “tomorrow 17:00” or “every 2 weeks”
         {/if}
@@ -71,9 +75,9 @@
     {/if}
   </form>
   <div class="shortcuts">
-    {#each shortcuts as [name, date]}
+    {#each shortcuts as [name, date, icon]}
       <button type="button" class={{ current: value.due_date === date }} onclick={() => pick(date)}>
-        {name}<span class="muted">{format(date, { weekday: 'short', day: 'numeric' })}</span>
+        <Icon name={icon} size={16} /><span class="grow">{name}</span><span class="muted">{format(date, { weekday: 'short', day: 'numeric' })}</span>
       </button>
     {/each}
   </div>
@@ -84,11 +88,11 @@
     <button type="button" class="icon-btn" aria-label="Next month" onclick={() => (month = addMonths(month, 1))}>›</button>
   </div>
   <div class="grid">
-    {#each DAY_NAMES as name}<span class="muted" title={name}>{name[0]}</span>{/each}
+    {#each names as name (name)}<span class="muted" title={name}>{name[0]}</span>{/each}
     {#each days as date, i (date)}
       <button
         type="button"
-        style:grid-column-start={i === 0 ? weekday(date) + 1 : undefined}
+        style:grid-column-start={i === 0 ? ((weekday(date) - weekStart + 7) % 7) + 1 : undefined}
         class={{ past: date < today, today: date === today, current: date === value.due_date }}
         aria-label={format(date, { dateStyle: 'full' })}
         aria-pressed={date === value.due_date}
@@ -120,7 +124,7 @@
   .picker { width: 272px; padding: 12px; display: grid; gap: 10px; }
   form p { margin-top: 5px; }
   .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-  .shortcuts button { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 6px; font-size: 13px; }
+  .shortcuts button { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 6px; font-size: 13px; }
   .shortcuts button:hover, .grid button:hover { background: var(--bg-hover); }
   .month { gap: 0; padding-left: 6px; }
   .month .icon-btn { font-size: 20px; }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { updateTask } from '../lib/actions'
   import { addDays, format, formatDate, weekday } from '../lib/dates'
+  import { settings } from '../lib/settings.svelte'
   import { byDate, openTasks, store, task } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
   import Icon from '../ui/Icon.svelte'
@@ -45,7 +46,7 @@
     </section>
   {/if}
   {#each days as day, i (day)}
-    <section id={day} class={{ week: i > 0 && weekday(day) === 0, free: !byDay[day] && adding !== day }}>
+    <section id={day} class={{ week: i > 0 && weekday(day) === settings().week_start, free: !byDay[day] && adding !== day }}>
       <div class="day">
         <h2>
           {i < 2 ? formatDate(day, store.today) : format(day, { weekday: 'long' })}

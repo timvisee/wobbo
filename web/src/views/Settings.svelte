@@ -1,65 +1,283 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
+  import { DAY_NAMES, formatTime } from '../lib/dates'
+  import { canNotify, enableReminders, reminders } from '../lib/reminders.svelte'
+  import { ACCENTS, settings, updateSettings, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
+  import { applyTheme, theme, type Theme } from '../lib/theme.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import type { AuthInfo } from '../lib/types'
+  import Avatar from '../ui/Avatar.svelte'
+  import ApiKeys from '../ui/ApiKeys.svelte'
+  import CopyLink from '../ui/CopyLink.svelte'
+  import Icon from '../ui/Icon.svelte'
+  import Import from '../ui/Import.svelte'
+  import NewPassword from '../ui/NewPassword.svelte'
 
+  let { tab }: { tab: string } = $props()
+
+  const TABS = [['', 'General'], ['account', 'Account'], ['data', 'Your data'], ['api', 'API']]
   const user = $derived(store.user!)
-  let name = $state(untrack(() => store.user!.name))
-  let current = $state('')
-  let password = $state('')
+  const current = $derived(settings())
+
   let auth = $state<AuthInfo>()
-  api<AuthInfo>('GET', '/auth').then((result) => (auth = result)).catch(showError)
+  api<AuthInfo>('GET', '/auth').then((result) => (auth = result)).catch(() => {})
+
+  let name = $state(untrack(() => store.user!.name))
+  let email = $state(untrack(() => store.user!.email))
+  let emailPassword = $state('')
+  let currentPassword = $state('')
+  let password = $state('')
+  let newPassword = $state<NewPassword>()
 
   async function saveName(event: SubmitEvent) {
     event.preventDefault()
     if (await request('PATCH', '/me', { name })) toast('Name saved')
   }
+  async function saveEmail(event: SubmitEvent) {
+    event.preventDefault()
+    if (await request('POST', '/me/email', { email, password: emailPassword })) {
+      emailPassword = ''
+      email = store.user!.email
+      toast('Email address saved')
+    }
+  }
   async function savePassword(event: SubmitEvent) {
     event.preventDefault()
-    if (await request('POST', '/me/password', { current, password })) {
-      current = password = ''
+    if (!newPassword?.check()) return
+    if (await request('POST', '/me/password', { current: currentPassword, password })) {
+      currentPassword = ''
+      newPassword.reset()
       toast('Password saved, other devices are signed out')
+    }
+  }
+  async function logoutOthers() {
+    if (await request('POST', '/me/logout-others')) toast('Other devices are signed out')
+  }
+  /** Only known right after creating it. */
+  let calendar = $state('')
+  async function createCalendar() {
+    if (user.has_calendar && !confirm('Create a new link? Calendars that use the current one stop updating.')) return
+    const created = await request<{ path: string }>('POST', '/me/calendar')
+    if (created) calendar = location.origin + created.path
+  }
+  async function deleteCalendar() {
+    if (!confirm('Remove the link? Calendars that use it stop updating.')) return
+    if (!(await request('DELETE', '/me/calendar'))) return
+    calendar = ''
+    toast('Calendar link removed')
+  }
+
+  let permission = $state(canNotify ? Notification.permission : 'denied')
+  async function toggleReminders(on: boolean) {
+    if (on) await enableReminders()
+    else reminders.value = 'off'
+    if (canNotify) permission = Notification.permission
+  }
+
+  async function download() {
+    try {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(await api('GET', '/export'), null, 2)], { type: 'application/json' }))
+      const link = Object.assign(document.createElement('a'), { href: url, download: `wobbo-${store.today}.json` })
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch (error) {
+      showError(error)
     }
   }
 </script>
 
 <div class="page">
   <header><h1>Settings</h1></header>
-  <form onsubmit={saveName}>
-    <h2>Profile</h2>
-    <label class="stack">Name<input class="field" required maxlength="100" bind:value={name} /></label>
-    <p class="muted small">Your email address is {user.email}</p>
-    <button class="btn primary">Save name</button>
-  </form>
-  {#if auth?.password_login}
-    <form onsubmit={savePassword}>
-      <h2>{user.has_password ? 'Change password' : 'Set a password'}</h2>
-      <input type="text" hidden autocomplete="username" value={user.email} />
-      {#if user.has_password}
-        <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" bind:value={current} /></label>
-      {/if}
-      <label class="stack">New password<input class="field" type="password" required minlength="8" autocomplete="new-password" bind:value={password} /></label>
-      <button class="btn primary">Save password</button>
-    </form>
-  {/if}
-  {#if auth?.sso}
+  <nav aria-label="Settings">
+    {#each TABS as [path, title] (path)}
+      <a href="/settings{path && `/${path}`}" aria-current={tab === path ? 'page' : undefined}>{title}</a>
+    {/each}
+  </nav>
+
+  {#if tab === 'account'}
     <section>
-      <h2>Single sign-on</h2>
-      {#if user.has_sso}
-        <p>Your account is connected to {auth.sso}.</p>
-      {:else}
-        <p>Connect your account to sign in with {auth.sso}.</p>
-        <a class="btn" href="/api/auth/sso?link=true&to=/settings">Connect {auth.sso}</a>
+      <div class="row"><Avatar id={user.id} name={user.name} size={44} /><div class="grow"><strong>{user.name}</strong><p class="muted small">{user.email}{user.is_admin ? ', administrator' : ''}</p></div></div>
+    </section>
+    <section>
+      <h2><Icon name="user" />Name</h2>
+      <p class="muted">Shown to people you share projects with.</p>
+      <form class="inline" onsubmit={saveName}>
+        <input class="field" aria-label="Name" required maxlength="100" autocomplete="name" bind:value={name} />
+        <button class="btn primary" disabled={name.trim() === user.name}>Save name</button>
+      </form>
+    </section>
+    {#if auth?.password_login}
+      {#if user.has_password}
+        <section>
+          <h2><Icon name="mail" />Email address</h2>
+          <p class="muted">You sign in with it, and others use it to share projects with you.</p>
+          <form onsubmit={saveEmail}>
+            <label class="stack">Email address<input class="field" type="email" required autocomplete="email" bind:value={email} /></label>
+            {#if email !== user.email}
+              <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" bind:value={emailPassword} /></label>
+            {/if}
+            <button class="btn primary" disabled={email === user.email}>Save email address</button>
+          </form>
+        </section>
       {/if}
+      <section>
+        <h2><Icon name="lock" />Password</h2>
+        <p class="muted">Saving a new password signs out your other devices.</p>
+        <form onsubmit={savePassword}>
+          <input type="text" hidden autocomplete="username" value={user.email} />
+          {#if user.has_password}
+            <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" bind:value={currentPassword} /></label>
+          {/if}
+          <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
+          <button class="btn primary">Save password</button>
+        </form>
+      </section>
+    {/if}
+    {#if auth?.sso}
+      <section>
+        <h2><Icon name="key" />Single sign-on</h2>
+        {#if user.has_sso}
+          <p class="muted">Your account is connected to {auth.sso}.</p>
+        {:else}
+          <p class="muted">Connect your account to sign in with {auth.sso}.</p>
+          <a class="btn" href="/api/auth/sso?link=true&to=/settings/account">Connect {auth.sso}</a>
+        {/if}
+      </section>
+    {/if}
+    <section>
+      <h2><Icon name="devices" />Other devices</h2>
+      <p class="muted">Lost a device, or stayed signed in somewhere? This one stays signed in.</p>
+      <button type="button" class="btn" onclick={logoutOthers}>Sign out other devices</button>
+    </section>
+  {:else if tab === 'api'}
+    <ApiKeys />
+  {:else if tab === 'data'}
+    <section>
+      <h2><Icon name="upload" />Import</h2>
+      <p class="muted">Bring your tasks along from another app. Choose its backup (ZIP) or exported projects (CSV), or an export of Wobbo (JSON). You can check what was found first.</p>
+      <Import />
+    </section>
+    <section>
+      <h2><Icon name="calendar" />Calendar</h2>
+      <p class="muted">Show tasks with a date in your calendar app, by subscribing to a private link. Anyone who has the link can see these tasks.</p>
+      {#if calendar}
+        <div class="address"><CopyLink link={calendar} /></div>
+        <p class="small muted">Copy it now, it's not shown again.</p>
+      {/if}
+      <div class="row buttons">
+        <button type="button" class="btn" onclick={createCalendar}>{user.has_calendar ? 'Create a new link' : 'Create link'}</button>
+        {#if user.has_calendar}<button type="button" class="btn" onclick={deleteCalendar}>Remove link</button>{/if}
+      </div>
+    </section>
+    <section>
+      <h2><Icon name="download" />Export</h2>
+      <p class="muted">Download all projects, tasks and comments you have access to, including completed tasks, as a JSON file.</p>
+      <button type="button" class="btn" onclick={download}><Icon name="download" size={16} />Download export</button>
+    </section>
+    <section>
+      <h2><Icon name="done" />Completed tasks</h2>
+      <p class="muted">Completed tasks are kept, and can be reopened.</p>
+      <p class="links"><a href="/completed">See completed tasks</a><a href="/statistics">See statistics</a></p>
+    </section>
+  {:else}
+    <section>
+      <h2><Icon name="palette" />Appearance</h2>
+      <div class="setting">
+        <div><strong id="theme">Theme</strong><p class="muted small">Only on this device</p></div>
+        <div class="choices" role="radiogroup" aria-labelledby="theme">
+          {#each [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']] as [value, title] (value)}
+            <label><input type="radio" name="theme" checked={theme.value === value} onchange={() => applyTheme(value as Theme)} />{title}</label>
+          {/each}
+        </div>
+      </div>
+      <div class="setting">
+        <strong id="accent">Color</strong>
+        <div class="colors" role="radiogroup" aria-labelledby="accent">
+          {#each Object.entries(ACCENTS) as [value, title] (value)}
+            <label {title} data-accent={value}><input type="radio" name="accent" aria-label={title} checked={current.accent === value} onchange={() => updateSettings({ accent: value as Settings['accent'] })} /><Icon name="check" size={16} /></label>
+          {/each}
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2><Icon name="goal" />Planning</h2>
+      <label class="setting">
+        <strong>Start page</strong>
+        <select class="field" value={current.home} onchange={(event) => updateSettings({ home: event.currentTarget.value as Settings['home'] })}>
+          <option value="today">Today</option><option value="upcoming">Upcoming</option><option value="inbox">Inbox</option>
+        </select>
+      </label>
+      <label class="setting">
+        <span><strong>Daily goal</strong><span class="muted small">Tasks to complete on a day, 0 for no goal</span></span>
+        <input class="field" type="number" min="0" max="99" required value={current.goal}
+          onchange={(event) => { if (event.currentTarget.reportValidity()) updateSettings({ goal: event.currentTarget.valueAsNumber }) }} />
+      </label>
+    </section>
+    <section>
+      <h2><Icon name="bell" />Reminders</h2>
+      <label class="setting">
+        <span><strong>Remind me when a task is due</strong><span class="muted small">
+          {#if reminders.value === 'on' && !canNotify}Shows up inside the app, as notifications need HTTPS
+          {:else if reminders.value === 'on' && permission !== 'granted'}Shows up inside the app, as your browser doesn't allow notifications
+          {:else}For tasks with a time, while Wobbo is open on this device{/if}
+        </span></span>
+        <input type="checkbox" checked={reminders.value === 'on'} onchange={(event) => toggleReminders(event.currentTarget.checked)} />
+      </label>
+    </section>
+    <section>
+      <h2><Icon name="clock" />Date and time</h2>
+      <label class="setting">
+        <strong>First day of the week</strong>
+        <select class="field" value={String(current.week_start)} onchange={(event) => updateSettings({ week_start: Number(event.currentTarget.value) })}>
+          {#each [0, 5, 6] as day (day)}<option value={String(day)}>{DAY_NAMES[day]}</option>{/each}
+        </select>
+      </label>
+      <label class="setting">
+        <span><strong>Time format</strong><span class="muted small">Your browser prefers {formatTime('17:30', null)}</span></span>
+        <select class="field" value={current.time_format} onchange={(event) => updateSettings({ time_format: event.currentTarget.value as Settings['time_format'] })}>
+          <option value="auto">Automatic</option><option value="24">24 hours (17:30)</option><option value="12">12 hours (5:30 PM)</option>
+        </select>
+      </label>
     </section>
   {/if}
 </div>
 
 <style>
-  form, section { display: grid; gap: 12px; justify-items: start; max-width: 400px; margin-bottom: 36px; }
-  label { width: 100%; }
-  h2 { font-size: 17px; }
+  .page { max-width: 680px; }
+  nav { display: flex; gap: 22px; margin-bottom: 28px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  nav a { padding: 7px 1px 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); white-space: nowrap; }
+  nav a:hover { color: var(--text); }
+  nav [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+  section { margin-bottom: 34px; }
+  h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }
+  h2 :global(svg) { color: var(--accent); }
+  form { display: grid; gap: 12px; justify-items: start; max-width: 400px; }
+  form label { width: 100%; }
+  .muted + form, .muted + .btn { margin-top: 12px; }
+  .inline { display: flex; gap: 8px; }
+  .address { margin-top: 12px; }
+  .address + p { margin-top: 5px; }
+  .buttons { gap: 8px; margin-top: 12px; }
+  .links { display: flex; gap: 18px; margin-top: 8px; }
+  .setting { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; min-height: 58px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+  .setting strong { display: block; font-weight: 500; }
+  .setting .field { width: 210px; flex: none; }
+  .setting [type='checkbox'] { width: 20px; height: 20px; flex: none; }
+  .setting [type='number'] { width: 84px; }
+  .choices { display: flex; padding: 3px; border-radius: 9px; background: var(--bg-hover); }
+  .choices label { padding: 5px 13px; border-radius: 7px; font-size: 14px; cursor: pointer; }
+  .choices label:has(:checked) { background: var(--bg-raised); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+  .choices input, .colors input { position: absolute; opacity: 0; pointer-events: none; }
+  .choices label:has(:focus-visible), .colors label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .colors { display: flex; flex-wrap: wrap; gap: 9px; }
+  .colors label { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: transparent; cursor: pointer; }
+  .colors label:has(:checked) { color: var(--on-accent); }
+  @media (max-width: 760px) {
+    .setting:has(.choices, .colors) { flex-direction: column; align-items: flex-start; }
+    .setting select.field { width: 190px; }
+    .colors label { width: 38px; height: 38px; }
+  }
 </style>

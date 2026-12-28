@@ -5,7 +5,7 @@
   import Icon, { type IconName } from './Icon.svelte'
   import Modal from './Modal.svelte'
 
-  let { onclose }: { onclose: () => void } = $props()
+  let { onclose, onadd }: { onclose: () => void; onadd: (text: string) => void } = $props()
 
   interface Result {
     key: string
@@ -20,8 +20,8 @@
   let active = $state(0)
 
   const pages: [string, string, IconName][] = [
-    ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'calendar'],
-    ['Assigned to me', '/assigned', 'user'], ['Completed', '/completed', 'done'], ['Settings', '/settings', 'settings'],
+    ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'],
+    ['Assigned to me', '/assigned', 'user'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Settings', '/settings', 'settings'],
   ]
   const results = $derived.by<Result[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -38,7 +38,12 @@
       .filter((task) => matches(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`))
       .sort(byDate)
       .map((task) => ({ key: task.id, icon: 'done' as const, name: task.content, hint: project(task.project_id)?.name, run: () => openTask(task.id) }))
-    return [...places.filter(({ name }) => matches(name)).slice(0, 6), ...tasks.slice(0, 40)]
+    const text = query.trim()
+    return [
+      ...places.filter(({ name }) => matches(name)).slice(0, 6),
+      ...tasks.slice(0, 40),
+      { key: 'add', icon: 'plus', name: `Add task “${text}”`, run: () => onadd(text) },
+    ]
   })
   $effect(() => {
     void query
@@ -53,7 +58,7 @@
   function onkeydown(event: KeyboardEvent) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      active = (active + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % (results.length || 1)
+      active = (active + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length
       document.getElementById(`result-${active}`)?.scrollIntoView({ block: 'nearest' })
     } else if (event.key === 'Enter') {
       event.preventDefault()
@@ -73,7 +78,7 @@
         {#if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
         <span class="grow truncate">{result.name}</span><span class="small muted">{result.hint}</span>
       </button>
-    {:else}<p class="muted none">No results</p>{/each}
+    {/each}
   </div>
 </Modal>
 
@@ -82,5 +87,4 @@
   input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; }
   .results { max-height: 50vh; overflow: auto; }
   .results .dot { margin: 3px; }
-  .none { padding: 20px; text-align: center; }
 </style>

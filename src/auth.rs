@@ -24,7 +24,7 @@ use crate::{
     App,
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
-    invites,
+    invites, password,
 };
 
 const SESSION_DAYS: i64 = 90;
@@ -43,6 +43,39 @@ pub struct User {
     pub has_password: Flag,
     #[sqlx(try_from = "i64")]
     pub has_sso: Flag,
+    /// Whether there is a calendar feed.
+    #[sqlx(try_from = "i64")]
+    pub has_calendar: Flag,
+    #[sqlx(try_from = "String")]
+    pub settings: Settings,
+}
+
+/// Preferences, stored as JSON text.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(transparent)]
+pub struct Settings(serde_json::Map<String, serde_json::Value>);
+
+impl From<String> for Settings {
+    fn from(text: String) -> Self {
+        Self(serde_json::from_str(&text).unwrap_or_default())
+    }
+}
+
+const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings,
+        CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
+        CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,
+        CASE WHEN u.calendar_token_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_calendar
+     FROM users u";
+
+impl User {
+    /// Load a user, unless the account is disabled.
+    pub async fn find(conn: &mut Conn, id: &str) -> Result<Option<Self>> {
+        let sql = format!("{SELECT_USER} WHERE u.id = $1 AND u.disabled = 0");
+        Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_optional(conn)
+            .await?)
+    }
 }
 
 impl FromRequestParts<App> for User {
@@ -51,13 +84,10 @@ impl FromRequestParts<App> for User {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         let expired = || Error::unauthorized("Please sign in");
         let token = cookie(&parts.headers, "session").ok_or_else(expired)?;
-        let user: Self = sqlx::query_as(
-            "SELECT u.id, u.email, u.name, u.is_admin,
-                CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
-                CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso
-             FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled = 0",
-        )
+        let user: Self = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT_USER} JOIN sessions s ON s.user_id = u.id
+             WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled = 0"
+        )))
         .bind(hash_token(&token))
         .bind(now())
         .fetch_optional(&app.db)
@@ -152,10 +182,10 @@ fn hash_blocking(password: &str) -> Result<String> {
 }
 
 impl Passwords {
-    pub async fn hash(&self, password: &str) -> Result<String> {
-        let length = password.chars().count();
-        if !(8..=256).contains(&length) {
-            return Err(Error::bad("Use a password of at least 8 characters"));
+    /// Hash a new password, refusing weak ones. See `password::problem`.
+    pub async fn hash(&self, password: &str, personal: &[&str]) -> Result<String> {
+        if let Some(problem) = password::problem(password, personal) {
+            return Err(Error::bad(problem.message()));
         }
         let _slot = self.slots.acquire().await?;
         let password = password.to_owned();
@@ -338,7 +368,10 @@ pub async fn register(State(app): State<App>, Json(input): Json<Register>) -> Re
     if !(setup || app.config.open_signup || invited) {
         return Err(Error::forbidden("You need an invite to create an account"));
     }
-    let password_hash = app.passwords.hash(&input.password).await?;
+    let password_hash = app
+        .passwords
+        .hash(&input.password, &[&input.name, &email])
+        .await?;
 
     let mut tx = app.db.begin().await?;
     let user = NewUser {
@@ -402,7 +435,9 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<Respon
 
 #[derive(Deserialize)]
 pub struct UpdateMe {
-    name: String,
+    name: Option<String>,
+    /// Preferences to change, others stay as they are.
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 pub async fn update_me(
@@ -410,13 +445,91 @@ pub async fn update_me(
     user: User,
     Json(input): Json<UpdateMe>,
 ) -> Result<StatusCode> {
+    let name = clean_text(input.name.as_ref().unwrap_or(&user.name), "Name", 100)?;
+    let mut tx = app.db.begin().await?;
     sqlx::query("UPDATE users SET name = $1 WHERE id = $2")
-        .bind(clean_text(&input.name, "Name", 100)?)
+        .bind(name)
         .bind(&user.id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
+    if let Some(changes) = input.settings {
+        // Read these again now that the row is locked.
+        let current: String = sqlx::query_scalar("SELECT settings FROM users WHERE id = $1")
+            .bind(&user.id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let mut settings = Settings::from(current).0;
+        settings.extend(changes);
+        let text = serde_json::Value::Object(settings).to_string();
+        if text.len() > 4000 {
+            return Err(Error::bad("Too many settings"));
+        }
+        sqlx::query("UPDATE users SET settings = $1 WHERE id = $2")
+            .bind(text)
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct ChangeEmail {
+    email: String,
+    password: String,
+}
+
+pub async fn change_email(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<ChangeEmail>,
+) -> Result<StatusCode> {
+    require_password_login(&app)?;
+    let email = clean_email(&input.email)?;
+    let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(&user.id)
+        .fetch_one(&app.db)
+        .await?;
+    if !app
+        .passwords
+        .verify_limited(&user.email, input.password, hash)
+        .await?
+    {
+        return Err(Error::bad("Your current password is wrong"));
+    }
+    let mut tx = app.db.begin().await?;
+    let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = $1 AND id <> $2")
+        .bind(&email)
+        .bind(&user.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if taken > 0 {
+        return Err(Error::bad(
+            "There already is an account with this email address",
+        ));
+    }
+    sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
+        .bind(email)
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.hub.notify([user.id]);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// End all sessions except this one, by replacing them with a new one.
+pub async fn logout_others(State(app): State<App>, user: User) -> Result<Response> {
+    let mut tx = app.db.begin().await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
+    let cookie = start_session(&app, &mut tx, &user.id).await?;
+    tx.commit().await?;
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }
 
 #[derive(Deserialize)]
@@ -445,7 +558,10 @@ pub async fn change_password(
             return Err(Error::bad("Your current password is wrong"));
         }
     }
-    let hash = app.passwords.hash(&input.password).await?;
+    let hash = app
+        .passwords
+        .hash(&input.password, &[&user.name, &user.email])
+        .await?;
     let mut tx = app.db.begin().await?;
     set_password(&mut tx, &user.id, &hash).await?;
     let cookie = start_session(&app, &mut tx, &user.id).await?;
@@ -493,16 +609,20 @@ pub struct Reset {
 
 pub async fn reset_password(State(app): State<App>, Json(input): Json<Reset>) -> Result<Response> {
     require_password_login(&app)?;
-    let user_id: Option<String> = sqlx::query_scalar(
-        "SELECT r.user_id FROM password_resets r JOIN users u ON u.id = r.user_id
+    let user: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.name, u.email FROM password_resets r JOIN users u ON u.id = r.user_id
          WHERE r.token_hash = $1 AND r.expires_at > $2 AND u.disabled = 0",
     )
     .bind(hash_token(&input.token))
     .bind(now())
     .fetch_optional(&app.db)
     .await?;
-    let user_id = user_id.ok_or_else(|| Error::bad("This link is invalid or has expired"))?;
-    let hash = app.passwords.hash(&input.password).await?;
+    let (user_id, name, email) =
+        user.ok_or_else(|| Error::bad("This link is invalid or has expired"))?;
+    let hash = app
+        .passwords
+        .hash(&input.password, &[&name, &email])
+        .await?;
     let mut tx = app.db.begin().await?;
     set_password(&mut tx, &user_id, &hash).await?;
     let cookie = start_session(&app, &mut tx, &user_id).await?;

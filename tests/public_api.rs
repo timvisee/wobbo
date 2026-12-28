@@ -1,0 +1,494 @@
+//! Tests of the public API. Every request goes through `Api::call`, which
+//! checks it and its response against `docs/openapi.json`. As others rely on
+//! this API, think twice before changing what is expected here.
+
+mod common;
+
+use std::{cell::RefCell, collections::BTreeSet};
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use common::{Client, Server, server};
+use http_body_util::BodyExt;
+use serde_json::{Map, Value, json};
+use tower::ServiceExt;
+
+const NONE: Value = Value::Null;
+
+struct Api<'a> {
+    server: &'a Server,
+    token: String,
+    spec: Value,
+    /// Operations that succeeded, to find those without a test.
+    used: RefCell<BTreeSet<String>>,
+}
+
+/// Refuse fields that the spec doesn't mention.
+fn make_strict(schema: &mut Value) {
+    if let Some(fields) = schema.as_object_mut() {
+        if fields.contains_key("properties") {
+            fields.insert("additionalProperties".into(), json!(false));
+        }
+        fields.values_mut().for_each(make_strict);
+    }
+}
+
+impl<'a> Api<'a> {
+    async fn new(client: &mut Client<'a>, key: Value) -> Self {
+        let mut spec: Value = serde_json::from_str(include_str!("../docs/openapi.json")).unwrap();
+        make_strict(&mut spec["components"]["schemas"]);
+        let created = client.ok("POST", "/me/keys", key).await;
+        Self {
+            server: client.server,
+            token: created["token"].as_str().unwrap().to_owned(),
+            spec,
+            used: Default::default(),
+        }
+    }
+
+    fn validate(&self, content: &Value, value: &Value) {
+        let reference = &content["content"]["application/json"]["schema"]["$ref"];
+        let schema = json!({ "$ref": reference, "components": self.spec["components"] });
+        let validator = jsonschema::options()
+            .should_validate_formats(true)
+            .build(&schema)
+            .unwrap();
+        let errors: Vec<_> = validator
+            .iter_errors(value)
+            .map(|e| e.to_string())
+            .collect();
+        assert!(errors.is_empty(), "{reference}: {errors:?} in {value}");
+    }
+
+    async fn call(&self, method: &str, path: &str, body: Value) -> (u16, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.token));
+        let request = if body.is_null() {
+            request.body(Body::empty())
+        } else {
+            request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+        };
+        let response = self.server.0.clone().oneshot(request.unwrap()).await;
+        let response = response.unwrap();
+        let status = response.status().as_u16();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let value = serde_json::from_slice(&bytes).unwrap_or_default();
+
+        // Find the path in the spec, where IDs are replaced by a parameter.
+        let parts: Vec<_> = path.split('?').next().unwrap().split('/').collect();
+        let template = match parts[..] {
+            ["", kind, _] => format!("/{kind}/{{id}}"),
+            ["", kind, _, action] => format!("/{kind}/{{id}}/{action}"),
+            _ => parts.join("/"),
+        };
+        let operation = &self.spec["paths"][&template][method.to_lowercase()];
+        assert!(
+            operation.is_object(),
+            "{method} {template} isn't in the spec"
+        );
+        let mut expected = &operation["responses"][status.to_string()];
+        if let Some(reference) = expected["$ref"].as_str() {
+            expected = self.spec.pointer(&reference[1..]).unwrap();
+        }
+        assert!(
+            expected.is_object(),
+            "{method} {template} gave {status}: {value}"
+        );
+        if expected["content"].is_object() {
+            self.validate(expected, &value);
+        } else {
+            assert!(bytes.is_empty());
+        }
+        if status < 300 {
+            if !body.is_null() {
+                self.validate(&operation["requestBody"], &body);
+            }
+            self.used
+                .borrow_mut()
+                .insert(format!("{method} {template}"));
+        }
+        (status, value)
+    }
+
+    async fn ok(&self, method: &str, path: &str, body: Value) -> Value {
+        let (status, value) = self.call(method, path, body).await;
+        assert!(status < 300, "{method} {path} gave {status}: {value}");
+        value
+    }
+
+    async fn fails(&self, status: u16, method: &str, path: &str, body: Value) {
+        let (actual, value) = self.call(method, path, body).await;
+        assert_eq!(actual, status, "{method} {path}: {value}");
+    }
+}
+
+fn id(value: &Value) -> &str {
+    value["id"].as_str().unwrap()
+}
+
+#[tokio::test]
+async fn everything_in_the_spec() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let api = Api::new(&mut anna, json!({ "name": "All", "access": "write" })).await;
+    assert_eq!(api.ok("GET", "/key", NONE).await["access"], "write");
+
+    // Projects and sections.
+    let project = api.ok("POST", "/projects", json!({ "name": "Home" })).await;
+    let project = id(&project);
+    let projects = api.ok("GET", "/projects", NONE).await;
+    assert_eq!(projects["items"].as_array().unwrap().len(), 2);
+    api.ok("GET", &format!("/projects/{project}"), NONE).await;
+    let members = api
+        .ok("GET", &format!("/projects/{project}/members"), NONE)
+        .await;
+    assert_eq!(members["items"][0]["name"], "anna");
+    api.fails(
+        400,
+        "POST",
+        "/projects",
+        json!({ "name": "x", "color": "beige" }),
+    )
+    .await;
+    let input = json!({ "project_id": project, "name": " Chores " });
+    let section = api.ok("POST", "/sections", input).await;
+    let listed = api
+        .ok("GET", &format!("/sections?project_id={project}"), NONE)
+        .await;
+    assert_eq!(listed["items"], json!([section]));
+    api.fails(400, "GET", "/sections", NONE).await;
+
+    // Tasks.
+    let input = json!({
+        "id": "01942f4e-0000-7000-8000-000000000001", "content": "Water plants", "description": "All",
+        "priority": 2, "project_id": project, "section_id": id(&section), "labels": ["garden"],
+        "due_date": "2026-01-05", "due_time": "09:00", "recurrence": "FREQ=DAILY",
+        "assignee_id": members["items"][0]["id"],
+    });
+    let task = api.ok("POST", "/tasks", input.clone()).await;
+    for (field, value) in input.as_object().unwrap() {
+        assert_eq!(&task[field], value, "{field}");
+    }
+    api.fails(409, "POST", "/tasks", input).await;
+    let path = format!("/tasks/{}", id(&task));
+    assert_eq!(api.ok("GET", &path, NONE).await, task);
+    let input = json!({ "content": "Child", "parent_id": task["id"] });
+    let child = api.ok("POST", "/tasks", input).await;
+    assert_eq!(child["project_id"], project);
+    let changes = json!({ "content": "Water all", "due_time": null, "assignee_id": null });
+    let changed = api.ok("PATCH", &path, changes).await;
+    assert_eq!(changed["content"], "Water all");
+    assert!(changed["due_time"].is_null() && changed["due_date"] == "2026-01-05");
+
+    // A repeating task moves on, just once.
+    for _ in 0..2 {
+        let input = json!({ "today": "2026-01-05", "due_date": "2026-01-05" });
+        let task = api.ok("POST", &format!("{path}/complete"), input).await;
+        assert_eq!(task["due_date"], "2026-01-06");
+    }
+    let child = format!("/tasks/{}", id(&child));
+    let done = api.ok("POST", &format!("{child}/complete"), NONE).await;
+    assert!(done["completed_at"].is_string());
+    let done = api.ok("GET", "/tasks?completed=true", NONE).await;
+    assert_eq!(done["items"].as_array().unwrap().len(), 1);
+    let open = api.ok("POST", &format!("{child}/reopen"), NONE).await;
+    assert!(open["completed_at"].is_null());
+
+    // Comments.
+    let comments = format!("{path}/comments");
+    let comment = api
+        .ok("POST", &comments, json!({ "content": "Hello" }))
+        .await;
+    let listed = api.ok("GET", &comments, NONE).await;
+    assert_eq!(listed["items"], json!([comment]));
+
+    // Mistakes.
+    for bad in [
+        json!({}),
+        json!({ "content": " " }),
+        json!({ "content": "x", "titel": "y" }),
+        json!({ "content": "x", "due_time": "09:00" }),
+        json!({ "content": "x", "due_date": "2026-02-30" }),
+        json!({ "content": "x", "priority": 5 }),
+    ] {
+        api.fails(400, "POST", "/tasks", bad).await;
+    }
+    api.fails(400, "PATCH", &path, json!({ "recurrence": "sometimes" }))
+        .await;
+    api.ok("DELETE", &path, NONE).await;
+    for path in [path, child] {
+        api.fails(404, "GET", &path, NONE).await;
+    }
+
+    // Nothing in the spec was left out.
+    let mut all = BTreeSet::new();
+    for (path, operations) in api.spec["paths"].as_object().unwrap() {
+        for method in operations.as_object().unwrap().keys() {
+            if method != "parameters" {
+                all.insert(format!("{} {path}", method.to_uppercase()));
+            }
+        }
+    }
+    assert_eq!(*api.used.borrow(), all);
+}
+
+#[tokio::test]
+async fn filters_and_pages() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let api = Api::new(&mut anna, json!({ "name": "All", "access": "write" })).await;
+    for day in 1..=5 {
+        let labels = if day % 2 == 0 {
+            json!(["even"])
+        } else {
+            json!([])
+        };
+        let task = json!({ "content": day.to_string(), "due_date": format!("2026-01-0{day}"), "labels": labels });
+        api.ok("POST", "/tasks", task).await;
+    }
+    api.ok("POST", "/tasks", json!({ "content": "someday" }))
+        .await;
+    let names = async |query: &str| {
+        let list = api.ok("GET", &format!("/tasks?{query}"), NONE).await;
+        let items = list["items"].as_array().unwrap().iter();
+        let names: Vec<_> = items
+            .map(|task| task["content"].as_str().unwrap())
+            .collect();
+        (
+            names.join(" "),
+            list["next_cursor"].as_str().map(str::to_owned),
+        )
+    };
+    assert_eq!(names("").await.0, "1 2 3 4 5 someday");
+    assert_eq!(names("label=even").await.0, "2 4");
+    assert_eq!(names("due_from=2026-01-04").await.0, "4 5");
+    assert_eq!(names("due_to=2026-01-02").await.0, "1 2");
+    let (first, cursor) = names("limit=4").await;
+    assert_eq!(first, "1 2 3 4");
+    let rest = names(&format!("limit=4&cursor={}", cursor.unwrap())).await;
+    assert_eq!(rest, ("5 someday".to_owned(), None));
+    assert_eq!(names("limit=6").await.1, None);
+    for bad in ["limit=0", "limit=201", "due_to=tomorrow", "colour=red"] {
+        api.fails(400, "GET", &format!("/tasks?{bad}"), NONE).await;
+    }
+}
+
+#[tokio::test]
+async fn keys_are_limited() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let (home, work) = (anna.project("Home").await, anna.project("Work").await);
+    let secret = anna
+        .task(json!({ "content": "Secret", "project_id": work }))
+        .await;
+    let secret = format!("/tasks/{secret}");
+    let add = json!({ "content": "New" });
+
+    // Only add, without seeing anything.
+    let key = Api::new(&mut anna, json!({ "name": "Add", "access": "add" })).await;
+    let added = key.ok("POST", "/tasks", add.clone()).await;
+    let path = format!("/tasks/{}", id(&added));
+    for path in ["/tasks", "/projects", &path, &secret] {
+        key.fails(403, "GET", path, NONE).await;
+    }
+    key.fails(403, "DELETE", &path, NONE).await;
+    key.fails(403, "PATCH", &path, json!({})).await;
+    key.fails(
+        403,
+        "POST",
+        &format!("{path}/comments"),
+        json!({ "content": "x" }),
+    )
+    .await;
+    let id_of_secret = secret.strip_prefix("/tasks/").unwrap();
+    key.fails(
+        403,
+        "POST",
+        "/tasks",
+        json!({ "content": "x", "parent_id": id_of_secret }),
+    )
+    .await;
+    let (status, value) = key
+        .call(
+            "POST",
+            "/tasks",
+            json!({ "content": "x", "id": id_of_secret }),
+        )
+        .await;
+    assert!(status == 409 && !value.to_string().contains("Secret"));
+
+    // Only read.
+    let key = Api::new(&mut anna, json!({ "name": "Read", "access": "read" })).await;
+    key.ok("GET", &secret, NONE).await;
+    key.fails(403, "POST", "/tasks", add.clone()).await;
+    key.fails(403, "POST", &format!("{secret}/complete"), NONE)
+        .await;
+    key.fails(403, "POST", "/projects", json!({ "name": "x" }))
+        .await;
+
+    // Only one project, for everything there is.
+    let input = json!({ "name": "Home", "access": "write", "project_ids": [home] });
+    let key = Api::new(&mut anna, input).await;
+    let task = key.ok("POST", "/tasks", add.clone()).await;
+    assert_eq!(task["project_id"], home);
+    let own = format!("/tasks/{}", id(&task));
+    let count = async |path: &str| {
+        let list = key.ok("GET", path, NONE).await;
+        list["items"].as_array().unwrap().len()
+    };
+    assert_eq!((count("/tasks").await, count("/projects").await), (1, 1));
+    for path in [
+        &secret,
+        &format!("/projects/{work}"),
+        &format!("/projects/{work}/members"),
+        &format!("/sections?project_id={work}"),
+        &format!("/tasks?project_id={work}"),
+        &format!("{secret}/comments"),
+    ] {
+        key.fails(404, "GET", path, NONE).await;
+    }
+    let to_work = json!({ "content": "x", "project_id": work });
+    for (method, path, body) in [
+        ("POST", "/tasks", to_work.clone()),
+        (
+            "POST",
+            "/tasks",
+            json!({ "content": "x", "parent_id": id_of_secret }),
+        ),
+        (
+            "POST",
+            "/sections",
+            json!({ "name": "x", "project_id": work }),
+        ),
+        ("PATCH", &own, json!({ "project_id": work })),
+        ("PATCH", &own, json!({ "parent_id": id_of_secret })),
+        ("PATCH", &secret, json!({ "content": "x" })),
+        ("DELETE", &secret, NONE),
+        ("POST", &format!("{secret}/complete"), NONE),
+        ("POST", &format!("{secret}/reopen"), NONE),
+        (
+            "POST",
+            &format!("{secret}/comments"),
+            json!({ "content": "x" }),
+        ),
+    ] {
+        key.fails(404, method, path, body).await;
+    }
+    key.fails(403, "POST", "/projects", json!({ "name": "x" }))
+        .await;
+    // Once the project is gone the key is worth nothing, not everything.
+    anna.ok("DELETE", &format!("/projects/{home}"), NONE).await;
+    assert_eq!((count("/tasks").await, count("/projects").await), (0, 0));
+    key.fails(400, "POST", "/tasks", add).await;
+}
+
+#[tokio::test]
+async fn managing_keys() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", NONE).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let project = anna.project("Home").await;
+
+    for bad in [
+        json!({ "name": "", "access": "read" }),
+        json!({ "name": "x", "access": "read", "expires_at": 1000 }),
+        json!({ "name": "x", "access": "read", "project_ids": [] }),
+    ] {
+        assert_eq!(
+            anna.call("POST", "/me/keys", bad).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    // Not for projects of others.
+    let input = json!({ "name": "x", "access": "read", "project_ids": [project] });
+    assert_eq!(
+        ben.call("POST", "/me/keys", input.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let key = Api::new(&mut anna, input).await;
+    key.ok("GET", "/key", NONE).await;
+    let keys = anna.ok("GET", "/me/keys", NONE).await;
+    assert_eq!(keys[0]["project_ids"], json!([project]));
+    assert!(keys[0]["last_used_at"].is_i64());
+    assert!(!keys.to_string().contains(&key.token));
+
+    // Others can't delete it.
+    let path = format!("/me/keys/{}", id(&keys[0]));
+    ben.ok("DELETE", &path, NONE).await;
+    key.ok("GET", "/key", NONE).await;
+    anna.ok("DELETE", &path, NONE).await;
+    key.fails(401, "GET", "/key", NONE).await;
+
+    // It expires.
+    let soon = wobbo_now() + 300;
+    let input = json!({ "name": "x", "access": "read", "expires_at": soon });
+    let key = Api::new(&mut anna, input).await;
+    key.ok("GET", "/key", NONE).await;
+    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+    key.fails(401, "GET", "/key", NONE).await;
+
+    // It is of no use when the account is disabled, nor outside of this API.
+    let key = Api::new(&mut ben, json!({ "name": "x", "access": "write" })).await;
+    let state = ben.ok("GET", "/state", NONE).await;
+    let user = format!("/admin/users/{}", id(&state["user"]));
+    let request =
+        Request::get("/api/state").header(header::AUTHORIZATION, format!("Bearer {}", key.token));
+    let response = server
+        .0
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(response.unwrap().status(), StatusCode::UNAUTHORIZED);
+    anna.ok("PATCH", &user, json!({ "disabled": true })).await;
+    key.fails(401, "GET", "/key", NONE).await;
+}
+
+fn wobbo_now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Mistakes that never reach a handler have the same format.
+#[tokio::test]
+async fn errors_have_one_format() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let key = Api::new(&mut anna, json!({ "name": "x", "access": "write" })).await;
+    for (method, path, body, status, code) in [
+        ("GET", "/nothing", "", 404, "not_found"),
+        ("PUT", "/tasks", "", 405, "method_not_allowed"),
+        ("POST", "/tasks", "{", 400, "invalid_request"),
+        ("POST", "/tasks", "[]", 400, "invalid_request"),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{path}"))
+            .header(header::AUTHORIZATION, format!("bearer {}", key.token))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let response = server.0.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status().as_u16(), status);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Map<String, Value> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"]["code"], code);
+        assert!(!body["error"]["message"].as_str().unwrap().is_empty());
+    }
+    let request = Request::get("/api/v1/tasks").body(Body::empty()).unwrap();
+    let response = server.0.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
+    // The spec itself needs no key.
+    let request = Request::get("/api/v1/openapi.json")
+        .body(Body::empty())
+        .unwrap();
+    let response = server.0.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}

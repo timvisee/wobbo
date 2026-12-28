@@ -2,18 +2,24 @@ interface Toast {
   id: number
   text: string
   error: boolean
-  undo?: () => void
+  action?: Action
+}
+
+interface Action {
+  label: string
+  run: () => void
 }
 
 export const toasts = $state<Toast[]>([])
 let lastToast = 0
 
-export function toast(text: string, options: { error?: boolean; undo?: () => void } = {}) {
+export function toast(text: string, options: { error?: boolean; undo?: () => void; action?: Action; seconds?: number } = {}) {
   const id = ++lastToast
+  const action = options.undo ? { label: 'Undo', run: options.undo } : options.action
   // Keep a few at most, so they never cover the page.
   toasts.splice(0, toasts.length - 2)
-  toasts.push({ id, text, error: options.error ?? false, undo: options.undo })
-  setTimeout(() => dismiss(id), options.undo ? 8000 : 5000)
+  toasts.push({ id, text, error: options.error ?? false, action })
+  setTimeout(() => dismiss(id), (options.seconds ?? (action ? 8 : 5)) * 1000)
 }
 
 export function dismiss(id: number) {

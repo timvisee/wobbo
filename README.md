@@ -7,8 +7,12 @@ A todo app for yourself, your household or your team, that you host yourself.
 - **Quick add** that understands what you type: `Pay rent every 1st 9:00 #Home @money p1`
 - **Sharing** of projects by email address or invite link, and assigning tasks to people
 - **Views** for today, the coming weeks, labels and what is assigned to you
+- **Statistics** of what you completed, with a daily goal and streaks
+- **Reminders** when it's time, and a private **calendar feed** for your calendar app
+- **Import** from the backups or CSV exports of another todo app
+- **API** with a stable format and limited keys, for scripts and other apps
 - **Works offline**, and synchronizes once there is a connection again
-- Drag and drop, keyboard shortcuts (press `?`), undo, live updates, dark mode and a mobile layout
+- Drag and drop, keyboard shortcuts (press `?`), undo, live updates, dark mode, accent colors and a mobile layout
 - **Accounts** with passwords and invites, optional open sign-up, and single sign-on (OpenID Connect)
 
 ## Run it
@@ -79,12 +83,52 @@ you close the app, and are sent in order once the server can be reached.
 - If others changed the same thing, the change that reaches the server last wins.
   This goes by field, so new dates don't undo a new name.
 - New tasks for a project that is gone by then end up in your inbox.
-- Inviting people, account settings and signing in or out need a connection.
+- Inviting people, changes to your account and signing in or out need a connection.
 - Signing out removes everything from the device.
+
+### Import
+
+Choose files under settings, *Your data*. You see what was found before anything
+is added. These work:
+
+- **ZIP**, a backup with a CSV file for every project
+- **CSV**, a project with `TYPE`, `CONTENT`, `DESCRIPTION`, `PRIORITY`, `INDENT`,
+  `DATE` and `DATE_LANG` columns
+- **JSON**, an export of Wobbo, such as from another server
+
+Dates have to be in English or like `2027-01-31`. Others are kept in the
+description. Subtasks of subtasks become normal subtasks, and people that tasks
+were assigned to are left out.
+
+### Reminders and calendar
+
+Turn on reminders in the settings of every device that should give them. They
+are for tasks with a time, and only work while Wobbo is open. Browsers need
+HTTPS to show them as notifications, otherwise they show up inside the app.
+
+The calendar feed is a link for apps that can subscribe to a calendar. Anyone
+with the link can see your tasks with a date, so create a new one if it leaks.
+Most apps check for changes every few hours.
+
+### API
+
+Create a key under settings, *API*. A key can only add tasks, read, or read and
+write. It can also be limited to certain projects, and expire.
+
+```sh
+curl https://todo.example.com/api/v1/tasks \
+  -H "Authorization: Bearer $KEY" \
+  --json '{"content": "Water the plants", "due_date": "2027-01-31"}'
+```
+
+Your server has the OpenAPI specification at `/api/v1/openapi.json`, also found in
+[`docs/openapi.json`](docs/openapi.json). Version 1 stays compatible. Other paths
+under `/api` are for the web interface, and can change at any time.
 
 ### Maintenance
 
 - **Backup**: use `pg_dump` for PostgreSQL. For SQLite, stop the server and copy the file.
+- **Export**: everyone can download their own data as JSON, under settings, and import it elsewhere.
 - **Upgrade**: the database is migrated when the server starts.
 - **Forgotten password**: administrators can create a reset link. Locked out
   yourself? Run `wobbo reset-password you@example.com` on the server.
@@ -119,6 +163,8 @@ How it fits together:
 - Changes are made in `web/src/lib/actions.ts`, which applies them locally and
   puts them in a queue. `web/src/lib/sync.svelte.ts` sends the queue and loads the
   result. Changes may arrive late or twice, so the server has to handle that.
+- `src/api.rs` is the public API. `tests/public_api.rs` checks every response against
+  `docs/openapi.json`, so change them together, and only in compatible ways.
 - Recurrence is calculated in `src/recurrence.rs`, and predicted while offline by
   `web/src/lib/recurrence.ts`. Both are tested with `tests/recurrence.json`. Typed text is understood by
   `web/src/lib/quickadd.ts`.

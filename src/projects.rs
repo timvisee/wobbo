@@ -59,6 +59,22 @@ pub async fn require_member(conn: &mut Conn, user_id: &str, project_id: &str) ->
     .ok_or_else(Error::not_found)
 }
 
+pub async fn load_all(conn: &mut Conn, user_id: &str) -> Result<Vec<Project>> {
+    let sql = format!("{SELECT_PROJECT} ORDER BY m.position");
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(user_id)
+        .fetch_all(conn)
+        .await?)
+}
+
+pub async fn inbox_id(conn: &mut Conn, user_id: &str) -> Result<String> {
+    let sql = "SELECT id FROM projects WHERE owner_id = $1 AND is_inbox = 1";
+    Ok(sqlx::query_scalar(sql)
+        .bind(user_id)
+        .fetch_one(conn)
+        .await?)
+}
+
 pub async fn require_owner(conn: &mut Conn, user_id: &str, project_id: &str) -> Result<Project> {
     let project = require_member(conn, user_id, project_id).await?;
     if project.owner_id != user_id {
@@ -121,7 +137,7 @@ pub async fn add_member(conn: &mut Conn, project_id: &str, user_id: &str) -> Res
     Ok(())
 }
 
-fn clean_color(color: &str) -> Result<&str> {
+pub fn clean_color(color: &str) -> Result<&str> {
     let valid = (1..=20).contains(&color.len()) && color.bytes().all(|b| b.is_ascii_lowercase());
     valid
         .then_some(color)
@@ -132,12 +148,7 @@ fn clean_color(color: &str) -> Result<&str> {
 /// comments. The client filters and sorts locally, which keeps it fast.
 pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
     let mut tx = app.db.begin().await?;
-    let projects: Vec<Project> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT_PROJECT} ORDER BY m.position"
-    )))
-    .bind(&user.id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let projects = load_all(&mut tx, &user.id).await?;
     let sections: Vec<Section> = sqlx::query_as(
         "SELECT s.id, s.project_id, s.name, s.position FROM sections s
          JOIN project_members m ON m.project_id = s.project_id AND m.user_id = $1
@@ -174,10 +185,10 @@ pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
 
 #[derive(Deserialize)]
 pub struct CreateProject {
-    id: Option<String>,
-    name: String,
-    color: String,
-    layout: String,
+    pub id: Option<String>,
+    pub name: String,
+    pub color: String,
+    pub layout: String,
 }
 
 pub async fn create(
@@ -382,8 +393,27 @@ pub async fn unshare(
 #[derive(Deserialize)]
 pub struct SectionInput {
     /// Only used when creating a section, see `client_id`.
-    id: Option<String>,
-    name: String,
+    pub id: Option<String>,
+    pub name: String,
+}
+
+/// Add a section at the end. Returns its ID.
+pub async fn insert_section(
+    conn: &mut Conn,
+    id: String,
+    project_id: &str,
+    name: &str,
+) -> Result<String> {
+    sqlx::query(
+        "INSERT INTO sections (id, project_id, name, position)
+         SELECT $1, $2, $3, COALESCE(MAX(position), 0) + 1 FROM sections WHERE project_id = $2",
+    )
+    .bind(&id)
+    .bind(project_id)
+    .bind(name)
+    .execute(conn)
+    .await?;
+    Ok(id)
 }
 
 pub async fn create_section(
@@ -399,15 +429,7 @@ pub async fn create_section(
     if id_taken(&mut tx, "sections", &id).await? {
         return Ok(Json(json!({ "id": id })));
     }
-    sqlx::query(
-        "INSERT INTO sections (id, project_id, name, position)
-         SELECT $1, $2, $3, COALESCE(MAX(position), 0) + 1 FROM sections WHERE project_id = $2",
-    )
-    .bind(&id)
-    .bind(&project_id)
-    .bind(name)
-    .execute(&mut *tx)
-    .await?;
+    let id = insert_section(&mut tx, id, &project_id, &name).await?;
     tx.commit().await?;
     app.notify_project(&project_id).await?;
     Ok(Json(json!({ "id": id })))

@@ -2,14 +2,20 @@ pub mod config;
 pub mod db;
 
 mod admin;
+mod api;
 mod assets;
 mod auth;
+mod calendar;
 mod error;
 mod events;
+mod import;
 mod invites;
+mod keys;
 mod oidc;
+mod password;
 mod projects;
 mod recurrence;
+mod stats;
 mod tasks;
 
 use std::sync::Arc;
@@ -17,7 +23,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::{
     Router,
-    extract::Request,
+    extract::{DefaultBodyLimit, Request},
     http::{HeaderName, HeaderValue, Method, header},
     middleware::{self, Next},
     response::Response,
@@ -89,6 +95,21 @@ impl App {
             .route("/auth/sso/callback", get(oidc::callback))
             .route("/me", patch(auth::update_me))
             .route("/me/password", post(auth::change_password))
+            .route("/me/email", post(auth::change_email))
+            .route("/me/logout-others", post(auth::logout_others))
+            .route(
+                "/me/calendar",
+                post(calendar::create).delete(calendar::delete),
+            )
+            .route("/calendar/{file}", get(calendar::feed))
+            .route("/me/keys", get(keys::list).post(keys::create))
+            .route("/me/keys/{id}", delete(keys::delete))
+            .route("/stats", get(stats::stats))
+            .route(
+                "/import",
+                post(import::import).layer(DefaultBodyLimit::max(import::MAX_BYTES)),
+            )
+            .route("/export", get(stats::export))
             .route("/state", get(projects::state))
             .route("/events", get(events::stream))
             .route("/projects", post(projects::create))
@@ -114,6 +135,7 @@ impl App {
             .route("/tasks/completed", get(tasks::completed))
             .route("/tasks/{id}", patch(tasks::update).delete(tasks::delete))
             .route("/tasks/{id}/complete", post(tasks::complete))
+            .route("/tasks/{id}/restore", post(tasks::restore))
             .route("/tasks/{id}/reopen", post(tasks::reopen))
             .route(
                 "/tasks/{id}/comments",
@@ -133,12 +155,10 @@ impl App {
             // Lets clients tell our responses from those of a proxy in between,
             // such as an error page while the server is down.
             .layer(response_header("x-wobbo", "1"))
-            .layer(SetResponseHeaderLayer::if_not_present(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("no-store"),
-            ));
+            .layer(no_store());
 
         Router::new()
+            .nest("/api/v1", api::router().layer(no_store()))
             .nest("/api", api)
             .route("/healthz", get(|| async { "ok" }))
             .fallback(assets::serve)
@@ -153,6 +173,14 @@ impl App {
             .layer(TraceLayer::new_for_http())
             .with_state(self)
     }
+}
+
+/// Keep browsers and proxies from storing what the API says.
+fn no_store() -> SetResponseHeaderLayer<HeaderValue> {
+    SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    )
 }
 
 fn response_header(name: &'static str, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {

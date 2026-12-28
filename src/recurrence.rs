@@ -1,7 +1,7 @@
 //! Recurring schedules, stored as a small subset of iCalendar RRULEs:
 //!
 //! - `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` (required)
-//! - `INTERVAL=n`
+//! - `INTERVAL=n`, up to a century
 //! - `BYDAY=MO,TU,...` with weekly rules
 //! - `BYMONTHDAY=n` with monthly and yearly rules, `-1` is the last day
 //! - `FROM=DONE`, our own extension: count from the day the task was completed
@@ -49,9 +49,7 @@ impl Rule {
                         _ => return None,
                     })
                 }
-                ("INTERVAL", value) => {
-                    rule.interval = value.parse().ok().filter(|n| (1..=999).contains(n))?
-                }
+                ("INTERVAL", value) => rule.interval = value.parse().ok().filter(|n| *n >= 1)?,
                 ("BYDAY", value) => {
                     rule.days = value.split(',').map(parse_day).collect::<Option<_>>()?
                 }
@@ -64,10 +62,51 @@ impl Rule {
             }
         }
         rule.freq = freq?;
+        // Up to a century, which keeps dates and calculations within bounds.
+        let max_interval = match rule.freq {
+            Freq::Daily => 36_500,
+            Freq::Weekly => 5_200,
+            Freq::Monthly => 1_200,
+            Freq::Yearly => 100,
+        };
         let days_ok = rule.days.is_empty() || rule.freq == Freq::Weekly;
         let month_day_ok =
             rule.month_day.is_none() || matches!(rule.freq, Freq::Monthly | Freq::Yearly);
-        (days_ok && month_day_ok).then_some(rule)
+        (days_ok && month_day_ok && rule.interval <= max_interval).then_some(rule)
+    }
+
+    /// The same as an iCalendar rule, for a task due on `due`. There is none when
+    /// the next date depends on when the task gets completed.
+    pub fn ical(&self, due: NaiveDate) -> Option<String> {
+        if self.from_done {
+            return None;
+        }
+        let freq = match self.freq {
+            Freq::Daily => "DAILY",
+            Freq::Weekly => "WEEKLY",
+            Freq::Monthly => "MONTHLY",
+            Freq::Yearly => "YEARLY",
+        };
+        let mut rule = format!("FREQ={freq};INTERVAL={}", self.interval);
+        if !self.days.is_empty() {
+            let days: Vec<_> = self.days.iter().map(|day| day.to_string()).collect();
+            let codes: Vec<_> = days.iter().map(|day| day[..2].to_uppercase()).collect();
+            rule += &format!(";BYDAY={}", codes.join(","));
+        }
+        if self.freq == Freq::Yearly {
+            rule += &format!(";BYMONTH={}", due.month());
+        }
+        if matches!(self.freq, Freq::Monthly | Freq::Yearly) {
+            // Calendars skip months without the day, we take the last day.
+            rule += &match self.month_day.unwrap_or(due.day() as i32) {
+                day @ ..=28 => format!(";BYMONTHDAY={day}"),
+                day => {
+                    let days: Vec<_> = (28..=day).map(|day| day.to_string()).collect();
+                    format!(";BYMONTHDAY={};BYSETPOS=-1", days.join(","))
+                }
+            };
+        }
+        Some(rule)
     }
 
     /// The occurrence that follows once the one at `due` is completed on
@@ -152,12 +191,42 @@ mod tests {
     }
 
     #[test]
+    fn as_icalendar() {
+        let due = "2026-01-31".parse().unwrap();
+        for (rule, expected) in [
+            ("FREQ=DAILY;INTERVAL=3", Some("FREQ=DAILY;INTERVAL=3")),
+            ("FREQ=DAILY;FROM=DONE", None),
+            (
+                "FREQ=WEEKLY;BYDAY=MO,SU",
+                Some("FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,SU"),
+            ),
+            (
+                "FREQ=MONTHLY;BYMONTHDAY=-1",
+                Some("FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=-1"),
+            ),
+            (
+                "FREQ=MONTHLY",
+                Some("FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=28,29,30,31;BYSETPOS=-1"),
+            ),
+            (
+                "FREQ=YEARLY;BYMONTHDAY=5",
+                Some("FREQ=YEARLY;INTERVAL=1;BYMONTH=1;BYMONTHDAY=5"),
+            ),
+        ] {
+            let rule = Rule::parse(rule).unwrap();
+            assert_eq!(rule.ical(due).as_deref(), expected);
+        }
+    }
+
+    #[test]
     fn rejects_invalid() {
         for rule in [
             "",
             "FREQ=HOURLY",
             "INTERVAL=2",
             "FREQ=DAILY;INTERVAL=0",
+            "FREQ=DAILY;INTERVAL=36501",
+            "FREQ=YEARLY;INTERVAL=101",
             "FREQ=DAILY;BYDAY=MO",
             "FREQ=WEEKLY;BYDAY=XX",
             "FREQ=MONTHLY;BYMONTHDAY=32",

@@ -1,6 +1,7 @@
 // Understands task details typed as text, such as
 // "Pay rent every month on the 1st at 9:00 #Home @money p1 +anna".
 
+import type { Schedule } from './types'
 import { DAY_CODES, addDays, addMonths, daysInMonth, makeDate, weekday } from './dates'
 
 interface Named {
@@ -48,6 +49,8 @@ const DAY = '(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?'
 const MONTH =
   '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+/** A century, which the server accepts as well. */
+const MOST: Record<string, number> = { day: 36_500, week: 5_200, month: 1_200, year: 100 }
 const NTH = '(\\d{1,2})(?:st|nd|rd|th)'
 
 const dayIndex = (text: string) =>
@@ -90,10 +93,10 @@ const REPEATS: Rule[] = [
   [`${NTH}(?: of (?:the|every) month)?`, ([day], today) => monthly(1, Number(day), today)],
   ['last day(?: of (?:the|every) month)?', (_, today) => monthly(1, -1, today)],
   [
-    `(?:(other|\\d{1,3}) )?(day|week|month|year)s?(?: on (?:the )?(?:${NTH}|(last day)|(${DAY}(?:(?:, ?| and |, and )${DAY})*)))?`,
+    `(?:(other|\\d{1,5}) )?(day|week|month|year)s?(?: on (?:the )?(?:${NTH}|(last day)|(${DAY}(?:(?:, ?| and |, and )${DAY})*)))?`,
     ([count, unit, nth, last, days], today) => {
       const interval = count?.toLowerCase() === 'other' ? 2 : Number(count ?? 1)
-      if (interval < 1) return null
+      if (interval < 1 || interval > MOST[unit.toLowerCase()]) return null
       if (days) return unit.toLowerCase() === 'week' ? weekly(interval, days, today) : null
       if (nth || last) {
         return unit.toLowerCase() === 'month' ? monthly(interval, last ? -1 : Number(nth), today) : null
@@ -134,9 +137,10 @@ const DATES: [string, (groups: string[], today: string) => string | null][] = [
   ['(?:this |the )?weekend', (_, today) => nextWeekday(today, 5)],
   [`next (${DAY})`, ([day], today) => addDays(today, 7 - weekday(today) + dayIndex(day))],
   [
-    'in (\\d{1,3}|an?) (day|week|month|year)s?',
+    'in (\\d{1,5}|an?) (day|week|month|year)s?',
     ([text, unit], today) => {
       const count = Number(text) || 1
+      if (count > MOST[unit.toLowerCase()]) return null
       if (unit.toLowerCase() === 'day') return addDays(today, count)
       if (unit.toLowerCase() === 'week') return addDays(today, count * 7)
       return addMonths(today, count * (unit.toLowerCase() === 'year' ? 12 : 1))
@@ -260,4 +264,28 @@ export function parse(text: string, context: Context): Parsed {
   matches.reverse()
   parsed.content = parsed.content.replace(/\s+/g, ' ').trim()
   return parsed
+}
+
+/** Everything in a text that would be recognized, to leave it alone. */
+export function recognized(text: string, context: Context): string[] {
+  const words: string[] = []
+  // Ignoring one can make way for the next.
+  for (;;) {
+    const { matches } = parse(text, { ...context, ignored: words })
+    if (!matches.length) return words
+    words.push(...matches.map((match) => match.text.toLowerCase()))
+  }
+}
+
+/** The schedule of an existing task after typing something. */
+export function reschedule(current: Schedule, parsed: Parsed, today: string): Schedule {
+  const typed = new Set(parsed.matches.map(({ kind }) => kind))
+  const recurrence = parsed.recurrence ?? current.recurrence
+  const due_time = parsed.due_time ?? current.due_time
+  let due_date = typed.has('date') || typed.has('repeat') || typed.has('time') ? (parsed.due_date ?? null) : current.due_date
+  // A time says nothing about the date, and neither does something like "every
+  // day", as opposed to "every Friday".
+  const vague = !typed.has('date') && (!typed.has('repeat') || !/BY/.test(parsed.recurrence!))
+  if (vague && current.due_date && (!typed.has('repeat') || current.due_date >= today)) due_date = current.due_date
+  return { due_date, due_time, recurrence }
 }

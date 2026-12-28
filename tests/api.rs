@@ -1,160 +1,15 @@
-//! API tests. They use in-memory SQLite, or PostgreSQL when TEST_DATABASE_URL
-//! is set. Each test gets its own database or schema.
+//! Tests of what the web interface uses, see `common` for how they run.
+
+mod common;
 
 use axum::{
-    Router,
     body::Body,
-    http::{Request, StatusCode, header},
+    http::{Request, StatusCode},
 };
+use common::*;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use wobbo::{App, config::Config};
 use tower::ServiceExt;
-
-struct Server(Router);
-
-/// A browser with a session.
-struct Client<'a> {
-    server: &'a Server,
-    cookie: String,
-}
-
-async fn server_with(change: impl FnOnce(&mut Config)) -> Server {
-    let database_url = match std::env::var("TEST_DATABASE_URL") {
-        Err(_) => "sqlite::memory:".to_owned(),
-        Ok(url) => {
-            sqlx::any::install_default_drivers();
-            let schema = format!("test_{}", uuid::Uuid::new_v4().simple());
-            let db = sqlx::AnyPool::connect(&url).await.unwrap();
-            sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
-                .execute(&db)
-                .await
-                .unwrap();
-            format!("{url}?options=-csearch_path%3D{schema}")
-        }
-    };
-    let mut config = Config {
-        listen: String::new(),
-        database_url,
-        public_url: "http://localhost".into(),
-        open_signup: false,
-        password_login: true,
-        oidc: None,
-    };
-    change(&mut config);
-    Server(App::new(config).await.unwrap().router())
-}
-
-async fn server() -> Server {
-    server_with(|_| {}).await
-}
-
-impl Server {
-    fn client(&self) -> Client<'_> {
-        Client {
-            server: self,
-            cookie: String::new(),
-        }
-    }
-
-    /// Register an account, `name@example.com`.
-    async fn register(&self, name: &str, invite: Option<&str>) -> Client<'_> {
-        let mut client = self.client();
-        client
-            .ok("POST", "/auth/register", registration(name, invite))
-            .await;
-        client
-    }
-}
-
-fn registration(name: &str, invite: Option<&str>) -> Value {
-    json!({ "email": format!("{name}@example.com"), "name": name, "password": "correct horse", "invite": invite })
-}
-
-impl Client<'_> {
-    async fn call(&mut self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        let request = Request::builder()
-            .method(method)
-            .uri(format!("/api{path}"))
-            .header(header::COOKIE, &self.cookie)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(if body.is_null() {
-                String::new()
-            } else {
-                body.to_string()
-            }))
-            .unwrap();
-        let response = self.server.0.clone().oneshot(request).await.unwrap();
-        if let Some(cookie) = response.headers().get(header::SET_COOKIE) {
-            let cookie = cookie.to_str().unwrap();
-            assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
-            self.cookie = cookie.split(';').next().unwrap().to_owned();
-        }
-        let status = response.status();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
-    }
-
-    #[track_caller]
-    fn ok(&mut self, method: &str, path: &str, body: Value) -> impl Future<Output = Value> {
-        let at = std::panic::Location::caller();
-        async move {
-            let (status, value) = self.call(method, path, body).await;
-            assert!(status.is_success(), "{at}: {status} {value}");
-            value
-        }
-    }
-
-    #[track_caller]
-    fn err(
-        &mut self,
-        method: &str,
-        path: &str,
-        body: Value,
-        expected: u16,
-    ) -> impl Future<Output = ()> {
-        let at = std::panic::Location::caller();
-        async move {
-            let (status, value) = self.call(method, path, body).await;
-            assert_eq!(status.as_u16(), expected, "{at}: {value}");
-        }
-    }
-
-    async fn state(&mut self) -> Value {
-        self.ok("GET", "/state", Value::Null).await
-    }
-
-    async fn task(&mut self, body: Value) -> String {
-        id(&self.ok("POST", "/tasks", body).await)
-    }
-
-    async fn project(&mut self, name: &str) -> String {
-        id(&self
-            .ok(
-                "POST",
-                "/projects",
-                json!({ "name": name, "color": "teal", "layout": "board" }),
-            )
-            .await)
-    }
-
-    async fn find(&mut self, task: &str) -> Option<Value> {
-        let state = self.state().await;
-        let tasks = state["tasks"].as_array().unwrap();
-        tasks.iter().find(|t| t["id"] == task).cloned()
-    }
-}
-
-fn id(value: &Value) -> String {
-    value["id"].as_str().unwrap().to_owned()
-}
-
-fn token(value: &Value) -> String {
-    value["token"].as_str().unwrap().to_owned()
-}
 
 #[tokio::test]
 async fn first_user_is_admin_and_others_need_an_invite() {
@@ -232,8 +87,10 @@ async fn sessions_and_passwords() {
 
     let change = json!({ "current": "wrong", "password": "battery staple" });
     anna.err("POST", "/me/password", change, 400).await;
-    let change = json!({ "current": "correct horse", "password": "short" });
-    anna.err("POST", "/me/password", change, 400).await;
+    for weak in ["short", "Password1!", "anna1234"] {
+        let change = json!({ "current": "correct horse", "password": weak });
+        anna.err("POST", "/me/password", change, 400).await;
+    }
     let change = json!({ "current": "correct horse", "password": "battery staple" });
     anna.ok("POST", "/me/password", change).await;
     anna.state().await;
@@ -724,4 +581,261 @@ async fn late_changes_do_not_surprise() {
         .task(json!({ "content": "Child", "parent_id": moved }))
         .await;
     assert!(anna.find(&child).await.is_some() && anna.find(&moved).await.is_some());
+}
+
+#[tokio::test]
+async fn statistics() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let count = async |anna: &mut Client<'_>| {
+        let stats = anna.ok("GET", "/stats", Value::Null).await;
+        assert_eq!(stats["total"], stats["recent"].as_array().unwrap().len());
+        stats["total"].as_i64().unwrap()
+    };
+    let today = json!({ "today": "2026-01-05" });
+    let project = anna.project("Home").await;
+    let parent = anna
+        .task(json!({ "content": "Parent", "project_id": project }))
+        .await;
+    let child = anna
+        .task(json!({ "content": "Child", "parent_id": parent }))
+        .await;
+    let complete = format!("/tasks/{parent}/complete");
+    let reopen = format!("/tasks/{parent}/reopen");
+
+    // Counts once, also when sent twice, and not for its subtasks.
+    anna.ok("POST", &complete, today.clone()).await;
+    anna.ok("POST", &complete, today.clone()).await;
+    assert_eq!(count(&mut anna).await, 1);
+    // Reopening the subtask reopens the parent too.
+    anna.ok("POST", &format!("/tasks/{child}/reopen"), Value::Null)
+        .await;
+    assert_eq!(count(&mut anna).await, 0);
+    anna.ok("POST", &complete, today.clone()).await;
+    anna.ok("POST", &reopen, Value::Null).await;
+    anna.ok("POST", &reopen, Value::Null).await;
+    assert_eq!(count(&mut anna).await, 0);
+
+    // Every occurrence counts, and can be undone once.
+    let rule = json!({ "due_date": "2026-01-04", "recurrence": "FREQ=DAILY" });
+    anna.ok("PATCH", &format!("/tasks/{parent}"), rule).await;
+    anna.ok("POST", &complete, today.clone()).await;
+    anna.ok("POST", &complete, json!({ "today": "2026-01-06" }))
+        .await;
+    assert_eq!(count(&mut anna).await, 2);
+    let undo = format!("{reopen}?due_date=2026-01-06");
+    for _ in 0..2 {
+        anna.ok("POST", &undo, Value::Null).await;
+        assert_eq!(count(&mut anna).await, 1);
+        let task = anna.find(&parent).await.unwrap();
+        assert_eq!(task["due_date"], "2026-01-06");
+    }
+
+    // The export has everything, statistics survive deleting the project.
+    anna.ok("POST", &format!("/tasks/{child}/complete"), today)
+        .await;
+    let comment = json!({ "content": "Hello" });
+    anna.ok("POST", &format!("/tasks/{parent}/comments"), comment)
+        .await;
+    let export = anna.ok("GET", "/export", Value::Null).await;
+    assert_eq!(export["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(export["comments"][0]["content"], "Hello");
+    anna.ok("DELETE", &format!("/projects/{project}"), Value::Null)
+        .await;
+    assert_eq!(count(&mut anna).await, 2);
+    let stats = anna.ok("GET", "/stats", Value::Null).await;
+    assert!(stats["recent"][0]["project_id"].is_null());
+
+    // Others see their own.
+    let invite = anna.ok("POST", "/invites", Value::Null).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    assert_eq!(count(&mut ben).await, 0);
+    let export = ben.ok("GET", "/export", Value::Null).await;
+    assert!(export["comments"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn account_settings() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let set = |settings: Value| json!({ "settings": settings });
+    anna.ok("PATCH", "/me", set(json!({ "goal": 3, "home": "inbox" })))
+        .await;
+    anna.ok("PATCH", "/me", set(json!({ "goal": 5 }))).await;
+    anna.ok("PATCH", "/me", json!({ "name": "Annie" })).await;
+    let user = &anna.state().await["user"];
+    assert_eq!(user["settings"], json!({ "goal": 5, "home": "inbox" }));
+    assert_eq!(user["name"], "Annie");
+    let large = set(json!({ "goal": "x".repeat(5000) }));
+    anna.err("PATCH", "/me", large, 400).await;
+
+    // Changing the email address takes the password, and has to be unique.
+    let invite = anna.ok("POST", "/invites", Value::Null).await;
+    server.register("ben", invite["token"].as_str()).await;
+    let email = |email: &str, password: &str| json!({ "email": email, "password": password });
+    anna.err("POST", "/me/email", email("new@example.com", "wrong"), 400)
+        .await;
+    let taken = email("ben@example.com", "correct horse");
+    anna.err("POST", "/me/email", taken, 400).await;
+    let valid = email("New@example.com", "correct horse");
+    anna.ok("POST", "/me/email", valid.clone()).await;
+    assert_eq!(anna.state().await["user"]["email"], "new@example.com");
+
+    // Signing out elsewhere keeps this session.
+    let mut other = server.client();
+    other.ok("POST", "/auth/login", valid).await;
+    anna.ok("POST", "/me/logout-others", Value::Null).await;
+    anna.state().await;
+    other.err("GET", "/state", Value::Null, 401).await;
+}
+
+#[tokio::test]
+async fn undo_delete() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let sections = format!("/projects/{project}/sections");
+    let section = anna.ok("POST", &sections, json!({ "name": "A" })).await["id"].clone();
+    let parent = anna
+        .task(json!({ "content": "Parent", "project_id": project, "section_id": section, "labels": ["x"] }))
+        .await;
+    let child = anna
+        .task(json!({ "content": "Child", "parent_id": parent }))
+        .await;
+    let comment = json!({ "content": "Hello" });
+    anna.ok("POST", &format!("/tasks/{child}/comments"), comment)
+        .await;
+    let today = json!({ "today": "2026-01-05" });
+    anna.ok("POST", &format!("/tasks/{child}/complete"), today)
+        .await;
+    let before = (anna.find(&parent).await, anna.find(&child).await);
+
+    // Everything comes back as it was, also when asked twice.
+    let (path, restore) = (
+        format!("/tasks/{parent}"),
+        format!("/tasks/{parent}/restore"),
+    );
+    anna.ok("DELETE", &path, Value::Null).await;
+    assert!(anna.find(&parent).await.is_none() && anna.find(&child).await.is_none());
+    for _ in 0..2 {
+        anna.ok("POST", &restore, Value::Null).await;
+        assert_eq!((anna.find(&parent).await, anna.find(&child).await), before);
+    }
+    let comments = anna
+        .ok("GET", &format!("/tasks/{child}/comments"), Value::Null)
+        .await;
+    assert_eq!(comments[0]["content"], "Hello");
+    // Statistics still know which task it was.
+    anna.ok("POST", &format!("/tasks/{child}/reopen"), Value::Null)
+        .await;
+    assert_eq!(anna.ok("GET", "/stats", Value::Null).await["total"], 0);
+
+    // Others can't restore it, and the section may be gone.
+    anna.ok("DELETE", &path, Value::Null).await;
+    let invite = anna.ok("POST", "/invites", Value::Null).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let (status, _) = ben.call("POST", &restore, Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let section = section.as_str().unwrap();
+    anna.ok("DELETE", &format!("/sections/{section}"), Value::Null)
+        .await;
+    anna.ok("POST", &restore, Value::Null).await;
+    assert!(anna.find(&parent).await.unwrap()["section_id"].is_null());
+}
+
+#[tokio::test]
+async fn calendar() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let fetch = async |path: &str| {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        let response = server.0.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    };
+    let path = async |anna: &mut Client<'_>| {
+        let created = anna.ok("POST", "/me/calendar", Value::Null).await;
+        created["path"].as_str().unwrap().to_owned()
+    };
+    anna.task(json!({ "content": "Dentist, 9", "due_date": "2026-01-05", "due_time": "09:00" }))
+        .await;
+    let rent = json!({ "content": "Rent", "due_date": "2026-01-31", "recurrence": "FREQ=MONTHLY" });
+    anna.task(rent).await;
+    anna.task(json!({ "content": "Someday" })).await;
+
+    let first = path(&mut anna).await;
+    let (status, feed) = fetch(&first).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(feed.contains("SUMMARY:Dentist\\, 9\r\n"));
+    assert!(feed.contains("DTSTART:20260105T090000\r\n"));
+    assert!(feed.contains("DTSTART;VALUE=DATE:20260131\r\n"));
+    assert!(feed.contains("RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=28,29,30,31;BYSETPOS=-1\r\n"));
+    assert!(!feed.contains("Someday"));
+
+    // A new address replaces the previous one, and it can be turned off.
+    let second = path(&mut anna).await;
+    assert_eq!(fetch(&first).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(fetch(&second).await.0, StatusCode::OK);
+    anna.ok("DELETE", "/me/calendar", Value::Null).await;
+    assert_eq!(fetch(&second).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn import() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let task = |content: &str, extra: Value| {
+        let mut item = json!({ "task": { "content": content }, "comments": [] });
+        let extra = extra.as_object().unwrap().clone();
+        item.as_object_mut().unwrap().extend(extra);
+        item
+    };
+    let project = |inbox: bool, tasks: Value| {
+        json!({
+            "id": uuid::Uuid::now_v7().to_string(), "inbox": inbox, "name": "Home", "color": "teal",
+            "layout": "board", "archived": false, "sections": ["A", "B"], "tasks": tasks,
+        })
+    };
+    let done = 1_767_225_600_000_i64;
+    let tasks = json!([
+        task(
+            "Parent",
+            json!({ "section": 1, "comments": [{ "content": "Hello", "at": done }] })
+        ),
+        task("Child", json!({ "parent": 0 })),
+        task("Done", json!({ "completed_at": done })),
+    ]);
+    let input = json!({ "projects": [project(false, tasks.clone()), project(true, tasks)] });
+
+    // Sending it again changes nothing.
+    for _ in 0..2 {
+        anna.ok("POST", "/import", input.clone()).await;
+        let state = anna.ok("GET", "/state", Value::Null).await;
+        assert_eq!(state["projects"].as_array().unwrap().len(), 2);
+        assert_eq!(state["sections"].as_array().unwrap().len(), 4);
+        let tasks = state["tasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), 4);
+        for child in tasks.iter().filter(|task| task["content"] == "Child") {
+            let parent = tasks.iter().find(|task| task["id"] == child["parent_id"]);
+            let parent = parent.unwrap();
+            assert_eq!(parent["content"], "Parent");
+            assert_eq!(parent["section_id"], child["section_id"]);
+            assert_eq!(parent["comment_count"], 1);
+        }
+        assert_eq!(anna.ok("GET", "/stats", Value::Null).await["total"], 2);
+    }
+
+    // A problem anywhere means that nothing is imported.
+    for bad in [
+        task("", json!({})),
+        task("x", json!({ "parent": 7 })),
+        task("x", json!({ "section": 2 })),
+    ] {
+        let input = json!({ "projects": [project(false, json!([task("ok", json!({})), bad]))] });
+        let (status, _) = anna.call("POST", "/import", input).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    let state = anna.ok("GET", "/state", Value::Null).await;
+    assert_eq!(state["projects"].as_array().unwrap().len(), 2);
 }

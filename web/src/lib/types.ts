@@ -1,3 +1,5 @@
+import type { Settings } from './settings.svelte'
+
 export interface User {
   id: string
   email: string
@@ -5,6 +7,9 @@ export interface User {
   is_admin: boolean
   has_password: boolean
   has_sso: boolean
+  has_calendar: boolean
+  /** See `settings()`, which fills in the defaults. */
+  settings?: Partial<Settings>
 }
 
 export interface Member {

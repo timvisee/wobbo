@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { addMonths, describeRule, formatDate } from './dates'
-import { parse, type Context } from './quickadd'
+import { parse, recognized, reschedule, type Context } from './quickadd'
 
 const context: Context = {
   today: '2026-01-07', // A Wednesday.
@@ -25,6 +25,7 @@ describe('dates', () => {
     ['next week', '2026-01-12'],
     ['weekend', '2026-01-10'],
     ['in 3 days', '2026-01-10'],
+    ['in 1000 days', '2028-10-03'],
     ['in a month', '2026-02-07'],
     ['5 feb', '2026-02-05'],
     ['january 5th', '2027-01-05'],
@@ -55,6 +56,8 @@ describe('repeats', () => {
     ['every monday', 'FREQ=WEEKLY;BYDAY=MO', '2026-01-12'],
     ['every other mon', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', '2026-01-12'],
     ['every thu, mon and fri', 'FREQ=WEEKLY;BYDAY=MO,TH,FR', '2026-01-08'],
+    ['every 1000 days', 'FREQ=DAILY;INTERVAL=1000', '2026-01-07'],
+    ['every 36500 days', 'FREQ=DAILY;INTERVAL=36500', '2026-01-07'],
     ['every 2 weeks on tue', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU', '2026-01-13'],
     ['every weekday', 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', '2026-01-07'],
     ['every month', 'FREQ=MONTHLY;BYMONTHDAY=7', '2026-01-07'],
@@ -131,4 +134,39 @@ test('date helpers', () => {
   expect(addMonths('2026-01-31', 1)).toBe('2026-02-28')
   expect(addMonths('2026-01-31', -2)).toBe('2025-11-30')
   expect(formatDate('2026-01-09', '2026-01-07')).toBe('Friday')
+})
+
+describe('editing a task', () => {
+  const today = '2026-01-07' // A Wednesday.
+  const none = { due_date: null, due_time: null, recurrence: null }
+  const friday = { due_date: '2026-01-09', due_time: '09:00', recurrence: null }
+  const weekly = { ...friday, recurrence: 'FREQ=WEEKLY;BYDAY=FR' }
+  const edit = (current: typeof none | typeof friday | typeof weekly, text: string) =>
+    reschedule(current, parse(text, { today, now: '08:00' }), today)
+
+  test.each([
+    [none, 'x every day', { due_date: today, due_time: null, recurrence: 'FREQ=DAILY' }],
+    // Keeps what isn't mentioned.
+    [friday, 'x every day', { ...friday, recurrence: 'FREQ=DAILY' }],
+    [friday, 'x every monday', { due_date: '2026-01-12', due_time: '09:00', recurrence: 'FREQ=WEEKLY;BYDAY=MO' }],
+    [friday, 'x at 17:00', { ...friday, due_time: '17:00' }],
+    [weekly, 'x tomorrow', { ...weekly, due_date: '2026-01-08' }],
+    [weekly, 'x p1', weekly],
+    // Repeating something overdue starts today.
+    [{ ...friday, due_date: '2026-01-02' }, 'x every day', { due_date: today, due_time: '09:00', recurrence: 'FREQ=DAILY' }],
+    [{ ...friday, due_date: '2026-01-02' }, 'x at 17:00', { ...friday, due_date: '2026-01-02', due_time: '17:00' }],
+  ])('%o with %s', (current, text, expected) => expect(edit(current, text)).toEqual(expected))
+
+  test('leaves words alone that were there before', () => {
+    const text = 'Plan friday party tomorrow p1'
+    const ignored = recognized(text, { today })
+    expect(parse(text, { today, ignored }).matches).toEqual([])
+    expect(parse(`${text} every day`, { today, ignored }).recurrence).toBe('FREQ=DAILY')
+  })
+})
+
+test('refuses periods over a century', () => {
+  for (const text of ['x every 36501 days', 'x in 101 years', 'x every 0 days']) {
+    expect(parse(text, context).due_date).toBeUndefined()
+  }
 })

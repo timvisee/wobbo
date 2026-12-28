@@ -6,6 +6,9 @@ import type { Schedule } from './types'
 const english = typeof navigator !== 'undefined' && navigator.language.startsWith('en')
 const locale = english ? navigator.language : 'en-GB'
 
+/** Preferences of the user. */
+export const formatting: { hour12?: boolean } = {}
+
 export const DAY_CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
@@ -69,11 +72,13 @@ export function formatDate(date: string, today: string): string {
   return format(date, { day: 'numeric', month: 'short', year })
 }
 
-export function formatTime(time: string): string {
+export function formatTime(time: string, hour12: boolean | null | undefined = formatting.hour12): string {
   const [hour, minute] = time.split(':').map(Number)
   return new Intl.DateTimeFormat(typeof navigator === 'undefined' ? locale : navigator.language, {
     hour: 'numeric',
     minute: '2-digit',
+    // Not `hour12: false`, which writes midnight as 24:00 in some languages.
+    hourCycle: hour12 == null ? undefined : hour12 ? 'h12' : 'h23',
   }).format(new Date(2000, 0, 1, hour, minute))
 }
 
@@ -84,7 +89,11 @@ export function formatSchedule(schedule: Schedule, today: string): string {
 }
 
 export function formatMoment(at: number): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    hourCycle: formatting.hour12 === undefined ? undefined : formatting.hour12 ? 'h12' : 'h23',
+  }).format(at)
 }
 
 export function ordinal(n: number): string {

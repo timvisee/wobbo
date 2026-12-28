@@ -1,7 +1,7 @@
 <script lang="ts">
   import { toast } from '../lib/toasts.svelte'
 
-  let { link }: { link: string } = $props()
+  let { link, label = 'Link' }: { link: string; label?: string } = $props()
   let input: HTMLInputElement
 
   async function copy() {
@@ -12,11 +12,11 @@
       // The clipboard API only exists on HTTPS.
       document.execCommand('copy')
     }
-    toast('Link copied')
+    toast(`${label} copied`)
   }
 </script>
 
 <div class="row">
-  <input class="field" readonly value={link} aria-label="Link" bind:this={input} onfocus={() => input.select()} />
+  <input class="field" readonly value={link} aria-label={label} bind:this={input} onfocus={() => input.select()} />
   <button type="button" class="btn primary" onclick={copy}>Copy</button>
 </div>

@@ -1,0 +1,694 @@
+//! The public API, version 1. Described by `docs/openapi.json`, which the tests
+//! compare with actual responses.
+//!
+//! Others build on this, so what exists may not change. Adding endpoints,
+//! optional parameters and response fields is fine, anything else needs a new
+//! version. That's why it has types of its own, apart from those that the web
+//! interface uses.
+
+use axum::{
+    Json, Router,
+    body::{Body, to_bytes},
+    extract::{Path, Query, State},
+    http::{HeaderValue, StatusCode, header},
+    middleware::map_response,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::{
+    App,
+    db::{client_id, id_taken},
+    error::{Error, Result},
+    keys::{Access, Key},
+    projects::{self, Project},
+    tasks::{self, Complete, Reopen, Task, TaskInput, nullable},
+};
+
+const SPEC: &str = include_str!("../docs/openapi.json");
+const MAX_PAGE: usize = 200;
+
+pub fn router() -> Router<App> {
+    Router::new()
+        .route("/openapi.json", get(spec))
+        .route("/key", get(key))
+        .route("/projects", get(list_projects).post(create_project))
+        .route("/projects/{id}", get(show_project))
+        .route("/projects/{id}/members", get(list_members))
+        .route("/sections", get(list_sections).post(create_section))
+        .route("/tasks", get(list_tasks).post(create_task))
+        .route(
+            "/tasks/{id}",
+            get(show_task).patch(update_task).delete(delete_task),
+        )
+        .route("/tasks/{id}/complete", post(complete_task))
+        .route("/tasks/{id}/reopen", post(reopen_task))
+        .route(
+            "/tasks/{id}/comments",
+            get(list_comments).post(create_comment),
+        )
+        .fallback(async || Error::not_found())
+        .layer(map_response(format_error))
+}
+
+async fn spec() -> impl IntoResponse {
+    let headers = [
+        (header::CONTENT_TYPE, "application/json"),
+        // Public, so tools on other websites can show it.
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+    ];
+    (headers, SPEC)
+}
+
+/// Give all errors the same format, including those by the framework.
+async fn format_error(response: Response) -> Response {
+    let code = match response.status() {
+        status if status.is_success() => return response,
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => "invalid_request",
+        StatusCode::UNAUTHORIZED => "unauthorized",
+        StatusCode::FORBIDDEN => "forbidden",
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
+        StatusCode::CONFLICT => "conflict",
+        StatusCode::PAYLOAD_TOO_LARGE => "too_large",
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+        _ => "internal_error",
+    };
+    let (mut parts, body) = response.into_parts();
+    let body = to_bytes(body, 64 * 1024).await.unwrap_or_default();
+    let message = serde_json::from_slice::<Value>(&body)
+        .ok()
+        .and_then(|body| Some(body["error"].as_str()?.to_owned()))
+        .unwrap_or_else(|| String::from_utf8_lossy(&body).into_owned());
+    let message = match message.as_str() {
+        "" => parts.status.canonical_reason().unwrap_or("Failed"),
+        message => message,
+    };
+    let body = json!({ "error": { "code": code, "message": message } }).to_string();
+    if parts.status == StatusCode::UNPROCESSABLE_ENTITY {
+        parts.status = StatusCode::BAD_REQUEST;
+    }
+    if parts.status == StatusCode::UNAUTHORIZED {
+        let scheme = HeaderValue::from_static("Bearer");
+        parts.headers.insert(header::WWW_AUTHENTICATE, scheme);
+    }
+    parts.headers.remove(header::CONTENT_LENGTH);
+    let json = HeaderValue::from_static("application/json");
+    parts.headers.insert(header::CONTENT_TYPE, json);
+    Response::from_parts(parts, Body::from(body))
+}
+
+fn timestamp(at: i64) -> String {
+    DateTime::<Utc>::from_timestamp_millis(at)
+        .unwrap_or_default()
+        .to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// A page of a list. All lists have this format, also those that are complete.
+#[derive(Serialize)]
+struct Page<T> {
+    items: Vec<T>,
+    next_cursor: Option<String>,
+}
+
+impl<T> From<Vec<T>> for Page<T> {
+    fn from(items: Vec<T>) -> Self {
+        Self {
+            items,
+            next_cursor: None,
+        }
+    }
+}
+
+type Items<T> = Result<Json<Page<T>>>;
+
+async fn key(key: Key) -> Json<Value> {
+    Json(json!({
+        "name": key.name,
+        "access": key.access,
+        "project_ids": key.projects,
+        "expires_at": key.expires_at.map(timestamp),
+    }))
+}
+
+// Projects.
+
+#[derive(Serialize)]
+struct ProjectOut {
+    id: String,
+    name: String,
+    color: String,
+    layout: String,
+    is_inbox: bool,
+    archived: bool,
+    favorite: bool,
+    owner_id: String,
+}
+
+impl From<Project> for ProjectOut {
+    fn from(project: Project) -> Self {
+        Self {
+            id: project.id,
+            name: project.name,
+            color: project.color,
+            layout: project.layout,
+            is_inbox: project.is_inbox.0,
+            archived: project.archived.0,
+            favorite: project.favorite.0,
+            owner_id: project.owner_id,
+        }
+    }
+}
+
+async fn list_projects(State(app): State<App>, key: Key) -> Items<ProjectOut> {
+    key.require_read()?;
+    let mut conn = app.db.acquire().await?;
+    let projects = projects::load_all(&mut conn, &key.user.id).await?;
+    let allowed = projects
+        .into_iter()
+        .filter(|project| key.allows(&project.id));
+    Ok(Json(allowed.map(Into::into).collect::<Vec<_>>().into()))
+}
+
+/// Check that the key and its user have access to a project.
+async fn find_project(app: &App, key: &Key, id: &str) -> Result<Project> {
+    key.require_project(id)?;
+    let mut conn = app.db.acquire().await?;
+    projects::require_member(&mut conn, &key.user.id, id).await
+}
+
+async fn show_project(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<Json<ProjectOut>> {
+    key.require_read()?;
+    Ok(Json(find_project(&app, &key, &id).await?.into()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewProject {
+    name: String,
+    color: Option<String>,
+    layout: Option<String>,
+}
+
+async fn create_project(
+    State(app): State<App>,
+    key: Key,
+    Json(input): Json<NewProject>,
+) -> Result<impl IntoResponse> {
+    key.require_write()?;
+    if key.projects.is_some() {
+        return Err(Error::forbidden("This key is limited to certain projects"));
+    }
+    const COLORS: [&str; 10] = [
+        "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown",
+    ];
+    let color = input.color.unwrap_or_else(|| "gray".into());
+    if !COLORS.contains(&color.as_str()) {
+        return Err(Error::bad("Unknown color"));
+    }
+    let project = projects::CreateProject {
+        id: None,
+        name: input.name,
+        color,
+        layout: input.layout.unwrap_or_else(|| "list".into()),
+    };
+    let Json(created) =
+        projects::create(State(app.clone()), key.user.clone(), Json(project)).await?;
+    let id = created["id"].as_str().unwrap_or_default();
+    let project: ProjectOut = find_project(&app, &key, id).await?.into();
+    Ok((StatusCode::CREATED, Json(project)))
+}
+
+#[derive(Serialize)]
+struct MemberOut {
+    id: String,
+    name: String,
+}
+
+async fn list_members(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Items<MemberOut> {
+    key.require_read()?;
+    find_project(&app, &key, &id).await?;
+    let members: Vec<(String, String)> = sqlx::query_as(
+        "SELECT u.id, u.name FROM project_members m JOIN users u ON u.id = m.user_id
+         WHERE m.project_id = $1 ORDER BY u.name, u.id",
+    )
+    .bind(&id)
+    .fetch_all(&app.db)
+    .await?;
+    let members = members.into_iter().map(|(id, name)| MemberOut { id, name });
+    Ok(Json(members.collect::<Vec<_>>().into()))
+}
+
+// Sections.
+
+#[derive(Serialize, sqlx::FromRow)]
+struct SectionOut {
+    id: String,
+    project_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SectionFilter {
+    project_id: String,
+}
+
+async fn list_sections(
+    State(app): State<App>,
+    key: Key,
+    Query(filter): Query<SectionFilter>,
+) -> Items<SectionOut> {
+    key.require_read()?;
+    find_project(&app, &key, &filter.project_id).await?;
+    let sections: Vec<SectionOut> = sqlx::query_as(
+        "SELECT id, project_id, name FROM sections WHERE project_id = $1 ORDER BY position, id",
+    )
+    .bind(&filter.project_id)
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(sections.into()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewSection {
+    project_id: String,
+    name: String,
+}
+
+async fn create_section(
+    State(app): State<App>,
+    key: Key,
+    Json(input): Json<NewSection>,
+) -> Result<impl IntoResponse> {
+    key.require_write()?;
+    key.require_project(&input.project_id)?;
+    let section = projects::SectionInput {
+        id: None,
+        name: input.name.clone(),
+    };
+    let project = Path(input.project_id.clone());
+    let Json(created) =
+        projects::create_section(State(app), key.user.clone(), project, Json(section)).await?;
+    let section = SectionOut {
+        id: created["id"].as_str().unwrap_or_default().to_owned(),
+        project_id: input.project_id,
+        name: input.name.trim().to_owned(),
+    };
+    Ok((StatusCode::CREATED, Json(section)))
+}
+
+// Tasks.
+
+#[derive(Serialize)]
+struct TaskOut {
+    id: String,
+    project_id: String,
+    section_id: Option<String>,
+    parent_id: Option<String>,
+    content: String,
+    description: String,
+    priority: i64,
+    labels: Vec<String>,
+    due_date: Option<String>,
+    due_time: Option<String>,
+    recurrence: Option<String>,
+    assignee_id: Option<String>,
+    created_by: Option<String>,
+    comment_count: i64,
+    created_at: String,
+    completed_at: Option<String>,
+    url: String,
+}
+
+impl TaskOut {
+    fn new(app: &App, task: Task) -> Self {
+        Self {
+            url: format!("{}/today?task={}", app.config.public_url, task.id),
+            id: task.id,
+            project_id: task.project_id,
+            section_id: task.section_id,
+            parent_id: task.parent_id,
+            content: task.content,
+            description: task.description,
+            priority: task.priority,
+            labels: task.labels.into_iter().collect(),
+            due_date: task.due_date,
+            due_time: task.due_time,
+            recurrence: task.recurrence,
+            assignee_id: task.assignee_id,
+            created_by: task.created_by,
+            comment_count: task.comment_count,
+            created_at: timestamp(task.created_at),
+            completed_at: task.completed_at.map(timestamp),
+        }
+    }
+}
+
+/// Load a task that the key has access to.
+async fn find_task(app: &App, key: &Key, id: &str) -> Result<Task> {
+    let mut conn = app.db.acquire().await?;
+    let task = tasks::find(&mut conn, &key.user.id, id).await?;
+    key.require_project(&task.project_id)?;
+    Ok(task)
+}
+
+async fn respond(app: &App, key: &Key, id: &str) -> Result<Json<TaskOut>> {
+    Ok(Json(TaskOut::new(app, find_task(app, key, id).await?)))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct TaskFilter {
+    project_id: Option<String>,
+    section_id: Option<String>,
+    parent_id: Option<String>,
+    label: Option<String>,
+    due_from: Option<String>,
+    due_to: Option<String>,
+    completed: bool,
+    limit: Option<usize>,
+    cursor: Option<String>,
+}
+
+async fn list_tasks(
+    State(app): State<App>,
+    key: Key,
+    Query(filter): Query<TaskFilter>,
+) -> Items<TaskOut> {
+    key.require_read()?;
+    let limit = filter.limit.unwrap_or(50);
+    if !(1..=MAX_PAGE).contains(&limit) {
+        return Err(Error::bad(format!("limit must be from 1 to {MAX_PAGE}")));
+    }
+    for date in [&filter.due_from, &filter.due_to].into_iter().flatten() {
+        tasks::parse_date(date)?;
+    }
+    if let Some(project_id) = &filter.project_id {
+        find_project(&app, &key, project_id).await?;
+    }
+    let mut tx = app.db.begin().await?;
+    let mut tasks = if filter.completed {
+        tasks::load_all(&mut tx, &key.user.id).await?
+    } else {
+        tasks::load_open(&mut tx, &key.user.id).await?
+    };
+    tx.commit().await?;
+    let is = |filter: &Option<String>, value: Option<&String>| {
+        filter.is_none() || filter.as_ref() == value
+    };
+    tasks.retain(|task| {
+        key.allows(&task.project_id)
+            && task.completed_at.is_some() == filter.completed
+            && is(&filter.project_id, Some(&task.project_id))
+            && is(&filter.section_id, task.section_id.as_ref())
+            && is(&filter.parent_id, task.parent_id.as_ref())
+            && filter
+                .label
+                .as_ref()
+                .is_none_or(|l| task.labels.contains(l))
+            && (filter.due_from.is_none() || task.due_date >= filter.due_from)
+            && (filter.due_to.is_none()
+                || (task.due_date.is_some() && task.due_date <= filter.due_to))
+            && filter.cursor.as_ref().is_none_or(|last| task.id > *last)
+    });
+    // IDs never change, so nothing is skipped when tasks are moved around.
+    tasks.sort_by(|a, b| a.id.cmp(&b.id));
+    let more = tasks.len() > limit;
+    tasks.truncate(limit);
+    let next_cursor = tasks.last().filter(|_| more).map(|task| task.id.clone());
+    let items = tasks.into_iter().map(|task| TaskOut::new(&app, task));
+    Ok(Json(Page {
+        items: items.collect(),
+        next_cursor,
+    }))
+}
+
+async fn show_task(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<Json<TaskOut>> {
+    key.require_read()?;
+    respond(&app, &key, &id).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewTask {
+    id: Option<String>,
+    content: String,
+    description: Option<String>,
+    priority: Option<i64>,
+    project_id: Option<String>,
+    section_id: Option<String>,
+    parent_id: Option<String>,
+    labels: Option<Vec<String>>,
+    due_date: Option<String>,
+    due_time: Option<String>,
+    recurrence: Option<String>,
+    assignee_id: Option<String>,
+}
+
+async fn create_task(
+    State(app): State<App>,
+    key: Key,
+    Json(input): Json<NewTask>,
+) -> Result<impl IntoResponse> {
+    if key.access == Access::Read {
+        key.require_write()?;
+    }
+    if input.due_date.is_none() && (input.due_time.is_some() || input.recurrence.is_some()) {
+        return Err(Error::bad("due_time and recurrence need a due_date"));
+    }
+    let id = client_id(input.id)?;
+    let mut conn = app.db.acquire().await?;
+    // Says nothing about the task, as it may not be visible.
+    if id_taken(&mut conn, "tasks", &id).await? {
+        return Err(Error::conflict("A task with this ID exists already"));
+    }
+    let project_id = if let Some(parent_id) = &input.parent_id {
+        if key.access == Access::Add {
+            return Err(Error::forbidden(
+                "This key can't refer to a task that exists",
+            ));
+        }
+        let parent = tasks::find(&mut conn, &key.user.id, parent_id).await?;
+        if input.project_id.is_some_and(|id| id != parent.project_id) {
+            return Err(Error::bad("The parent task is in another project"));
+        }
+        parent.project_id
+    } else if let Some(id) = input.project_id {
+        id
+    } else {
+        let inbox = projects::inbox_id(&mut conn, &key.user.id).await?;
+        match &key.projects {
+            Some(ids) if !ids.contains(&inbox) && ids.len() == 1 => ids.iter().cloned().collect(),
+            Some(ids) if !ids.contains(&inbox) => {
+                return Err(Error::bad("This key needs a project_id"));
+            }
+            _ => inbox,
+        }
+    };
+    drop(conn);
+    key.require_project(&project_id)?;
+    let input = TaskInput {
+        id: Some(id),
+        at: None,
+        content: Some(input.content),
+        description: input.description,
+        priority: input.priority,
+        project_id: Some(project_id),
+        section_id: input.section_id.map(Some),
+        parent_id: input.parent_id.map(Some),
+        due_date: input.due_date.map(Some),
+        due_time: input.due_time.map(Some),
+        recurrence: input.recurrence.map(Some),
+        assignee_id: input.assignee_id.map(Some),
+        labels: input.labels,
+    };
+    let Json(task) = tasks::create(State(app.clone()), key.user, Json(input)).await?;
+    Ok((StatusCode::CREATED, Json(TaskOut::new(&app, task))))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct TaskChanges {
+    content: Option<String>,
+    description: Option<String>,
+    priority: Option<i64>,
+    project_id: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    section_id: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable")]
+    parent_id: Option<Option<String>>,
+    labels: Option<Vec<String>>,
+    #[serde(deserialize_with = "nullable")]
+    due_date: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable")]
+    due_time: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable")]
+    recurrence: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable")]
+    assignee_id: Option<Option<String>>,
+}
+
+async fn update_task(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+    Json(input): Json<TaskChanges>,
+) -> Result<Json<TaskOut>> {
+    key.require_write()?;
+    find_task(&app, &key, &id).await?;
+    if let Some(project_id) = &input.project_id {
+        key.require_project(project_id)?;
+    }
+    if let Some(Some(parent_id)) = &input.parent_id {
+        find_task(&app, &key, parent_id).await?;
+    }
+    let input = TaskInput {
+        id: None,
+        at: None,
+        content: input.content,
+        description: input.description,
+        priority: input.priority,
+        project_id: input.project_id,
+        section_id: input.section_id,
+        parent_id: input.parent_id,
+        due_date: input.due_date,
+        due_time: input.due_time,
+        recurrence: input.recurrence,
+        assignee_id: input.assignee_id,
+        labels: input.labels,
+    };
+    let user = key.user.clone();
+    let Json(task) = tasks::update(State(app.clone()), user, Path(id), Json(input)).await?;
+    Ok(Json(TaskOut::new(&app, task)))
+}
+
+async fn delete_task(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    key.require_write()?;
+    find_task(&app, &key, &id).await?;
+    tasks::delete(State(app), key.user, Path(id)).await
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Completion {
+    today: Option<String>,
+    due_date: Option<String>,
+}
+
+async fn complete_task(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+    input: Option<Json<Completion>>,
+) -> Result<Json<TaskOut>> {
+    key.require_write()?;
+    find_task(&app, &key, &id).await?;
+    let Json(input) = input.unwrap_or_default();
+    let today = || Utc::now().format("%Y-%m-%d").to_string();
+    let input = Complete {
+        today: input.today.unwrap_or_else(today),
+        due_date: input.due_date,
+        at: None,
+    };
+    let user = key.user.clone();
+    tasks::complete(State(app.clone()), user, Path(id.clone()), Json(input)).await?;
+    respond(&app, &key, &id).await
+}
+
+async fn reopen_task(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<Json<TaskOut>> {
+    key.require_write()?;
+    find_task(&app, &key, &id).await?;
+    let (user, input) = (key.user.clone(), Reopen { due_date: None });
+    tasks::reopen(State(app.clone()), user, Path(id.clone()), Query(input)).await?;
+    respond(&app, &key, &id).await
+}
+
+// Comments.
+
+#[derive(Serialize)]
+struct CommentOut {
+    id: String,
+    task_id: String,
+    user_id: Option<String>,
+    user_name: Option<String>,
+    content: String,
+    created_at: String,
+}
+
+async fn load_comments(app: &App, key: &Key, task_id: &str) -> Result<Vec<CommentOut>> {
+    let id = Path(task_id.to_owned());
+    let Json(comments) = tasks::comments(State(app.clone()), key.user.clone(), id).await?;
+    let comments = comments.into_iter().map(|comment| CommentOut {
+        id: comment.id,
+        task_id: task_id.to_owned(),
+        user_id: comment.user_id,
+        user_name: comment.user_name,
+        content: comment.content,
+        created_at: timestamp(comment.created_at),
+    });
+    Ok(comments.collect())
+}
+
+async fn list_comments(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Items<CommentOut> {
+    key.require_read()?;
+    find_task(&app, &key, &id).await?;
+    Ok(Json(load_comments(&app, &key, &id).await?.into()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewComment {
+    content: String,
+}
+
+async fn create_comment(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+    Json(input): Json<NewComment>,
+) -> Result<impl IntoResponse> {
+    key.require_write()?;
+    find_task(&app, &key, &id).await?;
+    let input = tasks::CommentInput {
+        id: None,
+        at: None,
+        content: input.content,
+    };
+    let (user, path) = (key.user.clone(), Path(id.clone()));
+    let Json(created) = tasks::create_comment(State(app.clone()), user, path, Json(input)).await?;
+    let comments = load_comments(&app, &key, &id).await?;
+    let comment = comments.into_iter().find(|c| created["id"] == c.id);
+    Ok((
+        StatusCode::CREATED,
+        Json(comment.ok_or_else(Error::not_found)?),
+    ))
+}

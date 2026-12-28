@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use anyhow::Context;
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -14,34 +15,58 @@ use serde_json::{Value, json};
 use crate::{
     App,
     auth::{User, clean_text},
-    db::{Conn, client_id, happened, id_taken},
+    db::{Conn, DAY_MS, client_id, happened, id_taken, new_id, now},
     error::{Error, Result},
-    projects::require_member,
+    projects::{inbox_id, require_member},
     recurrence::Rule,
 };
 
-#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+#[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Task {
-    id: String,
-    project_id: String,
-    section_id: Option<String>,
-    parent_id: Option<String>,
-    content: String,
-    description: String,
+    pub id: String,
+    pub project_id: String,
+    pub section_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub content: String,
+    pub description: String,
     /// From 1, most urgent, to 4.
-    priority: i64,
-    due_date: Option<String>,
-    due_time: Option<String>,
-    recurrence: Option<String>,
-    assignee_id: Option<String>,
-    created_by: Option<String>,
-    position: i64,
-    completed_at: Option<i64>,
-    created_at: i64,
+    pub priority: i64,
+    pub due_date: Option<String>,
+    pub due_time: Option<String>,
+    pub recurrence: Option<String>,
+    pub assignee_id: Option<String>,
+    pub created_by: Option<String>,
+    pub position: i64,
+    pub completed_at: Option<i64>,
+    pub created_at: i64,
     #[sqlx(skip)]
-    labels: BTreeSet<String>,
+    pub labels: BTreeSet<String>,
     #[sqlx(default)]
-    comment_count: i64,
+    pub comment_count: i64,
+}
+
+impl Task {
+    pub fn new(id: String, project_id: String, user_id: &str) -> Self {
+        Self {
+            id,
+            project_id,
+            section_id: None,
+            parent_id: None,
+            content: String::new(),
+            description: String::new(),
+            priority: 4,
+            due_date: None,
+            due_time: None,
+            recurrence: None,
+            assignee_id: None,
+            created_by: Some(user_id.to_owned()),
+            position: 0,
+            completed_at: None,
+            created_at: now(),
+            labels: BTreeSet::new(),
+            comment_count: 0,
+        }
+    }
 }
 
 /// Select tasks in projects that the user, `$1`, has access to.
@@ -88,7 +113,31 @@ pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
     load(conn, user_id, condition, "").await
 }
 
-async fn find(conn: &mut Conn, user_id: &str, id: &str) -> Result<Task> {
+/// All tasks, including completed ones.
+pub async fn load_all(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
+    load(conn, user_id, "1 = 1", "").await
+}
+
+/// Comments on all tasks, with the task they belong to.
+pub async fn load_all_comments(conn: &mut Conn, user_id: &str) -> Result<Vec<Value>> {
+    let rows: Vec<(String, Option<String>, String, i64)> = sqlx::query_as(
+        "SELECT c.task_id, u.name, c.content, c.created_at FROM comments c
+         JOIN tasks t ON t.id = c.task_id
+         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+         LEFT JOIN users u ON u.id = c.user_id ORDER BY c.created_at, c.id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(task_id, user_name, content, created_at)| {
+            json!({ "task_id": task_id, "user_name": user_name, "content": content, "created_at": created_at })
+        })
+        .collect())
+}
+
+pub async fn find(conn: &mut Conn, user_id: &str, id: &str) -> Result<Task> {
     load(conn, user_id, "t.id = $2", id)
         .await?
         .pop()
@@ -96,7 +145,7 @@ async fn find(conn: &mut Conn, user_id: &str, id: &str) -> Result<Task> {
 }
 
 /// Distinguish a missing field from an explicit null.
-fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<Option<T>>, D::Error> {
     Option::deserialize(deserializer).map(Some)
@@ -106,29 +155,29 @@ fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 #[serde(default, deny_unknown_fields)]
 pub struct TaskInput {
     /// Only used when creating a task, see `client_id`.
-    id: Option<String>,
+    pub id: Option<String>,
     /// When the task was created, in case that was offline.
-    at: Option<i64>,
-    content: Option<String>,
-    description: Option<String>,
-    priority: Option<i64>,
-    project_id: Option<String>,
+    pub at: Option<i64>,
+    pub content: Option<String>,
+    pub description: Option<String>,
+    pub priority: Option<i64>,
+    pub project_id: Option<String>,
     #[serde(deserialize_with = "nullable")]
-    section_id: Option<Option<String>>,
+    pub section_id: Option<Option<String>>,
     #[serde(deserialize_with = "nullable")]
-    parent_id: Option<Option<String>>,
+    pub parent_id: Option<Option<String>>,
     #[serde(deserialize_with = "nullable")]
-    due_date: Option<Option<String>>,
+    pub due_date: Option<Option<String>>,
     #[serde(deserialize_with = "nullable")]
-    due_time: Option<Option<String>>,
+    pub due_time: Option<Option<String>>,
     #[serde(deserialize_with = "nullable")]
-    recurrence: Option<Option<String>>,
+    pub recurrence: Option<Option<String>>,
     #[serde(deserialize_with = "nullable")]
-    assignee_id: Option<Option<String>>,
-    labels: Option<Vec<String>>,
+    pub assignee_id: Option<Option<String>>,
+    pub labels: Option<Vec<String>>,
 }
 
-fn parse_date(date: &str) -> Result<NaiveDate> {
+pub fn parse_date(date: &str) -> Result<NaiveDate> {
     // Chrono accepts missing zeros, but we compare dates as text.
     NaiveDate::parse_from_str(date, "%Y-%m-%d")
         .ok()
@@ -146,7 +195,7 @@ fn check_time(time: &str) -> Result<()> {
 
 impl TaskInput {
     /// Apply this input to a task, validating the result.
-    async fn apply(self, conn: &mut Conn, user_id: &str, task: &mut Task) -> Result<()> {
+    pub async fn apply(self, conn: &mut Conn, user_id: &str, task: &mut Task) -> Result<()> {
         if let Some(content) = self.content {
             task.content = clean_text(&content, "Task name", 2000)?;
         }
@@ -323,6 +372,32 @@ async fn save_labels(conn: &mut Conn, task: &Task) -> Result<()> {
     Ok(())
 }
 
+pub async fn insert(conn: &mut Conn, task: &Task) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, section_id, parent_id, content, description, priority,
+            due_date, due_time, recurrence, assignee_id, created_by, position, created_at, completed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+    )
+    .bind(&task.id)
+    .bind(&task.project_id)
+    .bind(&task.section_id)
+    .bind(&task.parent_id)
+    .bind(&task.content)
+    .bind(&task.description)
+    .bind(task.priority)
+    .bind(&task.due_date)
+    .bind(&task.due_time)
+    .bind(&task.recurrence)
+    .bind(&task.assignee_id)
+    .bind(&task.created_by)
+    .bind(task.position)
+    .bind(task.created_at)
+    .bind(task.completed_at)
+    .execute(&mut *conn)
+    .await?;
+    save_labels(conn, task).await
+}
+
 pub async fn create(
     State(app): State<App>,
     user: User,
@@ -339,32 +414,10 @@ pub async fn create(
     // Default to the inbox. A parent decides the project by itself.
     let project_id = match input.project_id.take() {
         Some(id) => id,
-        None => {
-            sqlx::query_scalar("SELECT id FROM projects WHERE owner_id = $1 AND is_inbox = 1")
-                .bind(&user.id)
-                .fetch_one(&mut *tx)
-                .await?
-        }
+        None => inbox_id(&mut tx, &user.id).await?,
     };
-    let mut task = Task {
-        id,
-        project_id,
-        section_id: None,
-        parent_id: None,
-        content: String::new(),
-        description: String::new(),
-        priority: 4,
-        due_date: None,
-        due_time: None,
-        recurrence: None,
-        assignee_id: None,
-        created_by: Some(user.id.clone()),
-        position: 0,
-        completed_at: None,
-        created_at: happened(input.at),
-        labels: BTreeSet::new(),
-        comment_count: 0,
-    };
+    let mut task = Task::new(id, project_id, &user.id);
+    task.created_at = happened(input.at);
     input.apply(&mut tx, &user.id, &mut task).await?;
     task.position = sqlx::query_scalar(
         "SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = $1",
@@ -372,28 +425,7 @@ pub async fn create(
     .bind(&task.project_id)
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO tasks (id, project_id, section_id, parent_id, content, description, priority,
-            due_date, due_time, recurrence, assignee_id, created_by, position, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
-    )
-    .bind(&task.id)
-    .bind(&task.project_id)
-    .bind(&task.section_id)
-    .bind(&task.parent_id)
-    .bind(&task.content)
-    .bind(&task.description)
-    .bind(task.priority)
-    .bind(&task.due_date)
-    .bind(&task.due_time)
-    .bind(&task.recurrence)
-    .bind(&task.assignee_id)
-    .bind(&task.created_by)
-    .bind(task.position)
-    .bind(task.created_at)
-    .execute(&mut *tx)
-    .await?;
-    save_labels(&mut tx, &task).await?;
+    insert(&mut tx, &task).await?;
     // An open subtask of a completed task would be impossible to find.
     sqlx::query("UPDATE tasks SET completed_at = NULL WHERE id = $1")
         .bind(&task.parent_id)
@@ -423,6 +455,28 @@ pub async fn update(
     Ok(Json(task))
 }
 
+/// What was deleted with a task, to be able to restore it.
+#[derive(Serialize, Deserialize)]
+struct Deleted {
+    /// The task itself, followed by its subtasks.
+    tasks: Vec<Task>,
+    comments: Vec<DeletedComment>,
+    /// Links to statistics, by ID and the ID of the task.
+    completions: Vec<(String, String)>,
+}
+
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+struct DeletedComment {
+    id: String,
+    task_id: String,
+    user_id: Option<String>,
+    content: String,
+    created_at: i64,
+}
+
+/// How long deleting can be undone. People may be offline for a while.
+const KEEP_DELETED_MS: i64 = 30 * DAY_MS;
+
 pub async fn delete(
     State(app): State<App>,
     user: User,
@@ -430,6 +484,39 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let task = find(&mut tx, &user.id, &id).await?;
+    let mut tasks = vec![task.clone()];
+    tasks.extend(load(&mut tx, &user.id, "t.parent_id = $2", &id).await?);
+    let within = "task_id IN (SELECT id FROM tasks WHERE id = $1 OR parent_id = $1)";
+    let sql =
+        format!("SELECT id, task_id, user_id, content, created_at FROM comments WHERE {within}");
+    let comments = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(&id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let sql = format!("SELECT id, task_id FROM completions WHERE {within}");
+    let completions = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(&id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let deleted = Deleted {
+        tasks,
+        comments,
+        completions,
+    };
+    sqlx::query("DELETE FROM deleted_tasks WHERE id = $1 OR deleted_at < $2")
+        .bind(&id)
+        .bind(now() - KEEP_DELETED_MS)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO deleted_tasks (id, project_id, data, deleted_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&id)
+    .bind(&task.project_id)
+    .bind(json!(deleted).to_string())
+    .bind(now())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM tasks WHERE id = $1")
         .bind(&id)
         .execute(&mut *tx)
@@ -439,16 +526,113 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Undo deleting a task. What it refers to may be gone by now.
+pub async fn restore(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT project_id, data FROM deleted_tasks WHERE id = $1")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((project_id, data)) = row else {
+        // Restored already, when this request is sent twice.
+        find(&mut tx, &user.id, &id).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    require_member(&mut tx, &user.id, &project_id).await?;
+    let deleted: Deleted = serde_json::from_str(&data).context("invalid deleted task")?;
+    for mut task in deleted.tasks {
+        // Subtasks may have been added again while this one was gone.
+        if id_taken(&mut tx, "tasks", &task.id).await? {
+            continue;
+        }
+        keep_existing(&mut tx, "sections", &mut task.section_id).await?;
+        keep_existing(&mut tx, "tasks", &mut task.parent_id).await?;
+        keep_existing(&mut tx, "users", &mut task.created_by).await?;
+        if let Some(assignee) = &task.assignee_id
+            && require_member(&mut tx, assignee, &project_id)
+                .await
+                .is_err()
+        {
+            task.assignee_id = None;
+        }
+        insert(&mut tx, &task).await?;
+    }
+    for mut comment in deleted.comments {
+        keep_existing(&mut tx, "users", &mut comment.user_id).await?;
+        sqlx::query(
+            "INSERT INTO comments (id, task_id, user_id, content, created_at)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(comment.id)
+        .bind(comment.task_id)
+        .bind(comment.user_id)
+        .bind(comment.content)
+        .bind(comment.created_at)
+        .execute(&mut *tx)
+        .await?;
+    }
+    for (completion, task) in deleted.completions {
+        sqlx::query("UPDATE completions SET task_id = $1 WHERE id = $2")
+            .bind(task)
+            .bind(completion)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM deleted_tasks WHERE id = $1")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.notify_project(&project_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Clear a reference when it points to something that no longer exists.
+async fn keep_existing(
+    conn: &mut Conn,
+    table: &'static str,
+    id: &mut Option<String>,
+) -> Result<()> {
+    if let Some(value) = id
+        && !id_taken(conn, table, value).await?
+    {
+        *id = None;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 pub struct Complete {
     /// Today in the timezone of the user.
-    today: String,
+    pub today: String,
     /// The date that is being completed. Prevents skipping an occurrence of a
     /// recurring task when it was completed by someone else in the meantime,
     /// or when a request is sent again.
-    due_date: Option<String>,
+    pub due_date: Option<String>,
     /// When the task was completed, in case that was offline.
-    at: Option<i64>,
+    pub at: Option<i64>,
+}
+
+/// Remember that a task was completed, for statistics.
+pub async fn insert_completion(conn: &mut Conn, user_id: &str, task: &Task, at: i64) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO completions (id, user_id, task_id, project_id, due_date, completed_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(new_id())
+    .bind(user_id)
+    .bind(&task.id)
+    .bind(&task.project_id)
+    .bind(&task.due_date)
+    .bind(at)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Complete a task along with its subtasks. A recurring task moves on to its
@@ -467,6 +651,7 @@ pub async fn complete(
     if task.completed_at.is_some() || other_occurrence {
         return Ok(StatusCode::NO_CONTENT);
     }
+    let at = happened(input.at);
     let next = match (&task.recurrence, &task.due_date) {
         (Some(rule), Some(due)) => {
             Rule::parse(rule).and_then(|rule| rule.next(parse_date(due).ok()?, today))
@@ -488,14 +673,22 @@ pub async fn complete(
             "UPDATE tasks SET completed_at = $1
              WHERE (id = $2 OR parent_id = $2) AND completed_at IS NULL",
         )
-        .bind(happened(input.at))
+        .bind(at)
         .bind(&id)
         .execute(&mut *tx)
         .await?;
     }
+    // Subtasks that were completed along with it don't count separately.
+    insert_completion(&mut tx, &user.id, &task, at).await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Reopen {
+    /// Go back to this occurrence of a recurring task, which has moved on.
+    pub due_date: Option<String>,
 }
 
 /// Undo a completion, including subtasks that were completed along with it.
@@ -503,11 +696,37 @@ pub async fn reopen(
     State(app): State<App>,
     user: User,
     Path(id): Path<String>,
+    Query(input): Query<Reopen>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let task = find(&mut tx, &user.id, &id).await?;
+    if let (Some(due_date), None) = (&input.due_date, task.completed_at) {
+        let undone = sqlx::query("DELETE FROM completions WHERE task_id = $1 AND due_date = $2")
+            .bind(&id)
+            .bind(due_date)
+            .execute(&mut *tx)
+            .await?;
+        if undone.rows_affected() > 0 && task.recurrence.is_some() {
+            sqlx::query("UPDATE tasks SET due_date = $1 WHERE id = $2")
+                .bind(due_date)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        app.notify_project(&task.project_id).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     // An open subtask of a completed task would be impossible to find.
     let parent = task.parent_id.as_deref().unwrap_or("");
+    sqlx::query(
+        "DELETE FROM completions WHERE task_id IN ($1, $2) AND completed_at =
+            (SELECT t.completed_at FROM tasks t WHERE t.id = completions.task_id)",
+    )
+    .bind(&id)
+    .bind(parent)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "UPDATE tasks SET completed_at = NULL
          WHERE id = $1 OR id = $2 OR (parent_id = $1 AND completed_at = $3)",
@@ -605,11 +824,11 @@ pub async fn completed(
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Comment {
-    id: String,
-    user_id: Option<String>,
-    user_name: Option<String>,
-    content: String,
-    created_at: i64,
+    pub id: String,
+    pub user_id: Option<String>,
+    pub user_name: Option<String>,
+    pub content: String,
+    pub created_at: i64,
 }
 
 pub async fn comments(
@@ -633,9 +852,9 @@ pub async fn comments(
 
 #[derive(Deserialize)]
 pub struct CommentInput {
-    id: Option<String>,
-    at: Option<i64>,
-    content: String,
+    pub id: Option<String>,
+    pub at: Option<i64>,
+    pub content: String,
 }
 
 pub async fn create_comment(

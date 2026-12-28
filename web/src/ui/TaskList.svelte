@@ -17,11 +17,21 @@
   }
   let { tasks, ondrop, showProject, hideDate, card = false }: Props = $props()
 
+  // Long lists are shown bit by bit, while scrolling.
+  const PORTION = 100
+  let limit = $state(PORTION)
+  const shown = $derived(tasks.length > limit ? tasks.slice(0, limit) : tasks)
+  const showMore = (element: HTMLElement) => {
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && (limit += PORTION), { rootMargin: '1200px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }
+
   // While dragging, the library decides what is in the list.
-  let items = $state.raw<Task[]>(untrack(() => tasks))
+  let items = $state.raw<Task[]>(untrack(() => shown))
   let active = false
   $effect.pre(() => {
-    const next = tasks
+    const next = shown
     if (!active) items = next
   })
 
@@ -35,7 +45,10 @@
     active = false
     items = detail.items
     setDragging(false)
-    if (detail.info.trigger === TRIGGERS.DROPPED_INTO_ZONE) ondrop?.(detail.items.map(({ id }) => id), detail.info.id)
+    if (detail.info.trigger === TRIGGERS.DROPPED_INTO_ZONE) {
+      const ids = detail.items.map(({ id }) => id)
+      ondrop?.([...ids, ...tasks.slice(limit).map(({ id }) => id)], detail.info.id)
+    }
   }
 </script>
 
@@ -49,8 +62,12 @@
   </div>
 {:else}
   <div class={['list', { card }]}>
-    {#each tasks as task (task.id)}<div><TaskItem {task} {showProject} {hideDate} {card} /></div>{/each}
+    {#each shown as task (task.id)}<div><TaskItem {task} {showProject} {hideDate} {card} /></div>{/each}
   </div>
+{/if}
+{#if tasks.length > limit}
+  <!-- Starts over for every portion, as it may stay within reach. -->
+  {#key limit}<div {@attach showMore}></div>{/key}
 {/if}
 
 <style>

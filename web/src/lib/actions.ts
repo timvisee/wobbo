@@ -80,11 +80,16 @@ export function updateTask({ id, content }: Task, input: TaskInput) {
   }, content)
 }
 
-export function deleteTask({ id }: Task) {
+export function deleteTask({ id, content }: Task) {
+  const deleted = store.tasks.filter((task) => task.id === id || task.parent_id === id)
   change('DELETE', `/tasks/${id}`, undefined, () => {
     store.tasks = store.tasks.filter((task) => task.id !== id && task.parent_id !== id)
   })
-  toast('Task deleted')
+  const undo = () =>
+    change('POST', `/tasks/${id}/restore`, undefined, () => {
+      store.tasks.push(...deleted.filter((task) => !findTask(task.id)))
+    }, content)
+  toast('Task deleted', { undo })
 }
 
 export function completeTask(task: Task) {
@@ -102,10 +107,18 @@ export function completeTask(task: Task) {
     }
   }, content)
   if (next) {
-    toast(`Done, next up ${formatDate(next, today)}`, { undo: () => updateTask(task, { due_date }) })
+    toast(`Done, next up ${formatDate(next, today)}`, { undo: () => undoOccurrence(task) })
   } else {
     toast('Task completed', { undo: () => reopenTask({ ...task, completed_at: at }) })
   }
+}
+
+/** Take back completing an occurrence of a recurring task. */
+function undoOccurrence({ id, content, due_date }: Task) {
+  change('POST', `/tasks/${id}/reopen?due_date=${due_date}`, undefined, () => {
+    const task = findTask(id)
+    if (task) task.due_date = due_date
+  }, content)
 }
 
 export function reopenTask(task: Task) {

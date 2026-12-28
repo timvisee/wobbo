@@ -3,6 +3,7 @@
 !Cargo.lock
 !build.rs
 !migrations
+!docs
 !src
 !web
 web/node_modules

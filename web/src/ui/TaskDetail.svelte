@@ -2,8 +2,9 @@
   import { untrack } from 'svelte'
   import { describeRule, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import { addComment, completeTask, deleteComment, deleteTask, reopenTask, reorderTasks, updateTask } from '../lib/actions'
-  import { isShared, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
+  import { addComment, completeTask, deleteComment, deleteTask, reopenTask, reorderTasks, updateTask, type TaskInput } from '../lib/actions'
+  import { parse, recognized, reschedule } from '../lib/quickadd'
+  import { isShared, parseContext, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
@@ -19,16 +20,24 @@
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
   import TaskList from './TaskList.svelte'
+  import TaskText from './TaskText.svelte'
 
   let { task }: { task: Task } = $props()
 
+  const context = $derived(parseContext(task.project_id, !!task.parent_id))
+  // Only what is typed from now on has a meaning, not what was there already.
+  // Clicking such a word to edit the name shouldn't change that either.
+  let existing = $state(untrack(() => recognized(task.content, context)))
   let content = $state(untrack(() => task.content))
+  let ignored = $state<string[]>([])
+  const parsed = $derived(parse(content, { ...context, ignored: [...existing, ...ignored] }))
+  let name: TaskText
   let description = $state(untrack(() => task.description))
   let focused = $state<'content' | 'description' | null>(null)
   // Follow edits by others, but not while typing.
   $effect(() => {
     const next = task.content
-    if (untrack(() => focused) !== 'content') content = next
+    if (untrack(() => focused) !== 'content') untrack(() => showContent(next))
   })
   $effect(() => {
     const next = task.description
@@ -42,11 +51,25 @@
   const parent = $derived(store.tasks.find(({ id }) => id === task.parent_id))
   const subtasks = $derived(subtasksOf(task.id))
 
+  function showContent(text: string) {
+    content = text
+    existing = recognized(text, context)
+    ignored = []
+  }
   function saveContent() {
     focused = null
-    const next = content.replace(/\s+/g, ' ').trim()
-    if (next && next !== task.content) updateTask(task, { content: next })
-    else content = task.content
+    const { content: next, matches, priority, labels, project_id, section_id, assignee_id } = parsed
+    const input: TaskInput = {}
+    // Typing only details, over the name, keeps the name.
+    if (next && next !== task.content) input.content = next
+    if (matches.some(({ kind }) => ['date', 'time', 'repeat'].includes(kind))) Object.assign(input, reschedule(schedule(task), parsed, store.today))
+    if (priority) input.priority = priority
+    if (labels.length) input.labels = [...new Set([...task.labels, ...labels])]
+    if (project_id && project_id !== task.project_id) Object.assign(input, { project_id, section_id: section_id ?? null })
+    else if (section_id) input.section_id = section_id
+    if (assignee_id) input.assignee_id = assignee_id
+    if (Object.keys(input).length) updateTask(task, input)
+    showContent(next || task.content)
   }
   function saveDescription() {
     focused = null
@@ -94,8 +117,8 @@
             completeTask(task)
             if (!task.recurrence && !task.parent_id) openTask(null)
           }}><Icon name="check" size={15} /></button>
-        <textarea rows="1" maxlength="2000" aria-label="Task name" bind:value={content} onfocus={() => (focused = 'content')} onblur={saveContent}
-          onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }}></textarea>
+        <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id}
+          onfocus={() => (focused = 'content')} onblur={saveContent} onsubmit={() => name.blur()} />
       </div>
       <div class="indent">
         {#if focused === 'description' || !description}
@@ -203,8 +226,8 @@
   .check:hover { color: var(--color); }
   .check.done { background: var(--color); color: var(--bg); }
   textarea { width: 100%; resize: none; field-sizing: content; }
-  .title textarea, .description { border: 0; background: none; padding: 0; outline: none; }
-  .title textarea { font-size: 19px; font-weight: 650; line-height: 1.35; }
+  .description { border: 0; background: none; padding: 0; outline: none; }
+  .title { font-size: 19px; font-weight: 650; line-height: 1.35; }
   .prose { white-space: pre-wrap; overflow-wrap: anywhere; }
   .description { display: block; margin-top: 4px; min-height: 44px; cursor: text; }
   h3 { font-size: 13px; color: var(--muted); }

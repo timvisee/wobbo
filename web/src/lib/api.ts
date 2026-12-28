@@ -11,7 +11,7 @@ export class ApiError extends Error {
 export const isUnreachable = (error: unknown) => error instanceof ApiError && error.status === 0
 
 /** Send a request, on behalf of a specific user if given. */
-export async function api<T = void>(method: string, path: string, body?: unknown, user?: string): Promise<T> {
+export async function api<T = void>(method: string, path: string, body?: unknown, user?: string, timeout = 20_000): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['content-type'] = 'application/json'
   if (user) headers['x-wobbo-user'] = user
@@ -20,7 +20,7 @@ export async function api<T = void>(method: string, path: string, body?: unknown
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeout),
     })
     // Something else answered, such as a proxy while the server is down.
     if (!response.headers.has('x-wobbo')) throw new Error()

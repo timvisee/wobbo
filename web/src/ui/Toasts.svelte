@@ -17,7 +17,7 @@
   {#each toasts as toast (toast.id)}
     <div class={['toast', { error: toast.error }]} in:fly={{ y: 20, duration: 150 }}>
       <span>{toast.text}</span>
-      {#if toast.undo}<button type="button" class="undo" onclick={() => { toast.undo?.(); dismiss(toast.id) }}>Undo</button>{/if}
+      {#if toast.action}<button type="button" class="action" onclick={() => { toast.action?.run(); dismiss(toast.id) }}>{toast.action.label}</button>{/if}
       <button type="button" aria-label="Dismiss" onclick={() => dismiss(toast.id)}><Icon name="close" size={15} /></button>
     </div>
   {/each}
@@ -29,5 +29,5 @@
   .toast { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 9px; background: #22302b; color: #f2f6f4; box-shadow: var(--shadow); font-size: 14px; max-width: calc(100vw - 36px); }
   .toast.error { background: #8f2829; }
   @media (max-width: 760px) { .toasts { inset: auto 12px calc(74px + env(safe-area-inset-bottom)) 12px; } .toasts:popover-open { justify-items: center; } }
-  .undo { color: #8fdcbf; font-weight: 700; }
+  .action { color: #8fdcbf; font-weight: 700; }
 </style>

@@ -2,6 +2,7 @@
 // user can see, so that most of the app works without asking the server.
 
 import { localDate } from './dates'
+import type { Context } from './quickadd'
 import type { AuthInfo, Data, Schedule, Task } from './types'
 
 export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; today: string }>({
@@ -31,8 +32,9 @@ export const sectionsOf = (projectId: string) =>
 export const membersOf = (projectId: string) => store.members[projectId] ?? []
 export const isShared = (projectId: string) => membersOf(projectId).length > 1
 export const person = (projectId: string, id: string) => membersOf(projectId).find((member) => member.id === id)
-export const subtasksOf = (id: string) =>
-  store.tasks.filter((task) => task.parent_id === id).sort((a, b) => a.position - b.position)
+// Shared by all tasks that are shown, as each of them asks for its subtasks.
+const subtasks = $derived(Map.groupBy(store.tasks.filter((task) => task.parent_id).sort((a, b) => a.position - b.position), (task) => task.parent_id!))
+export const subtasksOf = (id: string): Task[] => subtasks.get(id) ?? []
 
 /** Open tasks outside of archived projects. */
 export function openTasks(): Task[] {
@@ -50,6 +52,16 @@ export function byDate(a: Task, b: Task): number {
   const key = (task: Task) => `${task.due_date ?? '9999'} ${task.due_time ?? '99'}`
   return key(a).localeCompare(key(b)) || a.priority - b.priority || byPosition(a, b)
 }
+
+/** What typed text can refer to, see `parse`. */
+export const parseContext = (projectId: string, subtask: boolean): Context => ({
+  today: store.today,
+  now: new Date().toTimeString().slice(0, 5),
+  projects: subtask ? [] : activeProjects(),
+  sections: subtask ? [] : store.sections,
+  people: membersOf,
+  projectId,
+})
 
 export const schedule = ({ due_date, due_time, recurrence }: Schedule): Schedule => ({
   due_date,
