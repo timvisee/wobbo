@@ -65,6 +65,13 @@ describe('repeats', () => {
     ['every month on the 15th', 'FREQ=MONTHLY;BYMONTHDAY=15', '2026-01-15'],
     ['every last day of the month', 'FREQ=MONTHLY;BYMONTHDAY=-1', '2026-01-31'],
     ['every 5 jan', 'FREQ=YEARLY', '2027-01-05'],
+    ['every 15th Apr', 'FREQ=YEARLY', '2026-04-15'],
+    ['every 15 april', 'FREQ=YEARLY', '2026-04-15'],
+    ['every 15th of April', 'FREQ=YEARLY', '2026-04-15'],
+    ['every apr 15', 'FREQ=YEARLY', '2026-04-15'],
+    ['every April 15th', 'FREQ=YEARLY', '2026-04-15'],
+    ['every year on 15 April', 'FREQ=YEARLY', '2026-04-15'],
+    ['every year on the 15th of april', 'FREQ=YEARLY', '2026-04-15'],
   ])('%s', (text, recurrence, due_date) => {
     expect(parse(`Clean ${text}`, context)).toMatchObject({ content: 'Clean', recurrence, due_date })
   })

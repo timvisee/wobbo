@@ -54,6 +54,7 @@ test.each([
   ['Jan 5 2025', { due_date: '2025-01-05' }],
   ['every day', { due_date: today, recurrence: 'FREQ=DAILY' }],
   ['every 26 dec', { due_date: '2027-12-26', recurrence: 'FREQ=YEARLY' }],
+  ['every 15th Apr', { due_date: '2027-04-15', recurrence: 'FREQ=YEARLY' }],
   ['every full moon', undefined],
   ['every day until March', undefined],
   ['', {}],

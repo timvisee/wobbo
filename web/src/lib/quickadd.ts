@@ -52,6 +52,8 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 /** A century, which the server accepts as well. */
 const MOST: Record<string, number> = { day: 36_500, week: 5_200, month: 1_200, year: 100 }
 const NTH = '(\\d{1,2})(?:st|nd|rd|th)'
+/** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
+const MONTH_DAY = `(?:(${MONTH}) (?:the )?(\\d{1,2})(?:st|nd|rd|th)?|(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${MONTH}))`
 
 const dayIndex = (text: string) =>
   ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'].indexOf(text.slice(0, 2).toLowerCase())
@@ -89,6 +91,14 @@ const REPEATS: Rule[] = [
     }),
   ],
   ['weekend', (_, today) => ({ rule: 'FREQ=WEEKLY;BYDAY=SA', start: nextWeekday(today, 5) })],
+  // Before days of the month, as “every 15th apr” starts with one of those.
+  [
+    `(?:year on (?:the )?)?${MONTH_DAY}`,
+    ([month1, day1, day2, month2], today) => {
+      const start = nextYearDay(today, monthNumber(month1 ?? month2), Number(day1 ?? day2))
+      return start ? { rule: 'FREQ=YEARLY', start } : null
+    },
+  ],
   // Before single days, as this also starts with a number.
   [`${NTH}(?: of (?:the|every) month)?`, ([day], today) => monthly(1, Number(day), today)],
   ['last day(?: of (?:the|every) month)?', (_, today) => monthly(1, -1, today)],
@@ -107,13 +117,6 @@ const REPEATS: Rule[] = [
     },
   ],
   [`(?:(other) )?(${DAY}(?:(?:, ?| and |, and )${DAY})*)`, ([other, days], today) => weekly(other ? 2 : 1, days, today)],
-  [
-    `(?:(${MONTH}) (\\d{1,2})(?:st|nd|rd|th)?|(\\d{1,2})(?:st|nd|rd|th)? (${MONTH}))`,
-    ([month1, day1, day2, month2], today) => {
-      const start = nextYearDay(today, monthNumber(month1 ?? month2), Number(day1 ?? day2))
-      return start ? { rule: 'FREQ=YEARLY', start } : null
-    },
-  ],
 ]
 
 const withInterval = (rule: string, interval: number) => (interval > 1 ? `${rule};INTERVAL=${interval}` : rule)
@@ -148,7 +151,7 @@ const DATES: [string, (groups: string[], today: string) => string | null][] = [
   ],
   ['(\\d{4})-(\\d{1,2})-(\\d{1,2})', ([year, month, day]) => makeDate(+year, +month, +day)],
   [
-    `(?:(${MONTH}) (\\d{1,2})(?:st|nd|rd|th)?|(\\d{1,2})(?:st|nd|rd|th)? (${MONTH}))(?:,? (\\d{4}))?`,
+    `${MONTH_DAY}(?:,? (\\d{4}))?`,
     ([month1, day1, day2, month2, year], today) => {
       const month = monthNumber(month1 ?? month2)
       const day = Number(day1 ?? day2)
