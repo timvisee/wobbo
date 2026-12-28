@@ -61,8 +61,9 @@
 <style>
   dialog {
     max-width: calc(100vw - 16px);
-    max-height: calc(100dvh - 32px);
-    margin: 10vh auto auto;
+    /* Leaves room for the margin, or the end could not be reached. */
+    max-height: calc(90dvh - 16px);
+    margin: 10dvh auto auto;
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -75,7 +76,7 @@
   dialog::backdrop { background: rgb(10 20 16 / 0.45); animation: fade 0.14s; }
   @keyframes appear { from { opacity: 0; transform: translateY(-10px); } }
   @keyframes fade { from { opacity: 0; } }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 4px 18px; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg-raised); display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 4px 18px; }
   h2 { font-size: 17px; }
   @media (max-width: 760px) {
     dialog { margin-top: 8px; max-height: calc(100dvh - 16px); }
