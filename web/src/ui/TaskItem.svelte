@@ -10,7 +10,7 @@
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, isSelected, selectRange, toggleSelected } from '../lib/selection.svelte'
   import { person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
-  import { color, priorityColor } from '../lib/theme.svelte'
+  import { color, labelColor, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
@@ -98,6 +98,10 @@
     else toggleSelected(task.id)
     ;(event.currentTarget as Element).querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true })
   }
+  /** All of the row opens the task, apart from what does something else. */
+  function onclick(event: MouseEvent) {
+    if (!(event.target as Element).closest('button, a, [popover]')) open()
+  }
   function open() {
     clearSelection()
     openTask(task.id)
@@ -119,7 +123,7 @@
 
 <div class={['collapse', { completing }]}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class={['task', { card, done, completing, selected }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture}>
+  <div class={['task', { card, done, completing, selected }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
     <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
       aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={toggle}>
       <Icon name="check" size={13} />
@@ -137,7 +141,7 @@
           {/if}
           {#if card && children.length}<span><Icon name="subtasks" size={13} />{progress}</span>{/if}
           {#if task.comment_count}<span><Icon name="comment" size={13} />{task.comment_count}</span>{/if}
-          {#each task.labels as label (label)}<span class="label">@{label}</span>{/each}
+          {#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}
           {#if where}<span class="narrow"><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}
         </span>
       {/if}
@@ -178,7 +182,7 @@
   .collapse { display: grid; grid-template-rows: 1fr; }
   .collapse.completing { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.18s 0.2s ease-in, opacity 0.18s 0.18s; }
   .collapse.completing > .task { min-height: 0; overflow: hidden; padding-block: 0; transition: padding 0.18s 0.2s; }
-  .task { display: flex; align-items: flex-start; gap: 10px; padding: 9px 8px; margin: 0 -6px; border-radius: 8px; position: relative; scroll-margin: 90px; }
+  .task { display: flex; align-items: flex-start; gap: 10px; padding: 9px 8px; margin: 0 -6px; border-radius: 8px; position: relative; scroll-margin: 90px; cursor: pointer; }
   .task:not(.card)::after { content: ''; position: absolute; inset: auto 8px 0; border-bottom: 1px solid var(--line-soft); }
   .card { margin: 0; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; box-shadow: 0 1px 2px rgb(20 40 32 / 0.05); }
   @media (hover: hover) {
@@ -208,7 +212,6 @@
   .meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
   .meta > span { display: inline-flex; align-items: center; gap: 4px; }
   .dot { width: 8px; height: 8px; }
-  .meta .label { color: var(--accent); }
   .meta .overdue { color: var(--danger); }
   .meta .today { color: var(--today); font-weight: 600; }
   .meta .tomorrow { color: var(--soon); }

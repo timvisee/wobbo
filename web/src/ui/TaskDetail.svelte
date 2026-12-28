@@ -6,7 +6,7 @@
   import { parse, recognized, reschedule } from '../lib/quickadd'
   import { isShared, parseContext, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { loadComments } from '../lib/sync.svelte'
-  import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
+  import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
   import AddTask from './AddTask.svelte'
   import Avatar from './Avatar.svelte'
@@ -206,7 +206,7 @@
       <div>
         <h3>Labels</h3>
         <Popover class="value">
-          {#snippet button()}<Icon name="label" size={16} />{#if task.labels.length}<span>{task.labels.map((label) => `@${label}`).join(' ')}</span>{:else}<span class="muted">Add labels</span>{/if}{/snippet}
+          {#snippet button()}<Icon name="label" size={16} />{#if task.labels.length}<span class="labels">{#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}</span>{:else}<span class="muted">Add labels</span>{/if}{/snippet}
           {#snippet children()}<LabelMenu value={task.labels} onchange={(labels) => updateTask(task, { labels })} />{/snippet}
         </Popover>
       </div>
@@ -238,6 +238,7 @@
   aside .close { position: absolute; top: 10px; right: 10px; }
   aside :global(.value) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px; font-size: 14px; }
   aside :global(.value:hover) { background: var(--bg-hover); }
+  .labels { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
   .danger { color: var(--danger); }
   @media (max-width: 760px) {
     .detail { grid-template: 'head' 'side' 'rest' / 1fr; align-content: start; }

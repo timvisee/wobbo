@@ -214,10 +214,7 @@ impl TaskInput {
         if let Some(labels) = self.labels {
             task.labels = labels
                 .iter()
-                .map(|label| {
-                    let label = clean_text(label.trim_start_matches('@'), "Label", 60)?;
-                    Ok(label.split_whitespace().collect::<Vec<_>>().join("-"))
-                })
+                .map(|label| clean_label(label))
                 .collect::<Result<_>>()?;
         }
 
@@ -453,6 +450,11 @@ pub async fn update(
         app.notify_project(&old_project).await?;
     }
     Ok(Json(task))
+}
+
+pub fn clean_label(label: &str) -> Result<String> {
+    let label = clean_text(label.trim_start_matches('@'), "Label", 60)?;
+    Ok(label.split_whitespace().collect::<Vec<_>>().join("-"))
 }
 
 /// What was deleted with a task, to be able to restore it.

@@ -1,4 +1,4 @@
-import { remembered } from './store.svelte'
+import { labelSettings, remembered } from './store.svelte'
 
 export type Theme = 'system' | 'light' | 'dark'
 export const theme = remembered<Theme>('theme', 'system')
@@ -21,6 +21,12 @@ export const COLORS = {
   brown: '#96694c',
 }
 export const color = (name: string) => COLORS[name as keyof typeof COLORS] ?? COLORS.gray
+
+/** Dark or light enough to read, also for text. */
+export function labelColor(name: string) {
+  const settings = labelSettings(name)
+  return settings ? `color-mix(in srgb, ${color(settings.color)} 78%, var(--text))` : 'var(--accent)'
+}
 
 export const PRIORITY_NAMES = ['', 'Urgent', 'High', 'Medium', 'None']
 export const priorityColor = (priority: number) => `var(--p${priority})`

@@ -27,11 +27,11 @@ let dragging = false
 let failures = 0
 let events: EventSource | undefined
 
-const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], comments: {} }
+const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], comments: {} }
 
 function localData(): Data {
-  const { user, projects, sections, members, tasks, comments } = store
-  return $state.snapshot({ user, projects, sections, members, tasks, comments }) as Data
+  const { user, projects, sections, members, tasks, labels, comments } = store
+  return $state.snapshot({ user, projects, sections, members, tasks, labels, comments }) as Data
 }
 
 export interface Step {
@@ -327,8 +327,9 @@ export async function start() {
   await recoverChanges().catch(() => {})
   const data = await loadData().catch(() => undefined)
   if (data?.user) {
-    // Show what we have right away, the rest can follow.
-    Object.assign(store, data)
+    // Show what we have right away, the rest can follow. An older version may
+    // have stored less.
+    Object.assign(store, EMPTY, data)
   } else {
     try {
       Object.assign(store, EMPTY, await api<Data>('GET', '/state'))

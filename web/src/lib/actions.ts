@@ -4,10 +4,10 @@
 
 import { formatDate } from './dates'
 import { nextOccurrence } from './recurrence'
-import { inbox, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
+import { inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
 import { toast } from './toasts.svelte'
-import type { Project, Section, Task } from './types'
+import type { Label, Project, Section, Task } from './types'
 
 /** A UUIDv7. Browsers only offer `crypto.randomUUID` on HTTPS. */
 export function newId(): string {
@@ -301,3 +301,33 @@ export const deleteSection = ({ id }: Section) =>
     store.sections = store.sections.filter((section) => section.id !== id)
     store.tasks = store.tasks.filter((task) => task.section_id !== id)
   })
+
+// Labels.
+
+/** Change the settings of a label, and its name when it had a `previous` one. */
+export function saveLabel(label: Label, previous?: string) {
+  change('PUT', '/labels', { ...label, previous }, () => {
+    const { name } = label
+    store.labels = [...store.labels.filter((other) => other.name !== name && other.name !== previous), { ...label }]
+    if (!previous || previous === name) return
+    for (const task of store.tasks) {
+      if (task.labels.includes(previous)) task.labels = [...new Set(task.labels.map((other) => (other === previous ? name : other)))].sort()
+    }
+  }, `@${label.name}`)
+}
+
+/** Ask to take a label off all tasks. Returns whether that was done. */
+export function confirmDeleteLabel(name: string): boolean {
+  const tasks = store.tasks.filter((task) => task.labels.includes(name))
+  const others = tasks.some((task) => isShared(task.project_id)) ? ', also for others in projects you share' : ''
+  const effect = tasks.length ? ` It is taken off ${tasks.length === 1 ? 'a task' : `${tasks.length} tasks`}${others}. The tasks themselves stay.` : ''
+  if (!confirm(`Delete the label “${name}”?${effect}`)) return false
+  change('DELETE', '/labels', { name }, () => {
+    store.labels = store.labels.filter((label) => label.name !== name)
+    for (const task of store.tasks) {
+      if (task.labels.includes(name)) task.labels = task.labels.filter((other) => other !== name)
+    }
+  })
+  toast('Label deleted')
+  return true
+}

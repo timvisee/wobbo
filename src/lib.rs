@@ -11,6 +11,7 @@ mod events;
 mod import;
 mod invites;
 mod keys;
+mod labels;
 mod oidc;
 mod password;
 mod projects;
@@ -29,7 +30,7 @@ use axum::{
     http::{HeaderName, HeaderValue, Method, header},
     middleware::{self, Next},
     response::Response,
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 use tokio_util::sync::CancellationToken;
 use tower_http::{
@@ -141,6 +142,7 @@ impl App {
             )
             .route("/tasks", post(tasks::create))
             .route("/tasks/reorder", post(tasks::reorder))
+            .route("/labels", put(labels::save).delete(labels::delete))
             .route("/trash", get(trash::list).delete(trash::empty))
             .route("/trash/{id}", delete(trash::delete))
             .route("/tasks/completed", get(tasks::completed))

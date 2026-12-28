@@ -14,12 +14,13 @@
   import CopyLink from '../ui/CopyLink.svelte'
   import Icon from '../ui/Icon.svelte'
   import Import from '../ui/Import.svelte'
+  import Labels from '../ui/Labels.svelte'
   import Sessions from '../ui/Sessions.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
 
   let { tab }: { tab: string } = $props()
 
-  const TABS = [['', 'General'], ['account', 'Account'], ['data', 'Your data'], ['api', 'API']]
+  const TABS = [['', 'General'], ['account', 'Account'], ['labels', 'Labels'], ['data', 'Your data'], ['api', 'API']]
   const user = $derived(store.user!)
   const current = $derived(settings())
 
@@ -146,6 +147,8 @@
       </section>
     {/if}
     <Sessions />
+  {:else if tab === 'labels'}
+    <Labels />
   {:else if tab === 'api'}
     <ApiKeys />
   {:else if tab === 'data'}

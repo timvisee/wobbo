@@ -4,6 +4,7 @@
   import { onTaskKey } from './lib/keys'
   import { applySettings, settings } from './lib/settings.svelte'
   import { startReminders } from './lib/reminders.svelte'
+  import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection } from './lib/selection.svelte'
   import { start } from './lib/sync.svelte'
   import { toast } from './lib/toasts.svelte'
@@ -11,6 +12,7 @@
   import ConnectionStatus from './ui/ConnectionStatus.svelte'
   import Help from './ui/Help.svelte'
   import Icon from './ui/Icon.svelte'
+  import LabelDialog from './ui/LabelDialog.svelte'
   import TabBar from './ui/TabBar.svelte'
   import Modal, { dialogs } from './ui/Modal.svelte'
   import Search from './ui/Search.svelte'
@@ -48,6 +50,7 @@
   /** What was typed in the search, to add as a task. */
   let typed = $state('')
   let menuOpen = $state(false)
+  let editingLabel = $state(false)
   const sidebar = remembered<'shown' | 'hidden'>('sidebar', 'shown')
   const toggleSidebar = () => (sidebar.value = sidebar.value === 'shown' ? 'hidden' : 'shown')
 
@@ -143,7 +146,13 @@
       {:else if current}
         {#key current.id}<ProjectView project={current} />{/key}
       {:else if page === 'label'}
-        <TaskQuery title="@{param}" tasks={openTasks().filter((task) => task.labels.includes(param))} defaults={{ labels: [param] }} icon="label" empty="No open tasks have this label. Type @{param} when adding a task to use it." />
+        <TaskQuery title="@{param}" tasks={openTasks().filter((task) => task.labels.includes(param))} defaults={{ labels: [param] }} icon="label" empty="No open tasks have this label. Type @{param} when adding a task to use it.">
+          {#snippet actions()}
+            <button type="button" class="icon-btn" title="Edit label" aria-label="Edit label" onclick={() => (editingLabel = true)}><Icon name="edit" /></button>
+            <button type="button" class="icon-btn" title="Delete label" aria-label="Delete label" onclick={() => confirmDeleteLabel(param) && go('/', true)}><Icon name="trash" /></button>
+          {/snippet}
+        </TaskQuery>
+        {#if editingLabel}<LabelDialog name={param} onclose={() => (editingLabel = false)} onsaved={(name) => go(`/label/${encodeURIComponent(name)}`, true)} />{/if}
       {:else if page === 'assigned'}
         <TaskQuery title="Assigned to me" tasks={openTasks().filter((task) => task.assignee_id === store.user?.id)} icon="user" empty="Tasks that others assign to you in shared projects show up here." />
       {:else if page === 'completed'}
@@ -191,6 +200,6 @@
     .show { display: none; }
     aside { position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 20; padding-bottom: env(safe-area-inset-bottom); transform: translateX(-102%); visibility: hidden; transition: transform 0.18s, visibility 0.18s; }
     aside.open { transform: none; visibility: visible; box-shadow: var(--shadow); }
-    .backdrop { position: fixed; inset: 0; z-index: 10; background: rgb(10 20 16 / 0.4); }
+    .backdrop { position: fixed; inset: 0; z-index: 10; background: var(--backdrop); }
   }
 </style>

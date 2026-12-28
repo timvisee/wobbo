@@ -78,6 +78,13 @@ export interface AuthInfo {
 }
 
 /** Everything that is kept in the browser. */
+/** How the user wants to see a label. */
+export interface Label {
+  name: string
+  color: string
+  favorite: boolean
+}
+
 export interface Data {
   user: User | null
   projects: Project[]
@@ -85,6 +92,8 @@ export interface Data {
   /** By project. */
   members: Record<string, Member[]>
   tasks: Task[]
+  /** Only those with settings, tasks can name others. */
+  labels: Label[]
   /** By task. */
   comments: Record<string, Comment[]>
 }

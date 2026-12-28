@@ -1,5 +1,6 @@
 <script lang="ts">
   import { allLabels } from '../lib/store.svelte'
+  import { labelColor } from '../lib/theme.svelte'
   import Icon from './Icon.svelte'
 
   let { value, onchange }: { value: string[]; onchange: (labels: string[]) => void } = $props()
@@ -25,7 +26,7 @@
   <div class="options">
     {#each options as label (label)}
       <button type="button" onclick={() => toggle(label)}>
-        <span class="muted">@</span><span class="truncate">{label}</span>
+        <span class="icon" style:color={labelColor(label)}><Icon name="label" size={16} /></span><span class="truncate">{label}</span>
         {#if value.includes(label)}<span class="end"><Icon name="check" size={16} /></span>{/if}
       </button>
     {/each}
@@ -37,6 +38,7 @@
 
 <style>
   .menu { width: 230px; }
+  .icon { display: grid; flex: none; }
   .field { margin-bottom: 4px; }
   .options { max-height: 240px; overflow: auto; }
 </style>

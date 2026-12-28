@@ -829,6 +829,52 @@ async fn undo_delete() {
 }
 
 #[tokio::test]
+async fn labels() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("House").await;
+    let link = json!({ "max_uses": 1 });
+    let link = token(
+        &anna
+            .ok("POST", &format!("/projects/{project}/invites"), link)
+            .await,
+    );
+    let mut ben = server.register("ben", Some(&link)).await;
+    let own = anna
+        .task(json!({ "content": "Own", "labels": ["work", "job"] }))
+        .await;
+    let shared = anna
+        .task(json!({ "content": "Shared", "project_id": project, "labels": ["work"] }))
+        .await;
+    let bens = ben
+        .task(json!({ "content": "Ben's", "labels": ["work"] }))
+        .await;
+
+    // Settings are personal, also for labels without tasks.
+    let input = json!({ "name": "@to do", "color": "red", "favorite": true });
+    anna.ok("PUT", "/labels", input).await;
+    let expected = json!([{ "name": "to-do", "color": "red", "favorite": true }]);
+    assert_eq!(anna.state().await["labels"], expected);
+    assert_eq!(ben.state().await["labels"], json!([]));
+    let wrong = json!({ "name": " ", "color": "red", "favorite": true });
+    anna.err("PUT", "/labels", wrong, 400).await;
+
+    // Renaming to one that exists joins them. Sent twice, as clients may.
+    let input = json!({ "name": "job", "previous": "work", "color": "blue", "favorite": false });
+    for _ in 0..2 {
+        anna.ok("PUT", "/labels", input.clone()).await;
+        assert_eq!(anna.find(&own).await.unwrap()["labels"], json!(["job"]));
+        assert_eq!(ben.find(&shared).await.unwrap()["labels"], json!(["job"]));
+        assert_eq!(ben.find(&bens).await.unwrap()["labels"], json!(["work"]));
+    }
+
+    let job = json!({ "name": "job" });
+    anna.ok("DELETE", "/labels", job).await;
+    assert_eq!(anna.find(&own).await.unwrap()["labels"], json!([]));
+    assert_eq!(anna.state().await["labels"], expected);
+}
+
+#[tokio::test]
 async fn trash() {
     let server = server().await;
     let mut anna = server.register("anna", None).await;

@@ -14,6 +14,7 @@ export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; toda
   sections: [],
   members: {},
   tasks: [],
+  labels: [],
   comments: {},
 })
 
@@ -42,8 +43,11 @@ export function openTasks(): Task[] {
   return store.tasks.filter((task) => task.completed_at === null && !archived.has(task.project_id))
 }
 
-export const allLabels = () =>
-  [...new Set(openTasks().flatMap((task) => task.labels))].sort((a, b) => a.localeCompare(b))
+const labels = $derived([...new Set([...store.labels.map(({ name }) => name), ...openTasks().flatMap((task) => task.labels)])].sort((a, b) => a.localeCompare(b)))
+export const allLabels = () => labels
+export const labelSettings = (name: string) => store.labels.find((label) => label.name === name)
+/** The name as the server stores it. */
+export const cleanLabel = (name: string) => name.trim().replace(/^@+/, '').trim().replace(/\s+/g, '-')
 
 export const byPosition = (a: Task, b: Task) => a.position - b.position || a.created_at - b.created_at
 export const byPriority = (a: Task, b: Task) => a.priority - b.priority || byDate(a, b)

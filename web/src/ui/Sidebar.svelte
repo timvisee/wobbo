@@ -4,13 +4,14 @@
   import { route } from '../lib/router.svelte'
   import { reorderProjects } from '../lib/actions'
   import { settings } from '../lib/settings.svelte'
-  import { activeProjects, allLabels, inbox, isShared, openTasks, store } from '../lib/store.svelte'
+  import { activeProjects, allLabels, inbox, isShared, labelSettings, openTasks, store } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
-  import { applyTheme, color, theme } from '../lib/theme.svelte'
+  import { applyTheme, color, theme, labelColor } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Popover from './Popover.svelte'
+  import LabelDialog from './LabelDialog.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
 
   let { onadd, onsearch, onhelp, onhide }: { onadd: () => void; onsearch: () => void; onhelp: () => void; onhide: () => void } = $props()
@@ -57,6 +58,9 @@
     reorderProjects(items)
   }
 
+  const favoriteLabels = $derived(allLabels().filter((label) => labelSettings(label)?.favorite))
+  const labels = $derived(allLabels().filter((label) => !labelSettings(label)?.favorite))
+  let creatingLabel = $state(false)
   const labelPath = (label: string) => `/label/${encodeURIComponent(label)}`
 
   const logout = () => request('POST', '/auth/logout')
@@ -68,6 +72,12 @@
     <span class="grow truncate">{project.name}</span>
     {#if isShared(project.id)}<span class="muted"><Icon name="users" size={14} /></span>{/if}
     <span class="count">{counts[project.id] ?? ''}</span>
+  </a>
+{/snippet}
+
+{#snippet labelLink(label: string)}
+  <a href={labelPath(label)} class={{ active: route.path === labelPath(label) }}>
+    <span class="label" style:color={labelColor(label)}><Icon name="label" size={16} /></span><span class="truncate">{label}</span>
   </a>
 {/snippet}
 
@@ -102,9 +112,10 @@
     </a>
   {/each}
 
-  {#if favorites.length}
+  {#if favorites.length || favoriteLabels.length}
     <h2>Favorites</h2>
     {#each favorites as project (project.id)}{@render projectLink(project)}{/each}
+    {#each favoriteLabels as label (label)}{@render labelLink(label)}{/each}
   {/if}
 
   <div class="row heading">
@@ -123,12 +134,14 @@
   {/if}
 
   {#if allLabels().length}
-    <h2>Labels</h2>
-    {#each allLabels() as label (label)}
-      <a href={labelPath(label)} class={{ active: route.path === labelPath(label) }}><Icon name="label" size={16} /><span class="truncate">{label}</span></a>
-    {/each}
+    <div class="row heading">
+      <h2 class="grow"><a class="all" href="/settings/labels" title="Manage labels">Labels</a></h2>
+      <button type="button" class="icon-btn" title="New label" aria-label="New label" onclick={() => (creatingLabel = true)}><Icon name="plus" size={16} /></button>
+    </div>
+    {#each labels as label (label)}{@render labelLink(label)}{/each}
   {/if}
 </nav>
+{#if creatingLabel}<LabelDialog onclose={() => (creatingLabel = false)} />{/if}
 {#if creating}<ProjectDialog onclose={() => (creating = false)} />{/if}
 
 <style>
@@ -137,6 +150,9 @@
   a:hover { background: var(--bg-hover); }
   a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   a .dot { margin: 0 4px; }
+  a.all { display: inline; padding: 0; }
+  a.all:hover { background: none; color: var(--text); }
+  .label { display: grid; flex: none; }
   .top { padding: 2px 0 6px; }
   .top :global(.account) { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 7px; border-radius: 7px; }
   .top :global(.account:hover) { background: var(--bg-hover); }
