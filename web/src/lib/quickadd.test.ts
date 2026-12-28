@@ -61,6 +61,8 @@ describe('repeats', () => {
     ['every 2 weeks on tue', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU', '2026-01-13'],
     ['every weekday', 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', '2026-01-07'],
     ['every month', 'FREQ=MONTHLY;BYMONTHDAY=7', '2026-01-07'],
+    ['every 5th day', 'FREQ=MONTHLY;BYMONTHDAY=5', '2026-02-05'],
+    ['every 8th day of the month', 'FREQ=MONTHLY;BYMONTHDAY=8', '2026-01-08'],
     ['every 1st', 'FREQ=MONTHLY;BYMONTHDAY=1', '2026-02-01'],
     ['every month on the 15th', 'FREQ=MONTHLY;BYMONTHDAY=15', '2026-01-15'],
     ['every last day of the month', 'FREQ=MONTHLY;BYMONTHDAY=-1', '2026-01-31'],

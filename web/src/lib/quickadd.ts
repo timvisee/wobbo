@@ -100,7 +100,7 @@ const REPEATS: Rule[] = [
     },
   ],
   // Before single days, as this also starts with a number.
-  [`${NTH}(?: of (?:the|every) month)?`, ([day], today) => monthly(1, Number(day), today)],
+  [`${NTH}(?: day)?(?: of (?:the|every|each) month)?`, ([day], today) => monthly(1, Number(day), today)],
   ['last day(?: of (?:the|every) month)?', (_, today) => monthly(1, -1, today)],
   [
     `(?:(other|\\d{1,5}) )?(day|week|month|year)s?(?: on (?:the )?(?:${NTH}|(last day)|(${DAY}(?:(?:, ?| and |, and )${DAY})*)))?`,
