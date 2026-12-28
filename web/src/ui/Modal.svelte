@@ -73,7 +73,7 @@
     outline: none;
     animation: appear 0.14s ease-out;
   }
-  dialog::backdrop { background: rgb(10 20 16 / 0.45); animation: fade 0.14s; }
+  dialog::backdrop { background: var(--backdrop); animation: fade 0.14s; }
   @keyframes appear { from { opacity: 0; transform: translateY(-10px); } }
   @keyframes fade { from { opacity: 0; } }
   header { position: sticky; top: 0; z-index: 1; background: var(--bg-raised); display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 4px 18px; }
