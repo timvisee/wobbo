@@ -51,13 +51,18 @@ async fn server() -> Server {
 
 impl Server {
     fn client(&self) -> Client<'_> {
-        Client { server: self, cookie: String::new() }
+        Client {
+            server: self,
+            cookie: String::new(),
+        }
     }
 
     /// Register an account, `name@example.com`.
     async fn register(&self, name: &str, invite: Option<&str>) -> Client<'_> {
         let mut client = self.client();
-        client.ok("POST", "/auth/register", registration(name, invite)).await;
+        client
+            .ok("POST", "/auth/register", registration(name, invite))
+            .await;
         client
     }
 }
@@ -73,7 +78,11 @@ impl Client<'_> {
             .uri(format!("/api{path}"))
             .header(header::COOKIE, &self.cookie)
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(if body.is_null() { String::new() } else { body.to_string() }))
+            .body(Body::from(if body.is_null() {
+                String::new()
+            } else {
+                body.to_string()
+            }))
             .unwrap();
         let response = self.server.0.clone().oneshot(request).await.unwrap();
         if let Some(cookie) = response.headers().get(header::SET_COOKIE) {
@@ -83,7 +92,10 @@ impl Client<'_> {
         }
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     #[track_caller]
@@ -97,7 +109,13 @@ impl Client<'_> {
     }
 
     #[track_caller]
-    fn err(&mut self, method: &str, path: &str, body: Value, expected: u16) -> impl Future<Output = ()> {
+    fn err(
+        &mut self,
+        method: &str,
+        path: &str,
+        body: Value,
+        expected: u16,
+    ) -> impl Future<Output = ()> {
         let at = std::panic::Location::caller();
         async move {
             let (status, value) = self.call(method, path, body).await;
@@ -114,7 +132,13 @@ impl Client<'_> {
     }
 
     async fn project(&mut self, name: &str) -> String {
-        id(&self.ok("POST", "/projects", json!({ "name": name, "color": "teal", "layout": "board" })).await)
+        id(&self
+            .ok(
+                "POST",
+                "/projects",
+                json!({ "name": name, "color": "teal", "layout": "board" }),
+            )
+            .await)
     }
 
     async fn find(&mut self, task: &str) -> Option<Value> {
@@ -136,22 +160,44 @@ fn token(value: &Value) -> String {
 async fn first_user_is_admin_and_others_need_an_invite() {
     let server = server().await;
     let mut anyone = server.client();
-    assert_eq!(anyone.ok("GET", "/auth", Value::Null).await["needs_setup"], true);
+    assert_eq!(
+        anyone.ok("GET", "/auth", Value::Null).await["needs_setup"],
+        true
+    );
     anyone.err("GET", "/state", Value::Null, 401).await;
 
     let mut admin = server.register("anna", None).await;
     let state = admin.state().await;
     assert_eq!(state["user"]["is_admin"], true);
     assert_eq!(state["projects"][0]["is_inbox"], true);
-    assert_eq!(anyone.ok("GET", "/auth", Value::Null).await["needs_setup"], false);
+    assert_eq!(
+        anyone.ok("GET", "/auth", Value::Null).await["needs_setup"],
+        false
+    );
 
-    anyone.err("POST", "/auth/register", registration("bob", None), 403).await;
-    anyone.err("POST", "/auth/register", registration("bob", Some("bogus")), 404).await;
+    anyone
+        .err("POST", "/auth/register", registration("bob", None), 403)
+        .await;
+    anyone
+        .err(
+            "POST",
+            "/auth/register",
+            registration("bob", Some("bogus")),
+            404,
+        )
+        .await;
     let invite = token(&admin.ok("POST", "/invites", Value::Null).await);
     let mut bob = server.register("bob", Some(&invite)).await;
     assert_eq!(bob.state().await["user"]["is_admin"], false);
     // Links work once.
-    anyone.err("POST", "/auth/register", registration("carl", Some(&invite)), 404).await;
+    anyone
+        .err(
+            "POST",
+            "/auth/register",
+            registration("carl", Some(&invite)),
+            404,
+        )
+        .await;
     bob.err("POST", "/invites", Value::Null, 403).await;
     bob.err("GET", "/admin", Value::Null, 403).await;
 }
@@ -162,10 +208,14 @@ async fn open_signup_and_disabled_passwords() {
     server.register("anna", None).await;
     let mut bob = server.register("bob", None).await;
     assert_eq!(bob.state().await["user"]["is_admin"], false);
-    bob.err("POST", "/auth/register", registration("bob", None), 409).await;
+    bob.err("POST", "/auth/register", registration("bob", None), 409)
+        .await;
 
     let server = server_with(|config| config.password_login = false).await;
-    server.client().err("POST", "/auth/register", registration("anna", None), 403).await;
+    server
+        .client()
+        .err("POST", "/auth/register", registration("anna", None), 403)
+        .await;
 }
 
 #[tokio::test]
@@ -175,7 +225,9 @@ async fn sessions_and_passwords() {
     let mut other = server.client();
     let login = |password: &str| json!({ "email": "Anna@Example.com ", "password": password });
     other.err("POST", "/auth/login", login("wrong"), 401).await;
-    other.ok("POST", "/auth/login", login("correct horse")).await;
+    other
+        .ok("POST", "/auth/login", login("correct horse"))
+        .await;
     other.state().await;
 
     let change = json!({ "current": "wrong", "password": "battery staple" });
@@ -195,7 +247,9 @@ async fn sessions_and_passwords() {
     for _ in 0..10 {
         other.err("POST", "/auth/login", login("guess"), 401).await;
     }
-    other.err("POST", "/auth/login", login("battery staple"), 429).await;
+    other
+        .err("POST", "/auth/login", login("battery staple"), 429)
+        .await;
 }
 
 #[tokio::test]
@@ -207,9 +261,20 @@ async fn admin_manages_users() {
     let admin_id = id(&admin.state().await["user"]);
     let bob_id = id(&bob.state().await["user"]);
 
-    admin.err("PATCH", &format!("/admin/users/{admin_id}"), json!({ "disabled": true }), 400).await;
+    admin
+        .err(
+            "PATCH",
+            &format!("/admin/users/{admin_id}"),
+            json!({ "disabled": true }),
+            400,
+        )
+        .await;
 
-    let reset = token(&admin.ok("POST", &format!("/admin/users/{bob_id}/reset"), Value::Null).await);
+    let reset = token(
+        &admin
+            .ok("POST", &format!("/admin/users/{bob_id}/reset"), Value::Null)
+            .await,
+    );
     let mut visitor = server.client();
     let body = json!({ "token": reset, "password": "a new password" });
     visitor.ok("POST", "/auth/reset", body.clone()).await;
@@ -217,11 +282,23 @@ async fn admin_manages_users() {
     bob.err("GET", "/state", Value::Null, 401).await;
     visitor.err("POST", "/auth/reset", body, 400).await;
 
-    admin.ok("PATCH", &format!("/admin/users/{bob_id}"), json!({ "disabled": true })).await;
+    admin
+        .ok(
+            "PATCH",
+            &format!("/admin/users/{bob_id}"),
+            json!({ "disabled": true }),
+        )
+        .await;
     visitor.err("GET", "/state", Value::Null, 401).await;
     let login = json!({ "email": "bob@example.com", "password": "a new password" });
     visitor.err("POST", "/auth/login", login.clone(), 401).await;
-    admin.ok("PATCH", &format!("/admin/users/{bob_id}"), json!({ "disabled": false })).await;
+    admin
+        .ok(
+            "PATCH",
+            &format!("/admin/users/{bob_id}"),
+            json!({ "disabled": false }),
+        )
+        .await;
     visitor.ok("POST", "/auth/login", login).await;
 }
 
@@ -242,12 +319,19 @@ async fn task_fields() {
     assert_eq!(found["priority"], 1);
 
     // Omitted fields are kept, null clears.
-    anna.ok("PATCH", &path, json!({ "description": "All of them" })).await;
+    anna.ok("PATCH", &path, json!({ "description": "All of them" }))
+        .await;
     let found = anna.find(&task).await.unwrap();
-    assert_eq!((&found["due_time"], &found["description"]), (&json!("17:00"), &json!("All of them")));
+    assert_eq!(
+        (&found["due_time"], &found["description"]),
+        (&json!("17:00"), &json!("All of them"))
+    );
     anna.ok("PATCH", &path, json!({ "due_date": null })).await;
     let found = anna.find(&task).await.unwrap();
-    assert_eq!((&found["due_time"], &found["recurrence"]), (&Value::Null, &Value::Null));
+    assert_eq!(
+        (&found["due_time"], &found["recurrence"]),
+        (&Value::Null, &Value::Null)
+    );
 
     for bad in [
         json!({ "content": "  " }),
@@ -270,30 +354,47 @@ async fn completing_and_reopening() {
     let mut anna = server.register("anna", None).await;
     let today = json!({ "today": "2026-01-05" });
     let parent = anna.task(json!({ "content": "Parent" })).await;
-    let first = anna.task(json!({ "content": "First", "parent_id": parent })).await;
-    let second = anna.task(json!({ "content": "Second", "parent_id": parent })).await;
-    anna.err("POST", "/tasks", json!({ "content": "Too deep", "parent_id": first }), 400).await;
+    let first = anna
+        .task(json!({ "content": "First", "parent_id": parent }))
+        .await;
+    let second = anna
+        .task(json!({ "content": "Second", "parent_id": parent }))
+        .await;
+    anna.err(
+        "POST",
+        "/tasks",
+        json!({ "content": "Too deep", "parent_id": first }),
+        400,
+    )
+    .await;
 
     // Completed subtasks stay visible under their open parent.
-    anna.ok("POST", &format!("/tasks/{first}/complete"), today.clone()).await;
+    anna.ok("POST", &format!("/tasks/{first}/complete"), today.clone())
+        .await;
     assert!(anna.find(&first).await.unwrap()["completed_at"].is_i64());
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    anna.ok("POST", &format!("/tasks/{parent}/complete"), today.clone()).await;
+    anna.ok("POST", &format!("/tasks/{parent}/complete"), today.clone())
+        .await;
     assert!(anna.state().await["tasks"].as_array().unwrap().is_empty());
     let completed = anna.ok("GET", "/tasks/completed", Value::Null).await;
     assert_eq!(completed.as_array().unwrap().len(), 3);
 
     // Undo only reopens what was completed along with the parent.
-    anna.ok("POST", &format!("/tasks/{parent}/reopen"), Value::Null).await;
+    anna.ok("POST", &format!("/tasks/{parent}/reopen"), Value::Null)
+        .await;
     assert!(anna.find(&first).await.unwrap()["completed_at"].is_i64());
     assert!(anna.find(&second).await.unwrap()["completed_at"].is_null());
 
     // Recurring tasks move on, with a fresh set of subtasks.
     let rule = json!({ "due_date": "2026-01-01", "recurrence": "FREQ=DAILY" });
     anna.ok("PATCH", &format!("/tasks/{parent}"), rule).await;
-    anna.ok("POST", &format!("/tasks/{parent}/complete"), today).await;
+    anna.ok("POST", &format!("/tasks/{parent}/complete"), today)
+        .await;
     let found = anna.find(&parent).await.unwrap();
-    assert_eq!((&found["due_date"], &found["completed_at"]), (&json!("2026-01-06"), &Value::Null));
+    assert_eq!(
+        (&found["due_date"], &found["completed_at"]),
+        (&json!("2026-01-06"), &Value::Null)
+    );
     assert!(anna.find(&first).await.unwrap()["completed_at"].is_null());
 }
 
@@ -302,27 +403,48 @@ async fn sections_and_moving() {
     let server = server().await;
     let mut anna = server.register("anna", None).await;
     let project = anna.project("House").await;
-    let section = id(&anna.ok("POST", &format!("/projects/{project}/sections"), json!({ "name": "Doing" })).await);
+    let section = id(&anna
+        .ok(
+            "POST",
+            &format!("/projects/{project}/sections"),
+            json!({ "name": "Doing" }),
+        )
+        .await);
     let task = anna.task(json!({ "content": "Paint" })).await;
-    let child = anna.task(json!({ "content": "Buy paint", "parent_id": task })).await;
-    let other = anna.task(json!({ "content": "Clean", "project_id": project, "section_id": section })).await;
+    let child = anna
+        .task(json!({ "content": "Buy paint", "parent_id": task }))
+        .await;
+    let other = anna
+        .task(json!({ "content": "Clean", "project_id": project, "section_id": section }))
+        .await;
 
     let order = json!({ "ids": [task, other], "project_id": project, "section_id": section });
     anna.ok("POST", "/tasks/reorder", order).await;
     let found = anna.find(&task).await.unwrap();
     assert_eq!(found["section_id"], json!(section));
-    assert_eq!(anna.find(&child).await.unwrap()["project_id"], json!(project));
+    assert_eq!(
+        anna.find(&child).await.unwrap()["project_id"],
+        json!(project)
+    );
     assert!(found["position"].as_i64() < anna.find(&other).await.unwrap()["position"].as_i64());
 
     // Moving a subtask out of its project detaches it.
     let inbox = id(&anna.state().await["projects"][0]);
-    anna.ok("PATCH", &format!("/tasks/{child}"), json!({ "project_id": inbox })).await;
+    anna.ok(
+        "PATCH",
+        &format!("/tasks/{child}"),
+        json!({ "project_id": inbox }),
+    )
+    .await;
     assert_eq!(anna.find(&child).await.unwrap()["parent_id"], Value::Null);
 
-    anna.ok("DELETE", &format!("/sections/{section}"), Value::Null).await;
+    anna.ok("DELETE", &format!("/sections/{section}"), Value::Null)
+        .await;
     assert!(anna.find(&task).await.is_none());
-    anna.err("DELETE", &format!("/projects/{inbox}"), Value::Null, 400).await;
-    anna.ok("DELETE", &format!("/projects/{project}"), Value::Null).await;
+    anna.err("DELETE", &format!("/projects/{inbox}"), Value::Null, 400)
+        .await;
+    anna.ok("DELETE", &format!("/projects/{project}"), Value::Null)
+        .await;
     assert_eq!(anna.state().await["projects"].as_array().unwrap().len(), 1);
 }
 
@@ -335,54 +457,140 @@ async fn sharing() {
     let bob_id = id(&bob.state().await["user"]);
     let project = anna.project("House").await;
     let path = format!("/projects/{project}");
-    let task = anna.task(json!({ "content": "Paint", "project_id": project })).await;
+    let task = anna
+        .task(json!({ "content": "Paint", "project_id": project }))
+        .await;
     let task_path = format!("/tasks/{task}");
 
     // Outsiders can't see, touch or be assigned anything.
-    bob.err("PATCH", &task_path, json!({ "content": "x" }), 404).await;
-    bob.err("POST", "/tasks", json!({ "content": "x", "project_id": project }), 404).await;
-    bob.err("GET", &format!("{task_path}/comments"), Value::Null, 404).await;
-    bob.err("POST", &format!("{task_path}/complete"), json!({ "today": "2026-01-01" }), 404).await;
-    bob.err("POST", "/tasks/reorder", json!({ "ids": [task] }), 404).await;
-    bob.err("POST", &format!("{path}/sections"), json!({ "name": "x" }), 404).await;
-    bob.err("PATCH", &path, json!({ "favorite": true }), 404).await;
+    bob.err("PATCH", &task_path, json!({ "content": "x" }), 404)
+        .await;
+    bob.err(
+        "POST",
+        "/tasks",
+        json!({ "content": "x", "project_id": project }),
+        404,
+    )
+    .await;
+    bob.err("GET", &format!("{task_path}/comments"), Value::Null, 404)
+        .await;
+    bob.err(
+        "POST",
+        &format!("{task_path}/complete"),
+        json!({ "today": "2026-01-01" }),
+        404,
+    )
+    .await;
+    bob.err("POST", "/tasks/reorder", json!({ "ids": [task] }), 404)
+        .await;
+    bob.err(
+        "POST",
+        &format!("{path}/sections"),
+        json!({ "name": "x" }),
+        404,
+    )
+    .await;
+    bob.err("PATCH", &path, json!({ "favorite": true }), 404)
+        .await;
     bob.err("DELETE", &path, Value::Null, 404).await;
-    bob.err("POST", &format!("{path}/members"), json!({ "email": "bob@example.com" }), 404).await;
-    anna.err("PATCH", &task_path, json!({ "assignee_id": bob_id }), 400).await;
+    bob.err(
+        "POST",
+        &format!("{path}/members"),
+        json!({ "email": "bob@example.com" }),
+        404,
+    )
+    .await;
+    anna.err("PATCH", &task_path, json!({ "assignee_id": bob_id }), 400)
+        .await;
 
-    anna.err("POST", &format!("{path}/members"), json!({ "email": "no@example.com" }), 400).await;
-    anna.ok("POST", &format!("{path}/members"), json!({ "email": "bob@example.com" })).await;
-    anna.ok("PATCH", &task_path, json!({ "assignee_id": bob_id })).await;
+    anna.err(
+        "POST",
+        &format!("{path}/members"),
+        json!({ "email": "no@example.com" }),
+        400,
+    )
+    .await;
+    anna.ok(
+        "POST",
+        &format!("{path}/members"),
+        json!({ "email": "bob@example.com" }),
+    )
+    .await;
+    anna.ok("PATCH", &task_path, json!({ "assignee_id": bob_id }))
+        .await;
     assert_eq!(bob.find(&task).await.unwrap()["assignee_id"], json!(bob_id));
-    assert_eq!(bob.state().await["members"][&project].as_array().unwrap().len(), 2);
+    assert_eq!(
+        bob.state().await["members"][&project]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 
     // Members work on tasks, but the project itself is up to its owner.
-    let comment = id(&bob.ok("POST", &format!("{task_path}/comments"), json!({ "content": "On it" })).await);
+    let comment = id(&bob
+        .ok(
+            "POST",
+            &format!("{task_path}/comments"),
+            json!({ "content": "On it" }),
+        )
+        .await);
     assert_eq!(anna.find(&task).await.unwrap()["comment_count"], 1);
-    anna.err("DELETE", &format!("/comments/{comment}"), Value::Null, 404).await;
-    bob.err("PATCH", &path, json!({ "name": "Mine" }), 403).await;
+    anna.err("DELETE", &format!("/comments/{comment}"), Value::Null, 404)
+        .await;
+    bob.err("PATCH", &path, json!({ "name": "Mine" }), 403)
+        .await;
     bob.err("DELETE", &path, Value::Null, 403).await;
-    bob.err("POST", &format!("{path}/invites"), Value::Null, 403).await;
-    bob.ok("PATCH", &path, json!({ "favorite": true, "layout": "board" })).await;
+    bob.err("POST", &format!("{path}/invites"), Value::Null, 403)
+        .await;
+    bob.ok(
+        "PATCH",
+        &path,
+        json!({ "favorite": true, "layout": "board" }),
+    )
+    .await;
     let projects = anna.state().await["projects"].clone();
     assert_eq!(projects[1]["favorite"], false);
 
     // Moving a task to a private project drops the assignee.
     let private = anna.project("Private").await;
-    let moved = anna.ok("PATCH", &task_path, json!({ "project_id": private })).await;
+    let moved = anna
+        .ok("PATCH", &task_path, json!({ "project_id": private }))
+        .await;
     assert_eq!(moved["assignee_id"], Value::Null);
     assert!(bob.find(&task).await.is_none());
-    anna.ok("PATCH", &task_path, json!({ "project_id": project, "assignee_id": bob_id })).await;
+    anna.ok(
+        "PATCH",
+        &task_path,
+        json!({ "project_id": project, "assignee_id": bob_id }),
+    )
+    .await;
 
     // Invite links let others join, once.
-    let invite = token(&anna.ok("POST", &format!("{path}/invites"), Value::Null).await);
-    assert_eq!(eve.ok("GET", &format!("/invites/{invite}"), Value::Null).await["project"], "House");
-    eve.ok("POST", &format!("/invites/{invite}/accept"), Value::Null).await;
+    let invite = token(
+        &anna
+            .ok("POST", &format!("{path}/invites"), Value::Null)
+            .await,
+    );
+    assert_eq!(
+        eve.ok("GET", &format!("/invites/{invite}"), Value::Null)
+            .await["project"],
+        "House"
+    );
+    eve.ok("POST", &format!("/invites/{invite}/accept"), Value::Null)
+        .await;
     assert!(eve.find(&task).await.is_some());
-    eve.err("POST", &format!("/invites/{invite}/accept"), Value::Null, 404).await;
+    eve.err(
+        "POST",
+        &format!("/invites/{invite}/accept"),
+        Value::Null,
+        404,
+    )
+    .await;
 
     // Leaving unassigns.
-    bob.ok("DELETE", &format!("{path}/members/{bob_id}"), Value::Null).await;
+    bob.ok("DELETE", &format!("{path}/members/{bob_id}"), Value::Null)
+        .await;
     assert!(bob.find(&task).await.is_none());
     assert_eq!(anna.find(&task).await.unwrap()["assignee_id"], Value::Null);
 }
@@ -395,12 +603,27 @@ async fn project_links_by_members_do_not_grant_accounts() {
     let mut bob = server.register("bob", Some(&invite)).await;
 
     let project = bob.project("Bobs").await;
-    let link = token(&bob.ok("POST", &format!("/projects/{project}/invites"), Value::Null).await);
-    server.client().err("POST", "/auth/register", registration("carl", Some(&link)), 403).await;
+    let link = token(
+        &bob.ok("POST", &format!("/projects/{project}/invites"), Value::Null)
+            .await,
+    );
+    server
+        .client()
+        .err(
+            "POST",
+            "/auth/register",
+            registration("carl", Some(&link)),
+            403,
+        )
+        .await;
 
     // One by an admin does, and adds the new user to the project.
     let project = admin.project("Annas").await;
-    let link = token(&admin.ok("POST", &format!("/projects/{project}/invites"), Value::Null).await);
+    let link = token(
+        &admin
+            .ok("POST", &format!("/projects/{project}/invites"), Value::Null)
+            .await,
+    );
     let mut carl = server.register("carl", Some(&link)).await;
     assert_eq!(carl.state().await["projects"][1]["name"], "Annas");
 }

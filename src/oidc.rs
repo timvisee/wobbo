@@ -7,8 +7,8 @@ use axum::{
     response::{AppendHeaders, IntoResponse, Redirect, Response},
 };
 use openidconnect::{
-    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, PkceCodeChallenge,
-    OAuth2TokenResponse, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
+    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
     core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata, CoreUserInfoClaims},
 };
 use serde::Deserialize;
@@ -183,7 +183,10 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
         .context("failed to verify the ID token")?;
     // Not all providers, Authelia among them, put the profile in the ID token.
     let info: CoreUserInfoClaims = client
-        .user_info(tokens.access_token().clone(), Some(claims.subject().clone()))?
+        .user_info(
+            tokens.access_token().clone(),
+            Some(claims.subject().clone()),
+        )?
         .request_async(&http)
         .await
         .context("failed to fetch user info")?;
@@ -320,7 +323,9 @@ async fn link(conn: &mut crate::db::Conn, user_id: &str, subject: &str) -> Resul
 fn local_path(to: &str) -> &str {
     let local = to.starts_with('/')
         && !to.starts_with("//")
-        && to.bytes().all(|byte| byte.is_ascii_graphic() && byte != b'\\');
+        && to
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() && byte != b'\\');
     if local { to } else { "/" }
 }
 
@@ -329,7 +334,13 @@ mod tests {
     #[test]
     fn return_path_stays_on_this_site() {
         assert_eq!(super::local_path("/invite/abc"), "/invite/abc");
-        for bad in ["", "//evil.com", "/\\evil.com", "https://evil.com", "/a\r\nb"] {
+        for bad in [
+            "",
+            "//evil.com",
+            "/\\evil.com",
+            "https://evil.com",
+            "/a\r\nb",
+        ] {
             assert_eq!(super::local_path(bad), "/");
         }
     }

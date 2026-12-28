@@ -93,7 +93,11 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 pub fn set_cookie(app: &App, name: &str, value: &str, max_age_secs: i64) -> HeaderValue {
-    let secure = if app.config.secure_cookies() { "; Secure" } else { "" };
+    let secure = if app.config.secure_cookies() {
+        "; Secure"
+    } else {
+        ""
+    };
     format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}")
         .parse()
         .expect("cookie values are plain ASCII")
@@ -168,7 +172,12 @@ impl Passwords {
     }
 
     /// Verify a password, refusing after too many recent failures for `key`.
-    async fn verify_limited(&self, key: &str, password: String, hash: Option<String>) -> Result<bool> {
+    async fn verify_limited(
+        &self,
+        key: &str,
+        password: String,
+        hash: Option<String>,
+    ) -> Result<bool> {
         {
             // Count the attempt up front so parallel guesses can't slip through.
             let mut failures = self.failures.lock().unwrap();
@@ -237,7 +246,9 @@ pub async fn create_user(conn: &mut Conn, user: NewUser) -> Result<String> {
         .fetch_one(&mut *conn)
         .await?;
     if taken > 0 {
-        return Err(Error::conflict("There already is an account with this email address"));
+        return Err(Error::conflict(
+            "There already is an account with this email address",
+        ));
     }
     let id = new_id();
     sqlx::query(
@@ -270,7 +281,12 @@ pub async fn start_session(app: &App, conn: &mut Conn, user_id: &str) -> Result<
         .bind(now() + SESSION_DAYS * DAY_MS)
         .execute(conn)
         .await?;
-    Ok(set_cookie(app, "session", &token, SESSION_DAYS * 24 * 60 * 60))
+    Ok(set_cookie(
+        app,
+        "session",
+        &token,
+        SESSION_DAYS * 24 * 60 * 60,
+    ))
 }
 
 fn require_password_login(app: &App) -> Result<()> {
@@ -354,7 +370,11 @@ pub async fn login(State(app): State<App>, Json(input): Json<Login>) -> Result<R
             .fetch_optional(&app.db)
             .await?;
     let (id, hash) = user.unzip();
-    if !app.passwords.verify_limited(&email, input.password, hash.flatten()).await? {
+    if !app
+        .passwords
+        .verify_limited(&email, input.password, hash.flatten())
+        .await?
+    {
         return Err(wrong());
     }
     let id = id.ok_or_else(wrong)?;
@@ -411,7 +431,11 @@ pub async fn change_password(
         .await?;
     if hash.is_some() {
         let current = input.current.unwrap_or_default();
-        if !app.passwords.verify_limited(&user.email, current, hash).await? {
+        if !app
+            .passwords
+            .verify_limited(&user.email, current, hash)
+            .await?
+        {
             return Err(Error::bad("Your current password is wrong"));
         }
     }
@@ -444,12 +468,14 @@ async fn set_password(conn: &mut Conn, user_id: &str, hash: &str) -> Result<()> 
 /// Create a one-time token that lets someone choose a new password.
 pub async fn create_reset(conn: &mut Conn, user_id: &str) -> Result<String> {
     let token = random_token();
-    sqlx::query("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
-        .bind(hash_token(&token))
-        .bind(user_id)
-        .bind(now() + DAY_MS)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
+    )
+    .bind(hash_token(&token))
+    .bind(user_id)
+    .bind(now() + DAY_MS)
+    .execute(conn)
+    .await?;
     Ok(token)
 }
 

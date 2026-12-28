@@ -129,7 +129,10 @@ pub async fn accept(
         return Err(Error::bad("You already have an account"));
     };
     // Don't waste the link when the user is a member already.
-    if projects::require_member(&mut tx, &user.id, &project_id).await.is_err() {
+    if projects::require_member(&mut tx, &user.id, &project_id)
+        .await
+        .is_err()
+    {
         consume(&mut tx, &invite, &user.id).await?;
     }
     tx.commit().await?;

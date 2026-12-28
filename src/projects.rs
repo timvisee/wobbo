@@ -49,18 +49,22 @@ const SELECT_PROJECT: &str = "SELECT p.id, p.owner_id, p.name, p.color, p.is_inb
 
 /// Load a project, or fail as if it doesn't exist when the user has no access.
 pub async fn require_member(conn: &mut Conn, user_id: &str, project_id: &str) -> Result<Project> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_PROJECT} WHERE p.id = $2")))
-        .bind(user_id)
-        .bind(project_id)
-        .fetch_optional(conn)
-        .await?
-        .ok_or_else(Error::not_found)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_PROJECT} WHERE p.id = $2"
+    )))
+    .bind(user_id)
+    .bind(project_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(Error::not_found)
 }
 
 pub async fn require_owner(conn: &mut Conn, user_id: &str, project_id: &str) -> Result<Project> {
     let project = require_member(conn, user_id, project_id).await?;
     if project.owner_id != user_id {
-        return Err(Error::forbidden("Only the owner of this project can do this"));
+        return Err(Error::forbidden(
+            "Only the owner of this project can do this",
+        ));
     }
     Ok(project)
 }
@@ -120,18 +124,21 @@ pub async fn add_member(conn: &mut Conn, project_id: &str, user_id: &str) -> Res
 
 fn clean_color(color: &str) -> Result<&str> {
     let valid = (1..=20).contains(&color.len()) && color.bytes().all(|b| b.is_ascii_lowercase());
-    valid.then_some(color).ok_or_else(|| Error::bad("Unknown color"))
+    valid
+        .then_some(color)
+        .ok_or_else(|| Error::bad("Unknown color"))
 }
 
 /// Everything the client needs to render, apart from completed tasks and
 /// comments. The client filters and sorts locally, which keeps it fast.
 pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
     let mut tx = app.db.begin().await?;
-    let projects: Vec<Project> =
-        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_PROJECT} ORDER BY m.position")))
-            .bind(&user.id)
-            .fetch_all(&mut *tx)
-            .await?;
+    let projects: Vec<Project> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_PROJECT} ORDER BY m.position"
+    )))
+    .bind(&user.id)
+    .fetch_all(&mut *tx)
+    .await?;
     let sections: Vec<Section> = sqlx::query_as(
         "SELECT s.id, s.project_id, s.name, s.position FROM sections s
          JOIN project_members m ON m.project_id = s.project_id AND m.user_id = $1
@@ -225,12 +232,14 @@ pub async fn update(
             .await?;
     }
     if let Some(favorite) = input.favorite {
-        sqlx::query("UPDATE project_members SET favorite = $1 WHERE project_id = $2 AND user_id = $3")
-            .bind(favorite as i64)
-            .bind(&id)
-            .bind(&user.id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE project_members SET favorite = $1 WHERE project_id = $2 AND user_id = $3",
+        )
+        .bind(favorite as i64)
+        .bind(&id)
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
     }
     if let Some(layout) = input.layout {
         set_layout(&mut tx, &id, &user.id, &layout).await?;
@@ -271,12 +280,14 @@ pub async fn reorder(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     for (position, id) in input.ids.iter().enumerate() {
-        sqlx::query("UPDATE project_members SET position = $1 WHERE project_id = $2 AND user_id = $3")
-            .bind(position as i64)
-            .bind(id)
-            .bind(&user.id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE project_members SET position = $1 WHERE project_id = $2 AND user_id = $3",
+        )
+        .bind(position as i64)
+        .bind(id)
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     app.hub.notify([user.id]);

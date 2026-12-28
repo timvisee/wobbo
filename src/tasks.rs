@@ -57,7 +57,9 @@ const SELECT_LABELS: &str = "SELECT l.task_id, l.name FROM task_labels l
 
 /// Load tasks matching a condition, which may use `$2`.
 async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Result<Vec<Task>> {
-    let sql = format!("{SELECT_TASK} WHERE CAST($2 AS TEXT) IS NOT NULL AND ({condition}) ORDER BY t.position, t.id");
+    let sql = format!(
+        "{SELECT_TASK} WHERE CAST($2 AS TEXT) IS NOT NULL AND ({condition}) ORDER BY t.position, t.id"
+    );
     let mut tasks: Vec<Task> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
         .bind(arg)
@@ -81,7 +83,8 @@ async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Res
 
 /// Open tasks, plus completed subtasks of open tasks.
 pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
-    let condition = "t.completed_at IS NULL OR (parent.id IS NOT NULL AND parent.completed_at IS NULL)";
+    let condition =
+        "t.completed_at IS NULL OR (parent.id IS NOT NULL AND parent.completed_at IS NULL)";
     load(conn, user_id, condition, "").await
 }
 
@@ -188,12 +191,19 @@ impl TaskInput {
         if let Some(time) = &task.due_time {
             check_time(time)?;
         }
-        if task.recurrence.as_deref().is_some_and(|rule| Rule::parse(rule).is_none()) {
+        if task
+            .recurrence
+            .as_deref()
+            .is_some_and(|rule| Rule::parse(rule).is_none())
+        {
             return Err(Error::bad("Invalid recurring schedule"));
         }
 
         // Location. Subtasks always live with their parent.
-        let moved = self.project_id.as_ref().is_some_and(|id| *id != task.project_id);
+        let moved = self
+            .project_id
+            .as_ref()
+            .is_some_and(|id| *id != task.project_id);
         if let Some(project_id) = self.project_id {
             task.project_id = project_id;
         }
@@ -213,10 +223,11 @@ impl TaskInput {
         }
         if let Some(parent_id) = &task.parent_id {
             let parent = find(conn, user_id, parent_id).await?;
-            let children: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE parent_id = $1")
-                .bind(&task.id)
-                .fetch_one(&mut *conn)
-                .await?;
+            let children: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE parent_id = $1")
+                    .bind(&task.id)
+                    .fetch_one(&mut *conn)
+                    .await?;
             if parent.parent_id.is_some() || parent.id == task.id || children > 0 {
                 return Err(Error::bad("Subtasks can't have subtasks of their own"));
             }
@@ -225,12 +236,13 @@ impl TaskInput {
         }
         require_member(conn, user_id, &task.project_id).await?;
         if let Some(section_id) = &task.section_id {
-            let found: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM sections WHERE id = $1 AND project_id = $2")
-                    .bind(section_id)
-                    .bind(&task.project_id)
-                    .fetch_one(&mut *conn)
-                    .await?;
+            let found: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sections WHERE id = $1 AND project_id = $2",
+            )
+            .bind(section_id)
+            .bind(&task.project_id)
+            .fetch_one(&mut *conn)
+            .await?;
             if found == 0 {
                 return Err(Error::bad("This section is not part of the project"));
             }
@@ -241,7 +253,9 @@ impl TaskInput {
             task.assignee_id = assignee_id;
         }
         if let Some(assignee_id) = &task.assignee_id
-            && require_member(conn, assignee_id, &task.project_id).await.is_err()
+            && require_member(conn, assignee_id, &task.project_id)
+                .await
+                .is_err()
         {
             if explicit_assignee {
                 return Err(Error::bad("This person has no access to the project"));
@@ -317,10 +331,12 @@ pub async fn create(
     // Default to the inbox. A parent decides the project by itself.
     let project_id = match input.project_id.take() {
         Some(id) => id,
-        None => sqlx::query_scalar("SELECT id FROM projects WHERE owner_id = $1 AND is_inbox = 1")
-            .bind(&user.id)
-            .fetch_one(&mut *tx)
-            .await?,
+        None => {
+            sqlx::query_scalar("SELECT id FROM projects WHERE owner_id = $1 AND is_inbox = 1")
+                .bind(&user.id)
+                .fetch_one(&mut *tx)
+                .await?
+        }
     };
     let mut task = Task {
         id: new_id(),

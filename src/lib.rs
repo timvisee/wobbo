@@ -93,12 +93,18 @@ impl App {
             .route("/events", get(events::stream))
             .route("/projects", post(projects::create))
             .route("/projects/reorder", post(projects::reorder))
-            .route("/projects/{id}", patch(projects::update).delete(projects::delete))
+            .route(
+                "/projects/{id}",
+                patch(projects::update).delete(projects::delete),
+            )
             .route("/projects/{id}/members", post(projects::share))
             .route("/projects/{id}/members/{user}", delete(projects::unshare))
             .route("/projects/{id}/invites", post(invites::create_for_project))
             .route("/projects/{id}/sections", post(projects::create_section))
-            .route("/projects/{id}/sections/reorder", post(projects::reorder_sections))
+            .route(
+                "/projects/{id}/sections/reorder",
+                post(projects::reorder_sections),
+            )
             .route(
                 "/sections/{id}",
                 patch(projects::update_section).delete(projects::delete_section),
@@ -109,10 +115,16 @@ impl App {
             .route("/tasks/{id}", patch(tasks::update).delete(tasks::delete))
             .route("/tasks/{id}/complete", post(tasks::complete))
             .route("/tasks/{id}/reopen", post(tasks::reopen))
-            .route("/tasks/{id}/comments", get(tasks::comments).post(tasks::create_comment))
+            .route(
+                "/tasks/{id}/comments",
+                get(tasks::comments).post(tasks::create_comment),
+            )
             .route("/comments/{id}", delete(tasks::delete_comment))
             .route("/invites", post(invites::create_account))
-            .route("/invites/{token}", get(invites::show).delete(invites::delete))
+            .route(
+                "/invites/{token}",
+                get(invites::show).delete(invites::delete),
+            )
             .route("/invites/{token}/accept", post(invites::accept))
             .route("/admin", get(admin::overview))
             .route("/admin/users/{id}", patch(admin::update_user))

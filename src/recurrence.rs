@@ -103,7 +103,11 @@ impl Rule {
                     .map(|n: u32| {
                         let month = first.checked_add_months(Months::new(n.checked_mul(step)?))?;
                         let last = month.num_days_in_month() as u32;
-                        let day = if day == -1 { last } else { last.min(day as u32) };
+                        let day = if day == -1 {
+                            last
+                        } else {
+                            last.min(day as u32)
+                        };
                         month.with_day(day)
                     })
                     .take_while(Option::is_some)
@@ -146,34 +150,108 @@ mod tests {
         // Completed early, and long overdue.
         check("FREQ=DAILY", "2026-01-05", "2026-01-01", "2026-01-06");
         check("FREQ=DAILY", "2020-01-05", "2026-01-05", "2026-01-06");
-        check("FREQ=DAILY;INTERVAL=3", "2026-01-01", "2026-01-05", "2026-01-07");
-        check("FREQ=DAILY;INTERVAL=3;FROM=DONE", "2026-01-01", "2026-01-05", "2026-01-08");
+        check(
+            "FREQ=DAILY;INTERVAL=3",
+            "2026-01-01",
+            "2026-01-05",
+            "2026-01-07",
+        );
+        check(
+            "FREQ=DAILY;INTERVAL=3;FROM=DONE",
+            "2026-01-01",
+            "2026-01-05",
+            "2026-01-08",
+        );
     }
 
     #[test]
     fn weekly() {
         check("FREQ=WEEKLY", "2026-01-05", "2026-01-07", "2026-01-12");
-        check("FREQ=WEEKLY;BYDAY=MO,TH", "2026-01-05", "2026-01-05", "2026-01-08");
-        check("FREQ=WEEKLY;BYDAY=MO,TH", "2026-01-08", "2026-01-08", "2026-01-12");
-        check("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO", "2026-01-05", "2026-01-05", "2026-01-19");
-        check("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH", "2026-01-08", "2026-01-08", "2026-01-19");
-        check("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "2026-01-09", "2026-01-09", "2026-01-12");
-        check("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO", "2026-01-05", "2026-01-13", "2026-01-19");
+        check(
+            "FREQ=WEEKLY;BYDAY=MO,TH",
+            "2026-01-05",
+            "2026-01-05",
+            "2026-01-08",
+        );
+        check(
+            "FREQ=WEEKLY;BYDAY=MO,TH",
+            "2026-01-08",
+            "2026-01-08",
+            "2026-01-12",
+        );
+        check(
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
+            "2026-01-05",
+            "2026-01-05",
+            "2026-01-19",
+        );
+        check(
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH",
+            "2026-01-08",
+            "2026-01-08",
+            "2026-01-19",
+        );
+        check(
+            "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+            "2026-01-09",
+            "2026-01-09",
+            "2026-01-12",
+        );
+        check(
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
+            "2026-01-05",
+            "2026-01-13",
+            "2026-01-19",
+        );
     }
 
     #[test]
     fn monthly_and_yearly() {
-        check("FREQ=MONTHLY;BYMONTHDAY=31", "2026-01-31", "2026-01-31", "2026-02-28");
-        check("FREQ=MONTHLY;BYMONTHDAY=31", "2026-02-28", "2026-02-28", "2026-03-31");
-        check("FREQ=MONTHLY;BYMONTHDAY=-1", "2026-04-30", "2026-04-30", "2026-05-31");
-        check("FREQ=MONTHLY;INTERVAL=3", "2026-01-15", "2026-01-15", "2026-04-15");
+        check(
+            "FREQ=MONTHLY;BYMONTHDAY=31",
+            "2026-01-31",
+            "2026-01-31",
+            "2026-02-28",
+        );
+        check(
+            "FREQ=MONTHLY;BYMONTHDAY=31",
+            "2026-02-28",
+            "2026-02-28",
+            "2026-03-31",
+        );
+        check(
+            "FREQ=MONTHLY;BYMONTHDAY=-1",
+            "2026-04-30",
+            "2026-04-30",
+            "2026-05-31",
+        );
+        check(
+            "FREQ=MONTHLY;INTERVAL=3",
+            "2026-01-15",
+            "2026-01-15",
+            "2026-04-15",
+        );
         check("FREQ=YEARLY", "2026-03-01", "2026-03-01", "2027-03-01");
-        check("FREQ=YEARLY;BYMONTHDAY=29", "2027-02-28", "2027-02-28", "2028-02-29");
+        check(
+            "FREQ=YEARLY;BYMONTHDAY=29",
+            "2027-02-28",
+            "2027-02-28",
+            "2028-02-29",
+        );
     }
 
     #[test]
     fn rejects_invalid() {
-        for rule in ["", "FREQ=HOURLY", "INTERVAL=2", "FREQ=DAILY;INTERVAL=0", "FREQ=DAILY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=XX", "FREQ=MONTHLY;BYMONTHDAY=32", "FREQ=DAILY;X=1"] {
+        for rule in [
+            "",
+            "FREQ=HOURLY",
+            "INTERVAL=2",
+            "FREQ=DAILY;INTERVAL=0",
+            "FREQ=DAILY;BYDAY=MO",
+            "FREQ=WEEKLY;BYDAY=XX",
+            "FREQ=MONTHLY;BYMONTHDAY=32",
+            "FREQ=DAILY;X=1",
+        ] {
             assert_eq!(Rule::parse(rule), None, "{rule}");
         }
     }
