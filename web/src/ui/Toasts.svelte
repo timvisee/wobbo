@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fly } from 'svelte/transition'
-  import { dismiss, toasts } from '../lib/store.svelte'
+  import { dismiss, toasts } from '../lib/toasts.svelte'
   import Icon from './Icon.svelte'
 
   // Shown in the top layer, above dialogs. Raised again for every new message,

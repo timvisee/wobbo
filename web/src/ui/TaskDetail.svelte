@@ -1,13 +1,12 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { api } from '../lib/api'
   import { describeRule, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import {
-    change, completeTask, deleteTask, isShared, person, project, reopenTask, reorderTasks, schedule, showError, store, subtasksOf, updateTask,
-  } from '../lib/store.svelte'
+  import { addComment, completeTask, deleteComment, deleteTask, reopenTask, reorderTasks, updateTask } from '../lib/actions'
+  import { isShared, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
+  import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
-  import type { Comment, Task } from '../lib/types'
+  import type { Task } from '../lib/types'
   import AddTask from './AddTask.svelte'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
@@ -62,24 +61,22 @@
     // Closing with the keyboard doesn't blur what is being edited.
     if (focused === 'content') saveContent()
     if (focused === 'description') saveDescription()
-    if (comment.trim()) addComment()
+    sendComment()
     openTask(null)
   }
 
-  let comments = $state<Comment[]>([])
+  const comments = $derived(store.comments[task.id] ?? [])
   let comment = $state('')
   $effect(() => {
     void task.comment_count
-    api<Comment[]>('GET', `/tasks/${task.id}/comments`)
-      .then((result) => (comments = result))
-      .catch(showError)
+    untrack(() => loadComments(task.id))
   })
-  async function addComment(event?: SubmitEvent) {
+  function sendComment(event?: SubmitEvent) {
     event?.preventDefault()
     const text = comment.trim()
     if (!text) return
     comment = ''
-    if (!(await change('POST', `/tasks/${task.id}/comments`, { content: text }))) comment = text
+    addComment(task, text)
   }
 </script>
 
@@ -93,16 +90,16 @@
         <button type="button" class={['check', { done: task.completed_at }]} style:--color={priorityColor(task.priority)}
           aria-label={task.completed_at ? 'Reopen task' : 'Complete task'}
           onclick={() => {
-            if (task.completed_at) return reopenTask(task.id)
+            if (task.completed_at) return reopenTask(task)
             completeTask(task)
             if (!task.recurrence && !task.parent_id) openTask(null)
           }}><Icon name="check" size={15} /></button>
-        <textarea rows="1" aria-label="Task name" bind:value={content} onfocus={() => (focused = 'content')} onblur={saveContent}
+        <textarea rows="1" maxlength="2000" aria-label="Task name" bind:value={content} onfocus={() => (focused = 'content')} onblur={saveContent}
           onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }}></textarea>
       </div>
       <div class="indent">
         {#if focused === 'description' || !description}
-          <textarea class="description" rows="2" placeholder="Description" aria-label="Description" bind:value={description}
+          <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description}
             {@attach (element) => { if (untrack(() => focused) === 'description') editDescription(element) }}
             onfocus={() => (focused = 'description')} onblur={saveDescription}></textarea>
         {:else}
@@ -128,13 +125,13 @@
             </div>
             {#if user_id === store.user?.id}
               <button type="button" class="icon-btn" aria-label="Delete comment"
-                onclick={() => confirm('Delete this comment?') && change('DELETE', `/comments/${id}`)}><Icon name="trash" size={16} /></button>
+                onclick={() => confirm('Delete this comment?') && deleteComment(task, id)}><Icon name="trash" size={16} /></button>
             {/if}
           </div>
         {/each}
-        <form class="new-comment" onsubmit={addComment}>
-          <textarea class="field" rows="1" placeholder="Comment" aria-label="Comment" bind:value={comment}
-            onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); addComment() } }}></textarea>
+        <form class="new-comment" onsubmit={sendComment}>
+          <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" bind:value={comment}
+            onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendComment() } }}></textarea>
           {#if comment.trim()}<button class="btn primary">Send</button>{/if}
         </form>
       </div>
@@ -185,7 +182,7 @@
           {#snippet children()}<LabelMenu value={task.labels} onchange={(labels) => updateTask(task, { labels })} />{/snippet}
         </Popover>
       </div>
-      <button type="button" class="value danger" onclick={() => { openTask(null); deleteTask(task) }}><Icon name="trash" size={16} />Delete task</button>
+      <button type="button" class="value danger" onclick={() => { deleteTask(task); openTask(null) }}><Icon name="trash" size={16} />Delete task</button>
       <p class="small muted">Added {formatMoment(task.created_at)}{author && isShared(task.project_id) ? ` by ${author.name}` : ''}</p>
     </aside>
   </div>

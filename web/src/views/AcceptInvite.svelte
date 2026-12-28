@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { go } from '../lib/router.svelte'
-  import { change } from '../lib/store.svelte'
+  import { request } from '../lib/sync.svelte'
 
   let { token }: { token: string } = $props()
 
@@ -12,7 +12,7 @@
   })
 
   async function join() {
-    const joined = await change<{ project_id: string }>('POST', `/invites/${token}/accept`)
+    const joined = await request<{ project_id: string }>('POST', `/invites/${token}/accept`)
     if (joined) go(`/project/${joined.project_id}`, true)
   }
 </script>

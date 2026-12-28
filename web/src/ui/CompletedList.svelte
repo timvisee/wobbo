@@ -1,20 +1,33 @@
 <script lang="ts">
-  import { api } from '../lib/api'
   import { formatDate, localDate } from '../lib/dates'
-  import { project, reopenTask, showError, store } from '../lib/store.svelte'
+  import { reopenTask } from '../lib/actions'
+  import { project, store } from '../lib/store.svelte'
+  import { load } from '../lib/sync.svelte'
+  import { showError } from '../lib/toasts.svelte'
   import type { Task } from '../lib/types'
   import Icon from './Icon.svelte'
 
   let { projectId }: { projectId?: string } = $props()
 
-  let tasks = $state<Task[]>()
+  let loaded = $state<Task[]>()
+  // What was completed on this device may not have reached the server yet.
+  const local = $derived(new Map(store.tasks.map((task) => [task.id, task])))
+  const tasks = $derived(
+    loaded &&
+      [
+        ...store.tasks.filter((task) => !projectId || task.project_id === projectId),
+        ...loaded.filter(({ id }) => !local.has(id)),
+      ]
+        .filter((task) => task.completed_at)
+        .sort((a, b) => b.completed_at! - a.completed_at!),
+  )
   const groups = $derived(Object.entries(Object.groupBy(tasks ?? [], (task) => localDate(task.completed_at!))))
 
   $effect(() => {
     // Load again whenever anything changes.
     void store.tasks
-    api<Task[]>('GET', `/tasks/completed${projectId ? `?project_id=${projectId}` : ''}`)
-      .then((result) => (tasks = result))
+    load<Task[]>(`/tasks/completed${projectId ? `?project_id=${projectId}` : ''}`)
+      .then((result) => (loaded = result ?? []))
       .catch(showError)
   })
 </script>
@@ -24,7 +37,7 @@
   <ul>
     {#each list ?? [] as task (task.id)}
       <li class="row">
-        <button type="button" title="Reopen" aria-label="Reopen {task.content}" onclick={() => reopenTask(task.id)}><Icon name="check" size={13} /></button>
+        <button type="button" title="Reopen" aria-label="Reopen {task.content}" onclick={() => reopenTask($state.snapshot(task))}><Icon name="check" size={13} /></button>
         <span class="grow muted">{task.content}</span>
         {#if !projectId}<span class="muted small">{project(task.project_id)?.name}</span>{/if}
       </li>

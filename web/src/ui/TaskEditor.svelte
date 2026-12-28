@@ -14,7 +14,9 @@
   import { flushSync } from 'svelte'
   import { describeRule, formatSchedule } from '../lib/dates'
   import { parse } from '../lib/quickadd'
-  import { activeProjects, addTask, allLabels, inbox, isShared, membersOf, person, project, sectionsOf, store, toast } from '../lib/store.svelte'
+  import { addTask } from '../lib/actions'
+  import { activeProjects, allLabels, inbox, isShared, membersOf, person, project, sectionsOf, store } from '../lib/store.svelte'
+  import { toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
   import type { Schedule } from '../lib/types'
   import Avatar from './Avatar.svelte'
@@ -30,7 +32,6 @@
   let text = $state('')
   let description = $state('')
   let ignored = $state<string[]>([])
-  let saving = $state(false)
   let input: HTMLTextAreaElement
 
   // Choices made with the buttons, which win over what was typed.
@@ -74,10 +75,9 @@
   const where = $derived(project(location.project_id))
   const section = $derived(store.sections.find(({ id }) => id === location.section_id))
 
-  async function submit() {
-    if (!parsed.content || saving) return
-    saving = true
-    const task = await addTask({
+  function submit() {
+    if (!parsed.content) return
+    const task = addTask({
       content: parsed.content,
       description,
       ...when,
@@ -86,8 +86,6 @@
       assignee_id: assignee?.id ?? null,
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
     })
-    saving = false
-    if (!task) return
     // Say where it went when that isn't obvious.
     if (!defaults.parent_id && task.project_id !== defaults.project_id) toast(`Added to ${where?.name}`)
     // Stay open for the next one.
@@ -164,7 +162,7 @@
   <div class="body" onkeydown={(event) => {
     if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onclose() }
   }}>
-    <textarea class="name" rows="1" data-autofocus bind:this={input} bind:value={text} {onkeydown} oninput={track} onkeyup={track} onclick={track}
+    <textarea class="name" rows="1" maxlength="2000" data-autofocus bind:this={input} bind:value={text} {onkeydown} oninput={track} onkeyup={track} onclick={track}
       placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} aria-label="Task name"
       {@attach (element) => element.focus()}></textarea>
     {#if suggestions.length}
@@ -186,7 +184,7 @@
         {/each}
       </div>
     {/if}
-    <textarea class="description" rows="1" bind:value={description} placeholder="Description" aria-label="Description"
+    <textarea class="description" rows="1" maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
       onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } }}></textarea>
     <div class="pills">
       <Popover class="pill {when.due_date ? 'set' : ''}">
@@ -228,7 +226,7 @@
     {/if}
     <span class="grow"></span>
     <button type="button" class="btn" onclick={onclose}>Close</button>
-    <button class="btn primary" disabled={!parsed.content || saving}>Add</button>
+    <button class="btn primary" disabled={!parsed.content}>Add</button>
   </footer>
 </form>
 

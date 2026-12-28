@@ -130,6 +130,9 @@ impl App {
             .route("/admin/users/{id}", patch(admin::update_user))
             .route("/admin/users/{id}/reset", post(admin::reset_user))
             .layer(middleware::from_fn(same_origin))
+            // Lets clients tell our responses from those of a proxy in between,
+            // such as an error page while the server is down.
+            .layer(response_header("x-wobbo", "1"))
             .layer(SetResponseHeaderLayer::if_not_present(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("no-store"),
@@ -140,9 +143,9 @@ impl App {
             .route("/healthz", get(|| async { "ok" }))
             .fallback(assets::serve)
             .layer(CompressionLayer::new())
-            .layer(security_header("x-content-type-options", "nosniff"))
-            .layer(security_header("referrer-policy", "same-origin"))
-            .layer(security_header(
+            .layer(response_header("x-content-type-options", "nosniff"))
+            .layer(response_header("referrer-policy", "same-origin"))
+            .layer(response_header(
                 "content-security-policy",
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
                  frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -152,7 +155,7 @@ impl App {
     }
 }
 
-fn security_header(name: &'static str, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
+fn response_header(name: &'static str, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
     SetResponseHeaderLayer::overriding(
         HeaderName::from_static(name),
         HeaderValue::from_static(value),

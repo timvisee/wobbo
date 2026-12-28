@@ -1,24 +1,39 @@
 export class ApiError extends Error {
   constructor(
     message: string,
+    /** Zero if the server could not be reached. */
     readonly status: number,
   ) {
     super(message)
   }
 }
 
-export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
-  let response: Response
+export const isUnreachable = (error: unknown) => error instanceof ApiError && error.status === 0
+
+/** Send a request, on behalf of a specific user if given. */
+export async function api<T = void>(method: string, path: string, body?: unknown, user?: string): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['content-type'] = 'application/json'
+  if (user) headers['x-wobbo-user'] = user
   try {
-    response = await fetch(`/api${path}`, {
+    const response = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
     })
-  } catch {
-    throw new ApiError("Can't reach the server", 0)
+    // Something else answered, such as a proxy while the server is down.
+    if (!response.headers.has('x-wobbo')) throw new Error()
+    const text = await response.text()
+    if (response.ok) return (text ? JSON.parse(text) : undefined) as T
+    let message = `Something went wrong (${response.status})`
+    try {
+      message = JSON.parse(text).error
+    } catch {
+      // Not all errors come with an explanation.
+    }
+    throw new ApiError(message, response.status)
+  } catch (error) {
+    throw error instanceof ApiError ? error : new ApiError("Can't reach the server", 0)
   }
-  const data = await response.json().catch(() => undefined)
-  if (!response.ok) throw new ApiError(data?.error ?? `Something went wrong (${response.status})`, response.status)
-  return data as T
 }

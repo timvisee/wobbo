@@ -2,7 +2,9 @@
   import { fromAction } from 'svelte/attachments'
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
   import { route } from '../lib/router.svelte'
-  import { activeProjects, allLabels, change, inbox, isShared, openTasks, setDragging, start, store } from '../lib/store.svelte'
+  import { reorderProjects } from '../lib/actions'
+  import { activeProjects, allLabels, inbox, isShared, openTasks, store } from '../lib/store.svelte'
+  import { request, setDragging } from '../lib/sync.svelte'
   import { applyTheme, color, theme } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
@@ -48,18 +50,12 @@
     dragging = false
     setDragging(false)
     items = detail.items
-    const ids = items.map(({ id }) => id)
-    change('POST', '/projects/reorder', { ids }, () => {
-      store.projects = [...store.projects.filter(({ id }) => !ids.includes(id)), ...items]
-    })
+    reorderProjects(items)
   }
 
   const labelPath = (label: string) => `/label/${encodeURIComponent(label)}`
 
-  async function logout() {
-    await change('POST', '/auth/logout')
-    await start()
-  }
+  const logout = () => request('POST', '/auth/logout')
 </script>
 
 {#snippet projectLink(project: Project)}

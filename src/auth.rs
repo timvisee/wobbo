@@ -51,7 +51,7 @@ impl FromRequestParts<App> for User {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         let expired = || Error::unauthorized("Please sign in");
         let token = cookie(&parts.headers, "session").ok_or_else(expired)?;
-        sqlx::query_as(
+        let user: Self = sqlx::query_as(
             "SELECT u.id, u.email, u.name, u.is_admin,
                 CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
                 CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso
@@ -62,7 +62,13 @@ impl FromRequestParts<App> for User {
         .bind(now())
         .fetch_optional(&app.db)
         .await?
-        .ok_or_else(expired)
+        .ok_or_else(expired)?;
+        // Changes made offline say whose they are, as someone else may have
+        // signed in to the same browser since.
+        match parts.headers.get("x-wobbo-user") {
+            Some(expected) if expected != user.id.as_str() => Err(expired()),
+            _ => Ok(user),
+        }
     }
 }
 

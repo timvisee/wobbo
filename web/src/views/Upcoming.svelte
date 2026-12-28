@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addDays, format, formatDate, weekday } from '../lib/dates'
-  import { byDate, openTasks, store, updateTask } from '../lib/store.svelte'
+  import { updateTask } from '../lib/actions'
+  import { byDate, openTasks, store } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
   import AddTask from '../ui/AddTask.svelte'
   import TaskList from '../ui/TaskList.svelte'

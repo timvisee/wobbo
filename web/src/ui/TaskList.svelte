@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
-  import { setDragging } from '../lib/store.svelte'
+  import { setDragging } from '../lib/sync.svelte'
   import type { Task } from '../lib/types'
   import TaskItem from './TaskItem.svelte'
 

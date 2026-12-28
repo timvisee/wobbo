@@ -1,7 +1,8 @@
 <script lang="ts">
   import { describeRule, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import { completeTask, deleteTask, person, project, reopenTask, schedule, store, subtasksOf, updateTask } from '../lib/store.svelte'
+  import { completeTask, deleteTask, reopenTask, updateTask } from '../lib/actions'
+  import { person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { color, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
   import Avatar from './Avatar.svelte'
@@ -38,7 +39,7 @@
 <div class={['task', { card, done }]}>
   <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
     aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`}
-    onclick={() => (done ? reopenTask(task.id) : completeTask(task))}>
+    onclick={() => (done ? reopenTask(task) : completeTask(task))}>
     <Icon name="check" size={13} />
   </button>
   <button type="button" class="main" onclick={() => openTask(task.id)}>

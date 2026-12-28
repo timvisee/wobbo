@@ -7,6 +7,7 @@ A todo app for yourself, your household or your team, that you host yourself.
 - **Quick add** that understands what you type: `Pay rent every 1st 9:00 #Home @money p1`
 - **Sharing** of projects by email address or invite link, and assigning tasks to people
 - **Views** for today, the coming weeks, labels and what is assigned to you
+- **Works offline**, and synchronizes once there is a connection again
 - Drag and drop, keyboard shortcuts (press `?`), undo, live updates, dark mode and a mobile layout
 - **Accounts** with passwords and invites, optional open sign-up, and single sign-on (OpenID Connect)
 
@@ -23,7 +24,8 @@ Open <http://localhost:8080> and create the first account right away, as it
 becomes the administrator. Invite others from the menu under your name.
 
 To make it available to others, put a reverse proxy with HTTPS in front of port
-8080. Don't buffer responses for `/api/events`, which carries live updates.
+8080. HTTPS is also what browsers require for opening the app offline. Don't
+buffer responses for `/api/events`, which carries live updates.
 
 For something small, the container also runs by itself with SQLite:
 
@@ -68,6 +70,18 @@ Already have an account? Connect it under Settings. Once everyone has, you can
 turn passwords off with `WOBBO_PASSWORD_LOGIN=false`. Other providers work the
 same way.
 
+### Offline use
+
+Open the app once while online. From then on it opens without a connection, with
+all open tasks, projects and comments. Changes are kept on the device, also when
+you close the app, and are sent in order once the server can be reached.
+
+- If others changed the same thing, the change that reaches the server last wins.
+  This goes by field, so new dates don't undo a new name.
+- New tasks for a project that is gone by then end up in your inbox.
+- Inviting people, account settings and signing in or out need a connection.
+- Signing out removes everything from the device.
+
 ### Maintenance
 
 - **Backup**: use `pg_dump` for PostgreSQL. For SQLite, stop the server and copy the file.
@@ -101,7 +115,11 @@ How it fits together:
 - `src/` is the server, using Axum and sqlx. Queries and `migrations/` stick to
   the SQL that PostgreSQL and SQLite share, so there is one version of each.
 - `web/` is the interface, using Svelte. It loads all open tasks at once and
-  filters them locally. Changes show immediately and are then sent to the server.
-- Recurrence is calculated in `src/recurrence.rs`. Typed text is understood by
+  filters them locally.
+- Changes are made in `web/src/lib/actions.ts`, which applies them locally and
+  puts them in a queue. `web/src/lib/sync.svelte.ts` sends the queue and loads the
+  result. Changes may arrive late or twice, so the server has to handle that.
+- Recurrence is calculated in `src/recurrence.rs`, and predicted while offline by
+  `web/src/lib/recurrence.ts`. Both are tested with `tests/recurrence.json`. Typed text is understood by
   `web/src/lib/quickadd.ts`.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.

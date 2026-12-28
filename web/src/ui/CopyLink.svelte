@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { toast } from '../lib/store.svelte'
+  import { toast } from '../lib/toasts.svelte'
 
   let { link }: { link: string } = $props()
   let input: HTMLInputElement

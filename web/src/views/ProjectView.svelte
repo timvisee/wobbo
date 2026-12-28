@@ -1,8 +1,7 @@
 <script lang="ts">
   import { go } from '../lib/router.svelte'
-  import {
-    byDate, byPosition, byPriority, change, membersOf, remembered, reorderTasks, sectionsOf, store,
-  } from '../lib/store.svelte'
+  import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject } from '../lib/actions'
+  import { byDate, byPosition, byPriority, membersOf, remembered, sectionsOf, store } from '../lib/store.svelte'
   import type { Project, Section } from '../lib/types'
   import AddTask from '../ui/AddTask.svelte'
   import Avatar from '../ui/Avatar.svelte'
@@ -40,17 +39,18 @@
   )
 
   const update = (input: Partial<Project>) =>
-    change('PATCH', `/projects/${project.id}`, input, () => Object.assign(project, input))
+    updateProject(project, input)
 
-  async function remove() {
+  function remove() {
     if (!confirm(`Delete “${project.name}” and everything in it? This can't be undone.`)) return
+    // Before leaving, as the project is no longer passed in after that.
+    deleteProject(project)
     go('/today')
-    await change('DELETE', `/projects/${project.id}`)
   }
-  async function leave() {
+  function leave() {
     if (!confirm(`Leave “${project.name}”? You need a new invite to get back in.`)) return
+    removeMember(project, store.user!.id)
     go('/today')
-    await change('DELETE', `/projects/${project.id}/members/${store.user!.id}`)
   }
 
   function saveSection(event: SubmitEvent, section: Section | null) {
@@ -59,9 +59,9 @@
     const name = input.value.trim()
     if (section) {
       editing = null
-      if (name && name !== section.name) change('PATCH', `/sections/${section.id}`, { name }, () => (section.name = name))
+      if (name && name !== section.name) renameSection(section, name)
     } else if (name) {
-      change('POST', `/projects/${project.id}/sections`, { name })
+      addSection(project, name)
       input.value = ''
     } else {
       addingSection = false
@@ -70,14 +70,12 @@
   function moveSection(index: number, by: number) {
     const ids = sections.map(({ id }) => id)
     ids.splice(index + by, 0, ...ids.splice(index, 1))
-    change('POST', `/projects/${project.id}/sections/reorder`, { ids }, () => {
-      for (const section of sections) section.position = ids.indexOf(section.id)
-    })
+    reorderSections(project, ids)
   }
-  function deleteSection(section: Section) {
+  function confirmDeleteSection(section: Section) {
     const count = tasks.filter((task) => task.section_id === section.id).length
     if (count && !confirm(`Delete “${section.name}” and the ${count} open task(s) in it?`)) return
-    change('DELETE', `/sections/${section.id}`)
+    deleteSection(section)
   }
   const focus = (element: HTMLInputElement) => element.select()
 </script>
@@ -104,7 +102,7 @@
             {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}><Icon name="left" size={16} />Move {board ? 'left' : 'up'}</button>{/if}
             {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name="right" size={16} />Move {board ? 'right' : 'down'}</button>{/if}
             <hr />
-            <button type="button" class="danger" onclick={() => { close(); deleteSection(section) }}><Icon name="trash" size={16} />Delete</button>
+            <button type="button" class="danger" onclick={() => { close(); confirmDeleteSection(section) }}><Icon name="trash" size={16} />Delete</button>
           </div>
         {/snippet}
       </Popover>
@@ -163,7 +161,7 @@
           <div class="tasks">
             <TaskList tasks={list} card={board}
               ondrop={sorting.value === 'manual'
-                ? (ids) => reorderTasks(ids, { project_id: project.id, section_id: section?.id ?? null })
+                ? (ids, task_id) => reorderTasks(ids, { task_id, project_id: project.id, section_id: section?.id ?? null })
                 : undefined} />
             <AddTask defaults={{ project_id: project.id, section_id: section?.id ?? null }} />
           </div>

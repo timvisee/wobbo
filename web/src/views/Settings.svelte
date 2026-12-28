@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
-  import { change, showError, start, store, toast } from '../lib/store.svelte'
+  import { store } from '../lib/store.svelte'
+  import { request } from '../lib/sync.svelte'
+  import { showError, toast } from '../lib/toasts.svelte'
   import type { AuthInfo } from '../lib/types'
 
   const user = $derived(store.user!)
@@ -13,14 +15,13 @@
 
   async function saveName(event: SubmitEvent) {
     event.preventDefault()
-    if (await change('PATCH', '/me', { name })) toast('Name saved')
+    if (await request('PATCH', '/me', { name })) toast('Name saved')
   }
   async function savePassword(event: SubmitEvent) {
     event.preventDefault()
-    if (await change('POST', '/me/password', { current, password })) {
+    if (await request('POST', '/me/password', { current, password })) {
       current = password = ''
       toast('Password saved, other devices are signed out')
-      await start()
     }
   }
 </script>

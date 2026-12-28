@@ -1,7 +1,9 @@
 <script lang="ts">
   import { api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
-  import { change, showError, store } from '../lib/store.svelte'
+  import { store } from '../lib/store.svelte'
+  import { request } from '../lib/sync.svelte'
+  import { showError } from '../lib/toasts.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import CopyLink from '../ui/CopyLink.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -16,19 +18,19 @@
   load()
 
   async function invite() {
-    await change('POST', '/invites')
+    await request('POST', '/invites')
     await load()
   }
   async function revoke(token: string) {
-    await change('DELETE', `/invites/${token}`)
+    await request('DELETE', `/invites/${token}`)
     await load()
   }
   async function update(user: Account, input: Partial<Account>) {
-    await change('PATCH', `/admin/users/${user.id}`, input)
+    await request('PATCH', `/admin/users/${user.id}`, input)
     await load()
   }
   async function resetPassword(user: Account) {
-    const result = await change<{ token: string }>('POST', `/admin/users/${user.id}/reset`)
+    const result = await request<{ token: string }>('POST', `/admin/users/${user.id}/reset`)
     if (result) reset = { name: user.name, link: `${location.origin}/reset/${result.token}` }
   }
 </script>

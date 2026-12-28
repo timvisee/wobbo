@@ -3,7 +3,8 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { go, route } from '../lib/router.svelte'
-  import { start, store } from '../lib/store.svelte'
+  import { store } from '../lib/store.svelte'
+  import { start } from '../lib/sync.svelte'
 
   const auth = $derived(store.auth!)
   const token = $derived(route.path.split('/')[2])

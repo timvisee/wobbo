@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { change, membersOf, store, toast } from '../lib/store.svelte'
+  import { removeMember } from '../lib/actions'
+  import { membersOf, store } from '../lib/store.svelte'
+  import { request } from '../lib/sync.svelte'
+  import { toast } from '../lib/toasts.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import CopyLink from './CopyLink.svelte'
@@ -14,13 +17,13 @@
 
   async function add(event: SubmitEvent) {
     event.preventDefault()
-    if (await change('POST', `/projects/${project.id}/members`, { email })) {
+    if (await request('POST', `/projects/${project.id}/members`, { email })) {
       toast(`Shared with ${email}`)
       email = ''
     }
   }
   async function invite() {
-    const result = await change<{ token: string }>('POST', `/projects/${project.id}/invites`)
+    const result = await request<{ token: string }>('POST', `/projects/${project.id}/invites`)
     if (result) link = `${location.origin}/invite/${result.token}`
   }
 </script>
@@ -52,7 +55,7 @@
             <span class="small muted">Owner</span>
           {:else if owner}
             <button type="button" class="icon-btn" title="Remove" aria-label="Remove {member.name}"
-              onclick={() => confirm(`Remove ${member.name} from this project?`) && change('DELETE', `/projects/${project.id}/members/${member.id}`)}>
+              onclick={() => confirm(`Remove ${member.name} from this project?`) && removeMember(project, member.id)}>
               <Icon name="close" />
             </button>
           {/if}

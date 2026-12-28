@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { go } from '../lib/router.svelte'
-  import { change } from '../lib/store.svelte'
+  import { addProject, updateProject } from '../lib/actions'
   import { COLORS } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import Modal from './Modal.svelte'
@@ -16,16 +16,12 @@
     })),
   )
 
-  async function submit(event: SubmitEvent) {
+  function submit(event: SubmitEvent) {
     event.preventDefault()
-    if (project) {
-      if (await change('PATCH', `/projects/${project.id}`, input)) onclose()
-    } else {
-      const created = await change<{ id: string }>('POST', '/projects', input)
-      if (!created) return
-      onclose()
-      go(`/project/${created.id}`)
-    }
+    if (project) updateProject(project, { ...input })
+    const id = project?.id ?? addProject({ ...input })
+    onclose()
+    go(`/project/${id}`)
   }
 </script>
 

@@ -71,3 +71,15 @@ export interface AuthInfo {
   password_login: boolean
   sso: string | null
 }
+
+/** Everything that is kept in the browser. */
+export interface Data {
+  user: User | null
+  projects: Project[]
+  sections: Section[]
+  /** By project. */
+  members: Record<string, Member[]>
+  tasks: Task[]
+  /** By task. */
+  comments: Record<string, Comment[]>
+}

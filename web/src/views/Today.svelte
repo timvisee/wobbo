@@ -1,6 +1,7 @@
 <script lang="ts">
   import { format } from '../lib/dates'
-  import { byDate, openTasks, store, updateTask } from '../lib/store.svelte'
+  import { updateTask } from '../lib/actions'
+  import { byDate, openTasks, store } from '../lib/store.svelte'
   import AddTask from '../ui/AddTask.svelte'
   import DatePicker from '../ui/DatePicker.svelte'
   import Popover from '../ui/Popover.svelte'

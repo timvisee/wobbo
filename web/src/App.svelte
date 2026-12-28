@@ -1,7 +1,10 @@
 <script lang="ts">
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
-  import { inbox, openTasks, project, start, store, toast } from './lib/store.svelte'
+  import { inbox, openTasks, project, store } from './lib/store.svelte'
+  import { start } from './lib/sync.svelte'
+  import { toast } from './lib/toasts.svelte'
   import CompletedList from './ui/CompletedList.svelte'
+  import ConnectionStatus from './ui/ConnectionStatus.svelte'
   import Help from './ui/Help.svelte'
   import Icon from './ui/Icon.svelte'
   import Modal, { dialogs } from './ui/Modal.svelte'
@@ -102,6 +105,7 @@
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>{/if}
     <main>
       <button type="button" class="icon-btn hamburger" aria-label="Open menu" onclick={() => (menuOpen = true)}><Icon name="menu" size={22} /></button>
+      <ConnectionStatus />
       {#if page === '' || page === 'today'}
         <Today />
       {:else if page === 'inbox'}
