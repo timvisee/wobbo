@@ -18,12 +18,12 @@
   const names = $derived(DAY_NAMES.map((_, i) => DAY_NAMES[(i + weekStart) % 7]))
   const typed = $derived(parse(text, { today }))
 
-  const shortcuts = $derived([
+  const shortcuts = $derived(([
     ['Today', today, 'today'],
     ['Tomorrow', addDays(today, 1), 'tomorrow'],
     ['Weekend', addDays(today, (5 - weekday(today) + 7) % 7), 'weekend'],
     ['Next week', addDays(today, 7 - weekday(today)), 'week'],
-  ] as const)
+  ] as const).filter(([, date], i, all) => all.findIndex((other) => other[1] === date) === i)) // Such as tomorrow being the weekend.
   const days = $derived(Array.from({ length: daysInMonth(month) }, (_, i) => addDays(month, i)))
 
   const repeats = $derived.by(() => {
@@ -77,7 +77,8 @@
   <div class="shortcuts">
     {#each shortcuts as [name, date, icon]}
       <button type="button" class={{ current: value.due_date === date }} onclick={() => pick(date)}>
-        <Icon name={icon} size={16} /><span class="grow">{name}</span><span class="muted">{format(date, { weekday: 'short', day: 'numeric' })}</span>
+        <Icon name={icon} size={18} />
+        <span class="text"><span class="truncate">{name}</span><span class="when muted truncate">{format(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span></span>
       </button>
     {/each}
   </div>
@@ -123,8 +124,12 @@
 <style>
   .picker { width: 272px; padding: 12px; display: grid; gap: 10px; }
   form p { margin-top: 5px; }
-  .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-  .shortcuts button { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 6px; font-size: 13px; }
+  .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .shortcuts button { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; font-weight: 600; text-align: left; }
+  .shortcuts button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .shortcuts button :global(svg) { flex: none; }
+  .text { display: grid; min-width: 0; line-height: 1.3; }
+  .when { font-size: 12px; font-weight: 400; }
   .shortcuts button:hover, .grid button:hover { background: var(--bg-hover); }
   .month { gap: 0; padding-left: 6px; }
   .month .icon-btn { font-size: 20px; }
