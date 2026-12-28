@@ -1,0 +1,159 @@
+pub mod config;
+pub mod db;
+
+mod admin;
+mod assets;
+mod auth;
+mod error;
+mod events;
+mod invites;
+mod oidc;
+mod projects;
+mod recurrence;
+mod tasks;
+
+use std::sync::Arc;
+
+use anyhow::Context;
+use axum::{
+    Router,
+    extract::Request,
+    http::{HeaderName, HeaderValue, Method, header},
+    middleware::{self, Next},
+    response::Response,
+    routing::{delete, get, patch, post},
+};
+use tokio_util::sync::CancellationToken;
+use tower_http::{
+    compression::CompressionLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer,
+};
+
+use crate::{
+    config::Config,
+    db::Db,
+    error::{Error, Result},
+};
+
+/// Shared application state.
+#[derive(Clone)]
+pub struct App {
+    pub db: Db,
+    pub config: Arc<Config>,
+    pub shutdown: CancellationToken,
+    hub: events::Hub,
+    passwords: auth::Passwords,
+}
+
+impl App {
+    pub async fn new(config: Config) -> anyhow::Result<Self> {
+        Ok(Self {
+            db: db::connect(&config.database_url).await?,
+            config: Arc::new(config),
+            shutdown: CancellationToken::new(),
+            hub: Default::default(),
+            passwords: Default::default(),
+        })
+    }
+
+    /// Tell everyone in a project that something changed. Call this after
+    /// committing, as it needs a connection of its own.
+    async fn notify_project(&self, project_id: &str) -> Result<()> {
+        let mut conn = self.db.acquire().await?;
+        let members = projects::member_ids(&mut conn, project_id).await?;
+        self.hub.notify(members);
+        Ok(())
+    }
+
+    /// Create a password reset link, for when an administrator is locked out.
+    pub async fn password_reset_link(&self, email: &str) -> anyhow::Result<String> {
+        let mut conn = self.db.acquire().await?;
+        let id: String = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+            .bind(email.trim().to_lowercase())
+            .fetch_optional(&mut *conn)
+            .await?
+            .context("there is no account with this email address")?;
+        let token = auth::create_reset(&mut conn, &id)
+            .await
+            .map_err(|err| anyhow::anyhow!("{err:?}"))?;
+        Ok(format!("{}/reset/{token}", self.config.public_url))
+    }
+
+    pub fn router(self) -> Router {
+        let api = Router::new()
+            .route("/auth", get(auth::info))
+            .route("/auth/register", post(auth::register))
+            .route("/auth/login", post(auth::login))
+            .route("/auth/logout", post(auth::logout))
+            .route("/auth/reset", post(auth::reset_password))
+            .route("/auth/sso", get(oidc::start))
+            .route("/auth/sso/callback", get(oidc::callback))
+            .route("/me", patch(auth::update_me))
+            .route("/me/password", post(auth::change_password))
+            .route("/state", get(projects::state))
+            .route("/events", get(events::stream))
+            .route("/projects", post(projects::create))
+            .route("/projects/reorder", post(projects::reorder))
+            .route("/projects/{id}", patch(projects::update).delete(projects::delete))
+            .route("/projects/{id}/members", post(projects::share))
+            .route("/projects/{id}/members/{user}", delete(projects::unshare))
+            .route("/projects/{id}/invites", post(invites::create_for_project))
+            .route("/projects/{id}/sections", post(projects::create_section))
+            .route("/projects/{id}/sections/reorder", post(projects::reorder_sections))
+            .route(
+                "/sections/{id}",
+                patch(projects::update_section).delete(projects::delete_section),
+            )
+            .route("/tasks", post(tasks::create))
+            .route("/tasks/reorder", post(tasks::reorder))
+            .route("/tasks/completed", get(tasks::completed))
+            .route("/tasks/{id}", patch(tasks::update).delete(tasks::delete))
+            .route("/tasks/{id}/complete", post(tasks::complete))
+            .route("/tasks/{id}/reopen", post(tasks::reopen))
+            .route("/tasks/{id}/comments", get(tasks::comments).post(tasks::create_comment))
+            .route("/comments/{id}", delete(tasks::delete_comment))
+            .route("/invites", post(invites::create_account))
+            .route("/invites/{token}", get(invites::show).delete(invites::delete))
+            .route("/invites/{token}/accept", post(invites::accept))
+            .route("/admin", get(admin::overview))
+            .route("/admin/users/{id}", patch(admin::update_user))
+            .route("/admin/users/{id}/reset", post(admin::reset_user))
+            .layer(middleware::from_fn(same_origin))
+            .layer(SetResponseHeaderLayer::if_not_present(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store"),
+            ));
+
+        Router::new()
+            .nest("/api", api)
+            .route("/healthz", get(|| async { "ok" }))
+            .fallback(assets::serve)
+            .layer(CompressionLayer::new())
+            .layer(security_header("x-content-type-options", "nosniff"))
+            .layer(security_header("referrer-policy", "same-origin"))
+            .layer(security_header(
+                "content-security-policy",
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+                 frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            ))
+            .layer(TraceLayer::new_for_http())
+            .with_state(self)
+    }
+}
+
+fn security_header(name: &'static str, value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
+    SetResponseHeaderLayer::overriding(
+        HeaderName::from_static(name),
+        HeaderValue::from_static(value),
+    )
+}
+
+/// Refuse changes requested by other websites. Together with SameSite cookies
+/// this protects against cross-site request forgery.
+async fn same_origin(request: Request, next: Next) -> Result<Response> {
+    let safe = matches!(*request.method(), Method::GET | Method::HEAD);
+    let site = request.headers().get("sec-fetch-site");
+    if !safe && site.is_some_and(|site| site != "same-origin") {
+        return Err(Error::forbidden("Cross-site request refused"));
+    }
+    Ok(next.run(request).await)
+}

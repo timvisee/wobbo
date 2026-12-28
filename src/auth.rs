@@ -1,0 +1,479 @@
+//! Accounts, passwords and sessions.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
+};
+use axum::{
+    Json,
+    extract::{FromRequestParts, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
+
+use crate::{
+    App,
+    db::{Conn, DAY_MS, Flag, new_id, now},
+    error::{Error, Result},
+    invites,
+};
+
+const SESSION_DAYS: i64 = 90;
+const MAX_FAILED_LOGINS: u32 = 10;
+const FAILED_LOGIN_WINDOW_MS: i64 = 5 * 60 * 1000;
+
+/// The signed in user. Use as a handler argument to require authentication.
+#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+pub struct User {
+    pub id: String,
+    pub email: String,
+    pub name: String,
+    #[sqlx(try_from = "i64")]
+    pub is_admin: Flag,
+    #[sqlx(try_from = "i64")]
+    pub has_password: Flag,
+    #[sqlx(try_from = "i64")]
+    pub has_sso: Flag,
+}
+
+impl FromRequestParts<App> for User {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        let expired = || Error::unauthorized("Please sign in");
+        let token = cookie(&parts.headers, "session").ok_or_else(expired)?;
+        sqlx::query_as(
+            "SELECT u.id, u.email, u.name, u.is_admin,
+                CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
+                CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled = 0",
+        )
+        .bind(hash_token(&token))
+        .bind(now())
+        .fetch_optional(&app.db)
+        .await?
+        .ok_or_else(expired)
+    }
+}
+
+/// A signed in administrator.
+pub struct Admin(pub User);
+
+impl FromRequestParts<App> for Admin {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        let user = User::from_request_parts(parts, app).await?;
+        if !user.is_admin.0 {
+            return Err(Error::forbidden("Only administrators can do this"));
+        }
+        Ok(Self(user))
+    }
+}
+
+pub fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_owned())
+}
+
+pub fn set_cookie(app: &App, name: &str, value: &str, max_age_secs: i64) -> HeaderValue {
+    let secure = if app.config.secure_cookies() { "; Secure" } else { "" };
+    format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure}")
+        .parse()
+        .expect("cookie values are plain ASCII")
+}
+
+/// 256 bits of randomness as hex.
+pub fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("system randomness is available");
+    hex(&bytes)
+}
+
+/// Tokens are random, so a fast hash is enough to keep them out of the database.
+pub fn hash_token(token: &str) -> String {
+    hex(&Sha256::digest(token))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Password hashing, bounded so that a flood of logins can't exhaust memory.
+#[derive(Clone)]
+pub struct Passwords {
+    slots: Arc<Semaphore>,
+    failures: Arc<Mutex<HashMap<String, (u32, i64)>>>,
+    /// Verified against when a user does not exist, to equalize timing.
+    dummy: Arc<String>,
+}
+
+impl Default for Passwords {
+    fn default() -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(4)),
+            failures: Default::default(),
+            dummy: Arc::new(hash_blocking("dummy").expect("hashing works")),
+        }
+    }
+}
+
+fn hash_blocking(password: &str) -> Result<String> {
+    let hash = Argon2::default()
+        .hash_password(password.as_bytes())
+        .map_err(|err| anyhow::anyhow!("failed to hash password: {err}"))?;
+    Ok(hash.to_string())
+}
+
+impl Passwords {
+    pub async fn hash(&self, password: &str) -> Result<String> {
+        let length = password.chars().count();
+        if !(8..=256).contains(&length) {
+            return Err(Error::bad("Use a password of at least 8 characters"));
+        }
+        let _slot = self.slots.acquire().await?;
+        let password = password.to_owned();
+        tokio::task::spawn_blocking(move || hash_blocking(&password)).await?
+    }
+
+    async fn verify(&self, password: String, hash: Option<String>) -> Result<bool> {
+        let _slot = self.slots.acquire().await?;
+        let exists = hash.is_some();
+        let hash = hash.unwrap_or_else(|| self.dummy.to_string());
+        let valid = tokio::task::spawn_blocking(move || {
+            PasswordHash::new(&hash).is_ok_and(|hash| {
+                Argon2::default()
+                    .verify_password(password.as_bytes(), &hash)
+                    .is_ok()
+            })
+        })
+        .await?;
+        Ok(valid && exists)
+    }
+
+    /// Verify a password, refusing after too many recent failures for `key`.
+    async fn verify_limited(&self, key: &str, password: String, hash: Option<String>) -> Result<bool> {
+        {
+            // Count the attempt up front so parallel guesses can't slip through.
+            let mut failures = self.failures.lock().unwrap();
+            let now = now();
+            failures.retain(|_, (_, since)| now - *since < FAILED_LOGIN_WINDOW_MS);
+            let entry = failures.entry(key.to_owned()).or_insert((0, now));
+            if entry.0 >= MAX_FAILED_LOGINS {
+                return Err(Error::Client(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Too many attempts, try again in a few minutes".into(),
+                ));
+            }
+            entry.0 += 1;
+        }
+        let valid = self.verify(password, hash).await?;
+        if valid {
+            self.failures.lock().unwrap().remove(key);
+        }
+        Ok(valid)
+    }
+}
+
+pub fn clean_email(email: &str) -> Result<String> {
+    let email = email.trim().to_lowercase();
+    let valid = email.len() <= 254
+        && !email.contains(char::is_whitespace)
+        && email
+            .split_once('@')
+            .is_some_and(|(user, host)| !user.is_empty() && !host.is_empty());
+    valid
+        .then_some(email)
+        .ok_or_else(|| Error::bad("Enter a valid email address"))
+}
+
+/// Trim user supplied text and check its length.
+pub fn clean_text(text: &str, what: &str, max: usize) -> Result<String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Error::bad(format!("{what} can't be empty")));
+    }
+    if text.chars().count() > max {
+        return Err(Error::bad(format!("{what} is too long")));
+    }
+    Ok(text.to_owned())
+}
+
+pub async fn needs_setup(conn: &mut Conn) -> Result<bool> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(conn)
+        .await?;
+    Ok(count == 0)
+}
+
+pub struct NewUser {
+    pub email: String,
+    pub name: String,
+    pub password_hash: Option<String>,
+    pub oidc_subject: Option<String>,
+    pub is_admin: bool,
+}
+
+/// Create a user along with their inbox.
+pub async fn create_user(conn: &mut Conn, user: NewUser) -> Result<String> {
+    let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = $1")
+        .bind(&user.email)
+        .fetch_one(&mut *conn)
+        .await?;
+    if taken > 0 {
+        return Err(Error::conflict("There already is an account with this email address"));
+    }
+    let id = new_id();
+    sqlx::query(
+        "INSERT INTO users (id, email, name, password_hash, oidc_subject, is_admin, disabled, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 0, $7)",
+    )
+    .bind(&id)
+    .bind(user.email)
+    .bind(user.name)
+    .bind(user.password_hash)
+    .bind(user.oidc_subject)
+    .bind(user.is_admin as i64)
+    .bind(now())
+    .execute(&mut *conn)
+    .await?;
+    crate::projects::insert(conn, &id, "Inbox", "gray", "list", true).await?;
+    Ok(id)
+}
+
+/// Start a session and return the cookie for it.
+pub async fn start_session(app: &App, conn: &mut Conn, user_id: &str) -> Result<HeaderValue> {
+    sqlx::query("DELETE FROM sessions WHERE expires_at < $1")
+        .bind(now())
+        .execute(&mut *conn)
+        .await?;
+    let token = random_token();
+    sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
+        .bind(hash_token(&token))
+        .bind(user_id)
+        .bind(now() + SESSION_DAYS * DAY_MS)
+        .execute(conn)
+        .await?;
+    Ok(set_cookie(app, "session", &token, SESSION_DAYS * 24 * 60 * 60))
+}
+
+fn require_password_login(app: &App) -> Result<()> {
+    if !app.config.password_login {
+        return Err(Error::forbidden("Signing in with a password is disabled"));
+    }
+    Ok(())
+}
+
+/// What the sign in page needs to know.
+pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
+    let mut conn = app.db.acquire().await?;
+    Ok(Json(json!({
+        "needs_setup": needs_setup(&mut conn).await?,
+        "open_signup": app.config.open_signup,
+        "password_login": app.config.password_login,
+        "sso": app.config.oidc.as_ref().map(|oidc| &oidc.name),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct Register {
+    email: String,
+    name: String,
+    password: String,
+    invite: Option<String>,
+}
+
+pub async fn register(State(app): State<App>, Json(input): Json<Register>) -> Result<Response> {
+    require_password_login(&app)?;
+    let email = clean_email(&input.email)?;
+    let name = clean_text(&input.name, "Name", 100)?;
+
+    // Check permission first, hashing is expensive.
+    let mut conn = app.db.acquire().await?;
+    let setup = needs_setup(&mut conn).await?;
+    let invite = match &input.invite {
+        Some(token) => Some(invites::find(&mut conn, token).await?),
+        None => None,
+    };
+    drop(conn);
+    let invited = invite.as_ref().is_some_and(|invite| invite.allow_signup.0);
+    if !(setup || app.config.open_signup || invited) {
+        return Err(Error::forbidden("You need an invite to create an account"));
+    }
+    let password_hash = app.passwords.hash(&input.password).await?;
+
+    let mut tx = app.db.begin().await?;
+    let user = NewUser {
+        email,
+        name,
+        password_hash: Some(password_hash),
+        oidc_subject: None,
+        is_admin: needs_setup(&mut tx).await?,
+    };
+    let id = create_user(&mut tx, user).await?;
+    if let Some(invite) = &invite {
+        invites::consume(&mut tx, invite, &id).await?;
+    }
+    let cookie = start_session(&app, &mut tx, &id).await?;
+    tx.commit().await?;
+    if let Some(project) = invite.and_then(|invite| invite.project_id) {
+        app.notify_project(&project).await?;
+    }
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct Login {
+    email: String,
+    password: String,
+}
+
+pub async fn login(State(app): State<App>, Json(input): Json<Login>) -> Result<Response> {
+    require_password_login(&app)?;
+    let wrong = || Error::unauthorized("Wrong email address or password");
+    let email = clean_email(&input.email).map_err(|_| wrong())?;
+    let user: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT id, password_hash FROM users WHERE email = $1 AND disabled = 0")
+            .bind(&email)
+            .fetch_optional(&app.db)
+            .await?;
+    let (id, hash) = user.unzip();
+    if !app.passwords.verify_limited(&email, input.password, hash.flatten()).await? {
+        return Err(wrong());
+    }
+    let id = id.ok_or_else(wrong)?;
+    let mut conn = app.db.acquire().await?;
+    let cookie = start_session(&app, &mut conn, &id).await?;
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+}
+
+pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<Response> {
+    if let Some(token) = cookie(&headers, "session") {
+        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
+            .bind(hash_token(&token))
+            .execute(&app.db)
+            .await?;
+    }
+    let cookie = set_cookie(&app, "session", "", 0);
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct UpdateMe {
+    name: String,
+}
+
+pub async fn update_me(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<UpdateMe>,
+) -> Result<StatusCode> {
+    sqlx::query("UPDATE users SET name = $1 WHERE id = $2")
+        .bind(clean_text(&input.name, "Name", 100)?)
+        .bind(&user.id)
+        .execute(&app.db)
+        .await?;
+    app.hub.notify([user.id]);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct ChangePassword {
+    current: Option<String>,
+    password: String,
+}
+
+/// Change or set the password. Signs out all other sessions.
+pub async fn change_password(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<ChangePassword>,
+) -> Result<Response> {
+    let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(&user.id)
+        .fetch_one(&app.db)
+        .await?;
+    if hash.is_some() {
+        let current = input.current.unwrap_or_default();
+        if !app.passwords.verify_limited(&user.email, current, hash).await? {
+            return Err(Error::bad("Your current password is wrong"));
+        }
+    }
+    let hash = app.passwords.hash(&input.password).await?;
+    let mut tx = app.db.begin().await?;
+    set_password(&mut tx, &user.id, &hash).await?;
+    let cookie = start_session(&app, &mut tx, &user.id).await?;
+    tx.commit().await?;
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+}
+
+/// Store a new password hash, ending all sessions and pending resets.
+async fn set_password(conn: &mut Conn, user_id: &str, hash: &str) -> Result<()> {
+    sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
+        .bind(hash)
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
+        .bind(user_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Create a one-time token that lets someone choose a new password.
+pub async fn create_reset(conn: &mut Conn, user_id: &str) -> Result<String> {
+    let token = random_token();
+    sqlx::query("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
+        .bind(hash_token(&token))
+        .bind(user_id)
+        .bind(now() + DAY_MS)
+        .execute(conn)
+        .await?;
+    Ok(token)
+}
+
+#[derive(Deserialize)]
+pub struct Reset {
+    token: String,
+    password: String,
+}
+
+pub async fn reset_password(State(app): State<App>, Json(input): Json<Reset>) -> Result<Response> {
+    require_password_login(&app)?;
+    let user_id: Option<String> = sqlx::query_scalar(
+        "SELECT r.user_id FROM password_resets r JOIN users u ON u.id = r.user_id
+         WHERE r.token_hash = $1 AND r.expires_at > $2 AND u.disabled = 0",
+    )
+    .bind(hash_token(&input.token))
+    .bind(now())
+    .fetch_optional(&app.db)
+    .await?;
+    let user_id = user_id.ok_or_else(|| Error::bad("This link is invalid or has expired"))?;
+    let hash = app.passwords.hash(&input.password).await?;
+    let mut tx = app.db.begin().await?;
+    set_password(&mut tx, &user_id, &hash).await?;
+    let cookie = start_session(&app, &mut tx, &user_id).await?;
+    tx.commit().await?;
+    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+}

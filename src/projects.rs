@@ -1,0 +1,454 @@
+//! Projects, their sections and members, and the combined client state.
+
+use std::collections::HashMap;
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::{
+    App,
+    auth::{User, clean_email, clean_text},
+    db::{Conn, Flag, new_id, now},
+    error::{Error, Result},
+    tasks,
+};
+
+/// A project as seen by one of its members.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Project {
+    pub id: String,
+    pub owner_id: String,
+    pub name: String,
+    pub color: String,
+    #[sqlx(try_from = "i64")]
+    pub is_inbox: Flag,
+    #[sqlx(try_from = "i64")]
+    pub archived: Flag,
+    pub position: i64,
+    #[sqlx(try_from = "i64")]
+    pub favorite: Flag,
+    pub layout: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Section {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub position: i64,
+}
+
+const SELECT_PROJECT: &str = "SELECT p.id, p.owner_id, p.name, p.color, p.is_inbox, p.archived,
+        m.position, m.favorite, m.layout
+     FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = $1";
+
+/// Load a project, or fail as if it doesn't exist when the user has no access.
+pub async fn require_member(conn: &mut Conn, user_id: &str, project_id: &str) -> Result<Project> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_PROJECT} WHERE p.id = $2")))
+        .bind(user_id)
+        .bind(project_id)
+        .fetch_optional(conn)
+        .await?
+        .ok_or_else(Error::not_found)
+}
+
+pub async fn require_owner(conn: &mut Conn, user_id: &str, project_id: &str) -> Result<Project> {
+    let project = require_member(conn, user_id, project_id).await?;
+    if project.owner_id != user_id {
+        return Err(Error::forbidden("Only the owner of this project can do this"));
+    }
+    Ok(project)
+}
+
+pub async fn insert(
+    conn: &mut Conn,
+    owner_id: &str,
+    name: &str,
+    color: &str,
+    layout: &str,
+    is_inbox: bool,
+) -> Result<String> {
+    let id = new_id();
+    sqlx::query(
+        "INSERT INTO projects (id, owner_id, name, color, is_inbox, archived, created_at)
+         VALUES ($1, $2, $3, $4, $5, 0, $6)",
+    )
+    .bind(&id)
+    .bind(owner_id)
+    .bind(name)
+    .bind(color)
+    .bind(is_inbox as i64)
+    .bind(now())
+    .execute(&mut *conn)
+    .await?;
+    add_member(&mut *conn, &id, owner_id).await?;
+    set_layout(conn, &id, owner_id, layout).await?;
+    Ok(id)
+}
+
+async fn set_layout(conn: &mut Conn, project_id: &str, user_id: &str, layout: &str) -> Result<()> {
+    if !matches!(layout, "list" | "board") {
+        return Err(Error::bad("Unknown layout"));
+    }
+    sqlx::query("UPDATE project_members SET layout = $1 WHERE project_id = $2 AND user_id = $3")
+        .bind(layout)
+        .bind(project_id)
+        .bind(user_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub async fn add_member(conn: &mut Conn, project_id: &str, user_id: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO project_members (project_id, user_id, position, favorite, layout)
+         SELECT $1, $2, COALESCE(MAX(position), 0) + 1, 0, 'list'
+         FROM project_members WHERE user_id = $2
+         ON CONFLICT (project_id, user_id) DO NOTHING",
+    )
+    .bind(project_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+fn clean_color(color: &str) -> Result<&str> {
+    let valid = (1..=20).contains(&color.len()) && color.bytes().all(|b| b.is_ascii_lowercase());
+    valid.then_some(color).ok_or_else(|| Error::bad("Unknown color"))
+}
+
+/// Everything the client needs to render, apart from completed tasks and
+/// comments. The client filters and sorts locally, which keeps it fast.
+pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
+    let mut tx = app.db.begin().await?;
+    let projects: Vec<Project> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_PROJECT} ORDER BY m.position")))
+            .bind(&user.id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let sections: Vec<Section> = sqlx::query_as(
+        "SELECT s.id, s.project_id, s.name, s.position FROM sections s
+         JOIN project_members m ON m.project_id = s.project_id AND m.user_id = $1
+         ORDER BY s.position",
+    )
+    .bind(&user.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let members: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT o.project_id, u.id, u.name, u.email FROM project_members m
+         JOIN project_members o ON o.project_id = m.project_id
+         JOIN users u ON u.id = o.user_id
+         WHERE m.user_id = $1 ORDER BY u.name",
+    )
+    .bind(&user.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let tasks = tasks::load_open(&mut tx, &user.id).await?;
+    tx.commit().await?;
+
+    let mut by_project: HashMap<String, Vec<Value>> = HashMap::new();
+    for (project_id, id, name, email) in members {
+        let member = json!({ "id": id, "name": name, "email": email });
+        by_project.entry(project_id).or_default().push(member);
+    }
+    Ok(Json(json!({
+        "user": user,
+        "projects": projects,
+        "sections": sections,
+        "members": by_project,
+        "tasks": tasks,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct CreateProject {
+    name: String,
+    color: String,
+    layout: String,
+}
+
+pub async fn create(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<CreateProject>,
+) -> Result<Json<Value>> {
+    let name = clean_text(&input.name, "Name", 120)?;
+    let color = clean_color(&input.color)?;
+    let mut tx = app.db.begin().await?;
+    let id = insert(&mut tx, &user.id, &name, color, &input.layout, false).await?;
+    tx.commit().await?;
+    app.hub.notify([user.id]);
+    Ok(Json(json!({ "id": id })))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateProject {
+    // Shared, for the owner to change.
+    name: Option<String>,
+    color: Option<String>,
+    archived: Option<bool>,
+    // Personal.
+    favorite: Option<bool>,
+    layout: Option<String>,
+}
+
+pub async fn update(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+    Json(input): Json<UpdateProject>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let project = require_member(&mut tx, &user.id, &id).await?;
+    if input.name.is_some() || input.color.is_some() || input.archived.is_some() {
+        require_owner(&mut tx, &user.id, &id).await?;
+        if project.is_inbox.0 {
+            return Err(Error::bad("Your inbox can't be changed"));
+        }
+        let name = match input.name {
+            Some(name) => clean_text(&name, "Name", 120)?,
+            None => project.name,
+        };
+        let color = input.color.unwrap_or(project.color);
+        sqlx::query("UPDATE projects SET name = $1, color = $2, archived = $3 WHERE id = $4")
+            .bind(name)
+            .bind(clean_color(&color)?)
+            .bind(input.archived.unwrap_or(project.archived.0) as i64)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(favorite) = input.favorite {
+        sqlx::query("UPDATE project_members SET favorite = $1 WHERE project_id = $2 AND user_id = $3")
+            .bind(favorite as i64)
+            .bind(&id)
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(layout) = input.layout {
+        set_layout(&mut tx, &id, &user.id, &layout).await?;
+    }
+    tx.commit().await?;
+    app.notify_project(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn delete(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    if require_owner(&mut tx, &user.id, &id).await?.is_inbox.0 {
+        return Err(Error::bad("Your inbox can't be deleted"));
+    }
+    let members = member_ids(&mut tx, &id).await?;
+    sqlx::query("DELETE FROM projects WHERE id = $1")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.hub.notify(members);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct Order {
+    ids: Vec<String>,
+}
+
+pub async fn reorder(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<Order>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    for (position, id) in input.ids.iter().enumerate() {
+        sqlx::query("UPDATE project_members SET position = $1 WHERE project_id = $2 AND user_id = $3")
+            .bind(position as i64)
+            .bind(id)
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    app.hub.notify([user.id]);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn member_ids(conn: &mut Conn, project_id: &str) -> Result<Vec<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT user_id FROM project_members WHERE project_id = $1")
+            .bind(project_id)
+            .fetch_all(conn)
+            .await?,
+    )
+}
+
+#[derive(Deserialize)]
+pub struct Share {
+    email: String,
+}
+
+/// Give someone who already has an account access to a project.
+pub async fn share(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+    Json(input): Json<Share>,
+) -> Result<StatusCode> {
+    let email = clean_email(&input.email)?;
+    let mut tx = app.db.begin().await?;
+    if require_owner(&mut tx, &user.id, &id).await?.is_inbox.0 {
+        return Err(Error::bad("Your inbox can't be shared"));
+    }
+    let other: Option<String> =
+        sqlx::query_scalar("SELECT id FROM users WHERE email = $1 AND disabled = 0")
+            .bind(email)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let other = other.ok_or_else(|| {
+        Error::bad("Nobody here uses this email address. Send them an invite link instead.")
+    })?;
+    add_member(&mut tx, &id, &other).await?;
+    tx.commit().await?;
+    app.notify_project(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Remove a member. Members can remove themselves to leave.
+pub async fn unshare(
+    State(app): State<App>,
+    user: User,
+    Path((id, member_id)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let project = if member_id == user.id {
+        require_member(&mut tx, &user.id, &id).await?
+    } else {
+        require_owner(&mut tx, &user.id, &id).await?
+    };
+    if member_id == project.owner_id {
+        return Err(Error::bad("The owner can't leave their project"));
+    }
+    sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2")
+        .bind(&id)
+        .bind(&member_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE tasks SET assignee_id = NULL WHERE project_id = $1 AND assignee_id = $2")
+        .bind(&id)
+        .bind(&member_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.hub.notify([member_id]);
+    app.notify_project(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct SectionInput {
+    name: String,
+}
+
+pub async fn create_section(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<String>,
+    Json(input): Json<SectionInput>,
+) -> Result<Json<Value>> {
+    let name = clean_text(&input.name, "Name", 120)?;
+    let mut tx = app.db.begin().await?;
+    require_member(&mut tx, &user.id, &project_id).await?;
+    let id = new_id();
+    sqlx::query(
+        "INSERT INTO sections (id, project_id, name, position)
+         SELECT $1, $2, $3, COALESCE(MAX(position), 0) + 1 FROM sections WHERE project_id = $2",
+    )
+    .bind(&id)
+    .bind(&project_id)
+    .bind(name)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    app.notify_project(&project_id).await?;
+    Ok(Json(json!({ "id": id })))
+}
+
+async fn section_project(conn: &mut Conn, user_id: &str, section_id: &str) -> Result<String> {
+    sqlx::query_scalar(
+        "SELECT s.project_id FROM sections s
+         JOIN project_members m ON m.project_id = s.project_id AND m.user_id = $1
+         WHERE s.id = $2",
+    )
+    .bind(user_id)
+    .bind(section_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(Error::not_found)
+}
+
+pub async fn update_section(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+    Json(input): Json<SectionInput>,
+) -> Result<StatusCode> {
+    let name = clean_text(&input.name, "Name", 120)?;
+    let mut tx = app.db.begin().await?;
+    let project_id = section_project(&mut tx, &user.id, &id).await?;
+    sqlx::query("UPDATE sections SET name = $1 WHERE id = $2")
+        .bind(name)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.notify_project(&project_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Delete a section including the tasks in it.
+pub async fn delete_section(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let project_id = section_project(&mut tx, &user.id, &id).await?;
+    sqlx::query("DELETE FROM sections WHERE id = $1")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.notify_project(&project_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn reorder_sections(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<String>,
+    Json(input): Json<Order>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    require_member(&mut tx, &user.id, &project_id).await?;
+    for (position, id) in input.ids.iter().enumerate() {
+        sqlx::query("UPDATE sections SET position = $1 WHERE id = $2 AND project_id = $3")
+            .bind(position as i64)
+            .bind(id)
+            .bind(&project_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    app.notify_project(&project_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
