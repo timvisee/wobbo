@@ -5,14 +5,14 @@
   import { toast } from '../lib/toasts.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
-  import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
+  import Invites from './Invites.svelte'
   import Modal from './Modal.svelte'
 
   let { project, onclose }: { project: Project; onclose: () => void } = $props()
 
   let email = $state('')
-  let link = $state('')
+  let inviting = $state(false)
   const owner = $derived(project.owner_id === store.user?.id)
 
   async function add(event: SubmitEvent) {
@@ -21,10 +21,6 @@
       toast(`Shared with ${email}`)
       email = ''
     }
-  }
-  async function invite() {
-    const result = await request<{ token: string }>('POST', `/projects/${project.id}/invites`)
-    if (result) link = `${location.origin}/invite/${result.token}`
   }
 </script>
 
@@ -35,16 +31,14 @@
         <input class="field" type="email" required data-autofocus placeholder="Email address of someone here" aria-label="Email address" bind:value={email} />
         <button class="btn primary">Add</button>
       </form>
-      {#if link}
-        <CopyLink {link} />
-        <p class="small muted">
-          Works once, for 7 days. {store.user?.is_admin
-            ? 'Whoever opens it can create an account if they have none.'
-            : 'Only for people who already have an account.'}
-        </p>
+      {#if !inviting}
+        <button type="button" class="link row" onclick={() => (inviting = true)}><Icon name="link" size={16} />Create an invite link</button>
       {:else}
-        <button type="button" class="link row" onclick={invite}><Icon name="link" size={16} />Create an invite link</button>
+        <p class="small muted">
+          {store.user?.is_admin ? 'Whoever opens the link can create an account if they have none.' : 'The link is only for people who already have an account.'}
+        </p>
       {/if}
+      <Invites path="/projects/{project.id}/invites" bind:adding={inviting} />
     {/if}
     <ul>
       {#each membersOf(project.id) as member (member.id)}

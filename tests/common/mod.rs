@@ -76,18 +76,18 @@ pub fn registration(name: &str, invite: Option<&str>) -> Value {
 
 impl Client<'_> {
     pub async fn call(&mut self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        let request = Request::builder()
+        let mut request = Request::builder()
             .method(method)
             .uri(format!("/api{path}"))
             .header(header::COOKIE, &self.cookie)
-            .header(header::USER_AGENT, "test")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(if body.is_null() {
-                String::new()
-            } else {
-                body.to_string()
-            }))
-            .unwrap();
+            .header(header::USER_AGENT, "test");
+        // Just like the app, only describe what is there.
+        let mut content = String::new();
+        if !body.is_null() {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            content = body.to_string();
+        }
+        let request = request.body(Body::from(content)).unwrap();
         let response = self.server.0.clone().oneshot(request).await.unwrap();
         if let Some(cookie) = response.headers().get(header::SET_COOKIE) {
             let cookie = cookie.to_str().unwrap();

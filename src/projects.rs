@@ -467,7 +467,7 @@ pub async fn update_section(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Delete a section including the tasks in it.
+/// Delete a section, moving the tasks in it to the trash.
 pub async fn delete_section(
     State(app): State<App>,
     user: User,
@@ -475,6 +475,7 @@ pub async fn delete_section(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let project_id = section_project(&mut tx, &user.id, &id).await?;
+    tasks::delete_in_section(&mut tx, &user.id, &id).await?;
     sqlx::query("DELETE FROM sections WHERE id = $1")
         .bind(&id)
         .execute(&mut *tx)

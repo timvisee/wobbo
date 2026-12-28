@@ -5,14 +5,14 @@ A todo app for yourself, your household or your team, that you host yourself.
 - **Projects** shown as a list or board, with sections, colors, favorites and an archive
 - **Tasks** with dates, times, repeating schedules, priorities, labels, subtasks and comments
 - **Quick add** that understands what you type: `Pay rent every 1st 9:00 #Home @money p1`
-- **Sharing** of projects by email address or invite link, and assigning tasks to people
+- **Sharing** of projects by email address or invite link (with a limit on time and uses), and assigning tasks to people
 - **Views** for today, the coming weeks, labels and what is assigned to you
 - **Statistics** of what you completed, with a daily goal and streaks
 - **Reminders** when it's time, and a private **calendar feed** for your calendar app
 - **Import** from the backups or CSV exports of another todo app
 - **API** with a stable format and limited keys, for scripts and other apps
 - **Works offline**, and synchronizes once there is a connection again
-- Drag and drop, selecting several tasks (Ctrl or Shift click), keyboard shortcuts (press `?`), undo, live updates, dark mode, accent colors and a mobile layout
+- Drag and drop, selecting several tasks (Ctrl or Shift click), keyboard shortcuts (press `?`), undo, a trash, live updates, dark mode, accent colors and a mobile layout
 - **Accounts** with passwords and invites, optional open sign-up, and single sign-on (OpenID Connect)
 
 ## Run it

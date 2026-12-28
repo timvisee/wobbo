@@ -1,11 +1,11 @@
-//! Single-use links to create an account, join a project, or both.
+//! Links to create an account, join a project, or both.
 
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
@@ -16,7 +16,10 @@ use crate::{
     projects,
 };
 
+/// Unless chosen otherwise.
 const INVITE_DAYS: i64 = 7;
+const MAX_DAYS: i64 = 366;
+const MAX_USES: i64 = 1000;
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Invite {
@@ -26,10 +29,19 @@ pub struct Invite {
     #[sqlx(try_from = "i64")]
     pub allow_signup: Flag,
     pub expires_at: i64,
+    pub max_uses: i64,
+    pub uses: i64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct NewInvite {
+    expires_at: Option<i64>,
+    max_uses: Option<i64>,
 }
 
 pub async fn find(conn: &mut Conn, token: &str) -> Result<Invite> {
-    sqlx::query_as("SELECT * FROM invites WHERE token = $1 AND expires_at > $2")
+    sqlx::query_as("SELECT * FROM invites WHERE token = $1 AND expires_at > $2 AND uses < max_uses")
         .bind(token)
         .bind(now())
         .fetch_optional(conn)
@@ -42,12 +54,14 @@ pub async fn find(conn: &mut Conn, token: &str) -> Result<Invite> {
         })
 }
 
-/// Use up an invite, adding the user to its project if it has one.
+/// Use an invite, adding the user to its project if it has one.
 pub async fn consume(conn: &mut Conn, invite: &Invite, user_id: &str) -> Result<()> {
-    let used = sqlx::query("DELETE FROM invites WHERE token = $1")
-        .bind(&invite.token)
-        .execute(&mut *conn)
-        .await?;
+    // Checks again, as others may be using it at the same time.
+    let used =
+        sqlx::query("UPDATE invites SET uses = uses + 1 WHERE token = $1 AND uses < max_uses")
+            .bind(&invite.token)
+            .execute(&mut *conn)
+            .await?;
     if used.rows_affected() == 0 {
         return Err(Error::bad("This invite was already used"));
     }
@@ -57,8 +71,27 @@ pub async fn consume(conn: &mut Conn, invite: &Invite, user_id: &str) -> Result<
     Ok(())
 }
 
-async fn create(conn: &mut Conn, user: &User, project_id: Option<&str>) -> Result<Json<Value>> {
-    sqlx::query("DELETE FROM invites WHERE expires_at < $1")
+async fn create(
+    conn: &mut Conn,
+    user: &User,
+    project_id: Option<&str>,
+    input: Option<Json<NewInvite>>,
+) -> Result<Json<Value>> {
+    let Json(input) = input.unwrap_or_default();
+    let expires_at = input.expires_at.unwrap_or(now() + INVITE_DAYS * DAY_MS);
+    if expires_at <= now() {
+        return Err(Error::bad("Choose a time in the future"));
+    }
+    if expires_at > now() + MAX_DAYS * DAY_MS {
+        return Err(Error::bad("Invites can last a year at most"));
+    }
+    let max_uses = input.max_uses.unwrap_or(1);
+    if !(1..=MAX_USES).contains(&max_uses) {
+        return Err(Error::bad(format!(
+            "Invites can be used 1 to {MAX_USES} times"
+        )));
+    }
+    sqlx::query("DELETE FROM invites WHERE expires_at < $1 OR uses >= max_uses")
         .bind(now())
         .execute(&mut *conn)
         .await?;
@@ -66,37 +99,73 @@ async fn create(conn: &mut Conn, user: &User, project_id: Option<&str>) -> Resul
     // Only admins decide who gets an account. Links by others still work for
     // people who already have one.
     sqlx::query(
-        "INSERT INTO invites (token, created_by, project_id, allow_signup, expires_at)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO invites (token, created_by, project_id, allow_signup, expires_at, max_uses)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(&token)
     .bind(&user.id)
     .bind(project_id)
     .bind(user.is_admin.0 as i64)
-    .bind(now() + INVITE_DAYS * DAY_MS)
+    .bind(expires_at)
+    .bind(max_uses)
     .execute(conn)
     .await?;
     Ok(Json(json!({ "token": token })))
 }
 
-pub async fn create_account(State(app): State<App>, admin: Admin) -> Result<Json<Value>> {
+pub async fn create_account(
+    State(app): State<App>,
+    admin: Admin,
+    input: Option<Json<NewInvite>>,
+) -> Result<Json<Value>> {
     let mut conn = app.db.acquire().await?;
-    create(&mut conn, &admin.0, None).await
+    create(&mut conn, &admin.0, None, input).await
 }
 
 pub async fn create_for_project(
     State(app): State<App>,
     user: User,
     Path(project_id): Path<String>,
+    input: Option<Json<NewInvite>>,
 ) -> Result<Json<Value>> {
     let mut tx = app.db.begin().await?;
     let project = projects::require_owner(&mut tx, &user.id, &project_id).await?;
     if project.is_inbox.0 {
         return Err(Error::bad("Your inbox can't be shared"));
     }
-    let invite = create(&mut tx, &user, Some(&project_id)).await?;
+    let invite = create(&mut tx, &user, Some(&project_id), input).await?;
     tx.commit().await?;
     Ok(invite)
+}
+
+const OPEN: &str = "SELECT * FROM invites WHERE expires_at > $1 AND uses < max_uses";
+
+/// The open invites for just an account.
+pub async fn list_account(State(app): State<App>, _admin: Admin) -> Result<Json<Vec<Invite>>> {
+    let invites = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{OPEN} AND project_id IS NULL ORDER BY expires_at, token"
+    )))
+    .bind(now())
+    .fetch_all(&app.db)
+    .await?;
+    Ok(Json(invites))
+}
+
+pub async fn list_for_project(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<String>,
+) -> Result<Json<Vec<Invite>>> {
+    let mut conn = app.db.acquire().await?;
+    projects::require_owner(&mut conn, &user.id, &project_id).await?;
+    let invites = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{OPEN} AND project_id = $2 ORDER BY expires_at, token"
+    )))
+    .bind(now())
+    .bind(&project_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(Json(invites))
 }
 
 /// Public details shown on the invite page.

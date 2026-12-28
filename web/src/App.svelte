@@ -26,6 +26,7 @@
   import Statistics from './views/Statistics.svelte'
   import TaskQuery from './views/TaskQuery.svelte'
   import Today from './views/Today.svelte'
+  import Trash from './views/Trash.svelte'
   import Upcoming from './views/Upcoming.svelte'
   import Welcome from './views/Welcome.svelte'
 
@@ -68,7 +69,7 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', statistics: 'Statistics', settings: 'Settings', admin: 'People', label: `@${param}`,
+      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', trash: 'Trash', statistics: 'Statistics', settings: 'Settings', admin: 'People', label: `@${param}`,
     }
     const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
     document.title = name ? `${name} · Wobbo` : 'Wobbo'
@@ -147,6 +148,8 @@
         <TaskQuery title="Assigned to me" tasks={openTasks().filter((task) => task.assignee_id === store.user?.id)} icon="user" empty="Tasks that others assign to you in shared projects show up here." />
       {:else if page === 'completed'}
         <div class="page"><header><h1>Completed</h1></header><CompletedList /></div>
+      {:else if page === 'trash'}
+        <Trash />
       {:else if page === 'settings'}
         <Settings tab={param} />
       {:else if page === 'statistics'}

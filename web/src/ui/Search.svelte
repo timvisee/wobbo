@@ -21,7 +21,7 @@
 
   const pages: [string, string, IconName][] = [
     ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'],
-    ['Assigned to me', '/assigned', 'user'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Settings', '/settings', 'settings'],
+    ['Assigned to me', '/assigned', 'user'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Trash', '/trash', 'trash'], ['Settings', '/settings', 'settings'],
   ]
   const results = $derived.by<Result[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)

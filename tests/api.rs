@@ -487,6 +487,61 @@ async fn project_links_by_members_do_not_grant_accounts() {
 }
 
 #[tokio::test]
+async fn invites_with_a_limit_and_expiry() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
+    let day = 86_400_000;
+    for wrong in [
+        json!({ "max_uses": 0 }),
+        json!({ "max_uses": 1001 }),
+        json!({ "expires_at": now - 1 }),
+        json!({ "expires_at": now + 400 * day }),
+    ] {
+        anna.err("POST", "/invites", wrong, 400).await;
+    }
+
+    // For accounts.
+    let input = json!({ "max_uses": 2, "expires_at": now + 30 * day });
+    let link = token(&anna.ok("POST", "/invites", input).await);
+    let mut bob = server.register("bob", Some(&link)).await;
+    let open = anna.ok("GET", "/invites", Value::Null).await;
+    assert_eq!(
+        (&open[0]["uses"], &open[0]["max_uses"]),
+        (&json!(1), &json!(2))
+    );
+    assert_eq!(open[0]["expires_at"], now + 30 * day);
+    bob.err("GET", "/invites", Value::Null, 403).await;
+    let mut carl = server.register("carl", Some(&link)).await;
+    let another = registration("dave", Some(&link));
+    server
+        .client()
+        .err("POST", "/auth/register", another, 404)
+        .await;
+    assert_eq!(anna.ok("GET", "/invites", Value::Null).await, json!([]));
+
+    // For a project. Members that open it again don't use it up.
+    let project = anna.project("House").await;
+    let path = format!("/projects/{project}/invites");
+    let link = token(&anna.ok("POST", &path, json!({ "max_uses": 2 })).await);
+    let accept = format!("/invites/{link}/accept");
+    bob.ok("POST", &accept, Value::Null).await;
+    bob.ok("POST", &accept, Value::Null).await;
+    assert_eq!(anna.ok("GET", &path, Value::Null).await[0]["uses"], 1);
+    bob.err("GET", &path, Value::Null, 403).await;
+    anna.ok("DELETE", &format!("/invites/{link}"), Value::Null)
+        .await;
+    carl.err("POST", &accept, Value::Null, 404).await;
+
+    // One that expires right away.
+    let input = json!({ "max_uses": 5, "expires_at": now + 1_500 });
+    let link = token(&anna.ok("POST", &path, input).await);
+    tokio::time::sleep(std::time::Duration::from_millis(1_600)).await;
+    let accept = format!("/invites/{link}/accept");
+    carl.err("POST", &accept, Value::Null, 404).await;
+}
+
+#[tokio::test]
 async fn refuses_cross_site_requests() {
     let server = server().await;
     let request = Request::post("/api/auth/logout")
@@ -771,6 +826,55 @@ async fn undo_delete() {
         .await;
     anna.ok("POST", &restore, Value::Null).await;
     assert!(anna.find(&parent).await.unwrap()["section_id"].is_null());
+}
+
+#[tokio::test]
+async fn trash() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", Value::Null).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let project = anna.project("Home").await;
+    let sections = format!("/projects/{project}/sections");
+    let section = anna.ok("POST", &sections, json!({ "name": "A" })).await["id"].clone();
+    let task = anna.task(json!({ "content": "Alone" })).await;
+    let parent = anna
+        .task(json!({ "content": "Parent", "project_id": project, "section_id": section }))
+        .await;
+    let child = anna
+        .task(json!({ "content": "Child", "parent_id": parent }))
+        .await;
+
+    // Tasks in a deleted section end up there as well.
+    anna.ok("DELETE", &format!("/tasks/{task}"), Value::Null)
+        .await;
+    let section = format!("/sections/{}", section.as_str().unwrap());
+    anna.ok("DELETE", &section, Value::Null).await;
+    let trash = anna.ok("GET", "/trash", Value::Null).await;
+    assert_eq!(trash.as_array().unwrap().len(), 2);
+    let entry = trash
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == *parent);
+    assert_eq!(entry.unwrap()["tasks"][1]["id"], *child);
+
+    // Others see nothing and can't touch it.
+    assert_eq!(ben.ok("GET", "/trash", Value::Null).await, json!([]));
+    ben.ok("DELETE", "/trash", Value::Null).await;
+    ben.ok("DELETE", &format!("/trash/{task}"), Value::Null)
+        .await;
+    let restore = |id: &str| format!("/tasks/{id}/restore");
+    anna.ok("POST", &restore(&parent), Value::Null).await;
+    assert!(anna.find(&child).await.is_some());
+
+    anna.ok("DELETE", &format!("/trash/{task}"), Value::Null)
+        .await;
+    anna.err("POST", &restore(&task), Value::Null, 404).await;
+    anna.ok("DELETE", &format!("/tasks/{parent}"), Value::Null)
+        .await;
+    anna.ok("DELETE", "/trash", Value::Null).await;
+    assert_eq!(anna.ok("GET", "/trash", Value::Null).await, json!([]));
 }
 
 #[tokio::test]

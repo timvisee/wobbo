@@ -1,0 +1,108 @@
+<script lang="ts">
+  // The open invite links for an account or a project, and creating new ones.
+  import { untrack } from 'svelte'
+  import { api } from '../lib/api'
+  import { formatMoment } from '../lib/dates'
+  import { request } from '../lib/sync.svelte'
+  import CopyLink from './CopyLink.svelte'
+  import Icon from './Icon.svelte'
+
+  interface Invite {
+    token: string
+    expires_at: number
+    max_uses: number
+    uses: number
+  }
+  interface Props {
+    /** Where the server lists and creates them. */
+    path: string
+    /** Whether the form for a new link is shown. */
+    adding?: boolean
+  }
+  let { path, adding = $bindable(false) }: Props = $props()
+
+  const HOUR = 3_600_000
+  const DAY = 24 * HOUR
+  const YEAR = 365 * DAY
+  const PERIODS: [number, string][] = [[HOUR, 'In 1 hour'], [DAY, 'In 1 day'], [7 * DAY, 'In 7 days'], [30 * DAY, 'In 30 days'], [0, 'On a date…']]
+
+  let invites = $state<Invite[]>([])
+  let error = $state('')
+  let period = $state(7 * DAY)
+  /** For a time of choice. */
+  let moment = $state('')
+  let uses = $state(1)
+  let busy = $state(false)
+
+  /** What a `datetime-local` field understands. */
+  const local = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
+  async function load() {
+    try {
+      invites = await api<Invite[]>('GET', path)
+      error = ''
+    } catch (failure) {
+      error = (failure as Error).message
+    }
+  }
+  untrack(load)
+
+  async function create(event: SubmitEvent) {
+    event.preventDefault()
+    busy = true
+    const expires_at = period ? Date.now() + period : new Date(moment).getTime()
+    if (await request('POST', path, { expires_at, max_uses: uses })) {
+      adding = false
+      period = 7 * DAY
+      uses = 1
+      await load()
+    }
+    busy = false
+  }
+  async function revoke(token: string) {
+    if (await request('DELETE', `/invites/${token}`)) await load()
+  }
+</script>
+
+{#if adding}
+  <form onsubmit={create}>
+    <label class="stack">Expires
+      <select class="field" bind:value={period} onchange={() => (moment ||= local(Date.now() + 7 * DAY))}>
+        {#each PERIODS as [value, name] (value)}<option {value}>{name}</option>{/each}
+      </select>
+    </label>
+    <label class="stack">Number of uses
+      <input class="field" type="number" required min="1" max="1000" step="1" bind:value={uses} />
+    </label>
+    {#if !period}
+      <label class="stack wide">Expires on
+        <input class="field" type="datetime-local" required min={local(Date.now() + 60_000)} max={local(Date.now() + YEAR)} bind:value={moment} />
+      </label>
+    {/if}
+    <div class="row wide">
+      <button class="btn primary" disabled={busy}>Create link</button>
+      <button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button>
+    </div>
+  </form>
+{/if}
+{#if error}<p class="muted" role="alert">The invite links couldn't be loaded: {error}</p>{/if}
+{#if invites.length}
+  <ul>
+    {#each invites as { token, expires_at, max_uses, uses } (token)}
+      <li class="row">
+        <div class="grow">
+          <CopyLink link="{location.origin}/invite/{token}" />
+          <span class="small muted">{max_uses === 1 ? 'Works once' : `Used ${uses} of ${max_uses} times`} · Expires {formatMoment(expires_at)}</span>
+        </div>
+        <button type="button" class="icon-btn" title="Revoke" aria-label="Revoke invite" onclick={() => revoke(token)}><Icon name="trash" /></button>
+      </li>
+    {/each}
+  </ul>
+{/if}
+
+<style>
+  form { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 12px; max-width: 480px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+  .wide { grid-column: 1 / -1; }
+  .field { width: 100%; min-width: 0; }
+  li { padding: 9px 0; line-height: 1.35; }
+</style>

@@ -80,7 +80,7 @@
   }
   function confirmDeleteSection(section: Section) {
     const count = tasks.filter((task) => task.section_id === section.id).length
-    if (count && !confirm(`Delete “${section.name}” and the ${count} open task(s) in it?`)) return
+    if (count && !confirm(`Delete “${section.name}”? The ${count} open task(s) in it go to the trash.`)) return
     deleteSection(section)
   }
   const focus = (element: HTMLInputElement) => element.select()

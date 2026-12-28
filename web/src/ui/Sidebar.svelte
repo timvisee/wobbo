@@ -32,6 +32,7 @@
     ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
     ['Completed', '/completed', 'done', 0],
     ['Statistics', '/statistics', 'chart', 0],
+    ['Trash', '/trash', 'trash', 0],
   ])
   const own = $derived(activeProjects().filter((project) => !project.is_inbox))
   const favorites = $derived(own.filter((project) => project.favorite))

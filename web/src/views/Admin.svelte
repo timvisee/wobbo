@@ -1,30 +1,23 @@
 <script lang="ts">
   import { api } from '../lib/api'
-  import { formatMoment } from '../lib/dates'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { showError } from '../lib/toasts.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import CopyLink from '../ui/CopyLink.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Invites from '../ui/Invites.svelte'
   import Modal from '../ui/Modal.svelte'
   import Popover from '../ui/Popover.svelte'
 
   interface Account { id: string; email: string; name: string; is_admin: boolean; disabled: boolean }
-  let data = $state<{ users: Account[]; invites: { token: string; expires_at: number }[] }>()
+  let data = $state<{ users: Account[] }>()
+  let inviting = $state(false)
   let reset = $state<{ name: string; link: string }>()
 
   const load = () => api<typeof data>('GET', '/admin').then((result) => (data = result)).catch(showError)
   load()
 
-  async function invite() {
-    await request('POST', '/invites')
-    await load()
-  }
-  async function revoke(token: string) {
-    await request('DELETE', `/invites/${token}`)
-    await load()
-  }
   async function update(user: Account, input: Partial<Account>) {
     await request('PATCH', `/admin/users/${user.id}`, input)
     await load()
@@ -38,20 +31,10 @@
 <div class="page">
   <header>
     <h1>People and invites</h1>
-    <button type="button" class="btn primary" onclick={invite}><Icon name="plus" size={16} />Invite someone</button>
+    <button type="button" class="btn primary" onclick={() => (inviting = true)}><Icon name="plus" size={16} />Invite someone</button>
   </header>
-  {#if data?.invites.length}
-    <h2>Open invites</h2>
-    <p class="muted small">Every link creates one account. Send it to the person you want to invite.</p>
-    <ul>
-      {#each data.invites as { token, expires_at } (token)}
-        <li class="row">
-          <div class="grow"><CopyLink link="{location.origin}/invite/{token}" /><span class="small muted">Expires {formatMoment(expires_at)}</span></div>
-          <button type="button" class="icon-btn" title="Revoke" aria-label="Revoke invite" onclick={() => revoke(token)}><Icon name="trash" /></button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  <p class="muted small">Send a link to the people you want to invite. Every use creates one account.</p>
+  <Invites path="/invites" bind:adding={inviting} />
   <h2>Accounts</h2>
   <ul>
     {#each data?.users ?? [] as user (user.id)}

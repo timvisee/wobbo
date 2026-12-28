@@ -11,9 +11,8 @@ use serde_json::{Value, json};
 use crate::{
     App,
     auth::{self, Admin},
-    db::{Flag, now},
+    db::Flag,
     error::{Error, Result},
-    invites::Invite,
 };
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -34,13 +33,7 @@ pub async fn overview(State(app): State<App>, _admin: Admin) -> Result<Json<Valu
     )
     .fetch_all(&app.db)
     .await?;
-    let invites: Vec<Invite> = sqlx::query_as(
-        "SELECT * FROM invites WHERE project_id IS NULL AND expires_at > $1 ORDER BY expires_at",
-    )
-    .bind(now())
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(json!({ "users": users, "invites": invites })))
+    Ok(Json(json!({ "users": users })))
 }
 
 #[derive(Deserialize)]

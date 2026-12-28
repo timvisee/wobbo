@@ -575,7 +575,7 @@
         "tags": [
           "Tasks"
         ],
-        "summary": "Delete a task",
+        "summary": "Move a task to the trash",
         "description": "Needs write access.",
         "x-access": "write",
         "responses": {

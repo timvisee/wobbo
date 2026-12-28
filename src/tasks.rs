@@ -457,16 +457,16 @@ pub async fn update(
 
 /// What was deleted with a task, to be able to restore it.
 #[derive(Serialize, Deserialize)]
-struct Deleted {
+pub struct Deleted {
     /// The task itself, followed by its subtasks.
-    tasks: Vec<Task>,
+    pub tasks: Vec<Task>,
     comments: Vec<DeletedComment>,
     /// Links to statistics, by ID and the ID of the task.
     completions: Vec<(String, String)>,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
-struct DeletedComment {
+pub struct DeletedComment {
     id: String,
     task_id: String,
     user_id: Option<String>,
@@ -474,8 +474,8 @@ struct DeletedComment {
     created_at: i64,
 }
 
-/// How long deleting can be undone. People may be offline for a while.
-const KEEP_DELETED_MS: i64 = 30 * DAY_MS;
+/// How long deleted tasks stay in the trash.
+pub const KEEP_DELETED_MS: i64 = 30 * DAY_MS;
 
 pub async fn delete(
     State(app): State<App>,
@@ -484,19 +484,38 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let task = find(&mut tx, &user.id, &id).await?;
-    let mut tasks = vec![task.clone()];
-    tasks.extend(load(&mut tx, &user.id, "t.parent_id = $2", &id).await?);
+    let project_id = task.project_id.clone();
+    move_to_trash(&mut tx, &user.id, task).await?;
+    tx.commit().await?;
+    app.notify_project(&project_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Delete all tasks in a section.
+pub async fn delete_in_section(conn: &mut Conn, user_id: &str, section_id: &str) -> Result<()> {
+    let within = "t.section_id = $2 AND t.parent_id IS NULL";
+    for task in load(conn, user_id, within, section_id).await? {
+        move_to_trash(conn, user_id, task).await?;
+    }
+    Ok(())
+}
+
+async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result<()> {
+    let id = task.id.clone();
+    let project_id = task.project_id.clone();
+    let mut tasks = vec![task];
+    tasks.extend(load(conn, user_id, "t.parent_id = $2", &id).await?);
     let within = "task_id IN (SELECT id FROM tasks WHERE id = $1 OR parent_id = $1)";
     let sql =
         format!("SELECT id, task_id, user_id, content, created_at FROM comments WHERE {within}");
     let comments = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(&id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *conn)
         .await?;
     let sql = format!("SELECT id, task_id FROM completions WHERE {within}");
     let completions = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(&id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *conn)
         .await?;
     let deleted = Deleted {
         tasks,
@@ -506,38 +525,38 @@ pub async fn delete(
     sqlx::query("DELETE FROM deleted_tasks WHERE id = $1 OR deleted_at < $2")
         .bind(&id)
         .bind(now() - KEEP_DELETED_MS)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
     sqlx::query(
         "INSERT INTO deleted_tasks (id, project_id, data, deleted_at) VALUES ($1, $2, $3, $4)",
     )
     .bind(&id)
-    .bind(&task.project_id)
+    .bind(&project_id)
     .bind(json!(deleted).to_string())
     .bind(now())
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     sqlx::query("DELETE FROM tasks WHERE id = $1")
         .bind(&id)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    tx.commit().await?;
-    app.notify_project(&task.project_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
-/// Undo deleting a task. What it refers to may be gone by now.
+/// Bring a task back from the trash. What it refers to may be gone by now.
 pub async fn restore(
     State(app): State<App>,
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT project_id, data FROM deleted_tasks WHERE id = $1")
-            .bind(&id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT project_id, data FROM deleted_tasks WHERE id = $1 AND deleted_at >= $2",
+    )
+    .bind(&id)
+    .bind(now() - KEEP_DELETED_MS)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some((project_id, data)) = row else {
         // Restored already, when this request is sent twice.
         find(&mut tx, &user.id, &id).await?;

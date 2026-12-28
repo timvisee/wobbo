@@ -18,6 +18,7 @@ mod recurrence;
 mod sessions;
 mod stats;
 mod tasks;
+mod trash;
 
 use std::sync::Arc;
 
@@ -125,7 +126,10 @@ impl App {
             )
             .route("/projects/{id}/members", post(projects::share))
             .route("/projects/{id}/members/{user}", delete(projects::unshare))
-            .route("/projects/{id}/invites", post(invites::create_for_project))
+            .route(
+                "/projects/{id}/invites",
+                get(invites::list_for_project).post(invites::create_for_project),
+            )
             .route("/projects/{id}/sections", post(projects::create_section))
             .route(
                 "/projects/{id}/sections/reorder",
@@ -137,6 +141,8 @@ impl App {
             )
             .route("/tasks", post(tasks::create))
             .route("/tasks/reorder", post(tasks::reorder))
+            .route("/trash", get(trash::list).delete(trash::empty))
+            .route("/trash/{id}", delete(trash::delete))
             .route("/tasks/completed", get(tasks::completed))
             .route("/tasks/{id}", patch(tasks::update).delete(tasks::delete))
             .route("/tasks/{id}/complete", post(tasks::complete))
@@ -147,7 +153,10 @@ impl App {
                 get(tasks::comments).post(tasks::create_comment),
             )
             .route("/comments/{id}", delete(tasks::delete_comment))
-            .route("/invites", post(invites::create_account))
+            .route(
+                "/invites",
+                get(invites::list_account).post(invites::create_account),
+            )
             .route(
                 "/invites/{token}",
                 get(invites::show).delete(invites::delete),

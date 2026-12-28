@@ -108,11 +108,28 @@ export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, don
   if (done) toast(`${count(tasks)} ${done}`, { undo: () => changeAll(undo) })
 }
 
+/** Bring back a task along with its subtasks. */
+const restoreStep = (tasks: Task[], id: string): Step => ({
+  method: 'POST',
+  path: `/tasks/${id}/restore`,
+  name: tasks.find((task) => task.id === id)?.content,
+  apply: () => {
+    const exists = (table: { id: string }[], id: string | null) => (table.some((item) => item.id === id) ? id : null)
+    for (const task of tasks) {
+      if (findTask(task.id)) continue
+      store.tasks.push({ ...task, section_id: exists(store.sections, task.section_id), parent_id: exists(store.tasks, task.parent_id) })
+    }
+  },
+})
+
+/** Restore from the trash, given a task followed by its subtasks. */
+export const restoreTask = (tasks: Task[]) => changeAll([restoreStep(tasks, tasks[0].id)])
+
 export const deleteTask = (task: Task) => deleteTasks([task])
 
 export function deleteTasks(tasks: Task[]) {
-  const steps = withoutSubtasks(tasks).map(({ id, content }) => {
-    const deleted = store.tasks.filter((task) => task.id === id || task.parent_id === id)
+  const steps = withoutSubtasks(tasks).map(({ id }) => {
+    const deleted = [...store.tasks.filter((task) => task.id === id), ...subtasksOf(id)]
     const remove: Step = {
       method: 'DELETE',
       path: `/tasks/${id}`,
@@ -120,12 +137,7 @@ export function deleteTasks(tasks: Task[]) {
         store.tasks = store.tasks.filter((task) => task.id !== id && task.parent_id !== id)
       },
     }
-    const restore: Step = {
-      method: 'POST',
-      path: `/tasks/${id}/restore`,
-      name: content,
-      apply: () => store.tasks.push(...deleted.filter((task) => !findTask(task.id))),
-    }
+    const restore = restoreStep(deleted, id)
     return { remove, restore }
   })
   const text = `${count(tasks)} deleted`

@@ -1,0 +1,88 @@
+<script lang="ts">
+  import { restoreTask } from '../lib/actions'
+  import { formatDate, localDate } from '../lib/dates'
+  import { project, store } from '../lib/store.svelte'
+  import { load, request } from '../lib/sync.svelte'
+  import { showError, toast } from '../lib/toasts.svelte'
+  import { color } from '../lib/theme.svelte'
+  import type { Task } from '../lib/types'
+  import Empty from '../ui/Empty.svelte'
+  import Icon from '../ui/Icon.svelte'
+
+  /** A deleted task, followed by its subtasks. */
+  interface Trashed { id: string; deleted_at: number; tasks: Task[] }
+
+  let loaded = $state.raw<Trashed[]>()
+  // What was restored on this device may not have reached the server yet.
+  const present = $derived(new Set(store.tasks.map(({ id }) => id)))
+  const trash = $derived(
+    loaded
+      ?.filter(({ id }) => !present.has(id))
+      .map((item) => ({ ...item, task: item.tasks[0], subtasks: item.tasks.length - 1, where: project(item.tasks[0].project_id) })),
+  )
+  const groups = $derived(Object.entries(Object.groupBy(trash ?? [], ({ deleted_at }) => localDate(deleted_at))))
+
+  const refresh = () =>
+    load<Trashed[]>('/trash')
+      .then((result) => (loaded = result ?? []))
+      .catch(showError)
+  $effect(() => {
+    // Load again whenever anything changes.
+    void store.tasks
+    refresh()
+  })
+
+  function restore({ tasks }: Trashed) {
+    restoreTask(tasks)
+    toast(`Restored to ${project(tasks[0].project_id)?.name ?? 'its project'}`)
+  }
+  async function remove({ id, tasks }: Trashed) {
+    if (!confirm(`Delete “${tasks[0].content}” for good? This can't be undone.`)) return
+    if (await request('DELETE', `/trash/${id}`)) refresh()
+  }
+  async function empty() {
+    if (!confirm("Delete everything in the trash for good? This includes what others deleted in projects you share, and can't be undone.")) return
+    if (await request('DELETE', '/trash')) refresh()
+  }
+</script>
+
+<div class="page">
+  <header>
+    <h1>Trash</h1>
+    {#if trash?.length}<button type="button" class="btn danger" onclick={empty}>Empty trash</button>{/if}
+  </header>
+  {#if trash?.length}<p class="muted small">Deleted tasks are kept for 30 days, along with their subtasks and comments.</p>{/if}
+  {#each groups as [day, list] (day)}
+    <h2>{formatDate(day, store.today)}</h2>
+    <ul>
+      {#each list ?? [] as item (item.id)}
+        {@render row(item)}
+      {/each}
+    </ul>
+  {:else}
+    {#if trash}<Empty icon="trash" title="The trash is empty" text="Tasks you delete are kept here for 30 days, so you can bring them back." />{/if}
+  {/each}
+</div>
+
+{#snippet row({ task, subtasks, where, ...item }: NonNullable<typeof trash>[number])}
+  <li class="row">
+    <div class="grow">
+      <span class={['content', { done: task.completed_at }]}>{task.content}</span>
+      <span class="small muted meta">
+        {#if where}<span class="dot" style:background={color(where.color)}></span>{where.name}{/if}
+        {#if subtasks}<Icon name="subtasks" size={13} />{subtasks} {subtasks === 1 ? 'subtask' : 'subtasks'}{/if}
+      </span>
+    </div>
+    <button type="button" class="btn" aria-label="Restore {task.content}" onclick={() => restore(item)}>Restore</button>
+    <button type="button" class="icon-btn" title="Delete for good" aria-label="Delete {task.content} for good" onclick={() => remove(item)}><Icon name="trash" /></button>
+  </li>
+{/snippet}
+
+<style>
+  h2 { padding: 6px 2px; margin-top: 14px; border-bottom: 1px solid var(--line); }
+  li { padding: 9px 2px; border-bottom: 1px solid var(--line-soft); }
+  .content { display: block; overflow-wrap: anywhere; }
+  .done { text-decoration: line-through; color: var(--muted); }
+  .meta { display: flex; align-items: center; gap: 6px; }
+  .meta .dot { width: 8px; height: 8px; }
+</style>
