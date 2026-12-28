@@ -17,6 +17,7 @@
   import { describeRule, formatSchedule } from '../lib/dates'
   import { parse } from '../lib/quickadd'
   import { addTask } from '../lib/actions'
+  import { openTask } from '../lib/router.svelte'
   import { inbox, isShared, parseContext, person, project, store } from '../lib/store.svelte'
   import { toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
@@ -83,8 +84,11 @@
       assignee_id: assignee?.id ?? null,
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
     })
-    // Say where it went when that isn't obvious.
-    if (!quiet && !defaults.parent_id && task.project_id !== defaults.project_id) toast(`Added to ${where?.name}`)
+    if (!quiet && !defaults.parent_id) {
+      // Say where it went when that isn't obvious.
+      const message = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
+      toast(message, { action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
+    }
     // Stay open for the next one.
     text = description = ''
     ignored = []
