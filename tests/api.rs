@@ -74,6 +74,40 @@ async fn open_signup_and_disabled_passwords() {
 }
 
 #[tokio::test]
+async fn single_sign_on_settings() {
+    let server = server_with(|config| {
+        config.oidc = Some(wobbo::config::OidcConfig {
+            issuer: "https://auth.example.com".into(),
+            client_id: "wobbo".into(),
+            client_secret: "secret".into(),
+            name: "Authelia".into(),
+            button: "Sign in with Authelia".into(),
+            auto_redirect: false,
+            logout_url: None,
+            scopes: Vec::new(),
+            groups_claim: "groups".into(),
+            allowed_groups: Vec::new(),
+            admin_groups: vec!["admins".into()],
+            auto_register: false,
+            link_by_email: false,
+        })
+    })
+    .await;
+    let info = server.client().ok("GET", "/auth", Value::Null).await;
+    assert_eq!(info["sso_button"], "Sign in with Authelia");
+    // Accounts with a password aren't in any group.
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", Value::Null).await;
+    server.register("ben", invite["token"].as_str()).await;
+    let users = anna.ok("GET", "/admin", Value::Null).await;
+    assert_eq!(users["admin_by_group"], true);
+    let ben = users["users"][1]["id"].as_str().unwrap();
+    let input = json!({ "is_admin": true });
+    anna.ok("PATCH", &format!("/admin/users/{ben}"), input)
+        .await;
+}
+
+#[tokio::test]
 async fn sessions_and_passwords() {
     let server = server().await;
     let mut anna = server.register("anna", None).await;

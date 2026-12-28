@@ -27,7 +27,6 @@ use crate::{
     invites, password,
 };
 
-const SESSION_DAYS: i64 = 90;
 const MAX_FAILED_LOGINS: u32 = 10;
 const FAILED_LOGIN_WINDOW_MS: i64 = 5 * 60 * 1000;
 
@@ -351,7 +350,7 @@ pub async fn start_session(
     )
         .bind(hash_token(&token))
         .bind(user_id)
-        .bind(now() + SESSION_DAYS * DAY_MS)
+        .bind(now() + app.config.session_days * DAY_MS)
         .bind(user_agent(headers))
         .bind(now())
         .execute(conn)
@@ -360,11 +359,11 @@ pub async fn start_session(
         app,
         "session",
         &token,
-        SESSION_DAYS * 24 * 60 * 60,
+        app.config.session_days * 24 * 60 * 60,
     ))
 }
 
-fn require_password_login(app: &App) -> Result<()> {
+pub fn require_password_login(app: &App) -> Result<()> {
     if !app.config.password_login {
         return Err(Error::forbidden("Signing in with a password is disabled"));
     }
@@ -374,11 +373,17 @@ fn require_password_login(app: &App) -> Result<()> {
 /// What the sign in page needs to know.
 pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
     let mut conn = app.db.acquire().await?;
+    let sso = app.config.oidc.as_ref();
+    // With only single sign-on, groups can decide who the administrator is.
+    let by_group = !app.config.password_login && app.config.admin_by_group();
     Ok(Json(json!({
-        "needs_setup": needs_setup(&mut conn).await?,
+        "needs_setup": !by_group && needs_setup(&mut conn).await?,
         "open_signup": app.config.open_signup,
         "password_login": app.config.password_login,
-        "sso": app.config.oidc.as_ref().map(|oidc| &oidc.name),
+        "sso": sso.map(|oidc| &oidc.name),
+        "sso_button": sso.map(|oidc| &oidc.button),
+        "sso_auto": sso.is_some_and(|oidc| oidc.auto_redirect),
+        "sso_logout": sso.and_then(|oidc| oidc.logout_url.as_ref()),
     })))
 }
 
@@ -580,6 +585,7 @@ pub async fn change_password(
     headers: HeaderMap,
     Json(input): Json<ChangePassword>,
 ) -> Result<Response> {
+    require_password_login(&app)?;
     let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
         .bind(&user.id)
         .fetch_one(&app.db)

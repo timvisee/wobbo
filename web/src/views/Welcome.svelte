@@ -46,6 +46,18 @@
   const canCreate = $derived(auth.open_signup || !!invite?.allow_signup)
   const register = $derived(auth.needs_setup || (creating && canCreate))
 
+  const ssoLink = (to: string) => `/api/auth/sso?to=${encodeURIComponent(to)}`
+  // Not after signing out, as that would sign in again.
+  const signedOut = sessionStorage.getItem('signed-out')
+  const leaving = untrack(() => {
+    if (signedOut === 'sso' && auth.sso_logout) {
+      sessionStorage.setItem('signed-out', 'yes')
+      return auth.sso_logout
+    }
+    if (auth.sso_auto && !signedOut && !error && !isInvite && !isReset) return ssoLink(location.pathname + location.search)
+  })
+  if (leaving) location.replace(leaving)
+
   async function submit(event: SubmitEvent) {
     event.preventDefault()
     if (newPassword && !newPassword.check()) return
@@ -85,7 +97,9 @@
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-    {#if auth.password_login}
+    {#if leaving}
+      <p class="muted">One moment…</p>
+    {:else if auth.password_login}
       <form onsubmit={submit}>
         {#if !isReset}
           {#if register}<label class="stack">Name<input class="field" required maxlength="100" autocomplete="name" bind:value={name} /></label>{/if}
@@ -99,9 +113,9 @@
         <button class="btn primary" disabled={busy}>{isReset ? 'Save password' : register ? 'Create account' : 'Sign in'}</button>
       </form>
     {/if}
-    {#if auth.sso && !isReset}
+    {#if auth.sso && !isReset && !leaving}
       {#if auth.password_login}<p class="or muted small">or</p>{/if}
-      <a class="btn sso" href="/api/auth/sso?to={encodeURIComponent(isInvite ? route.path : '/')}">Continue with {auth.sso}</a>
+      <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(isInvite ? route.path : '/')}>{auth.sso_button}</a>
     {/if}
     {#if auth.password_login && !auth.needs_setup && canCreate && !isReset}
       <button type="button" class="link small" onclick={() => { creating = !creating; error = '' }}>
@@ -124,7 +138,7 @@
   form label { gap: 6px; }
   .btn { padding: 11px; }
   form .btn { margin-top: 6px; }
-  .sso { border: 1px solid var(--line); }
+  .sso:not(.primary) { border: 1px solid var(--line); }
   .or { text-align: center; }
   .link { justify-self: center; }
   @media (max-width: 860px) {

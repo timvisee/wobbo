@@ -25,15 +25,23 @@ struct Account {
     #[sqlx(try_from = "i64")]
     disabled: Flag,
     created_at: i64,
+    #[sqlx(try_from = "i64")]
+    has_sso: Flag,
 }
 
 pub async fn overview(State(app): State<App>, _admin: Admin) -> Result<Json<Value>> {
     let users: Vec<Account> = sqlx::query_as(
-        "SELECT id, email, name, is_admin, disabled, created_at FROM users ORDER BY created_at",
+        "SELECT id, email, name, is_admin, disabled, created_at,
+             CASE WHEN oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso
+         FROM users ORDER BY created_at",
     )
     .fetch_all(&app.db)
     .await?;
-    Ok(Json(json!({ "users": users })))
+    Ok(Json(json!({
+        "users": users,
+        "password_login": app.config.password_login,
+        "admin_by_group": app.config.admin_by_group(),
+    })))
 }
 
 #[derive(Deserialize)]
@@ -54,6 +62,16 @@ pub async fn update_user(
     }
     let mut tx = app.db.begin().await?;
     if let Some(is_admin) = input.is_admin {
+        let subject: Option<Option<String>> =
+            sqlx::query_scalar("SELECT oidc_subject FROM users WHERE id = $1")
+                .bind(&id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if app.config.admin_by_group() && subject.flatten().is_some() {
+            return Err(Error::bad(
+                "Groups at the single sign-on provider decide who is administrator",
+            ));
+        }
         sqlx::query("UPDATE users SET is_admin = $1 WHERE id = $2")
             .bind(is_admin as i64)
             .bind(&id)
@@ -82,6 +100,7 @@ pub async fn reset_user(
     _admin: Admin,
     Path(id): Path<String>,
 ) -> Result<Json<Value>> {
+    auth::require_password_login(&app)?;
     let mut conn = app.db.acquire().await?;
     let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = $1")
         .bind(&id)

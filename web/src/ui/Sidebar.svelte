@@ -63,7 +63,11 @@
   let creatingLabel = $state(false)
   const labelPath = (label: string) => `/label/${encodeURIComponent(label)}`
 
-  const logout = () => request('POST', '/auth/logout')
+  const logout = () => {
+    // For the sign in page.
+    sessionStorage.setItem('signed-out', store.user?.has_sso ? 'sso' : 'yes')
+    return request('POST', '/auth/logout')
+  }
 </script>
 
 {#snippet projectLink(project: Project)}

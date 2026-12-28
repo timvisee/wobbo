@@ -74,7 +74,13 @@ export interface AuthInfo {
   needs_setup: boolean
   open_signup: boolean
   password_login: boolean
+  /** What people know the provider for single sign-on as. */
   sso: string | null
+  sso_button: string | null
+  /** Skip the sign in page. */
+  sso_auto: boolean
+  /** To sign out at the provider too. */
+  sso_logout: string | null
 }
 
 /** Everything that is kept in the browser. */

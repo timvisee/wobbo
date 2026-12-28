@@ -65,7 +65,9 @@
   // Once per visit, or two open devices could keep correcting each other.
   const signedIn = $derived(!!store.user)
   $effect(() => {
-    if (signedIn) untrack(shareTimezone)
+    if (!signedIn) return
+    sessionStorage.removeItem('signed-out')
+    untrack(shareTimezone)
   })
   $effect(() => {
     void route.path

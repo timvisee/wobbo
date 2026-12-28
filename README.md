@@ -57,7 +57,7 @@ identity_providers:
         pkce_challenge_method: S256
         redirect_uris:
           - https://todo.example.com/api/auth/sso/callback
-        scopes: [openid, profile, email]
+        scopes: [openid, profile, email, groups]
 ```
 
 Then configure Wobbo with the secret itself:
@@ -70,9 +70,22 @@ WOBBO_OIDC_CLIENT_SECRET=...
 WOBBO_OIDC_NAME=Authelia
 ```
 
-Already have an account? Connect it under Settings. Once everyone has, you can
-turn passwords off with `WOBBO_PASSWORD_LOGIN=false`. Other providers work the
-same way.
+Already have an account? Connect it under Settings. Other providers work the same
+way. These settings decide who gets in, and how:
+
+| Setting | What it does |
+| --- | --- |
+| `WOBBO_PASSWORD_LOGIN=false` | Only allow single sign-on. Let everyone connect their account first. |
+| `WOBBO_OIDC_BUTTON=Sign in with Authelia` | Changes the text on the button. |
+| `WOBBO_OIDC_AUTO_REDIRECT=true` | Skips the sign in page. Only without passwords. |
+| `WOBBO_OIDC_AUTO_REGISTER=false` | New people need an invite. |
+| `WOBBO_OIDC_ALLOWED_GROUPS=family,friends` | Only lets members of these groups in. |
+| `WOBBO_OIDC_ADMIN_GROUPS=admins` | Members are administrator, others who sign in this way are not. |
+| `WOBBO_OIDC_LOGOUT_URL=https://auth.example.com/logout` | Also signs out at the provider. |
+
+Groups are checked when signing in, which people have to do again after
+`WOBBO_SESSION_DAYS`. To lock someone out right away, disable their account under
+*People and invites*. There are more options in [`.env.example`](.env.example).
 
 ### Offline use
 

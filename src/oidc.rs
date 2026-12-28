@@ -6,12 +6,14 @@ use axum::{
     http::{HeaderMap, header},
     response::{AppendHeaders, IntoResponse, Redirect, Response},
 };
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
-    core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata, CoreUserInfoClaims},
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, UserInfoClaims,
+    core::{CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreProviderMetadata},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::{
     App,
@@ -86,14 +88,14 @@ async fn begin(app: &App, link_user: Option<String>, to: &str) -> Result<Respons
     let http = http_client()?;
     let client = client!(app, config, &http);
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let scopes = config.scopes.iter().filter(|scope| *scope != "openid");
     let (url, state, nonce) = client
         .authorize_url(
             CoreAuthenticationFlow::AuthorizationCode,
             CsrfToken::new_random,
             Nonce::new_random,
         )
-        .add_scope(Scope::new("profile".into()))
-        .add_scope(Scope::new("email".into()))
+        .add_scopes(scopes.cloned().map(Scope::new))
         .set_pkce_challenge(challenge)
         .url();
 
@@ -176,13 +178,14 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
         .request_async(&http)
         .await
         .context("failed to exchange the authorization code")?;
-    let claims = tokens
+    let id_token = tokens
         .id_token()
-        .ok_or_else(|| anyhow!("the provider returned no ID token"))?
+        .ok_or_else(|| anyhow!("the provider returned no ID token"))?;
+    let claims = id_token
         .claims(&client.id_token_verifier(), &Nonce::new(nonce))
         .context("failed to verify the ID token")?;
     // Not all providers, Authelia among them, put the profile in the ID token.
-    let info: CoreUserInfoClaims = client
+    let info: UserInfoClaims<OtherClaims, CoreGenderClaim> = client
         .user_info(
             tokens.access_token().clone(),
             Some(claims.subject().clone()),
@@ -191,6 +194,17 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
         .await
         .context("failed to fetch user info")?;
 
+    // Either can have the groups. The signature of the token was checked above.
+    let access = config.access(&[
+        &info.additional_claims().0,
+        &unverified_claims(&id_token.to_string())?,
+    ]);
+    if !access.allowed {
+        return Err(Error::forbidden(format!(
+            "Your {} account has no access to Wobbo",
+            config.name
+        )));
+    }
     let identity = Identity {
         subject: format!("{} {}", claims.issuer().as_str(), claims.subject().as_str()),
         email: info.email().map(|email| email.to_string()),
@@ -203,6 +217,13 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
     };
     let (user_id, joined) = resolve(app, config, identity, link_user, &return_to).await?;
     let mut conn = app.db.acquire().await?;
+    if let Some(is_admin) = access.admin {
+        sqlx::query("UPDATE users SET is_admin = $1 WHERE id = $2")
+            .bind(is_admin as i64)
+            .bind(&user_id)
+            .execute(&mut *conn)
+            .await?;
+    }
     let session = auth::start_session(app, &mut conn, headers, &user_id).await?;
     let clear = auth::set_cookie(app, FLOW_COOKIE, "", 0);
     Ok((
@@ -210,6 +231,71 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
         Redirect::to(if joined { "/" } else { &return_to }),
     )
         .into_response())
+}
+
+/// Claims that aren't part of the standard.
+#[derive(Debug, Serialize, Deserialize)]
+struct OtherClaims(Map<String, Value>);
+
+impl openidconnect::AdditionalClaims for OtherClaims {}
+
+/// Everything an ID token says, without checking that it's genuine.
+fn unverified_claims(token: &str) -> Result<Map<String, Value>> {
+    let payload = token.split('.').nth(1).context("malformed ID token")?;
+    let payload = payload.trim_end_matches('=');
+    let payload = BASE64_URL_SAFE_NO_PAD.decode(payload);
+    let claims = serde_json::from_slice(&payload.context("malformed ID token")?);
+    Ok(claims.context("malformed ID token")?)
+}
+
+/// What the groups of someone give access to.
+#[derive(Debug, PartialEq)]
+struct Access {
+    allowed: bool,
+    /// Whether to make them administrator or not, if groups decide this.
+    admin: Option<bool>,
+}
+
+/// Look up a claim. The name can be a path, but may also contain dots itself.
+fn find_claim<'a>(claims: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    claims.get(name).or_else(|| {
+        let (first, rest) = name.split_once('.')?;
+        find_claim(claims.get(first)?.as_object()?, rest)
+    })
+}
+
+impl OidcConfig {
+    fn access(&self, sources: &[&Map<String, Value>]) -> Access {
+        if self.allowed_groups.is_empty() && self.admin_groups.is_empty() {
+            return Access {
+                allowed: true,
+                admin: None,
+            };
+        }
+        let mut found = sources
+            .iter()
+            .filter_map(|claims| find_claim(claims, &self.groups_claim))
+            .peekable();
+        if found.peek().is_none() {
+            tracing::warn!(
+                "the single sign-on provider sent no {:?} claim, so nobody is in any group",
+                self.groups_claim
+            );
+        }
+        let groups: Vec<&str> = found
+            .flat_map(|claim| match claim {
+                Value::Array(groups) => groups.iter().filter_map(Value::as_str).collect(),
+                Value::String(group) => vec![group.as_str()],
+                _ => Vec::new(),
+            })
+            .collect();
+        let any = |names: &[String]| names.iter().any(|name| groups.contains(&name.as_str()));
+        let admin = any(&self.admin_groups);
+        Access {
+            allowed: self.allowed_groups.is_empty() || any(&self.allowed_groups) || admin,
+            admin: (!self.admin_groups.is_empty()).then_some(admin),
+        }
+    }
 }
 
 struct Identity {
@@ -266,9 +352,11 @@ async fn resolve(
         // Linking on email alone would hand over accounts to whoever controls
         // the address at the provider, so it is opt-in.
         if !config.link_by_email || !identity.email_verified || subject.is_some() {
-            return Err(Error::conflict(
-                "There already is an account with your email address. Sign in with your password, then connect single sign-on in your settings.",
-            ));
+            return Err(Error::conflict(if app.config.password_login {
+                "There already is an account with your email address. Sign in with your password, then connect single sign-on in your settings."
+            } else {
+                "There already is an account with your email address, which isn't connected to single sign-on. Ask your administrator for help."
+            }));
         }
         if disabled != 0 {
             return Err(Error::forbidden("Your account is disabled"));
@@ -296,7 +384,8 @@ async fn resolve(
         name,
         password_hash: None,
         oidc_subject: Some(identity.subject),
-        is_admin: setup,
+        // Unless groups decide this.
+        is_admin: setup && config.admin_groups.is_empty(),
     };
     let id = auth::create_user(&mut tx, user).await?;
     if let Some(invite) = &invite {
@@ -331,9 +420,13 @@ fn local_path(to: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    use super::*;
+
     #[test]
     fn return_path_stays_on_this_site() {
-        assert_eq!(super::local_path("/invite/abc"), "/invite/abc");
+        assert_eq!(local_path("/invite/abc"), "/invite/abc");
         for bad in [
             "",
             "//evil.com",
@@ -341,7 +434,56 @@ mod tests {
             "https://evil.com",
             "/a\r\nb",
         ] {
-            assert_eq!(super::local_path(bad), "/");
+            assert_eq!(local_path(bad), "/");
         }
+    }
+
+    #[test]
+    fn groups_decide_access() {
+        let access = |allowed: &[&str], admin: &[&str], claim: &str, claims: Value| {
+            let names = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect();
+            let config = OidcConfig {
+                issuer: String::new(),
+                client_id: String::new(),
+                client_secret: String::new(),
+                name: String::new(),
+                button: String::new(),
+                auto_redirect: false,
+                logout_url: None,
+                scopes: Vec::new(),
+                groups_claim: claim.to_owned(),
+                allowed_groups: names(allowed),
+                admin_groups: names(admin),
+                auto_register: true,
+                link_by_email: false,
+            };
+            let access = config.access(&[&Map::new(), claims.as_object().unwrap()]);
+            (access.allowed, access.admin)
+        };
+        let groups = |list: &[&str]| json!({ "groups": list });
+        for (allowed, admin, claims, expected) in [
+            // Without groups in the configuration nothing changes.
+            (&[][..], &[][..], groups(&["a"]), (true, None)),
+            (&["a", "b"], &[], groups(&["x", "b"]), (true, None)),
+            (&["a"], &[], groups(&["A", "aa"]), (false, None)),
+            (&["a"], &[], json!({}), (false, None)),
+            (&["a"], &[], json!({ "groups": "a" }), (true, None)),
+            (&["a"], &["boss"], groups(&["a"]), (true, Some(false))),
+            (&["a"], &["boss"], groups(&["boss"]), (true, Some(true))),
+            (&["a"], &["boss"], groups(&["x"]), (false, Some(false))),
+            (&[], &["boss"], groups(&["x"]), (true, Some(false))),
+            (
+                &[],
+                &["boss"],
+                json!({ "groups": null }),
+                (true, Some(false)),
+            ),
+        ] {
+            assert_eq!(access(allowed, admin, "groups", claims), expected);
+        }
+        let nested = json!({ "realm": { "roles": ["a"] }, "https://x.org/roles": ["b"] });
+        assert!(access(&["a"], &[], "realm.roles", nested.clone()).0);
+        assert!(access(&["b"], &[], "https://x.org/roles", nested.clone()).0);
+        assert!(!access(&["a"], &[], "realm.groups", nested).0);
     }
 }

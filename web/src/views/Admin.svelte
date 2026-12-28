@@ -10,8 +10,8 @@
   import Modal from '../ui/Modal.svelte'
   import Popover from '../ui/Popover.svelte'
 
-  interface Account { id: string; email: string; name: string; is_admin: boolean; disabled: boolean }
-  let data = $state<{ users: Account[] }>()
+  interface Account { id: string; email: string; name: string; is_admin: boolean; disabled: boolean; has_sso: boolean }
+  let data = $state<{ users: Account[]; password_login: boolean; admin_by_group: boolean }>()
   let inviting = $state(false)
   let reset = $state<{ name: string; link: string }>()
 
@@ -48,8 +48,13 @@
             {#snippet children(close)}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <div class="menu" onclick={close}>
-                <button type="button" onclick={() => update(user, { is_admin: !user.is_admin })}>{user.is_admin ? 'Remove administrator' : 'Make administrator'}</button>
-                <button type="button" onclick={() => resetPassword(user)}>Create password reset link</button>
+                <!-- Otherwise this is up to the provider for single sign-on. -->
+                {#if !(data?.admin_by_group && user.has_sso)}
+                  <button type="button" onclick={() => update(user, { is_admin: !user.is_admin })}>{user.is_admin ? 'Remove administrator' : 'Make administrator'}</button>
+                {/if}
+                {#if data?.password_login}
+                  <button type="button" onclick={() => resetPassword(user)}>Create password reset link</button>
+                {/if}
                 <button type="button" class={{ danger: !user.disabled }} onclick={() => update(user, { disabled: !user.disabled })}>{user.disabled ? 'Enable account' : 'Disable account'}</button>
               </div>
             {/snippet}

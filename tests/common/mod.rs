@@ -42,6 +42,7 @@ pub async fn server_with(change: impl FnOnce(&mut Config)) -> Server {
         public_url: "http://localhost".into(),
         open_signup: false,
         password_login: true,
+        session_days: 90,
         oidc: None,
     };
     change(&mut config);
