@@ -84,15 +84,27 @@ impl FromRequestParts<App> for User {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         let expired = || Error::unauthorized("Please sign in");
         let token = cookie(&parts.headers, "session").ok_or_else(expired)?;
+        let hash = hash_token(&token);
         let user: Self = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{SELECT_USER} JOIN sessions s ON s.user_id = u.id
              WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled = 0"
         )))
-        .bind(hash_token(&token))
+        .bind(&hash)
         .bind(now())
         .fetch_optional(&app.db)
         .await?
         .ok_or_else(expired)?;
+        // Precise enough, without writing for every request.
+        sqlx::query(
+            "UPDATE sessions SET last_used_at = $1, user_agent = $2
+             WHERE token_hash = $3 AND last_used_at < $4",
+        )
+        .bind(now())
+        .bind(user_agent(&parts.headers))
+        .bind(&hash)
+        .bind(now() - 60_000)
+        .execute(&app.db)
+        .await?;
         // Changes made offline say whose they are, as someone else may have
         // signed in to the same browser since.
         match parts.headers.get("x-wobbo-user") {
@@ -304,17 +316,34 @@ pub async fn create_user(conn: &mut Conn, user: NewUser) -> Result<String> {
     Ok(id)
 }
 
+/// How the browser introduces itself, to describe the session with.
+fn user_agent(headers: &HeaderMap) -> String {
+    let value = headers.get(header::USER_AGENT);
+    let value = value.and_then(|value| value.to_str().ok());
+    value.unwrap_or_default().chars().take(300).collect()
+}
+
 /// Start a session and return the cookie for it.
-pub async fn start_session(app: &App, conn: &mut Conn, user_id: &str) -> Result<HeaderValue> {
+pub async fn start_session(
+    app: &App,
+    conn: &mut Conn,
+    headers: &HeaderMap,
+    user_id: &str,
+) -> Result<HeaderValue> {
     sqlx::query("DELETE FROM sessions WHERE expires_at < $1")
         .bind(now())
         .execute(&mut *conn)
         .await?;
     let token = random_token();
-    sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)")
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, created_at, last_used_at)
+         VALUES ($1, $2, $3, $4, $5, $5)",
+    )
         .bind(hash_token(&token))
         .bind(user_id)
         .bind(now() + SESSION_DAYS * DAY_MS)
+        .bind(user_agent(headers))
+        .bind(now())
         .execute(conn)
         .await?;
     Ok(set_cookie(
@@ -351,7 +380,11 @@ pub struct Register {
     invite: Option<String>,
 }
 
-pub async fn register(State(app): State<App>, Json(input): Json<Register>) -> Result<Response> {
+pub async fn register(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(input): Json<Register>,
+) -> Result<Response> {
     require_password_login(&app)?;
     let email = clean_email(&input.email)?;
     let name = clean_text(&input.name, "Name", 100)?;
@@ -385,7 +418,7 @@ pub async fn register(State(app): State<App>, Json(input): Json<Register>) -> Re
     if let Some(invite) = &invite {
         invites::consume(&mut tx, invite, &id).await?;
     }
-    let cookie = start_session(&app, &mut tx, &id).await?;
+    let cookie = start_session(&app, &mut tx, &headers, &id).await?;
     tx.commit().await?;
     if let Some(project) = invite.and_then(|invite| invite.project_id) {
         app.notify_project(&project).await?;
@@ -399,7 +432,11 @@ pub struct Login {
     password: String,
 }
 
-pub async fn login(State(app): State<App>, Json(input): Json<Login>) -> Result<Response> {
+pub async fn login(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(input): Json<Login>,
+) -> Result<Response> {
     require_password_login(&app)?;
     let wrong = || Error::unauthorized("Wrong email address or password");
     let email = clean_email(&input.email).map_err(|_| wrong())?;
@@ -418,7 +455,7 @@ pub async fn login(State(app): State<App>, Json(input): Json<Login>) -> Result<R
     }
     let id = id.ok_or_else(wrong)?;
     let mut conn = app.db.acquire().await?;
-    let cookie = start_session(&app, &mut conn, &id).await?;
+    let cookie = start_session(&app, &mut conn, &headers, &id).await?;
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }
 
@@ -520,18 +557,6 @@ pub async fn change_email(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// End all sessions except this one, by replacing them with a new one.
-pub async fn logout_others(State(app): State<App>, user: User) -> Result<Response> {
-    let mut tx = app.db.begin().await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
-        .bind(&user.id)
-        .execute(&mut *tx)
-        .await?;
-    let cookie = start_session(&app, &mut tx, &user.id).await?;
-    tx.commit().await?;
-    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
-}
-
 #[derive(Deserialize)]
 pub struct ChangePassword {
     current: Option<String>,
@@ -542,6 +567,7 @@ pub struct ChangePassword {
 pub async fn change_password(
     State(app): State<App>,
     user: User,
+    headers: HeaderMap,
     Json(input): Json<ChangePassword>,
 ) -> Result<Response> {
     let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
@@ -564,8 +590,9 @@ pub async fn change_password(
         .await?;
     let mut tx = app.db.begin().await?;
     set_password(&mut tx, &user.id, &hash).await?;
-    let cookie = start_session(&app, &mut tx, &user.id).await?;
+    let cookie = start_session(&app, &mut tx, &headers, &user.id).await?;
     tx.commit().await?;
+    app.hub.notify([user.id]);
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }
 
@@ -607,7 +634,11 @@ pub struct Reset {
     password: String,
 }
 
-pub async fn reset_password(State(app): State<App>, Json(input): Json<Reset>) -> Result<Response> {
+pub async fn reset_password(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(input): Json<Reset>,
+) -> Result<Response> {
     require_password_login(&app)?;
     let user: Option<(String, String, String)> = sqlx::query_as(
         "SELECT u.id, u.name, u.email FROM password_resets r JOIN users u ON u.id = r.user_id
@@ -625,7 +656,7 @@ pub async fn reset_password(State(app): State<App>, Json(input): Json<Reset>) ->
         .await?;
     let mut tx = app.db.begin().await?;
     set_password(&mut tx, &user_id, &hash).await?;
-    let cookie = start_session(&app, &mut tx, &user_id).await?;
+    let cookie = start_session(&app, &mut tx, &headers, &user_id).await?;
     tx.commit().await?;
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }

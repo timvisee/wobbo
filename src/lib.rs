@@ -15,6 +15,7 @@ mod oidc;
 mod password;
 mod projects;
 mod recurrence;
+mod sessions;
 mod stats;
 mod tasks;
 
@@ -96,7 +97,11 @@ impl App {
             .route("/me", patch(auth::update_me))
             .route("/me/password", post(auth::change_password))
             .route("/me/email", post(auth::change_email))
-            .route("/me/logout-others", post(auth::logout_others))
+            .route(
+                "/me/sessions",
+                get(sessions::list).delete(sessions::delete_others),
+            )
+            .route("/me/sessions/{id}", delete(sessions::delete))
             .route(
                 "/me/calendar",
                 post(calendar::create).delete(calendar::delete),

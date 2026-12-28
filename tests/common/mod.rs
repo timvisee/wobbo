@@ -80,6 +80,7 @@ impl Client<'_> {
             .method(method)
             .uri(format!("/api{path}"))
             .header(header::COOKIE, &self.cookie)
+            .header(header::USER_AGENT, "test")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(if body.is_null() {
                 String::new()

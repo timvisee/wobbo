@@ -684,9 +684,39 @@ async fn account_settings() {
     // Signing out elsewhere keeps this session.
     let mut other = server.client();
     other.ok("POST", "/auth/login", valid).await;
-    anna.ok("POST", "/me/logout-others", Value::Null).await;
+    anna.ok("DELETE", "/me/sessions", Value::Null).await;
     anna.state().await;
     other.err("GET", "/state", Value::Null, 401).await;
+}
+
+#[tokio::test]
+async fn sessions_can_be_seen_and_ended() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", Value::Null).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let mut phone = server.client();
+    let login = json!({ "email": "anna@example.com", "password": "correct horse" });
+    phone.ok("POST", "/auth/login", login).await;
+
+    let sessions = anna.ok("GET", "/me/sessions", Value::Null).await;
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions[0]["current"] == true && sessions[1]["current"] == false);
+    assert_eq!(sessions[1]["user_agent"], "test");
+    assert!(sessions[1]["last_used_at"].as_i64() >= sessions[1]["created_at"].as_i64());
+    // What is listed can't be used to sign in.
+    let mut thief = server.client();
+    thief.cookie = format!("session={}", id(&sessions[1]));
+    thief.err("GET", "/state", Value::Null, 401).await;
+
+    // Others can't end it.
+    let path = format!("/me/sessions/{}", id(&sessions[1]));
+    ben.ok("DELETE", &path, Value::Null).await;
+    phone.state().await;
+    anna.ok("DELETE", &path, Value::Null).await;
+    phone.err("GET", "/state", Value::Null, 401).await;
+    anna.state().await;
 }
 
 #[tokio::test]

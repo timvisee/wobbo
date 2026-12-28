@@ -14,6 +14,7 @@
   import CopyLink from '../ui/CopyLink.svelte'
   import Icon from '../ui/Icon.svelte'
   import Import from '../ui/Import.svelte'
+  import Sessions from '../ui/Sessions.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
 
   let { tab }: { tab: string } = $props()
@@ -52,9 +53,6 @@
       newPassword.reset()
       toast('Password saved, other devices are signed out')
     }
-  }
-  async function logoutOthers() {
-    if (await request('POST', '/me/logout-others')) toast('Other devices are signed out')
   }
   /** Only known right after creating it. */
   let calendar = $state('')
@@ -147,11 +145,7 @@
         {/if}
       </section>
     {/if}
-    <section>
-      <h2><Icon name="devices" />Other devices</h2>
-      <p class="muted">Lost a device, or stayed signed in somewhere? This one stays signed in.</p>
-      <button type="button" class="btn" onclick={logoutOthers}>Sign out other devices</button>
-    </section>
+    <Sessions />
   {:else if tab === 'api'}
     <ApiKeys />
   {:else if tab === 'data'}

@@ -203,7 +203,7 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
     };
     let (user_id, joined) = resolve(app, config, identity, link_user, &return_to).await?;
     let mut conn = app.db.acquire().await?;
-    let session = auth::start_session(app, &mut conn, &user_id).await?;
+    let session = auth::start_session(app, &mut conn, headers, &user_id).await?;
     let clear = auth::set_cookie(app, FLOW_COOKIE, "", 0);
     Ok((
         AppendHeaders([(header::SET_COOKIE, session), (header::SET_COOKIE, clear)]),
