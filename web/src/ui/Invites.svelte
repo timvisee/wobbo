@@ -103,6 +103,7 @@
 <style>
   form { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 12px; max-width: 480px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
   .wide { grid-column: 1 / -1; }
-  .field { width: 100%; min-width: 0; }
+  /* Browsers give each type of field a height of its own. */
+  .field { width: 100%; min-width: 0; height: 40px; }
   li { padding: 9px 0; line-height: 1.35; }
 </style>
