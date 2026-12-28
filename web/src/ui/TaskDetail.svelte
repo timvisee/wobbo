@@ -80,9 +80,9 @@
   }
 </script>
 
-<Modal title={task.content} bare width={800} onclose={close}>
+<Modal title={task.content} bare full width={820} onclose={close}>
   <div class="detail">
-    <div class="main">
+    <div class="head">
       {#if parent}
         <button type="button" class="link small row" onclick={() => openTask(parent.id)}><Icon name="left" size={14} />{parent.content}</button>
       {/if}
@@ -109,6 +109,11 @@
             onmousedown={(event) => { if ((event.target as Element).closest('a')) event.preventDefault() }}><Linkify text={description} /></div>
         {/if}
 
+      </div>
+    </div>
+
+    <div class="rest">
+      <div class="indent">
         {#if !task.parent_id}
           <h3>Subtasks {#if subtasks.length}<span class="muted">{subtasks.filter((child) => child.completed_at).length}/{subtasks.length}</span>{/if}</h3>
           <TaskList tasks={subtasks} ondrop={(ids) => reorderTasks(ids)} />
@@ -189,8 +194,9 @@
 </Modal>
 
 <style>
-  .detail { display: grid; grid-template-columns: 1fr 240px; min-height: 420px; }
-  .main { padding: 20px 18px; min-width: 0; }
+  .detail { display: grid; grid-template: 'head side' auto 'rest side' 1fr / 1fr 240px; min-height: 440px; }
+  .head { grid-area: head; padding: 20px 18px 0; min-width: 0; }
+  .rest { grid-area: rest; padding: 0 18px 20px; min-width: 0; }
   .title { display: flex; gap: 11px; margin-top: 4px; }
   .indent { padding-left: 33px; }
   .check { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-top: 2px; border: 2px solid var(--color); border-radius: 50%; color: transparent; }
@@ -205,15 +211,18 @@
   .indent h3 { margin: 20px 0 4px; }
   .comment { display: flex; gap: 10px; padding: 7px 0; }
   .new-comment { display: flex; gap: 8px; align-items: flex-end; margin-top: 6px; }
-  aside { position: relative; background: var(--bg-side); padding: 18px 14px; display: flex; flex-direction: column; gap: 13px; }
+  aside { grid-area: side; position: relative; background: var(--bg-side); padding: 18px 14px; display: flex; flex-direction: column; gap: 13px; }
   aside .close { position: absolute; top: 10px; right: 10px; }
   aside :global(.value) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px; font-size: 14px; }
   aside :global(.value:hover) { background: var(--bg-hover); }
   .danger { color: var(--danger); }
   @media (max-width: 760px) {
-    .detail { grid-template-columns: 1fr; }
-    .main { padding-right: 50px; }
-    .detail .close { position: fixed; top: 18px; right: 18px; }
-    aside { position: static; }
+    .detail { grid-template: 'head' 'side' 'rest' / 1fr; align-content: start; }
+    .head { padding: 14px 56px 14px 16px; }
+    .rest { padding: 0 16px 30px; }
+    .rest .indent { padding-left: 0; }
+    aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 14px 16px; position: static; }
+    .detail .close { position: fixed; top: 10px; right: 10px; z-index: 2; width: 38px; height: 38px; background: var(--bg-raised); }
+    .description { min-height: 24px; }
   }
 </style>

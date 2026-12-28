@@ -5,6 +5,7 @@
   import { load } from '../lib/sync.svelte'
   import { showError } from '../lib/toasts.svelte'
   import type { Task } from '../lib/types'
+  import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
 
   let { projectId }: { projectId?: string } = $props()
@@ -44,7 +45,7 @@
     {/each}
   </ul>
 {:else}
-  {#if tasks}<p class="muted">Completed tasks show up here.</p>{/if}
+  {#if tasks}<Empty icon="done" title="Nothing completed yet" text="Tasks you complete show up here, and can be brought back." />{/if}
 {/each}
 
 <style>

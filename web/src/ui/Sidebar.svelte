@@ -12,7 +12,7 @@
   import Popover from './Popover.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
 
-  let { onadd, onsearch, onhelp }: { onadd: () => void; onsearch: () => void; onhelp: () => void } = $props()
+  let { onadd, onsearch, onhelp, onhide }: { onadd: () => void; onsearch: () => void; onhelp: () => void; onhide: () => void } = $props()
 
   let creating = $state(false)
   let showArchived = $state(false)
@@ -31,8 +31,9 @@
     ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
     ['Completed', '/completed', 'done', 0],
   ])
-  const projects = $derived(activeProjects().filter((project) => !project.is_inbox))
-  const favorites = $derived(projects.filter((project) => project.favorite))
+  const own = $derived(activeProjects().filter((project) => !project.is_inbox))
+  const favorites = $derived(own.filter((project) => project.favorite))
+  const projects = $derived(own.filter((project) => !project.favorite))
   const archived = $derived(store.projects.filter((project) => project.archived))
 
   let items = $state.raw<Project[]>([])
@@ -88,8 +89,9 @@
     </Popover>
     <span class="grow"></span>
     <button type="button" class="icon-btn" title="Search (/)" aria-label="Search" onclick={onsearch}><Icon name="search" /></button>
+    <button type="button" class="icon-btn hide" title="Hide sidebar (m)" aria-label="Hide sidebar" onclick={onhide}><Icon name="sidebar" /></button>
   </div>
-  <button type="button" class="add" title="Add task (q)" onclick={onadd}><Icon name="plus" size={18} />Add task</button>
+  <button type="button" class="add" title="Add task (q)" onclick={onadd}><span><Icon name="plus" size={16} /></span>Add task<kbd>q</kbd></button>
 
   {#each pages as [name, path, icon, count] (path)}
     <a href={path} class={{ active: route.path === path || (path === '/today' && route.path === '/') }}>
@@ -111,7 +113,7 @@
     {onconsider} {onfinalize}>
     {#each items as project (project.id)}<div>{@render projectLink(project)}</div>{/each}
   </div>
-  {#if !projects.length}<button type="button" class="hint" onclick={() => (creating = true)}>Create your first project</button>{/if}
+  {#if !own.length}<button type="button" class="hint" onclick={() => (creating = true)}>Create your first project</button>{/if}
   {#if archived.length}
     <button type="button" class="hint" onclick={() => (showArchived = !showArchived)}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</button>
     {#if showArchived}{#each archived as project (project.id)}{@render projectLink(project)}{/each}{/if}
@@ -137,6 +139,10 @@
   .top :global(.account:hover) { background: var(--bg-hover); }
   .add { display: flex; align-items: center; gap: 10px; padding: 8px 9px; margin-bottom: 6px; border-radius: 7px; color: var(--accent); font-weight: 700; }
   .add:hover { background: var(--bg-hover); }
+  .add span { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+  .add kbd { margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font: 12px ui-monospace, monospace; }
+  @media (hover: none), (max-width: 760px) { .add kbd, .hide { display: none; } }
+  @media (max-width: 760px) { a { padding-block: 9px; } }
   .count { color: var(--muted); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
   h2 { font-size: 13px; color: var(--muted); padding: 18px 9px 5px; }
   .heading { align-items: flex-end; }

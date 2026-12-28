@@ -13,7 +13,7 @@
   // Add a task. Details can be typed as text or picked with the buttons.
   import { flushSync } from 'svelte'
   import { describeRule, formatSchedule } from '../lib/dates'
-  import { parse } from '../lib/quickadd'
+  import { parse, type Match } from '../lib/quickadd'
   import { addTask } from '../lib/actions'
   import { activeProjects, allLabels, inbox, isShared, membersOf, person, project, sectionsOf, store } from '../lib/store.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -22,6 +22,7 @@
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
+  import LabelMenu from './LabelMenu.svelte'
   import PersonMenu from './PersonMenu.svelte'
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
@@ -40,6 +41,7 @@
     priority?: number
     location?: { project_id: string; section_id: string | null }
     assignee?: { id: string | null }
+    labels?: string[]
   }>({})
 
   const clock = () => new Date().toTimeString().slice(0, 5)
@@ -72,27 +74,49 @@
     const id = picked.assignee ? picked.assignee.id : (parsed.assignee_id ?? defaults.assignee_id)
     return id ? person(location.project_id, id) : undefined
   })
+  const labels = $derived([...new Set([...(picked.labels ?? defaults.labels ?? []), ...parsed.labels])])
   const where = $derived(project(location.project_id))
   const section = $derived(store.sections.find(({ id }) => id === location.section_id))
 
-  function submit() {
+  function submit(quiet = false) {
     if (!parsed.content) return
     const task = addTask({
       content: parsed.content,
       description,
       ...when,
       priority,
-      labels: [...new Set([...(defaults.labels ?? []), ...parsed.labels])],
+      labels,
       assignee_id: assignee?.id ?? null,
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
     })
     // Say where it went when that isn't obvious.
-    if (!defaults.parent_id && task.project_id !== defaults.project_id) toast(`Added to ${where?.name}`)
+    if (!quiet && !defaults.parent_id && task.project_id !== defaults.project_id) toast(`Added to ${where?.name}`)
     // Stay open for the next one.
     text = description = ''
     ignored = []
     picked = picked.location ? { location: picked.location } : {}
     input.focus()
+  }
+
+  // Pasting a list offers to add every line as a task.
+
+  let pasted = $state<string[]>([])
+  function onpaste(event: ClipboardEvent) {
+    const lines = (event.clipboardData?.getData('text/plain') ?? '')
+      .split('\n')
+      // Without bullets, numbers and checkboxes.
+      .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])?\s*(?:\[[ x]?\]\s+)?/i, '').trim())
+      .filter(Boolean)
+    pasted = lines.length > 1 && !text.trim() ? lines.slice(0, 100) : []
+  }
+  function addPasted() {
+    const lines = pasted
+    pasted = []
+    for (const line of lines) {
+      text = line
+      submit(true)
+    }
+    toast(`${lines.length} tasks added`)
   }
 
   // Suggestions for the word at the cursor.
@@ -155,6 +179,33 @@
   }
 
   const track = () => (caret = input.selectionStart)
+
+  // The text cut up in pieces, to draw recognized words as labels.
+  const pieces = $derived.by(() => {
+    const pieces: { text: string; match?: Match }[] = []
+    let end = 0
+    for (const match of parsed.matches) {
+      pieces.push({ text: text.slice(end, match.start) }, { text: match.text, match })
+      end = match.end
+    }
+    return [...pieces, { text: text.slice(end) }]
+  })
+
+  /** Clicking a recognized word makes it plain text, or the other way around. */
+  function onclick() {
+    track()
+    if (input.selectionEnd !== caret) return
+    const within = (start: number, length: number) => start < caret && caret < start + length
+    const match = parsed.matches.find(({ start, text }) => within(start, text.length))
+    if (match) {
+      ignored.push(match.text.toLowerCase())
+      return
+    }
+    ignored = ignored.filter((word) => {
+      const near = text.toLowerCase().indexOf(word, Math.max(0, caret - word.length))
+      return near < 0 || !within(near, word.length)
+    })
+  }
 </script>
 
 <form class="editor" onsubmit={(event) => { event.preventDefault(); submit() }}>
@@ -162,27 +213,28 @@
   <div class="body" onkeydown={(event) => {
     if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onclose() }
   }}>
-    <textarea class="name" rows="1" maxlength="2000" data-autofocus bind:this={input} bind:value={text} {onkeydown} oninput={track} onkeyup={track} onclick={track}
-      placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} aria-label="Task name"
-      {@attach (element) => element.focus()}></textarea>
-    {#if suggestions.length}
-      <div class="menu suggestions" role="listbox">
-        {#each suggestions as name, i (name)}
-          <button type="button" role="option" aria-selected={i === active} class={{ active: i === active }}
-            onmousedown={(event) => { event.preventDefault(); accept(name) }}>
-            <span class="muted">{word[0]}</span>{name}
-          </button>
-        {/each}
-      </div>
-    {/if}
-    {#if parsed.matches.length}
-      <div class="matches">
-        {#each parsed.matches as match (match.start)}
-          <button type="button" title="Keep as plain text" onclick={() => { ignored.push(match.text.toLowerCase()); input.focus() }}>
-            {match.text}<Icon name="close" size={11} />
-          </button>
-        {/each}
-      </div>
+    <div class="name">
+      <!-- Shows the text, as a text field can't style parts of it. -->
+      <div class="shown" aria-hidden="true">{#each pieces as { text, match }}{#if match}<mark style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else}{text}{/if}{/each}&#8203;</div>
+      <textarea rows="1" maxlength="2000" data-autofocus bind:this={input} bind:value={text} {onkeydown} {onpaste} oninput={() => { track(); if (!text) pasted = [] }} onkeyup={track} {onclick}
+        placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} aria-label="Task name"
+        {@attach (element) => element.focus()}></textarea>
+      {#if suggestions.length}
+        <div class="menu suggestions" role="listbox">
+          {#each suggestions as name, i (name)}
+            <button type="button" role="option" aria-selected={i === active} class={{ active: i === active }}
+              onmousedown={(event) => { event.preventDefault(); accept(name) }}>
+              <span class="muted">{word[0]}</span>{name}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    {#if pasted.length}
+      <p class="pasted small">
+        <button type="button" class="link" onclick={addPasted}>Add {pasted.length} separate tasks</button>
+        <button type="button" class="muted" onclick={() => { pasted = []; input.focus() }}>Keep as one</button>
+      </p>
     {/if}
     <textarea class="description" rows="1" maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
       onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } }}></textarea>
@@ -200,6 +252,10 @@
           <span>{priority < 4 ? PRIORITY_NAMES[priority] : 'Priority'}</span>
         {/snippet}
         {#snippet children(close)}<PriorityMenu value={priority} onpick={(value) => { picked.priority = value; close() }} />{/snippet}
+      </Popover>
+      <Popover class="pill {labels.length ? 'set' : ''}">
+        {#snippet button()}<Icon name="label" size={15} /><span>{labels.length ? labels.join(', ') : 'Labels'}</span>{/snippet}
+        {#snippet children()}<LabelMenu value={labels} onchange={(labels) => (picked.labels = labels)} />{/snippet}
       </Popover>
       {#if isShared(location.project_id)}
         <Popover class="pill {assignee ? 'set' : ''}">
@@ -236,12 +292,22 @@
   .editor:focus-within { border-color: var(--muted); }
   .body { position: relative; padding: 11px 12px 10px; }
   textarea { display: block; width: 100%; border: 0; padding: 0; background: none; resize: none; outline: none; field-sizing: content; max-height: 200px; }
-  .name { font-weight: 600; font-size: 16px; }
+  .name { position: relative; display: grid; font-weight: 600; font-size: 16px; }
+  .shown, .name textarea { grid-area: 1 / 1; min-width: 0; font: inherit; white-space: pre-wrap; overflow-wrap: break-word; }
+  .name textarea { position: relative; height: 100%; max-height: none; overflow: hidden; color: transparent; caret-color: var(--text); }
+  .name textarea::placeholder { color: var(--muted); font-weight: 400; }
+  .name textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+  /* Drawn around the word without taking space, to stay aligned with the field. */
+  mark {
+    --color: var(--accent);
+    --tint: color-mix(in srgb, var(--color) 17%, transparent);
+    color: var(--color); background: var(--tint); box-shadow: 0 0 0 1.5px var(--tint); border-radius: 3px;
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  }
   .description { font-size: 14px; margin-top: 3px; }
-  .suggestions { position: absolute; z-index: 5; top: 38px; left: 8px; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; }
+  .suggestions { position: absolute; z-index: 5; top: calc(100% + 6px); left: -4px; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; }
   .suggestions button { gap: 3px; }
-  .matches { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0; }
-  .matches button { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-size: 12.5px; }
+  .pasted { display: flex; gap: 14px; margin: 7px 0 4px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   footer { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line); }
 </style>

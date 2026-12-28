@@ -1,7 +1,13 @@
+<script lang="ts" module>
+  /** Whether subtasks are shown, for tasks where the user chose. */
+  const unfolded = $state<Record<string, boolean>>({})
+</script>
+
 <script lang="ts">
-  import { describeRule, formatSchedule } from '../lib/dates'
+  import { onDestroy } from 'svelte'
+  import { completeTask, reopenTask, updateTask } from '../lib/actions'
+  import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import { completeTask, deleteTask, reopenTask, updateTask } from '../lib/actions'
   import { person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { color, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
@@ -9,8 +15,8 @@
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
   import Popover from './Popover.svelte'
-  import PriorityMenu from './PriorityMenu.svelte'
   import Self from './TaskItem.svelte'
+  import TaskMenu from './TaskMenu.svelte'
 
   interface Props {
     task: Task
@@ -24,96 +30,170 @@
 
   const done = $derived(task.completed_at !== null)
   const children = $derived(task.parent_id ? [] : subtasksOf(task.id))
+  const remaining = $derived(children.filter((child) => child.completed_at === null))
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)
-  const where = $derived(project(task.project_id))
+  const where = $derived(showProject ? project(task.project_id) : undefined)
+  // Lists that mix projects are about what to do next, so keep those short.
+  const unfold = $derived(unfolded[task.id] ?? !showProject)
+  const progress = $derived(`${children.length - remaining.length}/${children.length}`)
   const due = $derived.by(() => {
     if (!task.due_date) return ''
-    if (hideDate) return task.due_time ? formatSchedule(task, task.due_date).replace('Today ', '') : ''
+    if (hideDate) return task.due_time ? formatTime(task.due_time) : ''
     return formatSchedule(task, store.today)
   })
-  const urgency = $derived(
-    !task.due_date || done ? '' : task.due_date < store.today ? 'overdue' : task.due_date === store.today ? 'today' : 'soon',
-  )
+  const urgency = $derived.by(() => {
+    if (!task.due_date || done) return ''
+    if (task.due_date < store.today) return 'overdue'
+    if (task.due_date === store.today) return 'today'
+    return task.due_date === addDays(store.today, 1) ? 'tomorrow' : ''
+  })
+
+  // Completing shows a short animation first. It's cut short when the task or
+  // the page goes away, so that the task is always completed.
+  let completing = $state(false)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let target: Task | undefined
+  function stop() {
+    clearTimeout(timer)
+    target = undefined
+    completing = false
+  }
+  function finish() {
+    const completed = target
+    stop()
+    if (completed) completeTask(completed)
+  }
+  function toggle() {
+    if (done) reopenTask(task)
+    else if (completing) stop()
+    else {
+      completing = true
+      target = { ...task }
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
+      else timer = setTimeout(finish, 380)
+    }
+  }
+  onDestroy(finish)
+
+  let menuOpen = $state(false)
+  let menuAt = $state<{ x: number; y: number }>()
+  function oncontextmenu(event: MouseEvent) {
+    // A long press on a touch screen is for dragging.
+    if (done || !matchMedia('(hover: hover)').matches || (event.target as Element).closest('[popover]')) return
+    event.preventDefault()
+    menuAt = { x: event.clientX, y: event.clientY }
+    menuOpen = true
+  }
 </script>
 
-<div class={['task', { card, done }]}>
-  <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
-    aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`}
-    onclick={() => (done ? reopenTask(task) : completeTask(task))}>
-    <Icon name="check" size={13} />
-  </button>
-  <button type="button" class="main" onclick={() => openTask(task.id)}>
-    <span class="content">{task.content}</span>
-    {#if task.description}<span class="description truncate">{task.description.split('\n')[0]}</span>{/if}
-    {#if due || (task.recurrence && hideDate) || children.length || task.comment_count || task.labels.length || showProject}
-      <span class="meta">
-        {#if due || task.recurrence}
-          <span class={urgency} title={task.recurrence ? describeRule(task.recurrence) : undefined}>
-            {#if !hideDate}<Icon name="calendar" size={13} />{/if}{due}{#if task.recurrence}<Icon name="repeat" size={13} />{/if}
-          </span>
-        {/if}
-        {#if children.length}
-          <span><Icon name="subtasks" size={13} />{children.filter((child) => child.completed_at).length}/{children.length}</span>
-        {/if}
-        {#if task.comment_count}<span><Icon name="comment" size={13} />{task.comment_count}</span>{/if}
-        {#each task.labels as label (label)}<span>@{label}</span>{/each}
-        {#if showProject && where}
-          <span class="project"><span class="dot" style:background={color(where.color)}></span>{where.name}</span>
-        {/if}
-      </span>
+<svelte:window onpagehide={finish} />
+
+<div class={['collapse', { completing }]}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class={['task', { card, done, completing }]} data-task={task.id} {oncontextmenu}>
+    <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
+      aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={toggle}>
+      <Icon name="check" size={13} />
+    </button>
+    <button type="button" class="main" data-open onclick={() => openTask(task.id)}>
+      <span class="content">{task.content}</span>
+      {#if task.description}<span class="description truncate">{task.description.split('\n')[0]}</span>{/if}
+      {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where}
+        <span class="meta">
+          {#if due || task.recurrence}
+            <span class={urgency} title={task.recurrence ? describeRule(task.recurrence) : undefined}>
+              {#if !hideDate}<Icon name="calendar" size={13} />{/if}{due}{#if task.recurrence}<Icon name="repeat" size={13} />{/if}
+            </span>
+          {/if}
+          {#if card && children.length}<span><Icon name="subtasks" size={13} />{progress}</span>{/if}
+          {#if task.comment_count}<span><Icon name="comment" size={13} />{task.comment_count}</span>{/if}
+          {#each task.labels as label (label)}<span class="label">@{label}</span>{/each}
+          {#if where}<span class="narrow"><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}
+        </span>
+      {/if}
+    </button>
+    {#if !done}
+      <div class="actions">
+        <Popover label="Schedule">
+          {#snippet button()}<Icon name="calendar" />{/snippet}
+          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(value) => updateTask(task, value)} {close} />{/snippet}
+        </Popover>
+        <Popover label="More actions" bind:open={menuOpen} bind:at={menuAt}>
+          {#snippet button()}<Icon name="more" />{/snippet}
+          {#snippet children(close)}<TaskMenu {task} {close} />{/snippet}
+        </Popover>
+      </div>
     {/if}
-  </button>
-  {#if !done}
-    <div class="actions">
-      <Popover label="Schedule">
-        {#snippet button()}<Icon name="calendar" />{/snippet}
-        {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(value) => updateTask(task, value)} {close} />{/snippet}
-      </Popover>
-      <Popover label="More actions">
-        {#snippet button()}<Icon name="more" />{/snippet}
-        {#snippet children(close)}
-          <PriorityMenu value={task.priority} onpick={(priority) => { updateTask(task, { priority }); close() }} />
-          <div class="menu delete">
-            <button type="button" class="danger" onclick={() => { close(); deleteTask(task) }}><Icon name="trash" size={16} />Delete task</button>
-          </div>
-        {/snippet}
-      </Popover>
-    </div>
-  {/if}
-  {#if assignee}<Avatar id={assignee.id} name={assignee.name} />{/if}
+    {#if !card && children.length}
+      <button type="button" class={['fold', { unfold }]} aria-expanded={unfold} aria-label="Subtasks, {progress} done" title="Show or hide subtasks"
+        onclick={() => (unfolded[task.id] = !unfold)}>
+        <Icon name="subtasks" size={13} />{progress}<Icon name="down" size={13} />
+      </button>
+    {/if}
+    {#if assignee}<Avatar id={assignee.id} name={assignee.name} />{/if}
+    {#if where}
+      <a class="where small muted" href={where.is_inbox ? '/inbox' : `/project/${where.id}`} draggable="false">
+        <span class="truncate">{where.name}</span><span class="dot" style:background={color(where.color)}></span>
+      </a>
+    {/if}
+  </div>
 </div>
-{#if !card && children.some((child) => !child.completed_at)}
+{#if !card && unfold && remaining.length}
   <div class="children">
-    {#each children.filter((child) => !child.completed_at) as child (child.id)}<Self task={child} />{/each}
+    {#each remaining as child (child.id)}<Self task={child} />{/each}
   </div>
 {/if}
 
 <style>
-  .task { display: flex; align-items: flex-start; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); position: relative; }
-  .card { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; }
+  .collapse { display: grid; grid-template-rows: 1fr; }
+  .collapse.completing { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.18s 0.2s ease-in, opacity 0.18s 0.18s; }
+  .collapse.completing > .task { min-height: 0; overflow: hidden; padding-block: 0; transition: padding 0.18s 0.2s; }
+  .task { display: flex; align-items: flex-start; gap: 10px; padding: 9px 8px; margin: 0 -6px; border-radius: 8px; position: relative; scroll-margin: 90px; }
+  .task:not(.card)::after { content: ''; position: absolute; inset: auto 8px 0; border-bottom: 1px solid var(--line-soft); }
+  .card { margin: 0; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; box-shadow: 0 1px 2px rgb(20 40 32 / 0.05); }
+  @media (hover: hover) {
+    .task:hover { background: var(--bg-row); }
+    .card:hover { background: var(--bg-raised); border-color: var(--p4); }
+  }
+  .task:has(.main:focus-visible) { background: var(--bg-row); outline: 2px solid var(--accent); outline-offset: -2px; }
+  .main:focus-visible { outline: none; }
   .children { padding-left: 29px; }
   .check {
     display: grid; place-items: center; width: 19px; height: 19px; margin-top: 1px; flex: none;
-    border: 1.5px solid var(--color); border-radius: 50%; color: transparent; position: relative;
+    border: 1.5px solid var(--color); border-radius: 50%; color: transparent; position: relative; transition: background 0.12s, color 0.12s;
   }
   /* A larger target for fingers. */
-  .check::after { content: ''; position: absolute; inset: -9px; }
+  .check::after { content: ''; position: absolute; inset: -10px; }
   .check.important { border-width: 2px; background: color-mix(in srgb, var(--color) 14%, transparent); }
-  .check:hover { color: var(--color); }
-  .done .check { background: var(--color); color: var(--bg); }
-  .done .content { text-decoration: line-through; color: var(--muted); }
+  @media (hover: hover) { .check:hover { color: var(--color); } }
+  .done .check, .completing .check { background: var(--color); color: var(--bg); }
+  .completing .check { animation: pop 0.25s ease-out; }
+  @keyframes pop { 40% { transform: scale(1.35); } }
+  .done .content, .completing .content { text-decoration: line-through; color: var(--muted); }
   .main { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .content { overflow-wrap: anywhere; }
   .description { color: var(--muted); font-size: 13px; }
   .meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
   .meta > span { display: inline-flex; align-items: center; gap: 4px; }
-  .meta .dot { width: 8px; height: 8px; }
+  .dot { width: 8px; height: 8px; }
+  .meta .label { color: var(--accent); }
   .meta .overdue { color: var(--danger); }
-  .meta .today { color: var(--today); }
-  .meta .soon { color: var(--soon); }
+  .meta .today { color: var(--today); font-weight: 600; }
+  .meta .tomorrow { color: var(--soon); }
+  .meta .narrow { display: none; }
+  .where { display: flex; align-items: center; gap: 6px; max-width: 150px; margin-top: 2px; }
+  .where:hover { color: var(--text); }
+  .fold { display: flex; align-items: center; gap: 4px; height: 24px; margin-top: -1px; padding: 0 6px; border-radius: 6px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .fold:hover { background: var(--bg-hover); color: var(--text); }
+  .fold :global(svg:last-child) { transition: transform 0.12s; transform: rotate(-90deg); }
+  .fold.unfold :global(svg:last-child) { transform: none; }
   .actions { display: flex; margin: -4px 0; opacity: 0; }
   .task:hover .actions, .actions:focus-within, .actions:has(:global([aria-expanded='true'])) { opacity: 1; }
   .card .actions { position: absolute; top: 8px; right: 6px; background: var(--bg-raised); border-radius: 6px; }
-  .delete { border-top: 1px solid var(--line); }
   @media (hover: none) { .actions { display: none; } }
+  @media (max-width: 760px) {
+    .where { display: none; }
+    .meta .narrow { display: inline-flex; }
+    .task:not(.card) { padding-block: 11px; }
+  }
 </style>

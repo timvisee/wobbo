@@ -4,14 +4,16 @@
   import type { Task } from '../lib/types'
   import AddTask from '../ui/AddTask.svelte'
   import type { Defaults } from '../ui/TaskEditor.svelte'
+  import Empty from '../ui/Empty.svelte'
+  import type { IconName } from '../ui/Icon.svelte'
   import TaskList from '../ui/TaskList.svelte'
 
-  let { title, tasks, defaults, empty }: { title: string; tasks: Task[]; defaults?: Defaults; empty: string } = $props()
+  let { title, tasks, defaults, icon, empty }: { title: string; tasks: Task[]; defaults?: Defaults; icon: IconName; empty: string } = $props()
 </script>
 
 <div class="page">
   <header><h1>{title}</h1></header>
   <TaskList tasks={tasks.toSorted(byDate)} showProject />
   {#if defaults}<AddTask {defaults} />{/if}
-  {#if !tasks.length}<p class="muted">{empty}</p>{/if}
+  {#if !tasks.length}<Empty {icon} title="Nothing here" text={empty} />{/if}
 </div>

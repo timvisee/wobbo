@@ -5,7 +5,11 @@
 
   const keys = [
     ['q', 'Add a task'], ['/ or Ctrl K', 'Search and jump to'], ['g then i', 'Go to inbox'], ['g then t', 'Go to today'],
-    ['g then u', 'Go to upcoming'], ['Esc', 'Close'], ['?', 'Show this help'],
+    ['g then u', 'Go to upcoming'], ['m', 'Show or hide the sidebar'],
+    ['Esc', 'Close'], ['?', 'Show this help'],
+  ]
+  const taskKeys = [
+    ['↑ ↓ or j k', 'Select a task'], ['Enter', 'Open it'], ['e', 'Complete it'], ['d', 'Change the date'], ['1 to 4', 'Set the priority'], ['Delete', 'Delete it'],
   ]
   const examples = [
     ['tomorrow 17:00, next friday, 5 jan, in 2 weeks', 'Date and time'],
@@ -19,8 +23,11 @@
   <div class="help">
     <h3>Type these when adding a task</h3>
     <dl>{#each examples as [text, meaning]}<dt><code>{text}</code></dt><dd>{meaning}</dd>{/each}</dl>
-    <p class="small muted">Click on a recognized word below the task name to keep it as plain text.</p>
-    <h3>Keyboard shortcuts</h3>
+    <p class="small muted">Recognized words light up. Click on one to keep it as plain text.</p>
+    <p class="small muted">Paste a list to add every line as a task. Right-click a task for more actions.</p>
+    <h3>Tasks on screen</h3>
+    <dl>{#each taskKeys as [key, meaning]}<dt><kbd>{key}</kbd></dt><dd>{meaning}</dd>{/each}</dl>
+    <h3>Everywhere</h3>
     <dl>{#each keys as [key, meaning]}<dt><kbd>{key}</kbd></dt><dd>{meaning}</dd>{/each}</dl>
   </div>
 </Modal>

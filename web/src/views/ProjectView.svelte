@@ -6,6 +6,7 @@
   import AddTask from '../ui/AddTask.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import CompletedList from '../ui/CompletedList.svelte'
+  import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
   import Popover from '../ui/Popover.svelte'
   import ProjectDialog from '../ui/ProjectDialog.svelte'
@@ -19,6 +20,11 @@
   const sorting = remembered<'manual' | 'date' | 'priority'>(`sort:${project.id}`, 'manual')
   let dialog = $state<'edit' | 'share' | null>(null)
   let showCompleted = $state(false)
+  /** Sections that are folded, as shown in lists. */
+  // svelte-ignore state_referenced_locally
+  const folded = remembered<string>(`folded:${project.id}`, '')
+  const isFolded = (id: string) => !board && folded.value.includes(id)
+  const fold = (id: string) => (folded.value = isFolded(id) ? folded.value.replace(id, '') : folded.value + id)
   let addingSection = $state(false)
   let editing = $state<string | null>(null)
 
@@ -93,6 +99,9 @@
     {@render sectionForm(section)}
   {:else}
     <div class="row section-title">
+      {#if !board}
+        <button type="button" class={['fold', { folded: isFolded(section.id) }]} aria-expanded={!isFolded(section.id)} aria-label="Show tasks in {section.name}" onclick={() => fold(section.id)}><Icon name="down" size={16} /></button>
+      {/if}
       <h2 class="truncate">{section.name}</h2><span class="muted small grow">{count || ''}</span>
       <Popover label="Section actions">
         {#snippet button()}<Icon name="more" />{/snippet}
@@ -158,13 +167,13 @@
       {#if section || !board || list.length || !sections.length}
         <section>
           {#if section}{@render heading(section, i - 1, list.length)}{:else if board}<div class="row section-title"><h2 class="muted">No section</h2></div>{/if}
-          <div class="tasks">
+          {#if !section || !isFolded(section.id)}<div class="tasks">
             <TaskList tasks={list} card={board}
               ondrop={sorting.value === 'manual'
                 ? (ids, task_id) => reorderTasks(ids, { task_id, project_id: project.id, section_id: section?.id ?? null })
                 : undefined} />
             <AddTask defaults={{ project_id: project.id, section_id: section?.id ?? null }} />
-          </div>
+          </div>{/if}
         </section>
       {/if}
     {/each}
@@ -174,6 +183,13 @@
       <section class="new"><button type="button" onclick={() => (addingSection = true)}><Icon name="plus" size={16} />Add section</button></section>
     {/if}
   </div>
+  {#if !tasks.length && !sections.length && !showCompleted && !addingSection}
+    {#if project.is_inbox}
+      <Empty icon="inbox" title="Your inbox is empty" text="New tasks land here unless you pick a project. Sort them out whenever it suits you." />
+    {:else}
+      <Empty icon="list" title="A fresh start" text="Add the first task, or paste a list to add several at once. Sections help to split up bigger projects." />
+    {/if}
+  {/if}
   {#if showCompleted}<div class="completed"><CompletedList projectId={project.id} /></div>{/if}
 </div>
 
@@ -184,17 +200,22 @@
   section { margin-bottom: 26px; }
   .section-title { padding: 4px 2px; border-bottom: 1px solid var(--line); min-height: 39px; }
   .section-title h2 { overflow-wrap: anywhere; }
+  .fold { display: grid; place-items: center; width: 24px; height: 24px; margin: 0 -4px 0 -3px; border-radius: 6px; color: var(--muted); }
+  .fold:hover { background: var(--bg-hover); }
+  .fold :global(svg) { transition: transform 0.12s; }
+  .folded :global(svg) { transform: rotate(-90deg); }
   .section-form { margin: 4px 0; }
   .members { display: flex; align-items: center; padding: 2px; }
   .members :global(.avatar) { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
   .completed { max-width: 760px; }
 
-  .board { max-width: none; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
+  .board { max-width: none; padding-right: 0; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
+  .board header { padding-right: 28px; }
   .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; padding-bottom: 14px; scroll-snap-type: x proximity; }
   .board section { width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
   .board .section-title { border: 0; }
   .board .new { background: none; }
   .new button { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 10px 4px; }
   .new button:hover { color: var(--accent); }
-  @media (max-width: 760px) { .board section { width: min(290px, 84vw); } }
+  @media (max-width: 760px) { .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
 </style>

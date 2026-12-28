@@ -8,14 +8,18 @@
     /** Content of the button. */
     button: Snippet
     children: Snippet<[close: () => void]>
+    open?: boolean
+    /** Where to open, instead of at the button. */
+    at?: { x: number; y: number }
   }
-  let { class: className = 'icon-btn', label, button, children }: Props = $props()
+  let { class: className = 'icon-btn', label, button, children, open = $bindable(false), at = $bindable() }: Props = $props()
 
   let anchor: HTMLButtonElement
-  let open = $state(false)
   let closedAt = 0
+  let shown: HTMLElement | undefined
 
   function toggle() {
+    at = undefined
     // Clicking the button while open already closes the popover.
     if (Date.now() - closedAt > 250) open = !open
   }
@@ -24,9 +28,10 @@
     // Keep drag and drop on surrounding items from reacting.
     const stop = (event: Event) => event.stopPropagation()
     for (const type of ['mousedown', 'touchstart']) panel.addEventListener(type, stop)
+    shown = panel
     panel.showPopover()
     const place = () => {
-      const rect = anchor.getBoundingClientRect()
+      const rect = at ? new DOMRect(at.x, at.y, 0, 0) : anchor.getBoundingClientRect()
       const { offsetWidth: width, offsetHeight: height } = panel
       const below = rect.bottom + 4 + height <= innerHeight - 8
       const top = below ? rect.bottom + 4 : Math.max(8, Math.min(rect.top - height - 4, innerHeight - height - 8))
@@ -45,14 +50,29 @@
     open = false
     closedAt = Date.now()
   }
+
+  /** Move through the options of a menu with the arrow keys. */
+  function onkeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
+    if ((event.target as Element).matches('select, [type=time]')) return
+    const panel = event.currentTarget as HTMLElement
+    const options = [...panel.querySelectorAll<HTMLElement>('.menu button, .menu a, .menu input')]
+    if (!options.length) return
+    event.preventDefault()
+    const index = options.indexOf(document.activeElement as HTMLElement)
+    const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? -1 : index - 1
+    options.at(next % options.length)?.focus()
+  }
 </script>
 
 <button type="button" class={className} bind:this={anchor} onclick={toggle} aria-label={label} title={label} aria-expanded={open}>
   {@render button()}
 </button>
 {#if open}
-  <div popover="auto" class="panel" ontoggle={onToggle} {@attach show}>
-    {@render children(() => (open = false))}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div popover="auto" class="panel" ontoggle={onToggle} {onkeydown} {@attach show}>
+    <!-- Rather than just removing it, which would lose the keyboard focus. -->
+    {@render children(() => shown?.hidePopover())}
   </div>
 {/if}
 
@@ -68,10 +88,12 @@
     background: var(--bg-raised);
     color: var(--text);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: var(--shadow);
     cursor: default;
     font-weight: 400;
     font-size: 14px;
+    animation: appear 0.12s ease-out;
   }
+  @keyframes appear { from { opacity: 0; transform: translateY(-5px); } }
 </style>

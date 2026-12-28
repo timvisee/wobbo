@@ -1,12 +1,14 @@
 <script lang="ts">
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
-  import { inbox, openTasks, project, store } from './lib/store.svelte'
+  import { inbox, openTasks, project, remembered, store } from './lib/store.svelte'
+  import { onTaskKey } from './lib/keys'
   import { start } from './lib/sync.svelte'
   import { toast } from './lib/toasts.svelte'
   import CompletedList from './ui/CompletedList.svelte'
   import ConnectionStatus from './ui/ConnectionStatus.svelte'
   import Help from './ui/Help.svelte'
   import Icon from './ui/Icon.svelte'
+  import TabBar from './ui/TabBar.svelte'
   import Modal, { dialogs } from './ui/Modal.svelte'
   import Search from './ui/Search.svelte'
   import Sidebar from './ui/Sidebar.svelte'
@@ -36,6 +38,8 @@
 
   let overlay = $state<'add' | 'search' | 'help' | null>(null)
   let menuOpen = $state(false)
+  const sidebar = remembered<'shown' | 'hidden'>('sidebar', 'shown')
+  const toggleSidebar = () => (sidebar.value = sidebar.value === 'shown' ? 'hidden' : 'shown')
 
   const page = $derived(route.path.split('/')[1])
   const param = $derived(decodeURIComponent(route.path.split('/')[2] ?? ''))
@@ -51,7 +55,11 @@
     if (store.user && route.task && !task) openTask(null)
   })
   $effect(() => {
-    document.title = current ? `${current.name} · Wobbo` : 'Wobbo'
+    const names: Record<string, string> = {
+      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', settings: 'Settings', admin: 'People', label: `@${param}`,
+    }
+    const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
+    document.title = name ? `${name} · Wobbo` : 'Wobbo'
   })
 
   // Quick add starts from what is on screen.
@@ -80,8 +88,10 @@
           q: () => (overlay = 'add'),
           '/': () => (overlay = 'search'),
           '?': () => (overlay = 'help'),
+          m: toggleSidebar,
           g: () => (chord = Date.now()),
         }
+    if (!afterG && onTaskKey(event)) return
     if (actions[event.key]) {
       event.preventDefault()
       actions[event.key]()
@@ -98,13 +108,15 @@
 {:else if store.ready && !store.user && store.auth}
   <Welcome />
 {:else if store.ready && store.user}
-  <div class="app">
+  <div class={['app', { wide: sidebar.value === 'hidden' }]}>
     <aside class={{ open: menuOpen }}>
-      <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} />
+      <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>{/if}
     <main>
-      <button type="button" class="icon-btn hamburger" aria-label="Open menu" onclick={() => (menuOpen = true)}><Icon name="menu" size={22} /></button>
+      {#if sidebar.value === 'hidden'}
+        <button type="button" class="icon-btn show" aria-label="Show sidebar" title="Show sidebar (m)" onclick={toggleSidebar}><Icon name="sidebar" /></button>
+      {/if}
       <ConnectionStatus />
       {#if page === '' || page === 'today'}
         <Today />
@@ -115,9 +127,9 @@
       {:else if current}
         {#key current.id}<ProjectView project={current} />{/key}
       {:else if page === 'label'}
-        <TaskQuery title="@{param}" tasks={openTasks().filter((task) => task.labels.includes(param))} defaults={{ labels: [param] }} empty="No tasks have this label." />
+        <TaskQuery title="@{param}" tasks={openTasks().filter((task) => task.labels.includes(param))} defaults={{ labels: [param] }} icon="label" empty="No open tasks have this label. Type @{param} when adding a task to use it." />
       {:else if page === 'assigned'}
-        <TaskQuery title="Assigned to me" tasks={openTasks().filter((task) => task.assignee_id === store.user?.id)} empty="Tasks that others assign to you in shared projects show up here." />
+        <TaskQuery title="Assigned to me" tasks={openTasks().filter((task) => task.assignee_id === store.user?.id)} icon="user" empty="Tasks that others assign to you in shared projects show up here." />
       {:else if page === 'completed'}
         <div class="page"><header><h1>Completed</h1></header><CompletedList /></div>
       {:else if page === 'settings'}
@@ -130,7 +142,7 @@
         <div class="page"><header><h1>Not found</h1></header><p>This page doesn't exist, or you have no access to it. <a href="/today">Go to today</a></p></div>
       {/if}
     </main>
-    <button type="button" class="fab" aria-label="Add task" onclick={() => (overlay = 'add')}><Icon name="plus" size={26} /></button>
+    <TabBar {menuOpen} onmenu={() => (menuOpen = !menuOpen)} onadd={() => (overlay = 'add')} onsearch={() => (overlay = 'search')} />
   </div>
 
   {#if task}{#key task.id}<TaskDetail {task} />{/key}{/if}
@@ -148,14 +160,16 @@
   .app { display: grid; grid-template-columns: 272px 1fr; height: 100dvh; }
   aside { background: var(--bg-side); overflow-y: auto; }
   main { overflow-y: auto; min-width: 0; position: relative; }
-  .hamburger, .fab { display: none; }
+  .wide { grid-template-columns: 1fr; }
+  .wide aside { display: none; }
+  .show { position: absolute; top: 10px; left: 10px; z-index: 5; }
   .failed { padding: 20vh 20px; text-align: center; }
   @media (max-width: 760px) {
-    .app { grid-template-columns: 1fr; }
-    aside { position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 20; transform: translateX(-102%); visibility: hidden; transition: transform 0.18s, visibility 0.18s; }
+    .app { grid-template: 1fr auto / 1fr; }
+    .wide aside { display: block; }
+    .show { display: none; }
+    aside { position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 20; padding-bottom: env(safe-area-inset-bottom); transform: translateX(-102%); visibility: hidden; transition: transform 0.18s, visibility 0.18s; }
     aside.open { transform: none; visibility: visible; box-shadow: var(--shadow); }
     .backdrop { position: fixed; inset: 0; z-index: 10; background: rgb(10 20 16 / 0.4); }
-    .hamburger { display: grid; position: absolute; top: 12px; left: 10px; width: 36px; height: 36px; }
-    .fab { display: grid; place-items: center; position: fixed; right: 18px; bottom: 18px; width: 54px; height: 54px; border-radius: 17px; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); }
   }
 </style>

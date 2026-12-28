@@ -18,5 +18,4 @@
 <style>
   div { position: sticky; top: 0; z-index: 4; }
   p { padding: 6px 14px; text-align: center; font-size: 13px; background: var(--accent-soft); }
-  @media (max-width: 760px) { p { padding-left: 52px; min-height: 40px; text-align: left; } }
 </style>

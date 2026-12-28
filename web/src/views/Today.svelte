@@ -4,6 +4,7 @@
   import { byDate, openTasks, store } from '../lib/store.svelte'
   import AddTask from '../ui/AddTask.svelte'
   import DatePicker from '../ui/DatePicker.svelte'
+  import Empty from '../ui/Empty.svelte'
   import Popover from '../ui/Popover.svelte'
   import TaskList from '../ui/TaskList.svelte'
 
@@ -32,12 +33,11 @@
   {/if}
   <TaskList tasks={today} showProject hideDate />
   <AddTask defaults={{ due_date: store.today }} />
-  {#if !tasks.length}<p class="muted empty">Nothing left for today. Enjoy your day!</p>{/if}
+  {#if !tasks.length}<Empty icon="sun" title="You’re done for today" text="Enjoy the rest of your day, or get ahead with something from Upcoming." />{/if}
 </div>
 
 <style>
   h1 .small { font-weight: 400; margin-left: 6px; letter-spacing: 0; }
   .heading { padding: 6px 2px; border-bottom: 1px solid var(--line); }
   h2.heading { margin-top: 26px; }
-  .empty { text-align: center; padding: 60px 0; }
 </style>

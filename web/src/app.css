@@ -4,10 +4,12 @@
   --bg-side: light-dark(#f3f6f4, #161a19);
   --bg-raised: light-dark(#ffffff, #252a29);
   --bg-hover: light-dark(#e8edea, #2d3432);
+  --bg-row: light-dark(#f5f8f6, #212625);
   --bg-column: light-dark(#f3f6f4, #202524);
   --text: light-dark(#1d2523, #e4e9e7);
   --muted: light-dark(#64706c, #98a4a0);
   --line: light-dark(#dfe5e2, #343c39);
+  --line-soft: light-dark(#ebefed, #2a312f);
   --accent: light-dark(#2c7a5f, #6cc3a3);
   --accent-soft: light-dark(#dcece5, #24403a);
   --on-accent: light-dark(#ffffff, #10201a);
@@ -30,7 +32,7 @@
 :root[data-theme='dark'] { color-scheme: dark; }
 
 *, ::before, ::after { box-sizing: border-box; }
-body { margin: 0; }
+body { margin: 0; overscroll-behavior: none; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 h1 { font-size: 24px; line-height: 1.25; letter-spacing: -0.01em; }
@@ -41,7 +43,7 @@ svg { display: block; flex: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 button, input, select, textarea { font: inherit; color: inherit; }
-button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+button { -webkit-tap-highlight-color: transparent; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 button:disabled { opacity: 0.5; cursor: default; }
 
 .field {
@@ -110,7 +112,7 @@ label.stack .field { font-weight: 400; font-size: 15px; }
   border-radius: 6px;
   text-align: left;
 }
-.menu button:hover, .menu a:hover, .menu .active { background: var(--bg-hover); }
+.menu button:hover, .menu a:hover, .menu button:focus-visible, .menu a:focus-visible, .menu .active { background: var(--bg-hover); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 0; }
 .menu .danger { color: var(--danger); }
 .menu .end { margin-left: auto; color: var(--accent); }
@@ -128,8 +130,7 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 .page > header h1 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
-  .page { padding: 14px 14px 110px; }
-  .page > header { padding-left: 42px; min-height: 34px; }
+  .page { padding: 18px 16px 40px; }
   /* Keeps iOS from zooming in on focus. */
   input, select, textarea { font-size: 16px !important; }
 }
