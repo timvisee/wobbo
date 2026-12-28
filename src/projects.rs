@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::{
     App,
     auth::{User, clean_email, clean_text},
-    db::{Conn, Flag, new_id, now},
+    db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
     tasks,
 };
@@ -71,13 +71,13 @@ pub async fn require_owner(conn: &mut Conn, user_id: &str, project_id: &str) -> 
 
 pub async fn insert(
     conn: &mut Conn,
+    id: String,
     owner_id: &str,
     name: &str,
     color: &str,
     layout: &str,
     is_inbox: bool,
-) -> Result<String> {
-    let id = new_id();
+) -> Result<()> {
     sqlx::query(
         "INSERT INTO projects (id, owner_id, name, color, is_inbox, archived, created_at)
          VALUES ($1, $2, $3, $4, $5, 0, $6)",
@@ -91,8 +91,7 @@ pub async fn insert(
     .execute(&mut *conn)
     .await?;
     add_member(&mut *conn, &id, owner_id).await?;
-    set_layout(conn, &id, owner_id, layout).await?;
-    Ok(id)
+    set_layout(conn, &id, owner_id, layout).await
 }
 
 async fn set_layout(conn: &mut Conn, project_id: &str, user_id: &str, layout: &str) -> Result<()> {
@@ -175,6 +174,7 @@ pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
 
 #[derive(Deserialize)]
 pub struct CreateProject {
+    id: Option<String>,
     name: String,
     color: String,
     layout: String,
@@ -188,7 +188,21 @@ pub async fn create(
     let name = clean_text(&input.name, "Name", 120)?;
     let color = clean_color(&input.color)?;
     let mut tx = app.db.begin().await?;
-    let id = insert(&mut tx, &user.id, &name, color, &input.layout, false).await?;
+    let id = client_id(input.id)?;
+    if id_taken(&mut tx, "projects", &id).await? {
+        require_member(&mut tx, &user.id, &id).await?;
+        return Ok(Json(json!({ "id": id })));
+    }
+    insert(
+        &mut tx,
+        id.clone(),
+        &user.id,
+        &name,
+        color,
+        &input.layout,
+        false,
+    )
+    .await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(Json(json!({ "id": id })))
@@ -367,6 +381,8 @@ pub async fn unshare(
 
 #[derive(Deserialize)]
 pub struct SectionInput {
+    /// Only used when creating a section, see `client_id`.
+    id: Option<String>,
     name: String,
 }
 
@@ -379,7 +395,10 @@ pub async fn create_section(
     let name = clean_text(&input.name, "Name", 120)?;
     let mut tx = app.db.begin().await?;
     require_member(&mut tx, &user.id, &project_id).await?;
-    let id = new_id();
+    let id = client_id(input.id)?;
+    if id_taken(&mut tx, "sections", &id).await? {
+        return Ok(Json(json!({ "id": id })));
+    }
     sqlx::query(
         "INSERT INTO sections (id, project_id, name, position)
          SELECT $1, $2, $3, COALESCE(MAX(position), 0) + 1 FROM sections WHERE project_id = $2",

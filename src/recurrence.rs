@@ -6,6 +6,8 @@
 //! - `BYMONTHDAY=n` with monthly and yearly rules, `-1` is the last day
 //! - `FROM=DONE`, our own extension: count from the day the task was completed
 //!   rather than from the day it was due
+//!
+//! `web/src/lib/recurrence.ts` does the same for use while offline.
 
 use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
 
@@ -135,109 +137,18 @@ fn parse_day(text: &str) -> Option<Weekday> {
 mod tests {
     use super::*;
 
-    /// 2026-01-05 is a Monday.
-    #[track_caller]
-    fn check(rule: &str, due: &str, today: &str, expected: &str) {
-        let next = Rule::parse(rule)
-            .expect("valid rule")
-            .next(due.parse().unwrap(), today.parse().unwrap());
-        assert_eq!(next, Some(expected.parse().unwrap()), "{rule}");
-    }
-
+    /// Cases are shared with the web interface, which has to predict the same
+    /// dates while offline. Rule, due, today, expected. 2026-01-05 is a Monday.
     #[test]
-    fn daily() {
-        check("FREQ=DAILY", "2026-01-05", "2026-01-05", "2026-01-06");
-        // Completed early, and long overdue.
-        check("FREQ=DAILY", "2026-01-05", "2026-01-01", "2026-01-06");
-        check("FREQ=DAILY", "2020-01-05", "2026-01-05", "2026-01-06");
-        check(
-            "FREQ=DAILY;INTERVAL=3",
-            "2026-01-01",
-            "2026-01-05",
-            "2026-01-07",
-        );
-        check(
-            "FREQ=DAILY;INTERVAL=3;FROM=DONE",
-            "2026-01-01",
-            "2026-01-05",
-            "2026-01-08",
-        );
-    }
-
-    #[test]
-    fn weekly() {
-        check("FREQ=WEEKLY", "2026-01-05", "2026-01-07", "2026-01-12");
-        check(
-            "FREQ=WEEKLY;BYDAY=MO,TH",
-            "2026-01-05",
-            "2026-01-05",
-            "2026-01-08",
-        );
-        check(
-            "FREQ=WEEKLY;BYDAY=MO,TH",
-            "2026-01-08",
-            "2026-01-08",
-            "2026-01-12",
-        );
-        check(
-            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
-            "2026-01-05",
-            "2026-01-05",
-            "2026-01-19",
-        );
-        check(
-            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH",
-            "2026-01-08",
-            "2026-01-08",
-            "2026-01-19",
-        );
-        check(
-            "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
-            "2026-01-09",
-            "2026-01-09",
-            "2026-01-12",
-        );
-        check(
-            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
-            "2026-01-05",
-            "2026-01-13",
-            "2026-01-19",
-        );
-    }
-
-    #[test]
-    fn monthly_and_yearly() {
-        check(
-            "FREQ=MONTHLY;BYMONTHDAY=31",
-            "2026-01-31",
-            "2026-01-31",
-            "2026-02-28",
-        );
-        check(
-            "FREQ=MONTHLY;BYMONTHDAY=31",
-            "2026-02-28",
-            "2026-02-28",
-            "2026-03-31",
-        );
-        check(
-            "FREQ=MONTHLY;BYMONTHDAY=-1",
-            "2026-04-30",
-            "2026-04-30",
-            "2026-05-31",
-        );
-        check(
-            "FREQ=MONTHLY;INTERVAL=3",
-            "2026-01-15",
-            "2026-01-15",
-            "2026-04-15",
-        );
-        check("FREQ=YEARLY", "2026-03-01", "2026-03-01", "2027-03-01");
-        check(
-            "FREQ=YEARLY;BYMONTHDAY=29",
-            "2027-02-28",
-            "2027-02-28",
-            "2028-02-29",
-        );
+    fn next_occurrence() {
+        let cases: Vec<[String; 4]> =
+            serde_json::from_str(include_str!("../tests/recurrence.json")).unwrap();
+        for [rule, due, today, expected] in cases {
+            let next = Rule::parse(&rule)
+                .expect("valid rule")
+                .next(due.parse().unwrap(), today.parse().unwrap());
+            assert_eq!(next, expected.parse().ok(), "{rule} from {due} on {today}");
+        }
     }
 
     #[test]

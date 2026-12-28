@@ -264,7 +264,7 @@ pub async fn create_user(conn: &mut Conn, user: NewUser) -> Result<String> {
     .bind(now())
     .execute(&mut *conn)
     .await?;
-    crate::projects::insert(conn, &id, "Inbox", "gray", "list", true).await?;
+    crate::projects::insert(conn, new_id(), &id, "Inbox", "gray", "list", true).await?;
     Ok(id)
 }
 

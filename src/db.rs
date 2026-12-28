@@ -49,6 +49,33 @@ pub fn new_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
+/// Use the ID a client chose for something new, or make one up. Clients choose
+/// IDs so that they can refer to things made offline, and so that sending the
+/// same request twice doesn't create a duplicate.
+pub fn client_id(id: Option<String>) -> Result<String, crate::error::Error> {
+    let Some(id) = id else { return Ok(new_id()) };
+    let valid = uuid::Uuid::parse_str(&id).is_ok_and(|parsed| parsed.to_string() == id);
+    valid
+        .then_some(id)
+        .ok_or_else(|| crate::error::Error::bad("Invalid ID"))
+}
+
+/// Whether something with this ID exists already, visible to the user or not.
+pub async fn id_taken(conn: &mut Conn, table: &'static str, id: &str) -> Result<bool> {
+    let sql = format!("SELECT COUNT(*) FROM {table} WHERE id = $1");
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_one(conn)
+        .await?;
+    Ok(count > 0)
+}
+
+/// When something happened according to a client that may have been offline.
+pub fn happened(at: Option<i64>) -> i64 {
+    let now = now();
+    at.map_or(now, |at| at.clamp(now - 365 * DAY_MS, now))
+}
+
 /// Current time in unix milliseconds.
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()

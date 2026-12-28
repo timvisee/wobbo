@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::{
     App,
     auth::{User, clean_text},
-    db::{Conn, new_id, now},
+    db::{Conn, client_id, happened, id_taken},
     error::{Error, Result},
     projects::require_member,
     recurrence::Rule,
@@ -105,6 +105,10 @@ fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TaskInput {
+    /// Only used when creating a task, see `client_id`.
+    id: Option<String>,
+    /// When the task was created, in case that was offline.
+    at: Option<i64>,
     content: Option<String>,
     description: Option<String>,
     priority: Option<i64>,
@@ -328,6 +332,10 @@ pub async fn create(
     if input.content.is_none() {
         return Err(Error::bad("Task name can't be empty"));
     }
+    let id = client_id(input.id.take())?;
+    if id_taken(&mut tx, "tasks", &id).await? {
+        return Ok(Json(find(&mut tx, &user.id, &id).await?));
+    }
     // Default to the inbox. A parent decides the project by itself.
     let project_id = match input.project_id.take() {
         Some(id) => id,
@@ -339,7 +347,7 @@ pub async fn create(
         }
     };
     let mut task = Task {
-        id: new_id(),
+        id,
         project_id,
         section_id: None,
         parent_id: None,
@@ -353,7 +361,7 @@ pub async fn create(
         created_by: Some(user.id.clone()),
         position: 0,
         completed_at: None,
-        created_at: now(),
+        created_at: happened(input.at),
         labels: BTreeSet::new(),
         comment_count: 0,
     };
@@ -386,6 +394,11 @@ pub async fn create(
     .execute(&mut *tx)
     .await?;
     save_labels(&mut tx, &task).await?;
+    // An open subtask of a completed task would be impossible to find.
+    sqlx::query("UPDATE tasks SET completed_at = NULL WHERE id = $1")
+        .bind(&task.parent_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(Json(task))
@@ -430,6 +443,12 @@ pub async fn delete(
 pub struct Complete {
     /// Today in the timezone of the user.
     today: String,
+    /// The date that is being completed. Prevents skipping an occurrence of a
+    /// recurring task when it was completed by someone else in the meantime,
+    /// or when a request is sent again.
+    due_date: Option<String>,
+    /// When the task was completed, in case that was offline.
+    at: Option<i64>,
 }
 
 /// Complete a task along with its subtasks. A recurring task moves on to its
@@ -443,7 +462,9 @@ pub async fn complete(
     let today = parse_date(&input.today)?;
     let mut tx = app.db.begin().await?;
     let task = find(&mut tx, &user.id, &id).await?;
-    if task.completed_at.is_some() {
+    let other_occurrence =
+        task.recurrence.is_some() && input.due_date.is_some() && input.due_date != task.due_date;
+    if task.completed_at.is_some() || other_occurrence {
         return Ok(StatusCode::NO_CONTENT);
     }
     let next = match (&task.recurrence, &task.due_date) {
@@ -467,7 +488,7 @@ pub async fn complete(
             "UPDATE tasks SET completed_at = $1
              WHERE (id = $2 OR parent_id = $2) AND completed_at IS NULL",
         )
-        .bind(now())
+        .bind(happened(input.at))
         .bind(&id)
         .execute(&mut *tx)
         .await?;
@@ -504,8 +525,14 @@ pub async fn reopen(
 #[derive(Deserialize)]
 pub struct Reorder {
     ids: Vec<String>,
-    /// When given, also move the tasks to this project and section.
-    project_id: Option<String>,
+    /// Move one of the tasks to this list, which has the given order.
+    target: Option<Target>,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    task_id: String,
+    project_id: String,
     section_id: Option<String>,
 }
 
@@ -517,25 +544,33 @@ pub async fn reorder(
     let mut tx = app.db.begin().await?;
     let mut touched = BTreeSet::new();
     for (position, id) in input.ids.iter().enumerate() {
-        let mut task = find(&mut tx, &user.id, id).await?;
+        // The order may be outdated. Skip tasks that are gone by now.
+        let Ok(mut task) = find(&mut tx, &user.id, id).await else {
+            continue;
+        };
         touched.insert(task.project_id.clone());
-        if let Some(project_id) = &input.project_id
-            && (task.project_id != *project_id || task.section_id != input.section_id)
-        {
-            let target = TaskInput {
-                project_id: Some(project_id.clone()),
-                section_id: Some(input.section_id.clone()),
-                ..Default::default()
-            };
-            target.apply(&mut tx, &user.id, &mut task).await?;
-            save(&mut tx, &task).await?;
-            touched.insert(project_id.clone());
+        if let Some(target) = &input.target {
+            if target.task_id == *id {
+                let input = TaskInput {
+                    project_id: Some(target.project_id.clone()),
+                    section_id: Some(target.section_id.clone()),
+                    ..Default::default()
+                };
+                input.apply(&mut tx, &user.id, &mut task).await?;
+                save(&mut tx, &task).await?;
+                touched.insert(target.project_id.clone());
+            } else if task.project_id != target.project_id {
+                continue;
+            }
         }
         sqlx::query("UPDATE tasks SET position = $1 WHERE id = $2")
             .bind(position as i64)
             .bind(id)
             .execute(&mut *tx)
             .await?;
+    }
+    if touched.is_empty() {
+        return Err(Error::not_found());
     }
     tx.commit().await?;
     for project_id in touched {
@@ -598,6 +633,8 @@ pub async fn comments(
 
 #[derive(Deserialize)]
 pub struct CommentInput {
+    id: Option<String>,
+    at: Option<i64>,
     content: String,
 }
 
@@ -610,7 +647,10 @@ pub async fn create_comment(
     let content = clean_text(&input.content, "Comment", 20_000)?;
     let mut tx = app.db.begin().await?;
     let task = find(&mut tx, &user.id, &task_id).await?;
-    let id = new_id();
+    let id = client_id(input.id)?;
+    if id_taken(&mut tx, "comments", &id).await? {
+        return Ok(Json(json!({ "id": id })));
+    }
     sqlx::query(
         "INSERT INTO comments (id, task_id, user_id, content, created_at) VALUES ($1, $2, $3, $4, $5)",
     )
@@ -618,7 +658,7 @@ pub async fn create_comment(
     .bind(task_id)
     .bind(user.id)
     .bind(content)
-    .bind(now())
+    .bind(happened(input.at))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

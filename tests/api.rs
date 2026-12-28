@@ -418,7 +418,8 @@ async fn sections_and_moving() {
         .task(json!({ "content": "Clean", "project_id": project, "section_id": section }))
         .await;
 
-    let order = json!({ "ids": [task, other], "project_id": project, "section_id": section });
+    let order = json!({ "ids": [task, "gone", other],
+        "target": { "task_id": task, "project_id": project, "section_id": section } });
     anna.ok("POST", "/tasks/reorder", order).await;
     let found = anna.find(&task).await.unwrap();
     assert_eq!(found["section_id"], json!(section));
@@ -637,4 +638,90 @@ async fn refuses_cross_site_requests() {
         .unwrap();
     let response = server.0.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+/// Clients send changes again when they don't know whether they arrived.
+#[tokio::test]
+async fn changes_can_be_sent_twice() {
+    let server = server_with(|config| config.open_signup = true).await;
+    let mut anna = server.register("anna", None).await;
+    let mut bob = server.register("bob", None).await;
+    let new = || uuid::Uuid::now_v7().to_string();
+    let (project, section, task, comment) = (new(), new(), new(), new());
+    let at = 1_750_000_000_000_i64.max(chrono::Utc::now().timestamp_millis() - 86_400_000);
+
+    for _ in 0..2 {
+        let body = json!({ "id": project, "name": "House", "color": "teal", "layout": "list" });
+        anna.ok("POST", "/projects", body).await;
+        let path = format!("/projects/{project}/sections");
+        anna.ok("POST", &path, json!({ "id": section, "name": "Doing" }))
+            .await;
+        let body = json!({ "id": task, "at": at, "content": "Paint", "project_id": project, "section_id": section });
+        anna.ok("POST", "/tasks", body).await;
+        let path = format!("/tasks/{task}/comments");
+        anna.ok(
+            "POST",
+            &path,
+            json!({ "id": comment, "at": at, "content": "Blue" }),
+        )
+        .await;
+    }
+    let state = anna.state().await;
+    assert_eq!(state["projects"].as_array().unwrap().len(), 2);
+    assert_eq!(state["sections"].as_array().unwrap().len(), 1);
+    assert_eq!(state["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(state["tasks"][0]["comment_count"], 1);
+    assert_eq!(state["tasks"][0]["created_at"], at);
+
+    // Taken IDs reveal nothing to others.
+    bob.err("POST", "/tasks", json!({ "id": task, "content": "x" }), 404)
+        .await;
+    let body = json!({ "id": project, "name": "x", "color": "teal", "layout": "list" });
+    bob.err("POST", "/projects", body, 404).await;
+    bob.err("POST", "/tasks", json!({ "id": "x", "content": "x" }), 400)
+        .await;
+
+    // Completing an occurrence twice doesn't skip the next one.
+    let rule = json!({ "due_date": "2026-01-05", "recurrence": "FREQ=DAILY" });
+    anna.ok("PATCH", &format!("/tasks/{task}"), rule).await;
+    for _ in 0..2 {
+        let body = json!({ "today": "2026-01-05", "due_date": "2026-01-05" });
+        anna.ok("POST", &format!("/tasks/{task}/complete"), body)
+            .await;
+    }
+    assert_eq!(anna.find(&task).await.unwrap()["due_date"], "2026-01-06");
+}
+
+#[tokio::test]
+async fn late_changes_do_not_surprise() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("House").await;
+    let moved = anna.task(json!({ "content": "Moved" })).await;
+    let other = anna
+        .task(json!({ "content": "Other", "project_id": project }))
+        .await;
+
+    // Only the dragged task moves, not what has left the list since.
+    let target = json!({ "task_id": moved, "project_id": project, "section_id": null });
+    let elsewhere = anna.task(json!({ "content": "Elsewhere" })).await;
+    let order = json!({ "ids": [elsewhere, moved, other], "target": target });
+    anna.ok("POST", "/tasks/reorder", order).await;
+    assert_eq!(
+        anna.find(&moved).await.unwrap()["project_id"],
+        json!(project)
+    );
+    assert_ne!(
+        anna.find(&elsewhere).await.unwrap()["project_id"],
+        json!(project)
+    );
+
+    // A new subtask brings back a parent that was completed in the meantime.
+    let today = json!({ "today": "2026-01-05" });
+    anna.ok("POST", &format!("/tasks/{moved}/complete"), today)
+        .await;
+    let child = anna
+        .task(json!({ "content": "Child", "parent_id": moved }))
+        .await;
+    assert!(anna.find(&child).await.is_some() && anna.find(&moved).await.is_some());
 }
