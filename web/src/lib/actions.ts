@@ -5,7 +5,7 @@
 import { formatDate } from './dates'
 import { nextOccurrence } from './recurrence'
 import { inbox, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
-import { change } from './sync.svelte'
+import { change, changeAll, type Step } from './sync.svelte'
 import { toast } from './toasts.svelte'
 import type { Project, Section, Task } from './types'
 
@@ -73,64 +73,125 @@ function applyInput(task: Task, input: TaskInput) {
   }
 }
 
-export function updateTask({ id, content }: Task, input: TaskInput) {
-  change('PATCH', `/tasks/${id}`, input, () => {
+const updateStep = ({ id, content }: Task, input: TaskInput): Step => ({
+  method: 'PATCH',
+  path: `/tasks/${id}`,
+  body: input,
+  name: content,
+  apply: () => {
     const task = findTask(id)
     if (task) applyInput(task, input)
-  }, content)
+  },
+})
+
+export const updateTask = (task: Task, input: TaskInput) => changeAll([updateStep(task, input)])
+
+const count = (tasks: Task[]) => (tasks.length === 1 ? 'Task' : `${tasks.length} tasks`)
+
+/** Subtasks go along with their task, so leave them out when that is included. */
+function withoutSubtasks(tasks: Task[]) {
+  const ids = new Set(tasks.map(({ id }) => id))
+  return tasks.filter(({ parent_id }) => !parent_id || !ids.has(parent_id))
 }
 
-export function deleteTask({ id, content }: Task) {
-  const deleted = store.tasks.filter((task) => task.id === id || task.parent_id === id)
-  change('DELETE', `/tasks/${id}`, undefined, () => {
-    store.tasks = store.tasks.filter((task) => task.id !== id && task.parent_id !== id)
+/** Change several tasks. Can be undone when it says what was `done`. */
+export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, done?: string) {
+  const steps = tasks.map((task) => ({ task, input: input(task) }))
+  // Moving a subtask by itself takes it out of its task.
+  const moves = steps.some(({ input }) => input.project_id)
+  const included = moves ? withoutSubtasks(tasks) : tasks
+  const undo = tasks.map((task) => {
+    const { due_date, due_time, recurrence, priority } = task
+    return updateStep({ ...task }, { due_date, due_time, recurrence, priority })
   })
-  const undo = () =>
-    change('POST', `/tasks/${id}/restore`, undefined, () => {
-      store.tasks.push(...deleted.filter((task) => !findTask(task.id)))
-    }, content)
-  toast('Task deleted', { undo })
+  changeAll(steps.filter(({ task }) => included.includes(task)).map(({ task, input }) => updateStep(task, input)))
+  if (done) toast(`${count(tasks)} ${done}`, { undo: () => changeAll(undo) })
 }
 
-export function completeTask(task: Task) {
-  const { id, content, due_date, recurrence } = task
+export const deleteTask = (task: Task) => deleteTasks([task])
+
+export function deleteTasks(tasks: Task[]) {
+  const steps = withoutSubtasks(tasks).map(({ id, content }) => {
+    const deleted = store.tasks.filter((task) => task.id === id || task.parent_id === id)
+    const remove: Step = {
+      method: 'DELETE',
+      path: `/tasks/${id}`,
+      apply: () => {
+        store.tasks = store.tasks.filter((task) => task.id !== id && task.parent_id !== id)
+      },
+    }
+    const restore: Step = {
+      method: 'POST',
+      path: `/tasks/${id}/restore`,
+      name: content,
+      apply: () => store.tasks.push(...deleted.filter((task) => !findTask(task.id))),
+    }
+    return { remove, restore }
+  })
+  const text = `${count(tasks)} deleted`
+  changeAll(steps.map(({ remove }) => remove))
+  toast(text, { undo: () => changeAll(steps.map(({ restore }) => restore)) })
+}
+
+export const completeTask = (task: Task) => completeTasks([task])
+
+export function completeTasks(tasks: Task[]) {
   const { today } = store
   const at = Date.now()
-  const next = recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null
-  change('POST', `/tasks/${id}/complete`, { today, due_date, at }, () => {
-    const local = findTask(id)
-    if (local && next) {
-      local.due_date = next
-      for (const child of subtasksOf(id)) child.completed_at = null
-    } else {
-      for (const item of [local, ...subtasksOf(id)]) if (item) item.completed_at ??= at
-    }
-  }, content)
-  if (next) {
-    toast(`Done, next up ${formatDate(next, today)}`, { undo: () => undoOccurrence(task) })
-  } else {
-    toast('Task completed', { undo: () => reopenTask({ ...task, completed_at: at }) })
-  }
+  const included = withoutSubtasks(tasks).map((task) => {
+    const { recurrence, due_date } = task
+    return { task: { ...task }, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null }
+  })
+  const text = `${count(tasks)} completed`
+  changeAll(
+    included.map(({ task: { id, content, due_date }, next }) => ({
+      method: 'POST',
+      path: `/tasks/${id}/complete`,
+      body: { today, due_date, at },
+      name: content,
+      apply: () => {
+        const local = findTask(id)
+        if (local && next) {
+          local.due_date = next
+          for (const child of subtasksOf(id)) child.completed_at = null
+        } else {
+          for (const item of [local, ...subtasksOf(id)]) if (item) item.completed_at ??= at
+        }
+      },
+    })),
+  )
+  const [{ next }] = included
+  toast(tasks.length === 1 && next ? `Done, next up ${formatDate(next, today)}` : text, {
+    undo: () => changeAll(included.map(({ task, next }) => (next ? undoOccurrence(task) : reopenStep({ ...task, completed_at: at })))),
+  })
 }
 
 /** Take back completing an occurrence of a recurring task. */
-function undoOccurrence({ id, content, due_date }: Task) {
-  change('POST', `/tasks/${id}/reopen?due_date=${due_date}`, undefined, () => {
+const undoOccurrence = ({ id, content, due_date }: Task): Step => ({
+  method: 'POST',
+  path: `/tasks/${id}/reopen?due_date=${due_date}`,
+  name: content,
+  apply: () => {
     const task = findTask(id)
     if (task) task.due_date = due_date
-  }, content)
-}
+  },
+})
 
-export function reopenTask(task: Task) {
-  const { id, content, completed_at } = task
-  change('POST', `/tasks/${id}/reopen`, undefined, () => {
+const reopenStep = (task: Task): Step => ({
+  method: 'POST',
+  path: `/tasks/${task.id}/reopen`,
+  name: task.content,
+  apply: () => {
+    const { id, completed_at } = task
     if (!findTask(id)) store.tasks.push({ ...task })
     for (const item of store.tasks) {
       const along = item.parent_id === id && item.completed_at === completed_at
       if (item.id === id || item.id === task.parent_id || along) item.completed_at = null
     }
-  }, content)
-}
+  },
+})
+
+export const reopenTask = (task: Task) => changeAll([reopenStep(task)])
 
 /** Order tasks, moving one of them to another section or project if needed. */
 export function reorderTasks(ids: string[], moved?: { task_id: string; project_id: string; section_id: string | null }) {

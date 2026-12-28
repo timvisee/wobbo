@@ -4,6 +4,7 @@
   import { onTaskKey } from './lib/keys'
   import { applySettings, settings } from './lib/settings.svelte'
   import { startReminders } from './lib/reminders.svelte'
+  import { clearSelection } from './lib/selection.svelte'
   import { start } from './lib/sync.svelte'
   import { toast } from './lib/toasts.svelte'
   import CompletedList from './ui/CompletedList.svelte'
@@ -13,6 +14,7 @@
   import TabBar from './ui/TabBar.svelte'
   import Modal, { dialogs } from './ui/Modal.svelte'
   import Search from './ui/Search.svelte'
+  import SelectionBar from './ui/SelectionBar.svelte'
   import Sidebar from './ui/Sidebar.svelte'
   import TaskDetail from './ui/TaskDetail.svelte'
   import TaskEditor, { type Defaults } from './ui/TaskEditor.svelte'
@@ -58,6 +60,7 @@
   $effect(() => {
     void route.path
     menuOpen = false
+    clearSelection()
   })
   // The open task was completed, deleted or is no longer shared.
   $effect(() => {
@@ -155,6 +158,7 @@
       {:else}
         <div class="page"><header><h1>Not found</h1></header><p>This page doesn't exist, or you have no access to it. <a href="/today">Go to today</a></p></div>
       {/if}
+      <SelectionBar />
     </main>
     <TabBar {menuOpen} onmenu={() => (menuOpen = !menuOpen)} onadd={() => (overlay = 'add')} onsearch={() => (overlay = 'search')} />
   </div>

@@ -12,7 +12,7 @@ A todo app for yourself, your household or your team, that you host yourself.
 - **Import** from the backups or CSV exports of another todo app
 - **API** with a stable format and limited keys, for scripts and other apps
 - **Works offline**, and synchronizes once there is a connection again
-- Drag and drop, keyboard shortcuts (press `?`), undo, live updates, dark mode, accent colors and a mobile layout
+- Drag and drop, selecting several tasks (Ctrl or Shift click), keyboard shortcuts (press `?`), undo, live updates, dark mode, accent colors and a mobile layout
 - **Accounts** with passwords and invites, optional open sign-up, and single sign-on (OpenID Connect)
 
 ## Run it

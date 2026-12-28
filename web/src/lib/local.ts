@@ -47,23 +47,24 @@ export const saveData = (data: Data) => saveValue('data', data)
 
 const NOTE = 'change:'
 
-/** Store a change along with the state it results in. */
-export async function addChange(change: Change, data: Data) {
+/** Store changes along with the state they result in. */
+export async function addChanges(added: Change[], data: Data) {
   // Storing takes a moment, and is cancelled if the page closes meanwhile. Take
   // a note first, which is instant.
-  const note = `${NOTE}${Date.now()}:${Math.random()}`
+  const now = Date.now()
+  const notes = added.map((_, i) => `${NOTE}${now}:${String(i).padStart(6, '0')}:${Math.random()}`)
   try {
-    localStorage.setItem(note, JSON.stringify(change))
+    notes.forEach((note, i) => localStorage.setItem(note, JSON.stringify(added[i])))
   } catch {
     // Full or blocked, so go without.
   }
   try {
     await transact('readwrite', (values, changes) => {
       values.put(data, 'data')
-      changes.add(change)
+      for (const change of added) changes.add(change)
     })
   } finally {
-    localStorage.removeItem(note)
+    for (const note of notes) localStorage.removeItem(note)
   }
 }
 

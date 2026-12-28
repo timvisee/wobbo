@@ -1,9 +1,9 @@
 // Control the tasks on screen with the keyboard.
 
-import { completeTask, deleteTask, updateTask } from './actions'
+import { completeTasks, deleteTasks, updateTasks } from './actions'
+import { clearSelection, selectRange, selectedTasks, taskRows } from './selection.svelte'
 import { task as findTask } from './store.svelte'
 
-const rows = () => [...document.querySelectorAll<HTMLElement>('main [data-task]')]
 const focus = (row?: HTMLElement) => {
   row?.querySelector<HTMLElement>('[data-open]')?.focus()
   row?.scrollIntoView({ block: 'nearest' })
@@ -11,27 +11,42 @@ const focus = (row?: HTMLElement) => {
 
 /** Handle a key, returning whether it meant something. */
 export function onTaskKey(event: KeyboardEvent): boolean {
-  const all = rows()
-  const row = document.activeElement?.closest<HTMLElement>('[data-task]')
+  const all = taskRows()
+  const row = document.activeElement?.closest<HTMLElement>('main [data-task]') ?? undefined
   const index = row ? all.indexOf(row) : -1
   const { key } = event
+  const selection = selectedTasks()
 
-  if (key === 'j' || key === 'ArrowDown') focus(all[Math.min(index + 1, all.length - 1)])
-  else if (key === 'k' || key === 'ArrowUp') focus(all[Math.max(index - 1, 0)])
-  else {
+  const down = key === 'j' || key === 'ArrowDown'
+  if (down || key === 'k' || key === 'ArrowUp') {
+    if (!all.length) return false
+    const next = all[down ? Math.min(index + 1, all.length - 1) : Math.max(index - 1, 0)]
+    if (event.shiftKey) selectRange(next.dataset.task!, { from: row?.dataset.task })
+    focus(next)
+  } else if (key === 'Escape') {
+    if (!selection.length) return false
+    clearSelection()
+  } else {
     const task = findTask(row?.dataset.task ?? null)
-    if (!row || !task) return false
-    if (key === 'e' || key === 'x') {
-      focus(all[index + 1] ?? all[index - 1])
-      completeTask(task)
-    } else if (key === 'd') row.querySelector<HTMLElement>('[aria-label=Schedule]')?.click()
-    else if (key >= '1' && key <= '4') updateTask(task, { priority: Number(key) })
-    else if (key === 'Delete') {
-      focus(all[index + 1] ?? all[index - 1])
-      deleteTask(task)
+    const tasks = selection.length ? selection : task ? [task] : []
+    if (!tasks.length) return false
+    /** Do something that takes the tasks away, and continue with the next one. */
+    const remove = (action: () => void) => {
+      const gone = new Set(tasks.map(({ id }) => id))
+      const stays = (row: HTMLElement) => !gone.has(row.dataset.task!)
+      focus(all.slice(index + 1).find(stays) ?? all.slice(0, Math.max(index, 0)).findLast(stays))
+      action()
+      clearSelection()
+    }
+    if (key === 'e' || key === 'x') remove(() => completeTasks(tasks))
+    else if (key === 'Delete') remove(() => deleteTasks(tasks))
+    else if (key === 'd') {
+      const place = selection.length ? document.querySelector('[role=toolbar]') : row
+      place?.querySelector<HTMLElement>('[aria-label=Schedule]')?.click()
+    } else if (key >= '1' && key <= '4') {
+      updateTasks(tasks, () => ({ priority: Number(key) }), selection.length ? 'changed' : undefined)
     } else return false
   }
-  if (!all.length) return false
   event.preventDefault()
   return true
 }

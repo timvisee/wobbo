@@ -9,7 +9,8 @@
     ['Esc', 'Close'], ['?', 'Show this help'],
   ]
   const taskKeys = [
-    ['↑ ↓ or j k', 'Select a task'], ['Enter', 'Open it'], ['e', 'Complete it'], ['d', 'Change the date'], ['1 to 4', 'Set the priority'], ['Delete', 'Delete it'],
+    ['↑ ↓ or j k', 'Go to a task'], ['Enter', 'Open it'], ['e', 'Complete it'], ['d', 'Change the date'], ['1 to 4', 'Set the priority'], ['Delete', 'Delete it'],
+    ['Ctrl click', 'Select several'], ['Shift click, Shift ↑ ↓', 'Select a range'], ['Esc', 'Clear the selection'],
   ]
   const examples = [
     ['tomorrow 17:00, next friday, 5 jan, in 2 weeks', 'Date and time'],
@@ -27,6 +28,7 @@
     <p class="small muted">Paste a list to add every line as a task. Right-click a task for more actions.</p>
     <h3>Tasks on screen</h3>
     <dl>{#each taskKeys as [key, meaning]}<dt><kbd>{key}</kbd></dt><dd>{meaning}</dd>{/each}</dl>
+    <p class="small muted">With several tasks selected, these keys apply to the entire selection.</p>
     <h3>Everywhere</h3>
     <dl>{#each keys as [key, meaning]}<dt><kbd>{key}</kbd></dt><dd>{meaning}</dd>{/each}</dl>
   </div>

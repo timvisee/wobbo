@@ -6,7 +6,7 @@
 // pick up changes by others. The server handles changes that are sent twice.
 
 import { ApiError, api, isUnreachable } from './api'
-import { addChange, clearData, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change } from './local'
+import { addChanges, clearData, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change } from './local'
 import { store } from './store.svelte'
 import { showError, toast } from './toasts.svelte'
 import type { AuthInfo, Comment, Data } from './types'
@@ -34,25 +34,43 @@ function localData(): Data {
   return $state.snapshot({ user, projects, sections, members, tasks, comments }) as Data
 }
 
+export interface Step {
+  method: string
+  path: string
+  body?: unknown
+  /** Makes the same change to the local state. */
+  apply: () => void
+  /** To mention when it fails. */
+  name?: string
+}
+
 /** Make a change, now and on the server once possible. */
-export function change(method: string, path: string, body: unknown, apply: () => void, name?: string) {
+export const change = (method: string, path: string, body: unknown, apply: () => void, name?: string) =>
+  changeAll([{ method, path, body, apply, name }])
+
+/** Make several changes at once, which is a lot faster than one by one. */
+export function changeAll(steps: Step[]) {
+  if (!steps.length) return
   revision++
-  apply()
-  connection.waiting++
-  saving++
-  const entry: Change = { user: store.user!.id, method, path, body: $state.snapshot(body), name }
-  addChange(entry, localData())
+  for (const { apply } of steps) apply()
+  connection.waiting += steps.length
+  saving += steps.length
+  const user = store.user!.id
+  const entries: Change[] = steps.map(({ method, path, body, name }) => ({ user, method, path, body: $state.snapshot(body), name }))
+  addChanges(entries, localData())
     .then(() => tabs.postMessage('changed'))
     .catch(async () => {
       // No storage, such as in some private windows. Still works while online.
-      try {
-        await api(method, path, body)
-      } catch (error) {
-        showError(error)
+      for (const { method, path, body } of entries) {
+        try {
+          await api(method, path, body)
+        } catch (error) {
+          showError(error)
+        }
       }
     })
     .finally(() => {
-      saving--
+      saving -= steps.length
       synchronize()
     })
   // Ask the browser not to clean up, now that it holds something of value.

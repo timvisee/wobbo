@@ -8,6 +8,7 @@
   import { completeTask, reopenTask, updateTask } from '../lib/actions'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
+  import { clearSelection, isSelected, selectRange, toggleSelected } from '../lib/selection.svelte'
   import { person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { color, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
@@ -75,12 +76,40 @@
   }
   onDestroy(finish)
 
+  // Holding Ctrl or Shift selects tasks. Not in the details of a task, where
+  // the subtasks are not part of the page.
+  const selected = $derived(isSelected(task.id))
+  const selects = (event: MouseEvent) => {
+    const target = event.target as Element
+    return !done && event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey) && !target.closest('a, [popover]') && !!target.closest('main')
+  }
+  function onmousedowncapture(event: MouseEvent) {
+    if (!selects(event)) return
+    // Neither select text nor start dragging.
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  function onclickcapture(event: MouseEvent) {
+    if (!selects(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const from = document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task
+    if (event.shiftKey) selectRange(task.id, { from, add: event.ctrlKey || event.metaKey })
+    else toggleSelected(task.id)
+    ;(event.currentTarget as Element).querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true })
+  }
+  function open() {
+    clearSelection()
+    openTask(task.id)
+  }
+
   let menuOpen = $state(false)
   let menuAt = $state<{ x: number; y: number }>()
   function oncontextmenu(event: MouseEvent) {
     // A long press on a touch screen is for dragging.
     if (done || !matchMedia('(hover: hover)').matches || (event.target as Element).closest('[popover]')) return
     event.preventDefault()
+    if (!selected) clearSelection()
     menuAt = { x: event.clientX, y: event.clientY }
     menuOpen = true
   }
@@ -89,13 +118,14 @@
 <svelte:window onpagehide={finish} />
 
 <div class={['collapse', { completing }]}>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class={['task', { card, done, completing }]} data-task={task.id} {oncontextmenu}>
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  <div class={['task', { card, done, completing, selected }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture}>
     <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
       aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={toggle}>
       <Icon name="check" size={13} />
     </button>
-    <button type="button" class="main" data-open onclick={() => openTask(task.id)}>
+    <button type="button" class="main" data-open onclick={open}>
+      {#if selected}<span class="visually-hidden">Selected:</span>{/if}
       <span class="content">{task.content}</span>
       {#if task.description}<span class="description truncate">{task.description.split('\n')[0]}</span>{/if}
       {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where}
@@ -155,6 +185,8 @@
     .task:hover { background: var(--bg-row); }
     .card:hover { background: var(--bg-raised); border-color: var(--p4); }
   }
+  .task.selected, .task.selected:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+  .card.selected, .card.selected:hover { border-color: var(--accent); }
   .task:has(.main:focus-visible) { background: var(--bg-row); outline: 2px solid var(--accent); outline-offset: -2px; }
   .main:focus-visible { outline: none; }
   .children { padding-left: 29px; }
