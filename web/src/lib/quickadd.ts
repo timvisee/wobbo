@@ -1,0 +1,263 @@
+// Understands task details typed as text, such as
+// "Pay rent every month on the 1st at 9:00 #Home @money p1 +anna".
+
+import { DAY_CODES, addDays, addMonths, daysInMonth, makeDate, weekday } from './dates'
+
+interface Named {
+  id: string
+  name: string
+}
+
+export interface Context {
+  today: string
+  /** Current time as `HH:MM`, to move times that have passed to tomorrow. */
+  now?: string
+  projects?: Named[]
+  sections?: (Named & { project_id: string })[]
+  /** People in a project. */
+  people?: (projectId: string) => (Named & { email: string })[]
+  /** Where the task goes unless the text says otherwise. */
+  projectId?: string
+  /** Lowercase pieces of text to leave alone. */
+  ignored?: string[]
+}
+
+export type Kind = 'repeat' | 'date' | 'time' | 'priority' | 'project' | 'section' | 'label' | 'person'
+
+export interface Match {
+  kind: Kind
+  start: number
+  end: number
+  text: string
+}
+
+export interface Parsed {
+  content: string
+  due_date?: string
+  due_time?: string
+  recurrence?: string
+  priority?: number
+  project_id?: string
+  section_id?: string
+  assignee_id?: string
+  labels: string[]
+  matches: Match[]
+}
+
+const DAY = '(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?'
+const MONTH =
+  '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const NTH = '(\\d{1,2})(?:st|nd|rd|th)'
+
+const dayIndex = (text: string) =>
+  ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'].indexOf(text.slice(0, 2).toLowerCase())
+const monthNumber = (text: string) => MONTHS.indexOf(text.slice(0, 3).toLowerCase()) + 1
+
+/** The first day matching a weekday, on or after a date. */
+const nextWeekday = (from: string, day: number) => addDays(from, (day - weekday(from) + 7) % 7)
+
+function nextMonthDay(from: string, day: number): string {
+  for (let month = `${from.slice(0, 8)}01`; ; month = addMonths(month, 1)) {
+    const last = daysInMonth(month)
+    const date = `${month.slice(0, 8)}${String(day === -1 ? last : Math.min(day, last)).padStart(2, '0')}`
+    if (date >= from) return date
+  }
+}
+
+function nextYearDay(from: string, month: number, day: number): string | null {
+  const year = Number(from.slice(0, 4))
+  // Up to eight years ahead, for February 29.
+  for (let n = 0; n <= 8; n++) {
+    const date = makeDate(year + n, month, day)
+    if (date && date >= from) return date
+  }
+  return null
+}
+
+type Rule = [pattern: string, (groups: string[], today: string) => { rule: string; start: string } | null]
+
+const REPEATS: Rule[] = [
+  [
+    '(?:weekday|workday)s?',
+    (_, today) => ({
+      rule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+      start: weekday(today) > 4 ? nextWeekday(today, 0) : today,
+    }),
+  ],
+  ['weekend', (_, today) => ({ rule: 'FREQ=WEEKLY;BYDAY=SA', start: nextWeekday(today, 5) })],
+  // Before single days, as this also starts with a number.
+  [`${NTH}(?: of (?:the|every) month)?`, ([day], today) => monthly(1, Number(day), today)],
+  ['last day(?: of (?:the|every) month)?', (_, today) => monthly(1, -1, today)],
+  [
+    `(?:(other|\\d{1,3}) )?(day|week|month|year)s?(?: on (?:the )?(?:${NTH}|(last day)|(${DAY}(?:(?:, ?| and |, and )${DAY})*)))?`,
+    ([count, unit, nth, last, days], today) => {
+      const interval = count?.toLowerCase() === 'other' ? 2 : Number(count ?? 1)
+      if (interval < 1) return null
+      if (days) return unit.toLowerCase() === 'week' ? weekly(interval, days, today) : null
+      if (nth || last) {
+        return unit.toLowerCase() === 'month' ? monthly(interval, last ? -1 : Number(nth), today) : null
+      }
+      if (unit.toLowerCase() === 'month') return monthly(interval, Number(today.slice(8)), today)
+      const freq = { day: 'DAILY', week: 'WEEKLY', year: 'YEARLY' }[unit.toLowerCase()]
+      return { rule: withInterval(`FREQ=${freq}`, interval), start: today }
+    },
+  ],
+  [`(?:(other) )?(${DAY}(?:(?:, ?| and |, and )${DAY})*)`, ([other, days], today) => weekly(other ? 2 : 1, days, today)],
+  [
+    `(?:(${MONTH}) (\\d{1,2})(?:st|nd|rd|th)?|(\\d{1,2})(?:st|nd|rd|th)? (${MONTH}))`,
+    ([month1, day1, day2, month2], today) => {
+      const start = nextYearDay(today, monthNumber(month1 ?? month2), Number(day1 ?? day2))
+      return start ? { rule: 'FREQ=YEARLY', start } : null
+    },
+  ],
+]
+
+const withInterval = (rule: string, interval: number) => (interval > 1 ? `${rule};INTERVAL=${interval}` : rule)
+
+function monthly(interval: number, day: number, today: string) {
+  if (day === 0 || day > 31) return null
+  return { rule: `${withInterval('FREQ=MONTHLY', interval)};BYMONTHDAY=${day}`, start: nextMonthDay(today, day) }
+}
+
+function weekly(interval: number, list: string, today: string) {
+  const days = [...new Set(list.match(new RegExp(DAY, 'gi'))!.map(dayIndex))].sort()
+  const start = days.map((day) => nextWeekday(today, day)).sort()[0]
+  return { rule: `${withInterval('FREQ=WEEKLY', interval)};BYDAY=${days.map((day) => DAY_CODES[day])}`, start }
+}
+
+const DATES: [string, (groups: string[], today: string) => string | null][] = [
+  ['(?:today|tod)', (_, today) => today],
+  ['(?:tomorrow|tmrw?|tom)', (_, today) => addDays(today, 1)],
+  ['next week', (_, today) => addDays(today, 7 - weekday(today))],
+  ['next month', (_, today) => addMonths(`${today.slice(0, 8)}01`, 1)],
+  ['(?:this |the )?weekend', (_, today) => nextWeekday(today, 5)],
+  [`next (${DAY})`, ([day], today) => addDays(today, 7 - weekday(today) + dayIndex(day))],
+  [
+    'in (\\d{1,3}|an?) (day|week|month|year)s?',
+    ([text, unit], today) => {
+      const count = Number(text) || 1
+      if (unit.toLowerCase() === 'day') return addDays(today, count)
+      if (unit.toLowerCase() === 'week') return addDays(today, count * 7)
+      return addMonths(today, count * (unit.toLowerCase() === 'year' ? 12 : 1))
+    },
+  ],
+  ['(\\d{4})-(\\d{1,2})-(\\d{1,2})', ([year, month, day]) => makeDate(+year, +month, +day)],
+  [
+    `(?:(${MONTH}) (\\d{1,2})(?:st|nd|rd|th)?|(\\d{1,2})(?:st|nd|rd|th)? (${MONTH}))(?:,? (\\d{4}))?`,
+    ([month1, day1, day2, month2, year], today) => {
+      const month = monthNumber(month1 ?? month2)
+      const day = Number(day1 ?? day2)
+      return year ? makeDate(+year, month, day) : nextYearDay(today, month, day)
+    },
+  ],
+  [`(?:this )?(${DAY})`, ([day], today) => nextWeekday(addDays(today, 1), dayIndex(day))],
+]
+
+function parseTime([hour12, minute12, half, hour, minute, bare]: string[]): string | null {
+  let h = Number(hour12 ?? hour ?? bare)
+  const m = Number(minute12 ?? minute ?? 0)
+  if (half) {
+    if (h < 1 || h > 12) return null
+    h = (h % 12) + (half.toLowerCase() === 'pm' ? 12 : 0)
+  }
+  return h < 24 && m < 60 ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` : null
+}
+
+export function parse(text: string, context: Context): Parsed {
+  const matches: Match[] = []
+  const parsed: Parsed = { content: text, labels: [], matches }
+  const { today, ignored = [] } = context
+
+  /** Claim a piece of text, unless it is taken or the user said to ignore it. */
+  const claim = (kind: Kind, start: number, end: number): boolean => {
+    const piece = text.slice(start, end)
+    if (ignored.includes(piece.toLowerCase())) return false
+    if (matches.some((match) => start < match.end && end > match.start)) return false
+    matches.push({ kind, start, end, text: piece })
+    return true
+  }
+
+  /** Find whole words matching a pattern, stopping once `use` returns true. */
+  const scan = (pattern: string, use: (groups: string[], start: number, end: number) => boolean) => {
+    const regex = new RegExp(`(?<!\\S)${pattern.replaceAll(' ', '\\s+')}(?!\\S)`, 'gi')
+    for (const match of text.matchAll(regex)) {
+      if (use(match.slice(1), match.index, match.index + match[0].length)) return true
+    }
+    return false
+  }
+
+  let start: string | undefined
+  REPEATS.some(([pattern, resolve]) =>
+    scan(`every(!)? ${pattern}`, ([fromDone, ...groups], from, to) => {
+      const result = resolve(groups, today)
+      if (!result || !claim('repeat', from, to)) return false
+      parsed.recurrence = result.rule + (fromDone ? ';FROM=DONE' : '')
+      start = result.start
+      return true
+    }),
+  )
+  DATES.some(([pattern, resolve]) =>
+    scan(`(?:(?:on|by|from|starting) )?${pattern}`, (groups, from, to) => {
+      const date = resolve(groups, today)
+      if (!date || !claim('date', from, to)) return false
+      parsed.due_date = date
+      return true
+    }),
+  )
+  scan(
+    '(?:(?:at )?(\\d{1,2})(?::(\\d{2}))? ?(am|pm)|(?:at )?(\\d{1,2}):(\\d{2})|at (\\d{1,2}))'.replace(' ?(am', '\\s?(am'),
+    (groups, from, to) => {
+      const time = parseTime(groups)
+      if (!time || !claim('time', from, to)) return false
+      parsed.due_time = time
+      return true
+    },
+  )
+  parsed.due_date ??= start
+  if (parsed.due_time && !parsed.due_date) {
+    const passed = context.now !== undefined && parsed.due_time <= context.now
+    parsed.due_date = passed ? addDays(today, 1) : today
+  }
+
+  scan('p([1-4])', ([priority], from, to) => {
+    if (!claim('priority', from, to)) return false
+    parsed.priority = Number(priority)
+    return true
+  })
+  scan('@([^\\s@]+)', ([label], from, to) => {
+    if (claim('label', from, to) && !parsed.labels.includes(label)) parsed.labels.push(label)
+    return false
+  })
+
+  /** Find a name after a symbol. Names may contain spaces, the longest wins. */
+  const named = <T extends Named>(kind: Kind, symbol: string, options: T[], names: (option: T) => string[]) => {
+    const candidates = options
+      .flatMap((option) => names(option).map((name) => ({ option, name: name.toLowerCase() })))
+      .filter(({ name }) => name)
+      .sort((a, b) => b.name.length - a.name.length)
+    for (let at = text.indexOf(symbol); at >= 0; at = text.indexOf(symbol, at + 1)) {
+      if (at > 0 && !/\s/.test(text[at - 1])) continue
+      const rest = text.slice(at + 1).toLowerCase()
+      const found = candidates.find(({ name }) => rest.startsWith(name) && !/\S/.test(rest[name.length] ?? ''))
+      if (found && claim(kind, at, at + 1 + found.name.length)) return found.option
+    }
+  }
+  parsed.project_id = named('project', '#', context.projects ?? [], (project) => [project.name])?.id
+  const projectId = parsed.project_id ?? context.projectId
+  if (projectId) {
+    const sections = (context.sections ?? []).filter((section) => section.project_id === projectId)
+    parsed.section_id = named('section', '/', sections, (section) => [section.name])?.id
+    parsed.assignee_id = named('person', '+', context.people?.(projectId) ?? [], (person) => [
+      person.name,
+      person.name.split(' ')[0],
+      person.email,
+    ])?.id
+  }
+
+  matches.sort((a, b) => b.start - a.start)
+  for (const { start, end } of matches) parsed.content = parsed.content.slice(0, start) + parsed.content.slice(end)
+  matches.reverse()
+  parsed.content = parsed.content.replace(/\s+/g, ' ').trim()
+  return parsed
+}

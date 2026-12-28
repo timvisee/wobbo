@@ -1,0 +1,151 @@
+<script lang="ts">
+  import { fromAction } from 'svelte/attachments'
+  import { dndzone, type DndEvent } from 'svelte-dnd-action'
+  import { route } from '../lib/router.svelte'
+  import { activeProjects, allLabels, change, inbox, isShared, openTasks, setDragging, start, store } from '../lib/store.svelte'
+  import { applyTheme, color, theme } from '../lib/theme.svelte'
+  import type { Project } from '../lib/types'
+  import Avatar from './Avatar.svelte'
+  import Icon, { type IconName } from './Icon.svelte'
+  import Popover from './Popover.svelte'
+  import ProjectDialog from './ProjectDialog.svelte'
+
+  let { onadd, onsearch, onhelp }: { onadd: () => void; onsearch: () => void; onhelp: () => void } = $props()
+
+  let creating = $state(false)
+  let showArchived = $state(false)
+
+  const open = $derived(openTasks())
+  const mine = $derived(open.filter((task) => task.assignee_id === store.user?.id).length)
+  const counts = $derived.by(() => {
+    const counts: Record<string, number> = {}
+    for (const task of open) if (!task.parent_id) counts[task.project_id] = (counts[task.project_id] ?? 0) + 1
+    return counts
+  })
+  const pages = $derived<[string, string, IconName, number][]>([
+    ['Inbox', '/inbox', 'inbox', counts[inbox().id] ?? 0],
+    ['Today', '/today', 'today', open.filter((task) => task.due_date && task.due_date <= store.today).length],
+    ['Upcoming', '/upcoming', 'calendar', 0],
+    ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
+    ['Completed', '/completed', 'done', 0],
+  ])
+  const projects = $derived(activeProjects().filter((project) => !project.is_inbox))
+  const favorites = $derived(projects.filter((project) => project.favorite))
+  const archived = $derived(store.projects.filter((project) => project.archived))
+
+  let items = $state.raw<Project[]>([])
+  let dragging = false
+  $effect.pre(() => {
+    const next = projects
+    if (!dragging) items = next
+  })
+  function onconsider({ detail }: CustomEvent<DndEvent<Project>>) {
+    dragging = true
+    setDragging(true)
+    items = detail.items
+  }
+  function onfinalize({ detail }: CustomEvent<DndEvent<Project>>) {
+    dragging = false
+    setDragging(false)
+    items = detail.items
+    const ids = items.map(({ id }) => id)
+    change('POST', '/projects/reorder', { ids }, () => {
+      store.projects = [...store.projects.filter(({ id }) => !ids.includes(id)), ...items]
+    })
+  }
+
+  const labelPath = (label: string) => `/label/${encodeURIComponent(label)}`
+
+  async function logout() {
+    await change('POST', '/auth/logout')
+    await start()
+  }
+</script>
+
+{#snippet projectLink(project: Project)}
+  <a href="/project/{project.id}" class={{ active: route.path === `/project/${project.id}` }} draggable="false">
+    <span class="dot" style:background={color(project.color)}></span>
+    <span class="grow truncate">{project.name}</span>
+    {#if isShared(project.id)}<span class="muted"><Icon name="users" size={14} /></span>{/if}
+    <span class="count">{counts[project.id] ?? ''}</span>
+  </a>
+{/snippet}
+
+<nav aria-label="Main">
+  <div class="top row">
+    <Popover class="account">
+      {#snippet button()}<Avatar id={store.user!.id} name={store.user!.name} size={26} /><strong class="truncate">{store.user!.name}</strong><Icon name="down" size={14} />{/snippet}
+      {#snippet children(close)}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="menu" onclick={close}>
+          <a href="/settings"><Icon name="settings" size={16} />Settings</a>
+          {#if store.user!.is_admin}<a href="/admin"><Icon name="shield" size={16} />People and invites</a>{/if}
+          <button type="button" onclick={onhelp}><Icon name="help" size={16} />Tips and shortcuts</button>
+          <hr />
+          {#each [['system', 'Automatic theme'], ['light', 'Light theme'], ['dark', 'Dark theme']] as const as [value, name]}
+            <button type="button" onclick={() => applyTheme(value)}>{name}{#if theme.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>
+          {/each}
+          <hr />
+          <button type="button" onclick={logout}><Icon name="logout" size={16} />Sign out</button>
+        </div>
+      {/snippet}
+    </Popover>
+    <span class="grow"></span>
+    <button type="button" class="icon-btn" title="Search (/)" aria-label="Search" onclick={onsearch}><Icon name="search" /></button>
+  </div>
+  <button type="button" class="add" title="Add task (q)" onclick={onadd}><Icon name="plus" size={18} />Add task</button>
+
+  {#each pages as [name, path, icon, count] (path)}
+    <a href={path} class={{ active: route.path === path || (path === '/today' && route.path === '/') }}>
+      <Icon name={icon} /><span class="grow">{name}</span><span class="count">{count || ''}</span>
+    </a>
+  {/each}
+
+  {#if favorites.length}
+    <h2>Favorites</h2>
+    {#each favorites as project (project.id)}{@render projectLink(project)}{/each}
+  {/if}
+
+  <div class="row heading">
+    <h2 class="grow">Projects</h2>
+    <button type="button" class="icon-btn" title="New project" aria-label="New project" onclick={() => (creating = true)}><Icon name="plus" size={16} /></button>
+  </div>
+  <div class="projects"
+    {@attach fromAction(dndzone, () => ({ items, type: 'project', flipDurationMs: 0, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, delayTouchStart: 250 }))}
+    {onconsider} {onfinalize}>
+    {#each items as project (project.id)}<div>{@render projectLink(project)}</div>{/each}
+  </div>
+  {#if !projects.length}<button type="button" class="hint" onclick={() => (creating = true)}>Create your first project</button>{/if}
+  {#if archived.length}
+    <button type="button" class="hint" onclick={() => (showArchived = !showArchived)}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</button>
+    {#if showArchived}{#each archived as project (project.id)}{@render projectLink(project)}{/each}{/if}
+  {/if}
+
+  {#if allLabels().length}
+    <h2>Labels</h2>
+    {#each allLabels() as label (label)}
+      <a href={labelPath(label)} class={{ active: route.path === labelPath(label) }}><Icon name="label" size={16} /><span class="truncate">{label}</span></a>
+    {/each}
+  {/if}
+</nav>
+{#if creating}<ProjectDialog onclose={() => (creating = false)} />{/if}
+
+<style>
+  nav { display: flex; flex-direction: column; padding: 10px 10px 30px; font-size: 14.5px; }
+  a { display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; min-width: 0; }
+  a:hover { background: var(--bg-hover); }
+  a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  a .dot { margin: 0 4px; }
+  .top { padding: 2px 0 6px; }
+  .top :global(.account) { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 7px; border-radius: 7px; }
+  .top :global(.account:hover) { background: var(--bg-hover); }
+  .add { display: flex; align-items: center; gap: 10px; padding: 8px 9px; margin-bottom: 6px; border-radius: 7px; color: var(--accent); font-weight: 700; }
+  .add:hover { background: var(--bg-hover); }
+  .count { color: var(--muted); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  h2 { font-size: 13px; color: var(--muted); padding: 18px 9px 5px; }
+  .heading { align-items: flex-end; }
+  .projects { min-height: 4px; }
+  .projects > div:focus { outline: none; }
+  .hint { padding: 6px 9px; color: var(--muted); font-size: 13px; }
+  .hint:hover { color: var(--accent); }
+</style>

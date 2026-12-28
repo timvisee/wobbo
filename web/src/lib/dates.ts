@@ -1,0 +1,113 @@
+// Dates are handled as `YYYY-MM-DD` text. Calculations happen in UTC so that
+// daylight saving time can't get in the way.
+
+import type { Schedule } from './types'
+
+const english = typeof navigator !== 'undefined' && navigator.language.startsWith('en')
+const locale = english ? navigator.language : 'en-GB'
+
+export const DAY_CODES = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
+export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const utc = (date: string) => new Date(`${date}T00:00:00Z`)
+const iso = (date: Date) => date.toISOString().slice(0, 10)
+
+/** Local calendar day of a moment. */
+export function localDate(at: Date | number = new Date()): string {
+  const date = new Date(at)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** Build a date, or null if there is no such day. Months count from 1. */
+export function makeDate(year: number, month: number, day: number): string | null {
+  const text = `${year}-${pad(month)}-${pad(day)}`
+  const date = utc(text)
+  return !Number.isNaN(date.getTime()) && iso(date) === text ? text : null
+}
+
+export function addDays(date: string, days: number): string {
+  const result = utc(date)
+  result.setUTCDate(result.getUTCDate() + days)
+  return iso(result)
+}
+
+/** Add months, clamping to the end of shorter months. */
+export function addMonths(date: string, months: number): string {
+  const [year, month, day] = date.split('-').map(Number)
+  const first = new Date(Date.UTC(year, month - 1 + months, 1))
+  return `${iso(first).slice(0, 8)}${pad(Math.min(day, daysInMonth(iso(first))))}`
+}
+
+export function daysInMonth(date: string): number {
+  const [year, month] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+/** Days from `a` to `b`. */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((utc(b).getTime() - utc(a).getTime()) / 86_400_000)
+}
+
+/** 0 for Monday up to 6 for Sunday. */
+export function weekday(date: string): number {
+  return (utc(date).getUTCDay() + 6) % 7
+}
+
+export function format(date: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(utc(date))
+}
+
+/** Short and relative where that is clearer: Today, Friday, 5 Jan. */
+export function formatDate(date: string, today: string): string {
+  const days = daysBetween(today, date)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  if (days === -1) return 'Yesterday'
+  if (days > 1 && days < 7) return DAY_NAMES[weekday(date)]
+  const year = date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric'
+  return format(date, { day: 'numeric', month: 'short', year })
+}
+
+export function formatTime(time: string): string {
+  const [hour, minute] = time.split(':').map(Number)
+  return new Intl.DateTimeFormat(typeof navigator === 'undefined' ? locale : navigator.language, {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(2000, 0, 1, hour, minute))
+}
+
+export function formatSchedule(schedule: Schedule, today: string): string {
+  if (!schedule.due_date) return ''
+  const date = formatDate(schedule.due_date, today)
+  return schedule.due_time ? `${date} ${formatTime(schedule.due_time)}` : date
+}
+
+export function formatMoment(at: number): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+}
+
+export function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')
+  return `${n}${suffix}`
+}
+
+/** Describe a recurrence rule, in words that quick add understands too. */
+export function describeRule(rule: string): string {
+  const parts = Object.fromEntries(rule.split(';').map((part) => part.split('=')))
+  const interval = Number(parts.INTERVAL ?? 1)
+  const every = parts.FROM === 'DONE' ? 'every!' : 'every'
+  const unit = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[parts.FREQ as string]
+  const period = interval === 1 ? `${every} ${unit}` : `${every} ${interval} ${unit}s`
+  if (parts.BYDAY === 'MO,TU,WE,TH,FR' && interval === 1) return `${every} weekday`
+  if (parts.BYDAY) {
+    const codes = (parts.BYDAY as string).split(',')
+    const days = codes.map((code) => DAY_NAMES[DAY_CODES.indexOf(code)].slice(0, 3)).join(', ')
+    return interval === 1 ? `${every} ${days}` : `${period} on ${days}`
+  }
+  if (parts.BYMONTHDAY && parts.FREQ === 'MONTHLY') {
+    const day = parts.BYMONTHDAY === '-1' ? 'last day' : ordinal(Number(parts.BYMONTHDAY))
+    return `${period} on the ${day}`
+  }
+  return period
+}

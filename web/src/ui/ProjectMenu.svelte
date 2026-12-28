@@ -1,0 +1,48 @@
+<script lang="ts">
+  // Pick a project and optionally one of its sections.
+  import { activeProjects, sectionsOf } from '../lib/store.svelte'
+  import { color } from '../lib/theme.svelte'
+  import Icon from './Icon.svelte'
+
+  interface Props {
+    projectId: string
+    sectionId: string | null
+    onpick: (projectId: string, sectionId: string | null) => void
+  }
+  let { projectId, sectionId, onpick }: Props = $props()
+
+  let filter = $state('')
+  const options = $derived(
+    activeProjects()
+      .flatMap((project) => [
+        { project, section: null, name: project.name },
+        ...sectionsOf(project.id).map((section) => ({ project, section, name: `${project.name} ${section.name}` })),
+      ])
+      .filter(({ name }) => name.toLowerCase().includes(filter.toLowerCase())),
+  )
+  const pick = (index: number) => {
+    const option = options[index]
+    if (option) onpick(option.project.id, option.section?.id ?? null)
+  }
+</script>
+
+<div class="menu">
+  <input class="field" data-autofocus placeholder="Find a project" aria-label="Find a project" bind:value={filter}
+    onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); pick(0) } }} />
+  <div class="options">
+    {#each options as { project, section }, i (section?.id ?? project.id)}
+      <button type="button" class={{ nested: section }} onclick={() => pick(i)}>
+        {#if section}<span class="muted">/</span>{:else}<span class="dot" style:background={color(project.color)}></span>{/if}
+        <span class="truncate">{section?.name ?? project.name}</span>
+        {#if project.id === projectId && (section?.id ?? null) === sectionId}<span class="end"><Icon name="check" size={16} /></span>{/if}
+      </button>
+    {/each}
+  </div>
+</div>
+
+<style>
+  .menu { width: 250px; }
+  .field { margin-bottom: 4px; }
+  .options { max-height: 260px; overflow: auto; }
+  .nested { padding-left: 24px !important; }
+</style>

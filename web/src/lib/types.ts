@@ -1,0 +1,73 @@
+export interface User {
+  id: string
+  email: string
+  name: string
+  is_admin: boolean
+  has_password: boolean
+  has_sso: boolean
+}
+
+export interface Member {
+  id: string
+  name: string
+  email: string
+}
+
+export interface Project {
+  id: string
+  owner_id: string
+  name: string
+  color: string
+  is_inbox: boolean
+  archived: boolean
+  position: number
+  favorite: boolean
+  layout: 'list' | 'board'
+}
+
+export interface Section {
+  id: string
+  project_id: string
+  name: string
+  position: number
+}
+
+/** Dates are `YYYY-MM-DD`, times are `HH:MM`, both in local time. */
+export interface Schedule {
+  due_date: string | null
+  due_time: string | null
+  recurrence: string | null
+}
+
+export interface Task extends Schedule {
+  id: string
+  project_id: string
+  section_id: string | null
+  parent_id: string | null
+  content: string
+  description: string
+  /** From 1, most urgent, to 4. */
+  priority: number
+  assignee_id: string | null
+  created_by: string | null
+  position: number
+  completed_at: number | null
+  created_at: number
+  labels: string[]
+  comment_count: number
+}
+
+export interface Comment {
+  id: string
+  user_id: string | null
+  user_name: string | null
+  content: string
+  created_at: number
+}
+
+export interface AuthInfo {
+  needs_setup: boolean
+  open_signup: boolean
+  password_login: boolean
+  sso: string | null
+}

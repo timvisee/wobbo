@@ -1,0 +1,86 @@
+<script lang="ts">
+  import { go, openTask } from '../lib/router.svelte'
+  import { activeProjects, allLabels, byDate, openTasks, project } from '../lib/store.svelte'
+  import { color } from '../lib/theme.svelte'
+  import Icon, { type IconName } from './Icon.svelte'
+  import Modal from './Modal.svelte'
+
+  let { onclose }: { onclose: () => void } = $props()
+
+  interface Result {
+    key: string
+    icon: IconName
+    name: string
+    hint?: string
+    color?: string
+    run: () => void
+  }
+
+  let query = $state('')
+  let active = $state(0)
+
+  const pages: [string, string, IconName][] = [
+    ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'calendar'],
+    ['Assigned to me', '/assigned', 'user'], ['Completed', '/completed', 'done'], ['Settings', '/settings', 'settings'],
+  ]
+  const results = $derived.by<Result[]>(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word))
+    const places: Result[] = [
+      ...pages.map(([name, path, icon]) => ({ key: path, icon, name, run: () => go(path) })),
+      ...activeProjects().filter((project) => !project.is_inbox).map((project) => ({
+        key: project.id, icon: 'list' as const, name: project.name, color: color(project.color), run: () => go(`/project/${project.id}`),
+      })),
+      ...allLabels().map((label) => ({ key: `@${label}`, icon: 'label' as const, name: `@${label}`, run: () => go(`/label/${encodeURIComponent(label)}`) })),
+    ]
+    if (!words.length) return places.slice(0, 12)
+    const tasks = openTasks()
+      .filter((task) => matches(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`))
+      .sort(byDate)
+      .map((task) => ({ key: task.id, icon: 'done' as const, name: task.content, hint: project(task.project_id)?.name, run: () => openTask(task.id) }))
+    return [...places.filter(({ name }) => matches(name)).slice(0, 6), ...tasks.slice(0, 40)]
+  })
+  $effect(() => {
+    void query
+    active = 0
+  })
+
+  function run(result?: Result) {
+    if (!result) return
+    onclose()
+    result.run()
+  }
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      active = (active + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % (results.length || 1)
+      document.getElementById(`result-${active}`)?.scrollIntoView({ block: 'nearest' })
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      run(results[active])
+    }
+  }
+</script>
+
+<Modal title="Search" bare width={560} {onclose}>
+  <div class="search row">
+    <Icon name="search" />
+    <input data-autofocus placeholder="Search tasks, projects and labels" aria-label="Search" bind:value={query} {onkeydown} />
+  </div>
+  <div class="menu results">
+    {#each results as result, i (result.key)}
+      <button type="button" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
+        {#if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
+        <span class="grow truncate">{result.name}</span><span class="small muted">{result.hint}</span>
+      </button>
+    {:else}<p class="muted none">No results</p>{/each}
+  </div>
+</Modal>
+
+<style>
+  .search { padding: 13px 16px; border-bottom: 1px solid var(--line); }
+  input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; }
+  .results { max-height: 50vh; overflow: auto; }
+  .results .dot { margin: 3px; }
+  .none { padding: 20px; text-align: center; }
+</style>

@@ -1,0 +1,202 @@
+<script lang="ts">
+  import { go } from '../lib/router.svelte'
+  import {
+    byDate, byPosition, byPriority, change, membersOf, remembered, reorderTasks, sectionsOf, store,
+  } from '../lib/store.svelte'
+  import type { Project, Section } from '../lib/types'
+  import AddTask from '../ui/AddTask.svelte'
+  import Avatar from '../ui/Avatar.svelte'
+  import CompletedList from '../ui/CompletedList.svelte'
+  import Icon from '../ui/Icon.svelte'
+  import Popover from '../ui/Popover.svelte'
+  import ProjectDialog from '../ui/ProjectDialog.svelte'
+  import ShareDialog from '../ui/ShareDialog.svelte'
+  import TaskList from '../ui/TaskList.svelte'
+
+  let { project }: { project: Project } = $props()
+
+  // This component is recreated for every project.
+  // svelte-ignore state_referenced_locally
+  const sorting = remembered<'manual' | 'date' | 'priority'>(`sort:${project.id}`, 'manual')
+  let dialog = $state<'edit' | 'share' | null>(null)
+  let showCompleted = $state(false)
+  let addingSection = $state(false)
+  let editing = $state<string | null>(null)
+
+  const owner = $derived(project.owner_id === store.user?.id)
+  const members = $derived(membersOf(project.id))
+  const board = $derived(project.layout === 'board')
+  const compare = $derived({ manual: byPosition, date: byDate, priority: byPriority }[sorting.value])
+  const tasks = $derived(
+    store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at).sort(compare),
+  )
+  const sections = $derived(sectionsOf(project.id))
+  // The first group holds tasks without a section.
+  const groups = $derived(
+    [null, ...sections].map((section) => ({
+      section,
+      list: tasks.filter((task) => task.section_id === (section?.id ?? null)),
+    })),
+  )
+
+  const update = (input: Partial<Project>) =>
+    change('PATCH', `/projects/${project.id}`, input, () => Object.assign(project, input))
+
+  async function remove() {
+    if (!confirm(`Delete “${project.name}” and everything in it? This can't be undone.`)) return
+    go('/today')
+    await change('DELETE', `/projects/${project.id}`)
+  }
+  async function leave() {
+    if (!confirm(`Leave “${project.name}”? You need a new invite to get back in.`)) return
+    go('/today')
+    await change('DELETE', `/projects/${project.id}/members/${store.user!.id}`)
+  }
+
+  function saveSection(event: SubmitEvent, section: Section | null) {
+    event.preventDefault()
+    const input = (event.currentTarget as HTMLFormElement).elements.namedItem('name') as HTMLInputElement
+    const name = input.value.trim()
+    if (section) {
+      editing = null
+      if (name && name !== section.name) change('PATCH', `/sections/${section.id}`, { name }, () => (section.name = name))
+    } else if (name) {
+      change('POST', `/projects/${project.id}/sections`, { name })
+      input.value = ''
+    } else {
+      addingSection = false
+    }
+  }
+  function moveSection(index: number, by: number) {
+    const ids = sections.map(({ id }) => id)
+    ids.splice(index + by, 0, ...ids.splice(index, 1))
+    change('POST', `/projects/${project.id}/sections/reorder`, { ids }, () => {
+      for (const section of sections) section.position = ids.indexOf(section.id)
+    })
+  }
+  function deleteSection(section: Section) {
+    const count = tasks.filter((task) => task.section_id === section.id).length
+    if (count && !confirm(`Delete “${section.name}” and the ${count} open task(s) in it?`)) return
+    change('DELETE', `/sections/${section.id}`)
+  }
+  const focus = (element: HTMLInputElement) => element.select()
+</script>
+
+{#snippet sectionForm(section: Section | null)}
+  <form class="section-form row" onsubmit={(event) => saveSection(event, section)}>
+    <input class="field" name="name" aria-label="Section name" placeholder="Section name" value={section?.name ?? ''} maxlength="120" {@attach focus}
+      onkeydown={(event) => { if (event.key === 'Escape') { editing = null; addingSection = false } }} />
+    <button class="btn primary">{section ? 'Save' : 'Add'}</button>
+  </form>
+{/snippet}
+
+{#snippet heading(section: Section, index: number, count: number)}
+  {#if editing === section.id}
+    {@render sectionForm(section)}
+  {:else}
+    <div class="row section-title">
+      <h2 class="truncate">{section.name}</h2><span class="muted small grow">{count || ''}</span>
+      <Popover label="Section actions">
+        {#snippet button()}<Icon name="more" />{/snippet}
+        {#snippet children(close)}
+          <div class="menu">
+            <button type="button" onclick={() => { close(); editing = section.id }}><Icon name="edit" size={16} />Rename</button>
+            {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}><Icon name="left" size={16} />Move {board ? 'left' : 'up'}</button>{/if}
+            {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name="right" size={16} />Move {board ? 'right' : 'down'}</button>{/if}
+            <hr />
+            <button type="button" class="danger" onclick={() => { close(); deleteSection(section) }}><Icon name="trash" size={16} />Delete</button>
+          </div>
+        {/snippet}
+      </Popover>
+    </div>
+  {/if}
+{/snippet}
+
+<div class={['page', { board }]}>
+  <header>
+    <h1>{project.name}{#if project.archived}{' '}<span class="muted small">Archived</span>{/if}</h1>
+    {#if members.length > 1}
+      <button type="button" class="members" aria-label="People in this project" onclick={() => (dialog = 'share')}>
+        {#each members.slice(0, 4) as member (member.id)}<Avatar id={member.id} name={member.name} size={26} />{/each}
+        {#if members.length > 4}<span class="small muted">+{members.length - 4}</span>{/if}
+      </button>
+    {:else if !project.is_inbox}
+      <button type="button" class="pill" onclick={() => (dialog = 'share')}><Icon name="users" size={16} />Share</button>
+    {/if}
+    <button type="button" class="icon-btn" title={board ? 'Show as list' : 'Show as board'} aria-label={board ? 'Show as list' : 'Show as board'}
+      onclick={() => update({ layout: board ? 'list' : 'board' })}><Icon name={board ? 'list' : 'board'} /></button>
+    <Popover label="Project actions">
+      {#snippet button()}<Icon name="more" />{/snippet}
+      {#snippet children(close)}
+        <div class="menu">
+          {#each [['manual', 'Sort manually'], ['date', 'Sort by date'], ['priority', 'Sort by priority']] as const as [value, name]}
+            <button type="button" onclick={() => { sorting.value = value; close() }}>
+              <Icon name="sort" size={16} />{name}{#if sorting.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}
+            </button>
+          {/each}
+          <hr />
+          <button type="button" onclick={() => { close(); addingSection = true }}><Icon name="plus" size={16} />Add section</button>
+          <button type="button" onclick={() => { close(); showCompleted = !showCompleted }}><Icon name="done" size={16} />{showCompleted ? 'Hide' : 'Show'} completed</button>
+          {#if !project.is_inbox}
+            <button type="button" onclick={() => { close(); update({ favorite: !project.favorite }) }}>
+              <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}
+            </button>
+            <hr />
+            {#if owner}
+              <button type="button" onclick={() => { close(); dialog = 'edit' }}><Icon name="edit" size={16} />Edit</button>
+              <button type="button" onclick={() => { close(); update({ archived: !project.archived }) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
+              <button type="button" class="danger" onclick={() => { close(); remove() }}><Icon name="trash" size={16} />Delete</button>
+            {:else}
+              <button type="button" class="danger" onclick={() => { close(); leave() }}><Icon name="logout" size={16} />Leave</button>
+            {/if}
+          {/if}
+        </div>
+      {/snippet}
+    </Popover>
+  </header>
+
+  <div class="groups">
+    {#each groups as { section, list }, i (section?.id ?? '')}
+      {#if section || !board || list.length || !sections.length}
+        <section>
+          {#if section}{@render heading(section, i - 1, list.length)}{:else if board}<div class="row section-title"><h2 class="muted">No section</h2></div>{/if}
+          <div class="tasks">
+            <TaskList tasks={list} card={board}
+              ondrop={sorting.value === 'manual'
+                ? (ids) => reorderTasks(ids, { project_id: project.id, section_id: section?.id ?? null })
+                : undefined} />
+            <AddTask defaults={{ project_id: project.id, section_id: section?.id ?? null }} />
+          </div>
+        </section>
+      {/if}
+    {/each}
+    {#if addingSection}
+      <section>{@render sectionForm(null)}</section>
+    {:else if board}
+      <section class="new"><button type="button" onclick={() => (addingSection = true)}><Icon name="plus" size={16} />Add section</button></section>
+    {/if}
+  </div>
+  {#if showCompleted}<div class="completed"><CompletedList projectId={project.id} /></div>{/if}
+</div>
+
+{#if dialog === 'edit'}<ProjectDialog {project} onclose={() => (dialog = null)} />{/if}
+{#if dialog === 'share'}<ShareDialog {project} onclose={() => (dialog = null)} />{/if}
+
+<style>
+  section { margin-bottom: 26px; }
+  .section-title { padding: 4px 2px; border-bottom: 1px solid var(--line); min-height: 39px; }
+  .section-title h2 { overflow-wrap: anywhere; }
+  .section-form { margin: 4px 0; }
+  .members { display: flex; align-items: center; padding: 2px; }
+  .members :global(.avatar) { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
+  .completed { max-width: 760px; }
+
+  .board { max-width: none; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
+  .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; padding-bottom: 14px; scroll-snap-type: x proximity; }
+  .board section { width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
+  .board .section-title { border: 0; }
+  .board .new { background: none; }
+  .new button { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 10px 4px; }
+  .new button:hover { color: var(--accent); }
+  @media (max-width: 760px) { .board section { width: min(290px, 84vw); } }
+</style>
