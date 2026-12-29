@@ -22,6 +22,7 @@ mod stats;
 mod tasks;
 mod templates;
 mod trash;
+mod turns;
 
 use std::sync::Arc;
 

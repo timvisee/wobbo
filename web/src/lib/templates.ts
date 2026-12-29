@@ -5,7 +5,7 @@ import { DAY_CODES, addDays, daysBetween, daysInMonth, format, weekday } from '.
 import type { Task } from './types'
 
 /** What is copied from a task as is. Leaving something out means the default. */
-const FIELDS = ['description', 'priority', 'labels', 'due_time', 'recurrence', 'assignee_id'] as const
+const FIELDS = ['description', 'priority', 'labels', 'due_time', 'recurrence', 'assignee_id', 'turns'] as const
 
 export type TemplateTask = { content: string } & Partial<Pick<Task, (typeof FIELDS)[number]>> & {
   /** When it is due, in days from the day. */
@@ -102,6 +102,7 @@ export function expand({ tasks }: TemplateData, on: string, { project_id, sectio
   return tasks.map((item, i) => {
     const fields = Object.fromEntries(FIELDS.filter((field) => item[field] !== undefined).map((field) => [field, item[field]])) as Partial<Task>
     if (!people.includes(fields.assignee_id ?? '')) delete fields.assignee_id
+    if (!fields.turns?.every((id) => people.includes(id))) delete fields.turns
     return {
       ...fields,
       id: ids[i],
@@ -157,6 +158,6 @@ export const EXAMPLES = [
   }),
   example('Weekly cleaning', 'teal', {
     'Every week': ['Vacuum the floors|0|FREQ=WEEKLY', 'Clean the bathroom|0|FREQ=WEEKLY', 'Clean the kitchen|1|FREQ=WEEKLY', 'Change the towels|1|FREQ=WEEKLY'],
-    'Now and then': ['Change the bed sheets|0|FREQ=WEEKLY;INTERVAL=2', 'Clean the fridge|7|FREQ=MONTHLY', 'Wash the windows|14|FREQ=MONTHLY;INTERVAL=3'],
+    'Now and then': ['Change the bed sheets|0|FREQ=WEEKLY;INTERVAL=2;FLEX=1', 'Clean the fridge|7|FREQ=MONTHLY;FLEX=1', 'Wash the windows|14|FREQ=MONTHLY;INTERVAL=3;FLEX=1'],
   }),
 ]

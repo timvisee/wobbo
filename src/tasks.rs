@@ -17,8 +17,9 @@ use crate::{
     auth::{User, clean_text},
     db::{Conn, DAY_MS, client_id, happened, id_taken, new_id, now},
     error::{Error, Result},
-    projects::{inbox_id, require_member},
+    projects::{self, inbox_id, require_member},
     recurrence::Rule,
+    turns::{self, Turns},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow)]
@@ -43,6 +44,14 @@ pub struct Task {
     pub labels: BTreeSet<String>,
     #[sqlx(default)]
     pub comment_count: i64,
+    /// Who take turns when it repeats, see `turns`.
+    #[serde(default)]
+    #[sqlx(try_from = "Option<String>")]
+    pub turns: Turns,
+    /// When it was last completed, also when it repeats.
+    #[serde(default)]
+    #[sqlx(default)]
+    pub last_done_at: Option<i64>,
 }
 
 impl Task {
@@ -65,13 +74,16 @@ impl Task {
             created_at: now(),
             labels: BTreeSet::new(),
             comment_count: 0,
+            turns: Turns::default(),
+            last_done_at: None,
         }
     }
 }
 
 /// Select tasks in projects that the user, `$1`, has access to.
 const SELECT_TASK: &str = "SELECT t.*,
-        (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id) AS comment_count
+        (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id) AS comment_count,
+        (SELECT MAX(d.completed_at) FROM completions d WHERE d.task_id = t.id) AS last_done_at
      FROM tasks t
      JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1";
 const SELECT_LABELS: &str = "SELECT l.task_id, l.name FROM task_labels l
@@ -339,6 +351,7 @@ pub struct TaskInput {
     pub recurrence: Option<Option<String>>,
     #[serde(deserialize_with = "nullable")]
     pub assignee_id: Option<Option<String>>,
+    pub turns: Option<Vec<String>>,
     pub labels: Option<Vec<String>>,
 }
 
@@ -477,6 +490,17 @@ impl TaskInput {
             }
             task.assignee_id = None;
         }
+        if let Some(ids) = self.turns {
+            task.turns = turns::check(conn, &task.project_id, ids).await?;
+            // Someone has to start.
+            let taking_part = |id: &String| task.turns.0.contains(id);
+            if !task.turns.0.is_empty() && !task.assignee_id.as_ref().is_some_and(taking_part) {
+                task.assignee_id = task.turns.0.first().cloned();
+            }
+        } else if moved && !task.turns.0.is_empty() {
+            let members = projects::member_ids(conn, &task.project_id).await?;
+            task.turns.retain(&members);
+        }
         Ok(())
     }
 }
@@ -486,8 +510,8 @@ async fn save(conn: &mut Conn, task: &Task) -> Result<()> {
     sqlx::query(
         "UPDATE tasks SET project_id = $1, section_id = $2, parent_id = $3, content = $4,
             description = $5, priority = $6, due_date = $7, due_time = $8, recurrence = $9,
-            assignee_id = $10
-         WHERE id = $11",
+            assignee_id = $10, turns = $11
+         WHERE id = $12",
     )
     .bind(&task.project_id)
     .bind(&task.section_id)
@@ -499,6 +523,7 @@ async fn save(conn: &mut Conn, task: &Task) -> Result<()> {
     .bind(&task.due_time)
     .bind(&task.recurrence)
     .bind(&task.assignee_id)
+    .bind(task.turns.text())
     .bind(&task.id)
     .execute(&mut *conn)
     .await?;
@@ -543,8 +568,9 @@ async fn save_labels(conn: &mut Conn, task: &Task) -> Result<()> {
 pub async fn insert(conn: &mut Conn, task: &Task) -> Result<()> {
     sqlx::query(
         "INSERT INTO tasks (id, project_id, section_id, parent_id, content, description, priority,
-            due_date, due_time, recurrence, assignee_id, created_by, position, created_at, completed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+            due_date, due_time, recurrence, assignee_id, created_by, position, created_at, completed_at,
+            turns)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(&task.id)
     .bind(&task.project_id)
@@ -561,6 +587,7 @@ pub async fn insert(conn: &mut Conn, task: &Task) -> Result<()> {
     .bind(task.position)
     .bind(task.created_at)
     .bind(task.completed_at)
+    .bind(task.turns.text())
     .execute(&mut *conn)
     .await?;
     save_labels(conn, task).await
@@ -803,6 +830,8 @@ pub async fn restore(
         {
             task.assignee_id = None;
         }
+        let members = projects::member_ids(&mut tx, &project_id).await?;
+        task.turns.retain(&members);
         insert(&mut tx, &task).await?;
     }
     if is_open {
@@ -905,8 +934,13 @@ pub async fn complete(
         _ => None,
     };
     if let Some(next) = next {
-        sqlx::query("UPDATE tasks SET due_date = $1 WHERE id = $2")
+        let members = projects::member_ids(&mut tx, &task.project_id).await?;
+        let mut turns = task.turns.clone();
+        turns.retain(&members);
+        let assignee = turns.after(task.assignee_id.as_deref());
+        sqlx::query("UPDATE tasks SET due_date = $1, assignee_id = $2 WHERE id = $3")
             .bind(next.format("%Y-%m-%d").to_string())
+            .bind(assignee.or(task.assignee_id.as_ref()))
             .bind(&id)
             .execute(&mut *tx)
             .await?;
@@ -947,6 +981,8 @@ pub struct ReopenDetails {
     /// Subtasks that were done in that occurrence.
     #[serde(default)]
     done: Vec<Done>,
+    /// Whose turn it was, for tasks that people take turns with.
+    assignee_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -977,13 +1013,27 @@ pub async fn reopen(
                 .bind(&id)
                 .execute(&mut *tx)
                 .await?;
+            let details = body.map(|Json(body)| body);
+            let assignee = details.as_ref().and_then(|body| body.assignee_id.clone());
+            if let Some(assignee) = assignee
+                && !task.turns.0.is_empty()
+                && require_member(&mut tx, &assignee, &task.project_id)
+                    .await
+                    .is_ok()
+            {
+                sqlx::query("UPDATE tasks SET assignee_id = $1 WHERE id = $2")
+                    .bind(assignee)
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             // Moving on reopened its subtasks.
             let sql = format!(
                 "UPDATE tasks SET completed_at = $1
                  WHERE id = $2 AND completed_at IS NULL AND id <> $3 AND id IN {}",
                 tree("$3")
             );
-            for done in body.map(|Json(body)| body.done).unwrap_or_default() {
+            for done in details.map(|body| body.done).unwrap_or_default() {
                 sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
                     .bind(happened(Some(done.completed_at)))
                     .bind(&done.id)

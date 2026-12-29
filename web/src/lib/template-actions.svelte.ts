@@ -2,7 +2,7 @@
 
 import { last, newId, newTask } from './actions'
 import { go } from './router.svelte'
-import { isShared, membersOf, project as findProject, sectionsOf, store } from './store.svelte'
+import { drafts, isShared, membersOf, project as findProject, sectionsOf, store } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
 import { expand, type TemplateData } from './templates'
 import { toast } from './toasts.svelte'
@@ -21,7 +21,12 @@ interface Origin {
   editing?: boolean
 }
 const origins = $state<Record<string, Origin>>(JSON.parse(localStorage.getItem('template-origins') ?? '{}'))
-const saveOrigins = () => localStorage.setItem('template-origins', JSON.stringify(origins))
+const updateDrafts = () => (drafts.projects = Object.keys(origins).filter((id) => origins[id].editing))
+updateDrafts()
+const saveOrigins = () => {
+  updateDrafts()
+  localStorage.setItem('template-origins', JSON.stringify(origins))
+}
 export const originOf = (projectId: string): Origin | undefined => origins[projectId]
 export function forgetOrigin(projectId: string) {
   delete origins[projectId]

@@ -4,7 +4,7 @@ import type { Task } from './types'
 
 const task = (id: string, input: Partial<Task> = {}): Task => ({
   id, content: id, description: '', priority: 4, project_id: 'p', section_id: null, parent_id: null, due_date: null, due_time: null, recurrence: null,
-  assignee_id: null, created_by: null, position: 0, completed_at: null, created_at: 0, labels: [], comment_count: 0, ...input,
+  assignee_id: null, created_by: null, position: 0, completed_at: null, created_at: 0, labels: [], turns: [], last_done_at: null, comment_count: 0, ...input,
 })
 const base = { kind: 'project', color: 'blue', layout: 'board', sections: [{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }] } as const
 let n = 0

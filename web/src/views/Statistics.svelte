@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isOverdue } from '../lib/chores'
   import { addDays, daysBetween, format, localDate } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
   import { countBy, periods, startOf, startOfWeek, streak, type Unit } from '../lib/stats'
@@ -45,7 +46,7 @@
   const lastWeek = $derived(between(addDays(week, -7), addDays(today, -7)))
   const inARow = $derived(streak(days, today))
   const open = $derived(openTasks())
-  const overdue = $derived(open.filter((task) => task.due_date && task.due_date < today).length)
+  const overdue = $derived(open.filter((task) => isOverdue(task, today)).length)
 
   const starts = $derived(periods(today, unit, count, week_start))
   const perPeriod = $derived(countBy(completed, ({ day }) => startOf(day, unit, week_start)))

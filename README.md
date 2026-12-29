@@ -132,6 +132,17 @@ adding a project, or under settings, *Templates*, where you can also change them
 There are a few examples to start from. Templates are personal, and are part of
 the export but not of an import.
 
+### Chores
+
+- **Roughly every so often:** add `Clean the oven every ~2 weeks`, or `about every
+  month`. The task stays out of the way at first. When it's about time, Today shows
+  it under "Good time for", with when it was last done. It's never overdue, and
+  doing it starts over from that day. About time is from a quarter of the period
+  before its date, so three or four days for two weeks.
+- **Taking turns:** open a repeating task in a shared project, click the assignee
+  and choose *Take turns*. Completing the task passes it on to the next person,
+  whoever completed it. *Skip my turn* only passes it on.
+
 ### Reminders and calendar
 
 Turn on reminders in the settings of every device that should give them. They

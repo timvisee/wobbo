@@ -105,7 +105,7 @@ export function ordinal(n: number): string {
 export function describeRule(rule: string): string {
   const parts = Object.fromEntries(rule.split(';').map((part) => part.split('=')))
   const interval = Number(parts.INTERVAL ?? 1)
-  const every = parts.FROM === 'DONE' ? 'every!' : 'every'
+  const every = parts.FLEX ? 'about every' : parts.FROM === 'DONE' ? 'every!' : 'every'
   const unit = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[parts.FREQ as string]
   const period = interval === 1 ? `${every} ${unit}` : `${every} ${interval} ${unit}s`
   if (parts.BYDAY === 'MO,TU,WE,TH,FR' && interval === 1) return `${every} weekday`

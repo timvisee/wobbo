@@ -2,6 +2,7 @@
 // the server is going to do. The state is loaded again after, so a prediction
 // only has to be right enough until then.
 
+import { nextTurn, isFlexible } from './chores'
 import { formatDate } from './dates'
 import { nextOccurrence } from './recurrence'
 import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
@@ -28,7 +29,7 @@ export const last = (items: { position: number }[]) => Math.max(0, ...items.map(
 // Tasks.
 
 export type TaskInput = Partial<
-  Omit<Task, 'id' | 'created_by' | 'position' | 'completed_at' | 'created_at' | 'comment_count'>
+  Omit<Task, 'id' | 'created_by' | 'position' | 'completed_at' | 'created_at' | 'comment_count' | 'last_done_at'>
 >
 
 export const addTask = (input: TaskInput & { content: string }) => addTasks([input])[0]
@@ -59,6 +60,7 @@ export function newTask(input: NewTask, added: Task[], position: number): Task {
     due_time: null,
     recurrence: null,
     assignee_id: null,
+    turns: [],
     labels: [],
     section_id: null,
     parent_id: null,
@@ -71,15 +73,16 @@ export function newTask(input: NewTask, added: Task[], position: number): Task {
     completed_at: null,
     created_at: at,
     comment_count: 0,
+    last_done_at: null,
   }
 }
 
 /** Copy a task along with its open subtasks. */
 export function duplicateTask(task: Task): Task {
-  const copy = ({ id: original, content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, labels }: Task, parent_id: string | null): NewTask[] => {
+  const copy = ({ id: original, content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, turns, labels }: Task, parent_id: string | null): NewTask[] => {
     const id = newId()
     const children = subtasksOf(original).filter((child) => child.completed_at === null)
-    return [{ id, content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels: [...labels] }, ...children.flatMap((child) => copy(child, id))]
+    return [{ id, content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, turns: [...(turns ?? [])], labels: [...labels] }, ...children.flatMap((child) => copy(child, id))]
   }
   return addTasks(copy(task, task.parent_id))[0]
 }
@@ -95,7 +98,14 @@ function applyInput(task: Task, input: TaskInput) {
     }
     if (task.parent_id && !input.parent_id) task.parent_id = null
     if (task.assignee_id && !person(task.project_id, task.assignee_id)) task.assignee_id = null
+    task.turns = keepMembers(task.turns, task.project_id)
   }
+}
+
+/** Leave out who isn't in the project. Nobody takes turns alone. */
+function keepMembers(turns: string[] | undefined, projectId: string): string[] {
+  const left = (turns ?? []).filter((id) => person(projectId, id))
+  return left.length > 1 ? left : []
 }
 
 const updateStep = ({ id, content }: Task, input: TaskInput): Step => ({
@@ -110,6 +120,21 @@ const updateStep = ({ id, content }: Task, input: TaskInput): Step => ({
 })
 
 export const updateTask = (task: Task, input: TaskInput) => changeAll([updateStep(task, input)])
+
+/** Let people take turns with a repeating task, starting with who does it now. */
+export function setTurns(task: Task, turns: string[]) {
+  const starts = !turns.length || turns.includes(task.assignee_id ?? '') ? task.assignee_id : turns[0]
+  updateTask(task, { turns, assignee_id: starts })
+}
+
+/** Pass a task on to who is next, without completing it. */
+export function skipTurn(task: Task) {
+  const next = nextTurn(task, membersOf(task.project_id))
+  if (!next) return
+  const { assignee_id } = task
+  updateTask(task, { assignee_id: next.id })
+  toast(`Passed on to ${next.name}`, { undo: () => updateTask(task, { assignee_id }) })
+}
 
 const count = (tasks: Task[]) => (tasks.length === 1 ? 'Task' : `${tasks.length} tasks`)
 
@@ -181,19 +206,21 @@ export function completeTasks(tasks: Task[]) {
   const included = withoutSubtasks(tasks).map((task) => {
     const { recurrence, due_date } = task
     const done = descendantsOf(task.id).flatMap(({ id, completed_at }) => (completed_at ? [{ id, completed_at }] : []))
-    return { task: { ...task }, done, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null }
+    return { task: { ...task }, done, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null, turn: nextTurn(task, membersOf(task.project_id)) }
   })
   const text = `${count(tasks)} completed`
   changeAll(
-    included.map(({ task: { id, content, due_date }, next }) => ({
+    included.map(({ task: { id, content, due_date }, next, turn }) => ({
       method: 'POST',
       path: `/tasks/${id}/complete`,
       body: { today, due_date, at },
       name: content,
       apply: () => {
         const local = findTask(id)
+        if (local) local.last_done_at = at
         if (local && next) {
           local.due_date = next
+          if (turn) local.assignee_id = turn.id
           for (const child of descendantsOf(id)) child.completed_at = null
         } else {
           for (const item of [local, ...descendantsOf(id)]) if (item) item.completed_at ??= at
@@ -201,21 +228,22 @@ export function completeTasks(tasks: Task[]) {
       },
     })),
   )
-  const [{ next }] = included
+  const [{ task: first, next, turn }] = included
+  const again = next && `${isFlexible(first) ? 'again around' : 'next up'} ${turn ? `${turn.name}, ` : ''}${formatDate(next, today)}`
   const undo = () => changeAll(included.map(({ task, done, next }) => (next ? undoOccurrence(task, done) : reopenStep({ ...task, completed_at: at }))))
-  toast(tasks.length === 1 && next ? `Done, next up ${formatDate(next, today)}` : text, { undo })
+  toast(tasks.length === 1 && again ? `Done, ${again}` : text, { undo })
   return undo
 }
 
 /** Take back completing an occurrence of a recurring task. */
-const undoOccurrence = ({ id, content, due_date }: Task, done: { id: string; completed_at: number }[]): Step => ({
+const undoOccurrence = ({ id, content, due_date, assignee_id, last_done_at }: Task, done: { id: string; completed_at: number }[]): Step => ({
   method: 'POST',
   path: `/tasks/${id}/reopen?due_date=${due_date}`,
-  body: { done },
+  body: { done, assignee_id },
   name: content,
   apply: () => {
     const task = findTask(id)
-    if (task) task.due_date = due_date
+    if (task) Object.assign(task, { due_date, last_done_at }, task.turns?.length && { assignee_id })
     // Its subtasks were reopened for the next time.
     for (const { id, completed_at } of done) {
       const child = findTask(id)
@@ -308,7 +336,9 @@ export const removeMember = ({ id }: Project, memberId: string) =>
     if (memberId === store.user!.id) return forgetProject(id)
     store.members[id] = membersOf(id).filter((member) => member.id !== memberId)
     for (const task of store.tasks) {
-      if (task.project_id === id && task.assignee_id === memberId) task.assignee_id = null
+      if (task.project_id !== id) continue
+      if (task.assignee_id === memberId) task.assignee_id = task.turns?.length ? task.turns[(task.turns.indexOf(memberId) + 1) % task.turns.length] : null
+      task.turns = keepMembers(task.turns, id)
     }
   })
 

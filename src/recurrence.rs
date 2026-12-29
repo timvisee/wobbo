@@ -6,6 +6,8 @@
 //! - `BYMONTHDAY=n` with monthly and yearly rules, `-1` is the last day
 //! - `FROM=DONE`, our own extension: count from the day the task was completed
 //!   rather than from the day it was due
+//! - `FLEX=1`, ours as well: roughly this often. Always counts from the day the
+//!   task was completed, and only takes `FREQ` and `INTERVAL`
 //!
 //! `web/src/lib/recurrence.ts` does the same for use while offline.
 
@@ -26,6 +28,7 @@ pub struct Rule {
     days: Vec<Weekday>,
     month_day: Option<i32>,
     from_done: bool,
+    flex: bool,
 }
 
 impl Rule {
@@ -37,6 +40,7 @@ impl Rule {
             days: vec![],
             month_day: None,
             from_done: false,
+            flex: false,
         };
         for part in text.split(';') {
             match part.split_once('=')? {
@@ -58,6 +62,7 @@ impl Rule {
                     rule.month_day = Some(day.filter(|d| *d == -1 || (1..=31).contains(d))?)
                 }
                 ("FROM", "DONE") => rule.from_done = true,
+                ("FLEX", "1") => rule.flex = true,
                 _ => return None,
             }
         }
@@ -72,7 +77,9 @@ impl Rule {
         let days_ok = rule.days.is_empty() || rule.freq == Freq::Weekly;
         let month_day_ok =
             rule.month_day.is_none() || matches!(rule.freq, Freq::Monthly | Freq::Yearly);
-        (days_ok && month_day_ok && rule.interval <= max_interval).then_some(rule)
+        let flex_ok = !rule.flex || (rule.days.is_empty() && rule.month_day.is_none());
+        rule.from_done |= rule.flex;
+        (days_ok && month_day_ok && flex_ok && rule.interval <= max_interval).then_some(rule)
     }
 
     /// The same as an iCalendar rule, for a task due on `due`. There is none when
@@ -111,7 +118,24 @@ impl Rule {
 
     /// The occurrence that follows once the one at `due` is completed on
     /// `today`. Always later than both, so an overdue task catches up at once.
+    ///
+    /// Flexible schedules start over, which can also be before `due`. It is never
+    /// the same day, as that is how we know which occurrence got completed.
     pub fn next(&self, due: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
+        if self.flex {
+            let count = self.interval;
+            let next = match self.freq {
+                Freq::Daily => today.checked_add_days(Days::new(count.into())),
+                Freq::Weekly => today.checked_add_days(Days::new(u64::from(count) * 7)),
+                Freq::Monthly => today.checked_add_months(Months::new(count)),
+                Freq::Yearly => today.checked_add_months(Months::new(count * 12)),
+            }?;
+            return if next == due {
+                next.succ_opt()
+            } else {
+                Some(next)
+            };
+        }
         let base = if self.from_done { today } else { due };
         let after = due.max(today);
         // Jump over whole periods first so that long overdue tasks stay cheap.
@@ -196,6 +220,7 @@ mod tests {
         for (rule, expected) in [
             ("FREQ=DAILY;INTERVAL=3", Some("FREQ=DAILY;INTERVAL=3")),
             ("FREQ=DAILY;FROM=DONE", None),
+            ("FREQ=WEEKLY;INTERVAL=2;FLEX=1", None),
             (
                 "FREQ=WEEKLY;BYDAY=MO,SU",
                 Some("FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,SU"),
@@ -231,6 +256,9 @@ mod tests {
             "FREQ=WEEKLY;BYDAY=XX",
             "FREQ=MONTHLY;BYMONTHDAY=32",
             "FREQ=DAILY;X=1",
+            "FREQ=DAILY;FLEX=2",
+            "FREQ=WEEKLY;BYDAY=MO;FLEX=1",
+            "FREQ=MONTHLY;BYMONTHDAY=1;FLEX=1",
         ] {
             assert_eq!(Rule::parse(rule), None, "{rule}");
         }

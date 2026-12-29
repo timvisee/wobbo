@@ -1,10 +1,11 @@
 // Planning a day: which tasks to go through, how much fits, and in what order.
 
+import { isFlexible, isGoodTime } from './chores'
 import { addDays, format } from './dates'
 import { countBy } from './stats'
 import type { Task } from './types'
 
-export type Reason = 'overdue' | 'today' | 'soon' | 'important'
+export type Reason = 'overdue' | 'today' | 'good' | 'soon' | 'important'
 export interface ToPlan { task: Task; reason: Reason }
 
 /** How many tasks to suggest, besides those that are due. */
@@ -19,8 +20,10 @@ export const isMine = (task: Task, me: string, owned: Set<string>) =>
 /** The open tasks to go through, in order. This decides what planning is about. */
 export function toPlan(tasks: Task[], today: string, me: string, owned: Set<string>): ToPlan[] {
   const until = addDays(today, SOON_DAYS)
-  const order: Reason[] = ['overdue', 'today', 'soon', 'important']
-  const reason = ({ due_date, priority }: Task): Reason | undefined => {
+  const order: Reason[] = ['overdue', 'today', 'good', 'soon', 'important']
+  const reason = (task: Task): Reason | undefined => {
+    const { due_date, priority } = task
+    if (isFlexible(task)) return isGoodTime(task, today) ? 'good' : undefined
     if (!due_date) return priority <= 2 ? 'important' : undefined
     if (due_date <= today) return due_date < today ? 'overdue' : 'today'
     return due_date <= until ? 'soon' : undefined
@@ -35,7 +38,7 @@ export function toPlan(tasks: Task[], today: string, me: string, owned: Set<stri
       || key(a.task).localeCompare(key(b.task)) || a.task.priority - b.task.priority || a.task.position - b.task.position)
 }
 
-export const isSuggestion = (reason: Reason) => reason === 'soon' || reason === 'important'
+export const isSuggestion = (reason: Reason) => reason === 'good' || reason === 'soon' || reason === 'important'
 
 /** Whether there is enough to plan to bring it up. */
 export const worthPlanning = (items: ToPlan[]) =>

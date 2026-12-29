@@ -46,9 +46,12 @@ export function ancestorsOf({ parent_id }: Task): Task[] {
   return parent ? [...ancestorsOf(parent), parent] : []
 }
 
-/** Open tasks outside of archived projects. */
+/** Projects that are only there to change a template, on this device. */
+export const drafts = $state<{ projects: string[] }>({ projects: [] })
+
+/** Open tasks outside of archived projects, and those of a template that is being changed. */
 export function openTasks(): Task[] {
-  const archived = new Set(store.projects.filter((project) => project.archived).map(({ id }) => id))
+  const archived = new Set([...drafts.projects, ...store.projects.filter((project) => project.archived).map(({ id }) => id)])
   return store.tasks.filter((task) => task.completed_at === null && !archived.has(task.project_id))
 }
 

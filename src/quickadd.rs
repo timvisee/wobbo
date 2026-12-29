@@ -48,6 +48,8 @@ pub struct Parsed {
 
 const DAY: &str = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?";
 const MONTH: &str = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+/// Makes a schedule flexible, like "~" and "or so" do.
+const ROUGHLY: &str = "(?:about|roughly|around)";
 const NTH: &str = "([0-9]{1,2})(?:st|nd|rd|th)";
 const MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
@@ -112,6 +114,17 @@ fn with_interval(rule: &str, interval: u32) -> String {
         1 => rule.to_owned(),
         _ => format!("{rule};INTERVAL={interval}"),
     }
+}
+
+/// Roughly as often as a rule, unless that is on several days.
+fn flexible(rule: &str) -> Option<String> {
+    let several = |part: &&str| part.starts_with("BYDAY=") && part.contains(',');
+    let parts: Vec<_> = rule.split(';').collect();
+    if parts.iter().any(several) {
+        return None;
+    }
+    let kept = parts.into_iter().filter(|part| !part.starts_with("BY"));
+    Some(kept.chain(["FLEX=1"]).collect::<Vec<_>>().join(";"))
 }
 
 type Repeat = Option<(String, NaiveDate)>;
@@ -181,7 +194,11 @@ fn month_day() -> String {
 
 /// What can follow "every". The first group is for "every!".
 static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
-    let every = |pattern: &str| words(&format!("every(!)? {pattern}"));
+    let every = |pattern: &str| {
+        words(&format!(
+            "(?:{ROUGHLY} )?every(!)? (?:~(?: )?|{ROUGHLY} )?{pattern}(?: or so)?"
+        ))
+    };
     let days = format!("{DAY}(?:(?:, ?| and |, and ){DAY})*");
     let month_day = month_day();
     vec![
@@ -449,7 +466,17 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
                 } else {
                     ""
                 };
-                Some((rule + from_done, start))
+                let all = groups.get(0)?.to_lowercase();
+                let rough = !all.starts_with("every")
+                    || all.contains('~')
+                    || all.ends_with("so")
+                    || ["about", "roughly", "around"]
+                        .iter()
+                        .any(|word| all.contains(word));
+                match flexible(&rule).filter(|_| rough) {
+                    Some(rule) => Some((rule, start)),
+                    None => Some((rule + from_done, start)),
+                }
             })
         });
         let date = DATES

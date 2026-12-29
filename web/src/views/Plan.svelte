@@ -2,6 +2,7 @@
   // Go through what is due one task at a time, to end up with a day that fits.
   import { untrack } from 'svelte'
   import { cubicOut } from 'svelte/easing'
+  import { describeRipeness } from '../lib/chores'
   import { addDays, describeRule, format, formatDate, formatTime, localDate } from '../lib/dates'
   import { describeDay, isSuggestion, usualPace } from '../lib/plan'
   import { choose, chosen, completeNow, finishPlan, goBack, letGo, myDay, openPlan, planAgain, progress, saveOrder, skipTo } from '../lib/plan.svelte'
@@ -50,6 +51,7 @@
     const { due_date } = current.task
     if (current.reason === 'overdue') return `Was due ${formatDate(due_date!, today).replace('Yesterday', 'yesterday')}`
     if (current.reason === 'today') return 'Due today'
+    if (current.reason === 'good') return describeRipeness(current.task, today)
     return due_date ? `Coming up ${formatDate(due_date, today).replace('Tomorrow', 'tomorrow')}` : 'Important, without a date'
   })
   const others = $derived(task && isShared(task.project_id) ? membersOf(task.project_id).filter(({ id }) => id !== store.user!.id) : [])
@@ -76,7 +78,7 @@
     if (!task || !current) return
     const { reason } = current
     return {
-      today: { name: 'Today', hint: suggestion ? 'Get ahead' : 'I’ll do it', icon: 'today', run: () => choose(task, reason, { due_date: today }) },
+      today: { name: 'Today', hint: suggestion && reason !== 'good' ? 'Get ahead' : 'I’ll do it', icon: 'today', run: () => choose(task, reason, { due_date: today }) },
       tomorrow: { name: 'Tomorrow', hint: format(addDays(today, 1), { weekday: 'long' }), icon: 'tomorrow', run: () => choose(task, reason, { due_date: addDays(today, 1) }) },
       none: suggestion
         ? { name: 'Not now', hint: 'Leave it as it is', icon: 'right', run: () => choose(task, reason) }

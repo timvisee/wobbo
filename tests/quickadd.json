@@ -87,5 +87,15 @@
   ["x +anna smithson #home",{"content":"x smithson","project_id":"home","assignee_id":"anna"}],
   ["x @ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",{"content":"x @ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}],
   ["x @éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",{"content":"x","labels":["éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"]}],
-  ["",{"content":""}]
+  ["",{"content":""}],
+  ["Clean oven every ~2 weeks",{"content":"Clean oven","recurrence":"FREQ=WEEKLY;INTERVAL=2;FLEX=1","due_date":"2026-01-07"}],
+  ["Clean oven every ~ 2 weeks",{"content":"Clean oven","recurrence":"FREQ=WEEKLY;INTERVAL=2;FLEX=1","due_date":"2026-01-07"}],
+  ["Clean oven about every 2 weeks",{"content":"Clean oven","recurrence":"FREQ=WEEKLY;INTERVAL=2;FLEX=1","due_date":"2026-01-07"}],
+  ["Clean oven every 2 weeks or so @home",{"content":"Clean oven","recurrence":"FREQ=WEEKLY;INTERVAL=2;FLEX=1","due_date":"2026-01-07","labels":["home"]}],
+  ["Clean oven every about 3 months",{"content":"Clean oven","recurrence":"FREQ=MONTHLY;INTERVAL=3;FLEX=1","due_date":"2026-01-07"}],
+  ["Roughly every! month clean oven",{"content":"clean oven","recurrence":"FREQ=MONTHLY;FLEX=1","due_date":"2026-01-07"}],
+  ["Clean oven around every friday from jan 20",{"content":"Clean oven","recurrence":"FREQ=WEEKLY;FLEX=1","due_date":"2026-01-20"}],
+  ["Clean oven about every weekday",{"content":"Clean oven","recurrence":"FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR","due_date":"2026-01-07"}],
+  ["Think about every option",{"content":"Think about every option"}],
+  ["Clean oven every day or some",{"content":"Clean oven or some","recurrence":"FREQ=DAILY","due_date":"2026-01-07"}]
 ]

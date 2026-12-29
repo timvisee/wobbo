@@ -6,16 +6,18 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import { completeTask, reopenTask, updateTask } from '../lib/actions'
+  import { describeRipeness, isFlexible, nextTurn, ripeness } from '../lib/chores'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
-  import { person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
+  import { membersOf, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { color, labelColor, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
   import Popover from './Popover.svelte'
+  import Ripeness from './Ripeness.svelte'
   import Self from './TaskItem.svelte'
   import TaskMenu from './TaskMenu.svelte'
 
@@ -42,8 +44,10 @@
     if (hideDate) return task.due_time ? formatTime(task.due_time) : ''
     return formatSchedule(task, store.today)
   })
+  const ripe = $derived(done ? null : ripeness(task, store.today))
+  const next = $derived(task.turns?.length ? nextTurn(task, membersOf(task.project_id)) : undefined)
   const urgency = $derived.by(() => {
-    if (!task.due_date || done) return ''
+    if (!task.due_date || done || isFlexible(task)) return ''
     if (task.due_date < store.today) return 'overdue'
     if (task.due_date === store.today) return 'today'
     return task.due_date === addDays(store.today, 1) ? 'tomorrow' : ''
@@ -140,7 +144,9 @@
       {#if task.description}<span class="description truncate">{task.description.split('\n')[0]}</span>{/if}
       {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where}
         <span class="meta">
-          {#if due || task.recurrence}
+          {#if ripe}
+            <span title={describeRule(task.recurrence!)}><Ripeness {...ripe} />{#if ripe.phase === 'good'}<span class="visually-hidden">Good time,</span>{/if}{describeRipeness(task, store.today, true)}</span>
+          {:else if due || task.recurrence}
             <span class={urgency} title={task.recurrence ? describeRule(task.recurrence) : undefined}>
               {#if !hideDate}<Icon name="calendar" size={13} />{/if}{due}{#if task.recurrence}<Icon name="repeat" size={13} />{/if}
             </span>
@@ -170,7 +176,10 @@
         <Icon name="subtasks" size={13} />{progress}<Icon name="down" size={13} />
       </button>
     {/if}
-    {#if assignee}<Avatar id={assignee.id} name={assignee.name} />{/if}
+    {#if assignee}
+      {#if next}<span title="{assignee.name}’s turn, then {next.name}"><Avatar id={assignee.id} name={assignee.name} /></span>
+      {:else}<Avatar id={assignee.id} name={assignee.name} />{/if}
+    {/if}
     {#if where}
       <a class="where small muted" href={where.is_inbox ? '/inbox' : `/project/${where.id}`} draggable="false">
         <span class="truncate">{where.name}</span><span class="dot" style:background={color(where.color)}></span>

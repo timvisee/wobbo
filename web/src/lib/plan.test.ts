@@ -7,7 +7,7 @@ const TODAY = '2026-01-07' // A Wednesday.
 let last = 0
 const task = (content: string, details: Partial<Task> = {}): Task => ({
   id: content, content, description: '', project_id: 'own', section_id: null, parent_id: null, priority: 4, due_date: null, due_time: null,
-  recurrence: null, assignee_id: null, created_by: 'me', position: ++last, completed_at: null, created_at: 0, labels: [], comment_count: 0, ...details,
+  recurrence: null, assignee_id: null, created_by: 'me', position: ++last, completed_at: null, created_at: 0, labels: [], turns: [], last_done_at: null, comment_count: 0, ...details,
 })
 const plan = (...tasks: Task[]) => toPlan(tasks, TODAY, 'me', new Set(['own'])).map(({ task, reason }) => `${reason} ${task.content}`)
 
@@ -62,4 +62,12 @@ test('keeps the chosen order, and the clock', () => {
   expect(order('17', 'c', '9', 'a', 'b')).toEqual(['9', 'c', '17', 'a', 'b'])
   expect(order('c'), 'new ones go last').toEqual(['c', 'a', 'b', '9', '17'])
   expect(order('gone', '17', 'b')).toEqual(['9', 'b', 'a', 'c', '17'])
+})
+
+test('brings up flexible chores once it is a good time', () => {
+  const recurrence = 'FREQ=WEEKLY;INTERVAL=4;FLEX=1'
+  expect(plan(
+    task('early', { due_date: addDays(TODAY, 20), recurrence }), task('good', { due_date: addDays(TODAY, 3), recurrence }),
+    task('been a while', { due_date: addDays(TODAY, -30), recurrence }), task('today', { due_date: TODAY }),
+  )).toEqual(['today today', 'good been a while', 'good good'])
 })

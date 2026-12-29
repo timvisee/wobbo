@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import { describeRipeness, nextTurn, ripeness } from '../lib/chores'
   import { describeRule, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { addComment, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, updateTask, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
-  import { ancestorsOf, isShared, parseContext, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
+  import { ancestorsOf, isShared, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
   import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
@@ -23,8 +24,10 @@
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
+  import Ripeness from './Ripeness.svelte'
   import TaskList from './TaskList.svelte'
   import TaskText from './TaskText.svelte'
+  import TurnsMenu from './TurnsMenu.svelte'
 
   let { task: given }: { task: Task } = $props()
 
@@ -60,6 +63,8 @@
   const where = $derived(project(task.project_id))
   const section = $derived(store.sections.find(({ id }) => id === task.section_id))
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)
+  const next = $derived(nextTurn(task, membersOf(task.project_id)))
+  const ripe = $derived(task.completed_at ? null : ripeness(task, store.today))
   const author = $derived(task.created_by ? person(task.project_id, task.created_by) : undefined)
   const above = $derived(ancestorsOf(task))
   const subtasks = $derived(subtasksOf(task.id))
@@ -95,6 +100,8 @@
     element.focus()
     element.setSelectionRange(element.value.length, element.value.length)
   }
+
+  const assign = (assignee_id: string | null) => updateTask(task, { assignee_id })
 
   async function copyLink() {
     toast((await copy(`${location.origin}/today?task=${task.id}`)) ? 'Link copied' : 'Your browser refused to copy the link')
@@ -235,17 +242,20 @@
         <Popover class="value">
           {#snippet button()}
             <Icon name="calendar" size={16} />
-            {#if task.due_date}<span>{formatSchedule(task, store.today)}{#if task.recurrence}<br /><span class="muted small">{describeRule(task.recurrence)}</span>{/if}</span>{:else}<span class="muted">Add date</span>{/if}
+            {#if ripe}<span class="ripe"><span>{describeRipeness(task, store.today)}</span><Ripeness {...ripe} /><span class="muted small">{describeRule(task.recurrence!)}, around {formatSchedule(task, store.today)}</span></span>
+            {:else if task.due_date}<span>{formatSchedule(task, store.today)}{#if task.recurrence}<br /><span class="muted small">{describeRule(task.recurrence)}</span>{/if}</span>{:else}<span class="muted">Add date</span>{/if}
           {/snippet}
           {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTask(task, change(schedule(task)))} {close} />{/snippet}
         </Popover>
       </div>
       {#if isShared(task.project_id)}
         <div>
-          <h3>Assignee</h3>
+          <h3>{next ? 'Turn' : 'Assignee'}</h3>
           <Popover class="value">
-            {#snippet button()}{#if assignee}<Avatar id={assignee.id} name={assignee.name} /><span class="truncate">{assignee.name}</span>{:else}<Icon name="user" size={16} /><span class="muted">Assign</span>{/if}{/snippet}
-            {#snippet children(close)}<PersonMenu projectId={task.project_id} value={task.assignee_id} onpick={(assignee_id) => { updateTask(task, { assignee_id }); close() }} />{/snippet}
+            {#snippet button()}{#if assignee}<Avatar id={assignee.id} name={assignee.name} /><span class="truncate">{assignee.name}{#if next}<br /><span class="muted small">then {next.name}</span>{/if}</span>{:else}<Icon name="user" size={16} /><span class="muted">Assign</span>{/if}{/snippet}
+            {#snippet children(close)}
+              {#if task.recurrence}<TurnsMenu {task} onpick={(id) => { assign(id); close() }} {close} />{:else}<PersonMenu projectId={task.project_id} value={task.assignee_id} onpick={(id) => { assign(id); close() }} />{/if}
+            {/snippet}
           </Popover>
         </div>
       {/if}
@@ -292,6 +302,7 @@
   .above .link { max-width: 200px; }
   aside :global(.value) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px; font-size: 14px; }
   aside :global(.value:hover) { background: var(--bg-hover); }
+  .ripe { display: grid; gap: 4px; }
   .labels { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
   @media (max-width: 760px) {
     .detail { grid-template: 'head' 'side' 'rest' / 1fr; align-content: start; }

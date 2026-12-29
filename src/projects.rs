@@ -378,6 +378,7 @@ pub async fn unshare(
     if member_id == project.owner_id {
         return Err(Error::bad("The owner can't leave their project"));
     }
+    crate::turns::leave(&mut tx, &id, &member_id).await?;
     sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2")
         .bind(&id)
         .bind(&member_id)

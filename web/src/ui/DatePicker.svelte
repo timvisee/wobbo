@@ -2,6 +2,7 @@
   import {
     DAY_CODES, DAY_NAMES, addDays, addMonths, daysInMonth, describeRule, format, formatDate, formatTime, ordinal, weekday,
   } from '../lib/dates'
+  import { flexibleRule, isFlexible, strictRule } from '../lib/chores'
   import { parse, reschedule } from '../lib/quickadd'
   import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
@@ -50,6 +51,12 @@
     }
     return options
   })
+
+  /** Offered when that means something for this schedule. */
+  const canFlex = $derived(!!value.recurrence && !!flexibleRule(value.recurrence))
+  const flex = $derived(isFlexible(value))
+  const setFlex = (on: boolean) =>
+    onchange((current) => ({ ...current, recurrence: current.recurrence && ((on ? flexibleRule(current.recurrence) : strictRule(current.recurrence)) ?? current.recurrence) }))
 
   const preview = $derived(reschedule(value, typed, today))
 
@@ -122,6 +129,12 @@
         {#each repeats as [rule, name] (rule)}<option value={rule}>{name}</option>{/each}
       </select>
     </label>
+    {#if canFlex}
+      <label class="flex">
+        <input type="checkbox" checked={flex} onchange={(event) => setFlex(event.currentTarget.checked)} />
+        <span>Roughly{#if flex}<span class="small muted">Shows up in Today when it’s about time, and is never overdue. Doing it starts over from that day.</span>{/if}</span>
+      </label>
+    {/if}
   </div>
   {#if removable}
     <button type="button" class="btn danger clear" onclick={() => pick(null)}>Remove date</button>
@@ -148,6 +161,9 @@
   .picker .current .muted { color: inherit; }
   .options { display: grid; gap: 6px; }
   .options label { display: grid; grid-template-columns: 56px 1fr; align-items: center; }
+  .options .flex { grid-template-columns: 16px 1fr; align-items: start; gap: 8px; margin-left: 56px; font-size: 14px; }
+  .flex input { margin: 3px 0 0; }
+  .flex .small { display: block; line-height: 1.35; }
   .options .field { padding: 5px 8px; min-width: 0; }
   .clear { padding: 5px; }
 </style>

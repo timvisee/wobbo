@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { deleteTasks, duplicateTask, updateTasks, type TaskInput } from '../lib/actions'
+  import { deleteTasks, duplicateTask, skipTurn, updateTasks, type TaskInput } from '../lib/actions'
+  import { nextTurn } from '../lib/chores'
   import { addDays, format, weekday } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
-  import { store } from '../lib/store.svelte'
+  import { membersOf, store } from '../lib/store.svelte'
   import { PRIORITY_NAMES, priorityColor } from '../lib/theme.svelte'
   import { toast } from '../lib/toasts.svelte'
   import type { Task } from '../lib/types'
@@ -15,6 +16,7 @@
   let moving = $state(false)
   const targets = $derived(targetsOf(task))
   const several = $derived(targets.length > 1)
+  const next = $derived(nextTurn(task, membersOf(task.project_id)))
   const { today } = store
   const dates = [
     ['Today', today, 'today'],
@@ -61,6 +63,9 @@
       {/each}
     </div>
     <hr />
+    {#if !several && next && task.assignee_id}
+      <button type="button" onclick={() => run(() => skipTurn(task))}><Icon name="right" size={16} /><span class="truncate">{task.assignee_id === store.user?.id ? 'Skip my turn' : 'Skip this turn'}</span><span class="end small then truncate">then {next.name}</span></button>
+    {/if}
     <button type="button" onclick={() => (moving = true)}><Icon name="move" size={16} />Move to…</button>
     {#if !several}<button type="button" onclick={() => run(duplicate)}><Icon name="copy" size={16} />Duplicate</button>{/if}
     <hr />
@@ -70,6 +75,7 @@
 
 <style>
   .menu { width: 252px; }
+  .menu .then { color: var(--muted); }
   .count { padding: 6px 9px 4px; }
   .choices { display: flex; gap: 3px; padding: 2px 0; }
   .choices button { flex: 1; display: grid; justify-items: center; gap: 0; padding: 6px 4px; font-size: 13px; }

@@ -1,5 +1,6 @@
 // Going through the tasks of today one by one, see `Plan.svelte`.
 
+import { isFlexible, isGoodTime } from './chores'
 import { completeTasks, updateTask } from './actions'
 import { nextOccurrence } from './recurrence'
 import { SUGGESTIONS, arrange, isSuggestion, toPlan, type Reason } from './plan'
@@ -13,6 +14,8 @@ interface Decision {
   /** What it was before, to go back. */
   before: Schedule
   completed?: boolean
+  /** Chosen for today. */
+  today?: boolean
 }
 
 /** This visit. The choices themselves are saved right away, in the tasks. */
@@ -56,14 +59,17 @@ export function chosen(): Task[] {
   return myDay().filter((task) => !undecided.has(task.id))
 }
 
-function decide(task: Task, reason: Reason, completed = false) {
-  session.decisions = [...session.decisions.filter(({ id }) => id !== task.id), { id: task.id, reason, before: schedule(task), completed }]
+function decide(task: Task, reason: Reason, { completed = false, today = false } = {}) {
+  session.decisions = [...session.decisions.filter(({ id }) => id !== task.id), { id: task.id, reason, before: schedule(task), completed, today }]
 }
 const proceed = () => { if (!progress().current) finishPlan() }
 
 /** Change the date of a task, or keep what it has. */
 export function choose(task: Task, reason: Reason, to: Partial<Schedule> = {}) {
-  decide(task, reason)
+  const today = to.due_date === store.today
+  decide(task, reason, { today })
+  // Now is as good a time as its date, which tells how long it has been.
+  if (today && isFlexible(task)) to = {}
   const changed = (Object.keys(to) as (keyof Schedule)[]).some((key) => to[key] !== task[key])
   if (changed) updateTask(task, to)
   proceed()
@@ -77,7 +83,7 @@ export function letGo(task: Task, reason: Reason) {
 export const skipTo = ({ recurrence, due_date }: Task) => (recurrence && due_date ? nextOccurrence(recurrence, due_date, store.today) : null)
 
 export function completeNow(task: Task, reason: Reason) {
-  decide(task, reason, true)
+  decide(task, reason, { completed: true })
   uncomplete.set(task.id, completeTasks([task]))
   proceed()
 }
@@ -110,10 +116,13 @@ const plannedOrder = () => { const { planned } = settings(); return planned?.dat
 export const isPlanned = () => plannedOrder() !== null
 export const saveOrder = (ids: string[]) => updateSettings({ planned: { date: store.today, ids: ids.slice(0, MAX_ORDERED) } })
 
-/** What is due today, in the chosen order if there is one. */
+/** What is due today, in the chosen order if there is one. Flexible tasks only when they were chosen. */
 export function todaysTasks(): Task[] {
-  const tasks = openTasks().filter((task) => task.due_date === store.today).sort(byDate)
   const ids = plannedOrder()
+  const picked = new Set([...(ids ?? []), ...(session.date === store.today ? session.decisions.filter(({ today }) => today).map(({ id }) => id) : [])])
+  const tasks = openTasks()
+    .filter((task) => (isFlexible(task) ? picked.has(task.id) && isGoodTime(task, store.today) : task.due_date === store.today))
+    .sort(byDate)
   return ids ? arrange(tasks, ids) : tasks
 }
 
