@@ -12,8 +12,11 @@ use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 use crate::{App, auth::User};
 
+/// Who can see something that changed.
+pub type Change = Arc<HashSet<String>>;
+
 #[derive(Clone)]
-pub struct Hub(broadcast::Sender<Arc<HashSet<String>>>);
+pub struct Hub(broadcast::Sender<Change>);
 
 impl Default for Hub {
     fn default() -> Self {
@@ -25,6 +28,10 @@ impl Hub {
     pub fn notify(&self, users: impl IntoIterator<Item = String>) {
         // Fails when nobody is listening, which is fine.
         let _ = self.0.send(Arc::new(users.into_iter().collect()));
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Change> {
+        self.0.subscribe()
     }
 }
 

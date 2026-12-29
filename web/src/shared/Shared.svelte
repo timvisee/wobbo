@@ -1,0 +1,253 @@
+<script lang="ts">
+  import { fly } from 'svelte/transition'
+  import { newId } from '../lib/id'
+  import { parse } from '../lib/quickadd'
+  import { remembered, store } from '../lib/store.svelte'
+  import { toast } from '../lib/toasts.svelte'
+  import Icon from '../ui/Icon.svelte'
+  import { dialogs } from '../ui/Modal.svelte'
+  import TaskText from '../ui/TaskText.svelte'
+  import Toasts from '../ui/Toasts.svelte'
+  import Edit from './Edit.svelte'
+  import Row from './Row.svelte'
+  import type { Details, GuestTask } from './changes'
+  import { change, current, guest, unlock } from './guest.svelte'
+
+  const PROJECT = 'shared'
+  const view = $derived(current())
+  const can = $derived(view?.can ?? { view: false, add: false, change: false, complete: false })
+  const name = remembered('guest-name', '')
+
+  $effect(() => {
+    if (!view) return
+    document.title = `${view.title} · Wobbo`
+    if (view.accent) document.documentElement.dataset.accent = view.accent
+    // For the text field, which suggests these.
+    store.sections = view.sections.map((section, position) => ({ ...section, position, project_id: PROJECT }))
+  })
+
+  const isTop = ({ parent_id }: GuestTask) => !parent_id || !view!.tasks.some(({ id }) => id === parent_id)
+  const open = $derived(view?.tasks.filter((task) => isTop(task) && task.completed_at === null) ?? [])
+  const done = $derived((view?.tasks.filter((task) => isTop(task) && task.completed_at !== null) ?? []).sort((a, b) => b.completed_at! - a.completed_at!))
+  const groups = $derived([
+    { id: null as string | null, name: '', tasks: open.filter((task) => !view!.sections.some(({ id }) => id === task.section_id)) },
+    ...(view?.sections ?? []).map((section) => ({ ...section, tasks: open.filter((task) => task.section_id === section.id) })),
+  ].filter(({ tasks }) => tasks.length))
+
+  let editing = $state<string>()
+  const edited = $derived(view?.tasks.find(({ id }) => id === editing))
+
+  // Adding.
+
+  let text = $state('')
+  let note = $state('')
+  let ignored = $state<string[]>([])
+  let naming = $state(false)
+  let field = $state<TaskText>()
+  /** What was sent, for those who can't see it back in the list. */
+  let added = $state<string[]>([])
+  const context = $derived({ today: view?.today ?? store.today, now: new Date().toTimeString().slice(0, 5), sections: store.sections, projectId: PROJECT, ignored })
+  const parsed = $derived(parse(text, context))
+
+  function add(event?: SubmitEvent) {
+    event?.preventDefault()
+    if (!text.trim()) return field?.focus()
+    if (text.length > 500) return toast('That’s too long for a name, use the note instead', { error: true })
+    const { due_date = null, due_time = null, recurrence = null, priority = 4, labels, section_id = null } = parsed
+    const content = parsed.content || text.trim()
+    const input: Details & { content: string } = { content, due_date, due_time, recurrence, priority, labels, description: note.trim() }
+    if (section_id) input.section_id = section_id
+    change({ kind: 'add', id: newId(), at: Date.now(), guest_name: name.value.trim().slice(0, 40), input })
+    added.unshift(content)
+    text = note = ''
+    ignored = []
+    field?.focus()
+  }
+
+  function toggle(task: GuestTask) {
+    const { id, due_date, content } = task
+    if (task.completed_at !== null) return change({ kind: 'reopen', id, due_date: null })
+    change({ kind: 'complete', id, at: Date.now(), due_date })
+    toast(`Checked off “${content.length > 40 ? `${content.slice(0, 40)}…` : content}”`, { undo: () => change({ kind: 'reopen', id, due_date }) })
+  }
+
+  // The password.
+
+  let password = $state('')
+  let problem = $state('')
+  let busy = $state(false)
+  async function enter(event: SubmitEvent) {
+    event.preventDefault()
+    busy = true
+    problem = ''
+    try {
+      await unlock(password)
+    } catch (error) {
+      problem = (error as Error).message
+    }
+    password = ''
+    busy = false
+  }
+</script>
+
+{#snippet who()}
+  {#if naming}
+    <form class="who" onsubmit={(event) => { event.preventDefault(); naming = false; field?.focus() }}>
+      <input class="field" aria-label="Your name" placeholder="Your name" maxlength="40" autocomplete="given-name" bind:value={name.value} {@attach (element) => element.focus()} />
+      <button class="btn">Done</button>
+    </form>
+  {:else}
+    <button type="button" class="who small" onclick={() => (naming = true)}>
+      <Icon name="user" size={14} />{#if name.value.trim()}<span class="truncate">Adding as <b>{name.value.trim()}</b></span>{:else}<span>Add your name</span>{/if}
+    </button>
+  {/if}
+{/snippet}
+
+{#if guest.status === 'gone'}
+  <main class="message">
+    <span class="badge"><Icon name="link" size={30} /></span>
+    <h1>This link doesn’t work anymore</h1>
+    <p class="muted">It was turned off or has expired. Ask whoever shared it with you for a new one.</p>
+  </main>
+{:else if guest.status === 'locked'}
+  <main class="message">
+    <span class="badge"><Icon name="lock" size={30} /></span>
+    <h1>This link has a password</h1>
+    <p class="muted">Whoever shared it with you can tell you what it is.</p>
+    <form class="unlock" onsubmit={enter}>
+      <input class="field" type="password" required maxlength="256" aria-label="Password" placeholder="Password" autocomplete="off" aria-invalid={!!problem} aria-describedby="problem" bind:value={password} {@attach (element) => element.focus()} />
+      <button class="btn primary" disabled={busy}>Open</button>
+      <p id="problem" class="problem small" role="alert">{problem}</p>
+    </form>
+  </main>
+{:else if !view}
+  <main class="message">
+    {#if guest.online}<p class="muted">Loading…</p>
+    {:else}
+      <span class="badge"><Icon name="offline" size={30} /></span>
+      <h1>No connection</h1>
+      <p class="muted">This opens as soon as there is one.</p>
+    {/if}
+  </main>
+{:else}
+  <div class={['sheet', { box: !can.view }]}>
+    <header>
+      <h1>{view.title}</h1>
+      {#if can.view}
+        <p class="muted small">
+          {open.length ? `${open.length} to do` : 'All done'}{#if done.length}, {done.length} checked off{/if}
+          {#if !can.add && !can.change && !can.complete} · <span class="tag">Look only</span>{/if}
+        </p>
+      {:else}
+        <p class="muted">Leave something here to get it on the list.</p>
+      {/if}
+      {#if !guest.online || guest.waiting.length > 1}
+        <p class="offline small" role="status" transition:fly={{ y: -8, duration: 150 }}>
+          <Icon name="offline" size={15} />{guest.online ? 'Saving' : 'No connection'}{#if guest.waiting.length}, {guest.waiting.length === 1 ? '1 change is' : `${guest.waiting.length} changes are`} waiting{/if}
+        </p>
+      {/if}
+    </header>
+
+    {#if can.view}
+      <main>
+        {#each groups as group (group.id)}
+          <section>
+            {#if group.name}<h2>{group.name}</h2>{/if}
+            <ul>{#each group.tasks as task (task.id)}<Row {task} tasks={view.tasks} {can} today={view.today} ontoggle={toggle} onedit={(task) => (editing = task.id)} />{/each}</ul>
+          </section>
+        {:else}
+          <div class="empty"><span class="badge"><Icon name="check" size={30} /></span><p class="muted">{can.add ? 'Nothing on the list. Add something below.' : 'Nothing on the list right now.'}</p></div>
+        {/each}
+        {#if done.length}
+          <details open>
+            <summary class="muted small"><Icon name="right" size={15} />Checked off</summary>
+            <ul>{#each done as task (task.id)}<Row {task} tasks={view.tasks} {can} today={view.today} ontoggle={toggle} />{/each}</ul>
+          </details>
+        {/if}
+      </main>
+      {#if can.add}
+        <footer>
+          {@render who()}
+          <form class="add" onsubmit={add}>
+            <div class="text"><TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={PROJECT} placeholder="Add something" onsubmit={add} /></div>
+            <button class="plus" aria-label="Add"><Icon name="plus" size={24} /></button>
+          </form>
+        </footer>
+      {/if}
+    {:else}
+      <main>
+        <form class="drop" onsubmit={add}>
+          <div class="field text"><TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={PROJECT} subtask placeholder="What needs to be done?" onsubmit={add} /></div>
+          <textarea class="field" rows="3" maxlength="5000" aria-label="Note" placeholder="More about it, if needed" bind:value={note}></textarea>
+          <label class="stack">Your name<input class="field" maxlength="40" autocomplete="given-name" placeholder="So they know who it’s from" bind:value={name.value} /></label>
+          <button class="btn primary">Send</button>
+        </form>
+        {#if added.length}
+          <div class="thanks" role="status">
+            <p><Icon name="done" size={18} /><strong>{guest.waiting.length ? 'Will be sent' : 'Sent, thank you!'}</strong></p>
+            <ul>{#each added as content, i (added.length - i)}<li class="muted" in:fly={{ y: -8, duration: 150 }}>{content}</li>{/each}</ul>
+          </div>
+        {/if}
+      </main>
+    {/if}
+    <p class="about muted small">Shared with Wobbo</p>
+  </div>
+  {#if edited && can.change}<Edit task={edited} sections={view.sections} today={view.today} onclose={() => (editing = undefined)} onsave={(input) => change({ kind: 'edit', id: edited.id, input })} />{/if}
+{/if}
+{#if !dialogs.length}<Toasts />{/if}
+
+<style>
+  :global(:root) { background: var(--bg-side); }
+  .sheet { display: flex; flex-direction: column; max-width: 620px; min-height: 100dvh; margin: 0 auto; padding: 0 20px; background: var(--bg); }
+  header { padding: 34px 0 16px; }
+  h1 { font-size: 27px; overflow-wrap: anywhere; }
+  header p { margin-top: 3px; }
+  .tag { white-space: nowrap; }
+  .offline { display: flex; align-items: center; gap: 7px; width: fit-content; margin-top: 10px; padding: 5px 11px; border-radius: 99px; background: var(--bg-hover); }
+  main { flex: 1; padding-bottom: 20px; }
+  section + section { margin-top: 24px; }
+  h2 { padding: 4px 0 7px; border-bottom: 1px solid var(--line); }
+  .badge { display: grid; place-items: center; width: 68px; height: 68px; margin: 0 auto 8px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+  .empty { padding: 60px 0; text-align: center; }
+  details { margin-top: 28px; }
+  summary { display: flex; align-items: center; gap: 5px; padding: 6px 0; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary :global(svg) { transition: transform 0.12s; }
+  details[open] summary :global(svg) { transform: rotate(90deg); }
+
+  /* Within reach of a thumb. */
+  footer { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; padding: 20px 14px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 18px); }
+  .who { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 3px 10px; color: var(--muted); }
+  form.who { padding: 3px 0 7px; }
+  .who b { color: var(--text); font-weight: 600; }
+  .add { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border: 1px solid var(--line); border-radius: 26px; background: var(--bg-raised); box-shadow: 0 3px 16px rgb(20 40 32 / 0.1); }
+  .add:focus-within { border-color: var(--accent); }
+  .add .text { flex: 1; min-width: 0; padding: 8px 0; font-size: 16px; }
+  .plus { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+
+  .box { justify-content: center; }
+  .box header { padding-top: 40px; }
+  .box main { flex: none; }
+  .drop { display: grid; gap: 12px; }
+  .drop .field { padding: 12px 14px; font-size: 16px; border-radius: 10px; }
+  .drop .field:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .drop textarea { resize: vertical; }
+  .drop .btn { padding: 12px; font-size: 16px; border-radius: 10px; }
+  .thanks { margin-top: 24px; padding: 14px 16px; border-radius: 12px; background: var(--accent-soft); }
+  .thanks p { display: flex; align-items: center; gap: 8px; }
+  .thanks p :global(svg) { color: var(--accent); }
+  .thanks li { padding: 3px 0 0 26px; overflow-wrap: anywhere; }
+
+  .message { display: grid; align-content: center; justify-items: center; gap: 7px; min-height: 90dvh; padding: 20px; text-align: center; }
+  .message h1 { font-size: 21px; }
+  .message p { max-width: 340px; text-wrap: balance; }
+  .unlock { display: grid; grid-template-columns: 1fr auto; gap: 8px; width: min(320px, 100%); margin-top: 14px; }
+  .unlock .problem { grid-column: 1 / -1; min-height: 20px; color: var(--danger); }
+  .about { padding: 22px 0 14px; text-align: center; }
+  footer + .about { padding: 6px 0 10px; }
+  @media (min-width: 700px) {
+    .sheet { min-height: calc(100dvh - 72px); margin: 36px auto; padding: 0 34px; border: 1px solid var(--line); border-radius: 18px; }
+    .sheet.box { min-height: 0; margin-top: 9dvh; }
+    footer { margin: 0 -14px; }
+  }
+</style>

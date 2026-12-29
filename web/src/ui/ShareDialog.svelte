@@ -5,6 +5,7 @@
   import { toast } from '../lib/toasts.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
+  import GuestLinks from './GuestLinks.svelte'
   import Icon from './Icon.svelte'
   import Invites from './Invites.svelte'
   import Modal from './Modal.svelte'
@@ -56,6 +57,7 @@
         </li>
       {/each}
     </ul>
+    {#if owner}<GuestLinks {project} />{/if}
   </div>
 </Modal>
 

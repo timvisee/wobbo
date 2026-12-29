@@ -69,6 +69,10 @@ impl Settings {
         let zone: chrono_tz::Tz = zone.unwrap_or(chrono_tz::UTC);
         chrono::Utc::now().with_timezone(&zone).naive_local()
     }
+
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.0.get(name)?.as_str()
+    }
 }
 
 const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings,
@@ -209,6 +213,11 @@ impl Passwords {
         if let Some(problem) = password::problem(password, personal) {
             return Err(Error::bad(problem.message()));
         }
+        self.hash_any(password).await
+    }
+
+    /// The same for passwords that don't have to be strong.
+    pub async fn hash_any(&self, password: &str) -> Result<String> {
         // Goes along, as this continues when the client doesn't wait for it.
         let slot = self.slots.clone().acquire_owned().await?;
         let password = password.to_owned();
@@ -237,7 +246,7 @@ impl Passwords {
 
     /// Verify a password, refusing after too many recent failures for any of
     /// these keys, which come with how many are allowed.
-    async fn verify_limited(
+    pub async fn verify_limited(
         &self,
         keys: &[(String, u32)],
         password: String,
@@ -287,7 +296,7 @@ impl Passwords {
 }
 
 /// Where a request comes from, for limits and logs.
-pub struct ClientIp(String);
+pub struct ClientIp(pub String);
 
 impl<S: Sync> FromRequestParts<S> for ClientIp {
     type Rejection = std::convert::Infallible;

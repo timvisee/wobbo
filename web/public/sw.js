@@ -35,6 +35,9 @@ async function page(event) {
   return Promise.race([network.catch(() => cached), timeout])
 }
 
+/** Pages for people without an account. They are not part of the app, and must not replace it. */
+const OTHER_PAGES = /^\/(shared|wall)\//
+
 self.addEventListener('install', (event) => {
   self.skipWaiting()
   event.waitUntil(fetch('/').then(store))
@@ -54,7 +57,7 @@ self.addEventListener('notificationclick', (event) => {
 })
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
-  if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return
+  if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || OTHER_PAGES.test(url.pathname)) return
   if (event.request.mode === 'navigate') event.respondWith(page(event))
   else event.respondWith(caches.match(event.request).then((cached) => cached ?? fetch(event.request)))
 })

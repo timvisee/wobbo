@@ -3,32 +3,21 @@
 // only has to be right enough until then.
 
 import { formatDate } from './dates'
+import { newId } from './id'
 import { nextOccurrence } from './recurrence'
 import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
 import { toast } from './toasts.svelte'
 import type { Label, Project, Section, Task } from './types'
 
-/** A UUIDv7. Browsers only offer `crypto.randomUUID` on HTTPS. */
-export function newId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  let time = Date.now()
-  for (let i = 5; i >= 0; i--) {
-    bytes[i] = time % 256
-    time = Math.floor(time / 256)
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x70
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
-}
+export { newId }
 
 const last = (items: { position: number }[]) => Math.max(0, ...items.map(({ position }) => position)) + 1
 
 // Tasks.
 
 export type TaskInput = Partial<
-  Omit<Task, 'id' | 'created_by' | 'position' | 'completed_at' | 'created_at' | 'comment_count'>
+  Omit<Task, 'id' | 'created_by' | 'position' | 'completed_at' | 'created_at' | 'comment_count' | 'guest_name'>
 >
 
 export const addTask = (input: TaskInput & { content: string }) => addTasks([input])[0]
@@ -71,6 +60,7 @@ function newTask(input: NewTask, added: Task[], position: number): Task {
     completed_at: null,
     created_at: at,
     comment_count: 0,
+    guest_name: null,
   }
 }
 

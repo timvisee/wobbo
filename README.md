@@ -118,6 +118,12 @@ is added. These work:
 Dates have to be in English or like `2027-01-31`. Others are kept in the
 description. People that tasks were assigned to are left out.
 
+### Guest links
+
+The owner of a project can create links under *Share* that work without an account. For each link you choose whether people can see, add, check off and change tasks. A link that only allows adding is a drop box, which reveals nothing that exists. Links can have a password and an expiry date, and can be turned off or changed later.
+
+Guests never see who is in a project, comments, or anything in other projects. A link stops working when the project is archived or deleted, or when the account of its owner is disabled. Tasks that guests add say so, and what they check off doesn't count in anyone's statistics. Use HTTPS, as anyone who can read along would learn the link.
+
 ### Reminders and calendar
 
 Turn on reminders in the settings of every device that should give them. They

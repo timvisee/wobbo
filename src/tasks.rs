@@ -43,6 +43,9 @@ pub struct Task {
     pub labels: BTreeSet<String>,
     #[sqlx(default)]
     pub comment_count: i64,
+    /// Who added it through a guest link. Empty if they didn't say.
+    #[serde(default)]
+    pub guest_name: Option<String>,
 }
 
 impl Task {
@@ -65,6 +68,7 @@ impl Task {
             created_at: now(),
             labels: BTreeSet::new(),
             comment_count: 0,
+            guest_name: None,
         }
     }
 }
@@ -147,7 +151,7 @@ async fn check_nesting(conn: &mut Conn, id: &str, parent_id: &str) -> Result<()>
 
 /// Reopen everything that an open task is part of. It would be impossible to
 /// find otherwise.
-async fn reopen_above(conn: &mut Conn, id: &str) -> Result<()> {
+pub async fn reopen_above(conn: &mut Conn, id: &str) -> Result<()> {
     let sql = format!(
         "UPDATE tasks SET completed_at = NULL WHERE id IN {}",
         path("$1")
@@ -271,6 +275,17 @@ const OPEN: &str = "t.id IN (WITH RECURSIVE shown (id) AS (
 
 pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
     load(conn, user_id, OPEN, "").await
+}
+
+/// The tasks in one project, with those that were completed since some time.
+pub async fn load_in_project(
+    conn: &mut Conn,
+    user_id: &str,
+    project_id: &str,
+    since: i64,
+) -> Result<Vec<Task>> {
+    let condition = format!("t.project_id = $2 AND ({OPEN} OR t.completed_at > {since})");
+    load(conn, user_id, &condition, project_id).await
 }
 
 /// All tasks, including completed ones.
@@ -477,7 +492,7 @@ impl TaskInput {
 }
 
 /// Write all mutable fields, and keep subtasks next to their parent.
-async fn save(conn: &mut Conn, task: &Task) -> Result<()> {
+pub async fn save(conn: &mut Conn, task: &Task) -> Result<()> {
     sqlx::query(
         "UPDATE tasks SET project_id = $1, section_id = $2, parent_id = $3, content = $4,
             description = $5, priority = $6, due_date = $7, due_time = $8, recurrence = $9,
@@ -538,8 +553,9 @@ async fn save_labels(conn: &mut Conn, task: &Task) -> Result<()> {
 pub async fn insert(conn: &mut Conn, task: &Task) -> Result<()> {
     sqlx::query(
         "INSERT INTO tasks (id, project_id, section_id, parent_id, content, description, priority,
-            due_date, due_time, recurrence, assignee_id, created_by, position, created_at, completed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+            due_date, due_time, recurrence, assignee_id, created_by, position, created_at, completed_at,
+            guest_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(&task.id)
     .bind(&task.project_id)
@@ -556,9 +572,22 @@ pub async fn insert(conn: &mut Conn, task: &Task) -> Result<()> {
     .bind(task.position)
     .bind(task.created_at)
     .bind(task.completed_at)
+    .bind(&task.guest_name)
     .execute(&mut *conn)
     .await?;
     save_labels(conn, task).await
+}
+
+/// Add a new task at the end of its project.
+pub async fn append(conn: &mut Conn, task: &mut Task) -> Result<()> {
+    task.position = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = $1",
+    )
+    .bind(&task.project_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    insert(conn, task).await?;
+    reopen_above(conn, &task.id).await
 }
 
 pub async fn create(
@@ -591,14 +620,7 @@ pub async fn create(
     let mut task = Task::new(id, project_id, &user.id);
     task.created_at = happened(input.at);
     input.apply(&mut tx, &user.id, &mut task).await?;
-    task.position = sqlx::query_scalar(
-        "SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = $1",
-    )
-    .bind(&task.project_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    insert(&mut tx, &task).await?;
-    reopen_above(&mut tx, &task.id).await?;
+    append(&mut tx, &mut task).await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(Json(task))
@@ -877,7 +899,48 @@ pub async fn insert_completion(conn: &mut Conn, user_id: &str, task: &Task, at: 
 }
 
 /// Complete a task along with its subtasks. A recurring task moves on to its
-/// next occurrence instead, with its subtasks reset.
+/// next occurrence instead, with its subtasks reset. Returns the date of that.
+pub async fn finish(
+    conn: &mut Conn,
+    task: &Task,
+    today: NaiveDate,
+    at: i64,
+) -> Result<Option<String>> {
+    let next = match (&task.recurrence, &task.due_date) {
+        (Some(rule), Some(due)) => {
+            Rule::parse(rule).and_then(|rule| rule.next(parse_date(due).ok()?, today))
+        }
+        _ => None,
+    };
+    let next = next.map(|date| date.format("%Y-%m-%d").to_string());
+    if let Some(next) = &next {
+        sqlx::query("UPDATE tasks SET due_date = $1 WHERE id = $2")
+            .bind(next)
+            .bind(&task.id)
+            .execute(&mut *conn)
+            .await?;
+        let sql = format!(
+            "UPDATE tasks SET completed_at = NULL WHERE id IN {}",
+            tree("$1")
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(&task.id)
+            .execute(&mut *conn)
+            .await?;
+    } else {
+        let sql = format!(
+            "UPDATE tasks SET completed_at = $1 WHERE id IN {} AND completed_at IS NULL",
+            tree("$2")
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(at)
+            .bind(&task.id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(next)
+}
+
 pub async fn complete(
     State(app): State<App>,
     user: User,
@@ -893,37 +956,7 @@ pub async fn complete(
         return Ok(StatusCode::NO_CONTENT);
     }
     let at = happened(input.at);
-    let next = match (&task.recurrence, &task.due_date) {
-        (Some(rule), Some(due)) => {
-            Rule::parse(rule).and_then(|rule| rule.next(parse_date(due).ok()?, today))
-        }
-        _ => None,
-    };
-    if let Some(next) = next {
-        sqlx::query("UPDATE tasks SET due_date = $1 WHERE id = $2")
-            .bind(next.format("%Y-%m-%d").to_string())
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
-        let sql = format!(
-            "UPDATE tasks SET completed_at = NULL WHERE id IN {}",
-            tree("$1")
-        );
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
-    } else {
-        let sql = format!(
-            "UPDATE tasks SET completed_at = $1 WHERE id IN {} AND completed_at IS NULL",
-            tree("$2")
-        );
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(at)
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
-    }
+    finish(&mut tx, &task, today, at).await?;
     // Subtasks that were completed along with it don't count separately.
     insert_completion(&mut tx, &user.id, &task, at).await?;
     tx.commit().await?;
@@ -944,10 +977,68 @@ pub struct ReopenDetails {
     done: Vec<Done>,
 }
 
-#[derive(Deserialize)]
-struct Done {
-    id: String,
-    completed_at: i64,
+#[derive(Serialize, Deserialize)]
+pub struct Done {
+    pub id: String,
+    pub completed_at: i64,
+}
+
+/// Complete subtasks again, that were reopened when their task moved on.
+pub async fn finish_again(conn: &mut Conn, id: &str, done: &[Done]) -> Result<()> {
+    let sql = format!(
+        "UPDATE tasks SET completed_at = $1
+         WHERE id = $2 AND completed_at IS NULL AND id <> $3 AND id IN {}",
+        tree("$3")
+    );
+    for done in done {
+        sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+            .bind(happened(Some(done.completed_at)))
+            .bind(&done.id)
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Reopen a completed task, with the subtasks that were completed along with it.
+pub async fn unfinish(conn: &mut Conn, task: &Task) -> Result<()> {
+    let sql = format!(
+        "DELETE FROM completions WHERE task_id IN {} AND completed_at =
+            (SELECT t.completed_at FROM tasks t WHERE t.id = completions.task_id)",
+        path("$1")
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(&task.id)
+        .execute(&mut *conn)
+        .await?;
+    reopen_above(conn, &task.id).await?;
+    let sql = format!(
+        "UPDATE tasks SET completed_at = NULL WHERE completed_at = $1 AND id IN {}",
+        tree("$2")
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(task.completed_at)
+        .bind(&task.id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Subtasks that are done, at any level.
+pub async fn done_below(conn: &mut Conn, id: &str) -> Result<Vec<Done>> {
+    let sql = format!(
+        "SELECT id, completed_at FROM tasks WHERE completed_at IS NOT NULL AND id <> $1 AND id IN {}",
+        tree("$1")
+    );
+    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_all(conn)
+        .await?;
+    let done = rows.into_iter();
+    Ok(done
+        .map(|(id, completed_at)| Done { id, completed_at })
+        .collect())
 }
 
 /// Undo a completion, including subtasks that were completed along with it.
@@ -972,44 +1063,14 @@ pub async fn reopen(
                 .bind(&id)
                 .execute(&mut *tx)
                 .await?;
-            // Moving on reopened its subtasks.
-            let sql = format!(
-                "UPDATE tasks SET completed_at = $1
-                 WHERE id = $2 AND completed_at IS NULL AND id <> $3 AND id IN {}",
-                tree("$3")
-            );
-            for done in body.map(|Json(body)| body.done).unwrap_or_default() {
-                sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
-                    .bind(happened(Some(done.completed_at)))
-                    .bind(&done.id)
-                    .bind(&id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
+            let done = body.map(|Json(body)| body.done).unwrap_or_default();
+            finish_again(&mut tx, &id, &done).await?;
         }
         tx.commit().await?;
         app.notify_project(&task.project_id).await?;
         return Ok(StatusCode::NO_CONTENT);
     }
-    let sql = format!(
-        "DELETE FROM completions WHERE task_id IN {} AND completed_at =
-            (SELECT t.completed_at FROM tasks t WHERE t.id = completions.task_id)",
-        path("$1")
-    );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
-    reopen_above(&mut tx, &id).await?;
-    let sql = format!(
-        "UPDATE tasks SET completed_at = NULL WHERE completed_at = $1 AND id IN {}",
-        tree("$2")
-    );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(task.completed_at)
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
+    unfinish(&mut tx, &task).await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(StatusCode::NO_CONTENT)

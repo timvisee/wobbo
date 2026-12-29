@@ -60,6 +60,8 @@ export interface Task extends Schedule {
   created_at: number
   labels: string[]
   comment_count: number
+  /** Who added it through a guest link. Empty if they didn't say. */
+  guest_name: string | null
 }
 
 export interface Comment {
