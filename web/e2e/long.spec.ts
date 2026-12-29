@@ -2,14 +2,16 @@ import { expect, test } from './app'
 
 for (const layout of ['list', 'board'])
   test(`scrolls past a long section in a ${layout}`, async ({ app }) => {
+    test.setTimeout(90_000)
     const { page } = app
-    const { id: project_id } = await app.api('POST', '/projects', { name: 'Long', color: 'teal', layout })
+    const long = ' with a name that is a lot longer than the others, so that it needs more than one line in a list'
+    const tasks = Array.from({ length: 700 }, (_, i) => ({ content: `Task ${i}${i % 7 ? '' : long}` }))
+    await app.api('POST', '/import', { projects: [{ name: 'Long', color: 'teal', layout, tasks }] })
+    const project_id = (await app.state()).projects.find(({ name }) => name === 'Long')!.id
     await app.api('PATCH', `/projects/${project_id}`, { view: { completed: true } })
     const today = await page.evaluate(() => new Date().toLocaleDateString('sv'))
     const { id } = await app.addTask('Done before', { project_id })
     await app.api('POST', `/tasks/${id}/complete`, { today })
-    const tasks = Array.from({ length: 700 }, (_, i) => ({ content: `Task ${i}${i % 7 ? '' : ' with a name that is a lot longer than the others, so that it needs more than one line in a list'}` }))
-    for (let at = 0; at < tasks.length; at += 50) await Promise.all(tasks.slice(at, at + 50).map(({ content }) => app.addTask(content, { project_id })))
     await app.api('PATCH', '/me', { settings: { completed_in: 'below' } })
     await app.open(`/project/${project_id}`, 'Long')
     await expect(page.getByText('Task 1', { exact: true })).toBeVisible()

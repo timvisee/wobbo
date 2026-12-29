@@ -132,3 +132,61 @@ test('starts from an example', async ({ app }) => {
   await expect(page.getByRole('heading', { name: 'Weekly cleaning', level: 1 })).toBeVisible()
   await app.savedTask('Vacuum the floors').toMatchObject({ recurrence: 'FREQ=WEEKLY', due_date: await day(app, 0) })
 })
+
+test('templates are quick to find and use', async ({ app }) => {
+  const { page, dialog } = app
+  const { id: project_id } = await app.api('POST', '/projects', { name: 'Weekend trip', color: 'teal', layout: 'list' })
+  await app.addTask('Charge the camera', { project_id })
+  await app.open(`/project/${project_id}`, 'Weekend trip')
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Save as template…' }).click()
+  await dialog.getByLabel('Name').fill('Short trip')
+  await dialog.getByRole('button', { name: 'Save template' }).click()
+  await app.saved((state) => state.templates.length).toBe(1)
+
+  // Next to adding a task, also by what is in it.
+  await page.getByRole('button', { name: 'Add from a template' }).first().click()
+  await dialog.getByLabel('Find a template').fill('camera')
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByRole('heading', { name: 'Short trip' })).toBeVisible()
+  await app.saved((state) => state.projects.length).toBe(3)
+
+  // To this project, from its menu.
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Add from a template…' }).click()
+  await dialog.getByRole('button', { name: /^Short trip/ }).click()
+  await dialog.getByRole('button', { name: 'Add task' }).click()
+  await app.saved((state) => state.tasks.length).toBe(3)
+
+  // From the search, and while changing it.
+  await page.keyboard.press('/')
+  await page.getByLabel('Search', { exact: true }).last().fill('template short')
+  await page.getByRole('option', { name: /Short trip/ }).click()
+  await dialog.getByRole('button', { name: 'Edit template' }).click()
+  await expect(page.getByText("You're changing the template")).toBeVisible()
+  await page.getByRole('button', { name: 'Add task' }).last().click()
+  await page.getByLabel('Task name').fill('Pack snacks')
+  await page.getByLabel('Task name').press('Enter')
+  await app.savedTask('Pack snacks').not.toBeNull()
+  await page.getByRole('button', { name: 'Use template' }).click()
+  await expect(dialog.getByText('Pack snacks')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  await app.saved((state) => state.templates[0].data.tasks.length).toBe(2)
+  await app.saved((state) => state.projects.map(({ name }) => name).filter((name) => name.includes('(template)'))).toEqual([])
+})
+
+test('settings can be found in the search', async ({ app }) => {
+  const { page } = app
+  const search = async (text: string, name: RegExp) => {
+    await page.keyboard.press('/')
+    await page.getByLabel('Search', { exact: true }).last().fill(text)
+    await page.getByRole('option', { name }).click()
+  }
+  await app.open('/inbox', 'Inbox')
+  await search('settings/templates', /^Templates/)
+  await expect(page).toHaveURL(/\/settings\/templates$/)
+  await search('webhooks', /^API/)
+  await expect(page).toHaveURL(/\/settings\/api$/)
+})

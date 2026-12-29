@@ -72,7 +72,7 @@ let attempts = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 function retry() {
   clearTimeout(timer)
-  timer = setTimeout(load, Math.min(1000 * 2 ** attempts++, 30_000))
+  timer = setTimeout(load, Math.min(1000 * 2 ** attempts++, 10_000))
 }
 
 let sending = false

@@ -9,7 +9,7 @@ import { toast } from './toasts.svelte'
 import type { Project, Task, Template } from './types'
 
 /** The dialog that is open. There is one, as it can be opened from menus that close. */
-export const templateDialog = $state<{ open: { use: true; template?: Pick<Template, 'name' | 'data'> & { id?: string } } | { save: Project | Task } | null }>({ open: null })
+export const templateDialog = $state<{ open: { use: true; template?: Pick<Template, 'name' | 'data'> & { id?: string }; /** Where to add it, unless changed. */ to?: string } | { save: Project | Task } | null }>({ open: null })
 
 export const findTemplate = (id: string | undefined) => store.templates.find((template) => template.id === id)
 

@@ -154,8 +154,8 @@ backups. Templates and exports have the look without the picture.
 
 Choose *Save as template* in the menu of a project or task to use it again later,
 such as a packing list. Dates count from a day you pick, for example the day you
-leave, and move along when you use the template for another day. Use one when
-adding a project, or under settings, *Templates*, where you can also change them.
+leave, and move along when you use the template for another day. Use one with the
+button next to *Add task*, from the search or when adding a project, or under settings, *Templates*, where you can also change them.
 There are a few examples to start from. Templates are personal, and are part of
 the export but not of an import.
 

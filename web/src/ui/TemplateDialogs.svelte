@@ -11,5 +11,5 @@
 {#if open && 'save' in open}
   <SaveTemplate of={open.save} {onclose} />
 {:else if open}
-  <UseTemplate template={open.template} {onclose} />
+  <UseTemplate template={open.template} into={open.to} {onclose} />
 {/if}

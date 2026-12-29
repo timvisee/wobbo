@@ -2,6 +2,7 @@
   // Pick a template, and add what is in it.
   import { untrack } from 'svelte'
   import { formatDate, formatTime } from '../lib/dates'
+  import { route } from '../lib/router.svelte'
   import { activeProjects, inbox, store } from '../lib/store.svelte'
   import { applyTemplate, editTemplate, findTemplate } from '../lib/template-actions.svelte'
   import { EXAMPLES, dateOf, describe, firstDay, hasDates } from '../lib/templates'
@@ -11,7 +12,19 @@
   import Modal from './Modal.svelte'
 
   type Choice = Pick<Template, 'name' | 'data'> & { id?: string }
-  let { template, onclose }: { template?: Choice; onclose: () => void } = $props()
+  let { template, into, onclose }: { template?: Choice; /** The project to add it to. */ into?: string; onclose: () => void } = $props()
+
+  let search = $state('')
+  const found = (list: readonly Choice[]) => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean)
+    // Also by what is in it.
+    return list.filter(({ name, data }) => {
+      const text = [name, ...data.tasks.map(({ content }) => content)].join(' ').toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+  }
+  const own = $derived(found(store.templates))
+  const examples = $derived(found(EXAMPLES))
 
   let chosen = $state.raw<Choice>()
   let name = $state('')
@@ -21,7 +34,9 @@
   function choose(choice: Choice) {
     chosen = choice
     name = choice.name
-    to = choice.data.kind === 'task' ? inbox().id : ''
+    // A single task usually goes where the user is.
+    const here = route.path.match(/^\/project\/([^/]+)$/)?.[1]
+    to = into ?? (choice.data.kind === 'project' ? '' : activeProjects().some(({ id }) => id === here) ? here! : inbox().id)
     day = firstDay(choice.data, store.today)
   }
   untrack(() => template && choose(template))
@@ -40,7 +55,7 @@
     return ['', ...sections].map((title, i) => ({ title, items: items.filter(({ section }) => section === i - 1) })).filter(({ title, items }) => title || items.length)
   })
 
-  const own = $derived(findTemplate(chosen?.id))
+  const current = $derived(findTemplate(chosen?.id))
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
@@ -64,9 +79,12 @@
 {#if !chosen}
   <Modal title="Use a template" {onclose} width={440}>
     <div class="pick">
-      {#if store.templates.length}{@render choices(store.templates)}{:else}<p class="muted">Save a project as a template from its menu, and it shows up here.</p>{/if}
-      <h3 class="small muted">Examples</h3>
-      {@render choices(EXAMPLES)}
+      <form class="find" onsubmit={(event) => { event.preventDefault(); const first = own[0] ?? examples[0]; if (first) choose(first) }}>
+        <input class="field" type="search" data-autofocus placeholder="Find a template" aria-label="Find a template" bind:value={search} />
+      </form>
+      {#if store.templates.length}{@render choices(own)}{:else if !search}<p class="muted">Save a project as a template from its menu, and it shows up here.</p>{/if}
+      {#if examples.length}<h3 class="small muted">Examples</h3>{@render choices(examples)}{/if}
+      {#if !own.length && !examples.length}<p class="muted">Nothing found</p>{/if}
       {#if store.templates.length}<p class="small manage"><a href="/settings/templates" onclick={onclose}>Edit and manage templates</a></p>{/if}
     </div>
   </Modal>
@@ -101,7 +119,7 @@
       </div>
       <div class="row">
       <button class="btn primary">{to ? `Add ${chosen.data.tasks.length === 1 ? 'task' : `${chosen.data.tasks.length} tasks`}` : 'Create project'}</button>
-      {#if own}<button type="button" class="btn" onclick={() => { onclose(); editTemplate(own, day || firstDay(own.data, store.today)) }}>Edit template</button>{/if}
+      {#if current}<button type="button" class="btn" onclick={() => { onclose(); editTemplate(current, day || firstDay(current.data, store.today)) }}>Edit template</button>{/if}
       </div>
     </form>
   </Modal>
@@ -114,7 +132,9 @@
   h3 { margin: 10px 9px 2px; font-weight: 600; }
   .menu { padding: 0; }
   .menu button { gap: 10px; }
-  form { display: grid; gap: 16px; padding: 10px 18px 18px; }
+  form:not(.find) { display: grid; gap: 16px; padding: 10px 18px 18px; }
+  .find { padding: 4px 9px 8px; }
+  .find .field { width: 100%; }
   form > * { min-width: 0; }
   .row .primary { flex: 1; justify-content: center; }
   .field { height: 40px; }

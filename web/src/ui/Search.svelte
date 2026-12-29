@@ -1,6 +1,9 @@
 <script lang="ts">
   import { go, openTask } from '../lib/router.svelte'
-  import { activeProjects, allLabels, byDate, isWaiting, openTasks, project } from '../lib/store.svelte'
+  import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, store } from '../lib/store.svelte'
+  import { TABS } from '../lib/tabs'
+  import { templateDialog } from '../lib/template-actions.svelte'
+  import { EXAMPLES } from '../lib/templates'
   import { color } from '../lib/theme.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -13,6 +16,8 @@
     name: string
     hint?: string
     color?: string
+    /** Other words to find it by, for those that aren't found by name. */
+    words?: string
     run: () => void
   }
 
@@ -21,10 +26,10 @@
 
   const pages: [string, string, IconName][] = [
     ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'], ['Plan my day', '/plan', 'sun'],
-    ['Assigned to me', '/assigned', 'user'], ['Waiting', '/waiting', 'wait'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Activity', '/activity', 'clock'], ['Trash', '/trash', 'trash'], ['Templates', '/settings/templates', 'template'], ['Settings', '/settings', 'settings'],
+    ['Assigned to me', '/assigned', 'user'], ['Waiting', '/waiting', 'wait'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Activity', '/activity', 'clock'], ['Trash', '/trash', 'trash'], ['Settings', '/settings', 'settings'],
   ]
   const results = $derived.by<Result[]>(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const words = query.toLowerCase().split(/[\s/]+/).filter(Boolean)
     const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word))
     const places: Result[] = [
       ...pages.map(([name, path, icon]) => ({ key: path, icon, name, run: () => go(path) })),
@@ -32,6 +37,14 @@
         key: project.id, icon: 'list' as const, name: project.name, color: color(project.color), run: () => go(`/project/${project.id}`),
       })),
       ...allLabels().map((label) => ({ key: `@${label}`, icon: 'label' as const, name: `@${label}`, run: () => go(`/label/${encodeURIComponent(label)}`) })),
+      ...[...store.templates, ...EXAMPLES].map((template, i) => ({
+        key: `template ${i}`, icon: 'template' as const, name: template.name, hint: i < store.templates.length ? 'Use template' : 'Use example', words: 'templates',
+        run: () => void (templateDialog.open = { use: true, template }),
+      })),
+      ...TABS.map(({ path, title, words }) => ({
+        key: `tab ${path}`, icon: path.endsWith('templates') ? ('template' as const) : ('settings' as const), name: title, hint: 'Settings', words, run: () => go(path),
+      })),
+      ...(store.user?.is_admin ? [{ key: '/admin', icon: 'shield' as const, name: 'People and invites', words: 'users accounts admin', run: () => go('/admin') }] : []),
     ]
     if (!words.length) return places.slice(0, 12)
     const tasks = openTasks()
@@ -40,10 +53,12 @@
       .map((task) => ({ key: task.id, icon: 'done' as const, name: task.content, hint: `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}`, run: () => openTask(task.id) }))
     const text = query.trim()
     return [
-      ...places.filter(({ name }) => matches(name)).slice(0, 6),
-      ...tasks.slice(0, 40),
+      ...places.filter(({ name }) => matches(name)),
+      ...places.filter(({ name, hint = '', words = '' }) => !matches(name) && matches(`${hint} ${name} ${words}`)),
+    ].slice(0, 8).concat(
+      tasks.slice(0, 40),
       { key: 'add', icon: 'plus', name: `Add task “${text}”`, run: () => onadd(text) },
-    ]
+    )
   })
   $effect(() => {
     void query

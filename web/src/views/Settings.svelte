@@ -6,6 +6,7 @@
   import { ACCENTS, settings, updateSettings, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
+  import { TABS } from '../lib/tabs'
   import { applyTheme, theme, type Theme } from '../lib/theme.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import type { AuthInfo } from '../lib/types'
@@ -23,7 +24,6 @@
 
   let { tab }: { tab: string } = $props()
 
-  const TABS = [['', 'General'], ['account', 'Account'], ['labels', 'Labels'], ['templates', 'Templates'], ['data', 'Your data'], ['api', 'API']]
   const user = $derived(store.user!)
   const current = $derived(settings())
 
@@ -96,8 +96,8 @@
 <div class="page">
   <header><h1>Settings</h1></header>
   <nav aria-label="Settings">
-    {#each TABS as [path, title] (path)}
-      <a href="/settings{path && `/${path}`}" aria-current={tab === path ? 'page' : undefined}>{title}</a>
+    {#each TABS as { path, title } (path)}
+      <a href={path} aria-current={path === `/settings${tab && `/${tab}`}` ? 'page' : undefined}>{title}</a>
     {/each}
   </nav>
 

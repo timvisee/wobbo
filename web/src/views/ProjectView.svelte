@@ -229,6 +229,7 @@
             <button type="button" onclick={() => { close(); update({ favorite: !project.favorite }) }}>
               <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}
             </button>
+            <button type="button" onclick={() => { close(); templateDialog.open = { use: true, to: project.id } }}><Icon name="plus" size={16} />Add from a template…</button>
             <button type="button" onclick={() => { close(); templateDialog.open = { save: project } }}><Icon name="template" size={16} />Save as template…</button>
           {/if}
           {#if owner}<button type="button" onclick={() => { close(); dialog = 'look' }}><Icon name="palette" size={16} />Look…</button>{/if}

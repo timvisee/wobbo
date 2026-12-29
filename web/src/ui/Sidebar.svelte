@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { templateDialog } from '../lib/template-actions.svelte'
   import { isFlexible } from '../lib/chores'
   import { tick } from 'svelte'
   import { fromAction } from 'svelte/attachments'
@@ -130,7 +131,10 @@
     <button type="button" class="icon-btn" title="Search (/)" aria-label="Search" onclick={onsearch}><Icon name="search" /></button>
     <button type="button" class="icon-btn hide" title="Hide sidebar (m)" aria-label="Hide sidebar" onclick={onhide}><Icon name="sidebar" /></button>
   </div>
+  <div class="adding">
   <button type="button" class="add" title="Add task (q)" onclick={onadd}><span><Icon name="plus" size={16} /></span>Add task<kbd>q</kbd></button>
+  <button type="button" class="icon-btn" title="Add from a template" aria-label="Add from a template" onclick={() => (templateDialog.open = { use: true })}><Icon name="template" size={17} /></button>
+  </div>
 
   {#each pages as [name, path, icon, count] (path)}
     <a href={path} class={{ active: route.path === path || (route.path === '/' && path === `/${settings().home}`) }}>
@@ -182,7 +186,9 @@
   .top { padding: 2px 0 6px; }
   .top :global(.account) { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 7px; border-radius: 7px; }
   .top :global(.account:hover) { background: var(--bg-hover); }
-  .add { display: flex; align-items: center; gap: 10px; padding: 8px 9px; margin-bottom: 6px; border-radius: 7px; color: var(--accent); font-weight: 700; }
+  .adding { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
+  .adding .icon-btn { color: var(--accent); }
+  .add { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 7px; color: var(--accent); font-weight: 700; }
   .add:hover { background: var(--bg-hover); }
   .add span { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
   .add kbd { margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font: 12px ui-monospace, monospace; }

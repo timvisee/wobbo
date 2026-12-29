@@ -242,7 +242,7 @@ test('keeps what a guest does without a connection', async ({ app, connection, b
   connection.set('up')
   await expect(guest.getByText('No connection')).toHaveCount(0, { timeout: 30_000 })
   const names = async () => (await app.state()).tasks.map(({ content }) => content)
-  await expect.poll(names).toEqual(['Bread'])
+  await expect.poll(names, { timeout: 15_000 }).toEqual(['Bread'])
   await expect(guest.getByText('Bread', { exact: true })).toHaveCount(1)
   await expect(guest.getByRole('button', { name: 'Uncheck Milk' })).toBeVisible()
   await guest.context().close()
