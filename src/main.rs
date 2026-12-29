@@ -1,8 +1,16 @@
-use std::{io::ErrorKind, net::SocketAddr, time::Duration};
+use std::{
+    io::{ErrorKind, IsTerminal},
+    net::SocketAddr,
+    path::Path,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, anyhow, bail};
 use wobbo::{App, config::Config};
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    time::MissedTickBehavior,
+};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
@@ -16,22 +24,47 @@ Commands:
   maintenance on [message], maintenance off
                           Close the server for everyone but administrators
   demo [password]         Fill an empty database with examples to try things out
-  backup <file>           Copy an SQLite database to a new file
+  backup <file>           Save a copy of everything in a new file, also while the
+                          server runs. This is an SQLite database
   copy-database <from> <to>
-                          Copy everything to an empty database, to change between
-                          SQLite and PostgreSQL. Takes addresses of databases
+                          Copy everything to an empty database, to put back a
+                          backup or to change between SQLite and PostgreSQL.
+                          Takes addresses, such as sqlite://backup.db
+  version                 Show the version
+  help                    Show this
 
 Configuration is read from environment variables and .env, see .env.example.";
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // These also work when the configuration doesn't.
+    match args[..] {
+        ["help" | "-h" | "--help"] => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        ["version" | "-V" | "--version"] => {
+            println!("wobbo {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        _ => {}
+    }
+
     let env = dotenvy::dotenv();
     let chosen = std::env::var("RUST_LOG").unwrap_or_default();
     let filter = match chosen.as_str() {
-        "" => EnvFilter::new("info"),
+        // PostgreSQL mentions at every start that a table exists already, and
+        // we say it ourselves when the database is gone.
+        "" => EnvFilter::new("info,sqlx::postgres::notice=warn,sqlx_core::pool=error"),
         level => EnvFilter::try_new(level).context("RUST_LOG must be a level, such as info")?,
     };
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        // Codes for colors are unreadable in a file or journal.
+        .with_ansi(std::io::stdout().is_terminal())
+        .init();
     match env {
         Err(error) if !error.not_found() => {
             // The error itself has the line, which can be a secret.
@@ -51,8 +84,7 @@ async fn main() -> Result<()> {
         _ => {}
     }
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+    match args[..] {
         [] | ["serve"] => {
             // From the start, as it can wait for the database for a while.
             let stop = CancellationToken::new();
@@ -78,7 +110,7 @@ async fn main() -> Result<()> {
         ["maintenance", "on", ref message @ ..] => {
             let app = App::new(Config::from_env()?).await?;
             app.set_maintenance(true, &message.join(" ")).await?;
-            println!("The server is closed, also when it's running already");
+            println!("The server is closed. If it's running, this applies right away");
             Ok(())
         }
         ["maintenance", "off"] => {
@@ -103,7 +135,8 @@ async fn main() -> Result<()> {
             Ok(())
         }
         ["backup", file] => {
-            App::new(Config::from_env()?).await?.backup(file).await?;
+            let app = App::new(Config::from_env()?).await?;
+            app.backup(Path::new(file)).await?;
             println!("Saved a copy to {file}");
             Ok(())
         }
@@ -112,14 +145,18 @@ async fn main() -> Result<()> {
             for (table, count) in &copied {
                 println!("{count:>9}  {table}");
             }
-            println!("Copied everything. Set WOBBO_DATABASE_URL to the new database to use it");
+            println!(
+                "Copied everything. The server uses it when WOBBO_DATABASE_URL is this database"
+            );
             Ok(())
         }
-        ["help" | "-h" | "--help"] => {
-            println!("{USAGE}");
-            Ok(())
+        [command, ..] => {
+            eprintln!("{USAGE}\n");
+            if USAGE.contains(&format!("\n  {command} ")) {
+                bail!("{command} is used in another way, see above");
+            }
+            bail!("there is no command {command:?}");
         }
-        _ => bail!("{USAGE}"),
     }
 }
 
@@ -132,6 +169,12 @@ fn stop_on_signal(stop: CancellationToken) -> Result<()> {
         }
         tracing::info!("stopping");
         stop.cancel();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
+        // Someone is in a hurry.
+        std::process::exit(1);
     });
     Ok(())
 }
@@ -148,7 +191,11 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
             };
             anyhow!(error).context(format!("can't listen on WOBBO_LISTEN={listen}, {hint}"))
         })?;
-    tracing::info!("listening on {listen}, open {}", app.config.public_url);
+    tracing::info!(
+        "Wobbo {} listens on {listen}, open {}",
+        env!("CARGO_PKG_VERSION"),
+        app.config.public_url
+    );
     if app.config.smtp.is_some() && app.config.public_url.contains("://localhost") {
         tracing::warn!("set WOBBO_PUBLIC_URL, or links in emails only work on this machine");
     }
@@ -166,10 +213,21 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
         async move {
             // They can also be changed from the command line.
             let mut often = tokio::time::interval(Duration::from_secs(3));
+            often.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            // This is also what notices that the database is gone. Say so once.
+            let mut works = true;
             loop {
                 often.tick().await;
-                if let Err(error) = app.refresh_options().await {
-                    tracing::warn!("failed to read the options: {error:?}");
+                match app.refresh_options().await {
+                    Err(error) if works => {
+                        works = false;
+                        tracing::error!("can't use the database, trying again: {error:?}");
+                    }
+                    Ok(()) if !works => {
+                        works = true;
+                        tracing::info!("the database works again");
+                    }
+                    _ => {}
                 }
             }
         }

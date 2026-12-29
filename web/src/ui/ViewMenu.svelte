@@ -2,6 +2,7 @@
   // How to show the tasks on a page. Everything about that is in here.
   import { updateProject } from '../lib/actions'
   import { settings, updateSettings, type Settings } from '../lib/settings.svelte'
+  import { isShared, store } from '../lib/store.svelte'
   import type { Project } from '../lib/types'
   import { changeView, viewOf } from '../lib/view.svelte'
   import { GROUPS, PAGES, SORTS, changesOf, type Group, type Page, type Sort } from '../lib/views'
@@ -14,11 +15,13 @@
   const view = $derived(viewOf(page, project))
   const { sorts, groups } = $derived(PAGES[page] as { sorts: Sort[]; groups: Group[] })
   const changed = $derived(Object.keys(changesOf(page, view)).length > 0)
+  /** Not a question when there is nobody else. */
+  const others = $derived((page === 'today' || page === 'upcoming') && (!view.others || store.projects.some(({ id }) => isShared(id))))
   const summary = $derived(
     [
       view.sort !== PAGES[page].view.sort && `sorted by ${SORTS[view.sort].toLowerCase()}`,
       view.group !== PAGES[page].view.group && (view.group === 'none' ? 'not grouped' : `grouped by ${GROUPS[view.group].toLowerCase()}`),
-      page !== 'waiting' && view.waiting && 'with waiting tasks', view.completed && 'with completed tasks',
+      page !== 'waiting' && view.waiting && 'with waiting tasks', view.completed && 'with completed tasks', !view.others && 'without tasks of others',
     ].filter(Boolean).join(', '),
   )
 </script>
@@ -44,6 +47,7 @@
           </label>
         {/if}
         {#if page !== 'waiting'}<label class="check"><input type="checkbox" checked={view.waiting} onchange={(event) => changeView(page, { waiting: event.currentTarget.checked }, project)} />Show waiting tasks</label>{/if}
+        {#if others}<label class="check"><input type="checkbox" checked={view.others} onchange={(event) => changeView(page, { others: event.currentTarget.checked })} />Show tasks of others</label>{/if}
         {#if project}
           <label class="check"><input type="checkbox" checked={view.completed} onchange={(event) => changeView(page, { completed: event.currentTarget.checked }, project)} />Show completed tasks</label>
           {#if view.completed}

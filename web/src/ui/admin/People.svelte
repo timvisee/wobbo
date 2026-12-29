@@ -2,6 +2,7 @@
   import { ago } from '../../lib/activity'
   import { ask, type Account, type People } from '../../lib/admin'
   import { format, localDate } from '../../lib/dates'
+  import { askFirst } from '../../lib/question.svelte'
   import { store } from '../../lib/store.svelte'
   import { toast } from '../../lib/toasts.svelte'
   import Avatar from '../Avatar.svelte'
@@ -83,10 +84,10 @@
   }
   async function remove(event: SubmitEvent) {
     event.preventDefault()
-    if (await act('DELETE', deleting!, '', undefined, `The account of ${deleting!.name} is gone`)) deleting = undefined
+    if (await act('DELETE', deleting!, '', undefined, `The account of ${deleting!.name} is deleted`)) deleting = undefined
   }
   async function signOutEveryone() {
-    if (!confirm('Sign out everyone except you, on all of their devices? They can sign in again.')) return
+    if (!(await askFirst({ title: 'Sign out everyone else?', text: 'On all of their devices. They can sign in again.', button: 'Sign out everyone', danger: true }))) return
     if (await ask('POST', '/admin/sign-out')) toast('Everyone else is signed out')
     await load()
   }
@@ -109,7 +110,6 @@
 <section>
   <div class="row head">
     <h2 class="grow">Accounts{#if data}<span class="muted count">{data.total.toLocaleString()}</span>{/if}</h2>
-    <button type="button" class="btn" onclick={signOutEveryone}>Sign out everyone else</button>
     <button type="button" class="btn primary" onclick={() => { dialog = adding = true }}><Icon name="plus" size={16} />Invite someone</button>
   </div>
   <div class="row tools">
@@ -175,6 +175,12 @@
     <p class="row rest"><span class="small muted grow">Showing {data.users.length.toLocaleString()} of {data.total.toLocaleString()}</span><button type="button" class="btn" disabled={busy} onclick={more}>Show more</button></p>
   {/if}
 </section>
+{#if data && data.total > data.users.length || (data?.users.length ?? 0) > 1}
+  <section class="row everyone">
+    <div class="grow"><h2>Sign out everyone else</h2><p class="small muted">On all of their devices, for example after a leak. They can sign in again.</p></div>
+    <button type="button" class="btn danger" onclick={signOutEveryone}>Sign out everyone else</button>
+  </section>
+{/if}
 {#if reset}
   <Modal title="Password reset" onclose={() => (reset = undefined)}>
     <div class="body"><p>Send this link to {reset.name}. It works once, for 24 hours.</p><CopyLink link={reset.link} /></div>
@@ -191,6 +197,8 @@
 {/if}
 
 <style>
+  .everyone { flex-wrap: wrap; gap: 12px 20px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line)); border-radius: 12px; }
+  .everyone .grow { flex-basis: 260px; }
   .invites { display: grid; gap: 12px; padding: 0 18px 18px; }
   .invites .btn { justify-self: start; }
   section { margin-bottom: 38px; }

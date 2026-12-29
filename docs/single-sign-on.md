@@ -31,17 +31,17 @@ WOBBO_OIDC_CLIENT_SECRET=...
 WOBBO_OIDC_NAME=Authelia
 ```
 
-Already have an account? Connect it under Settings. Other providers work the same
+Already have an account? Connect it under *Settings, Account*. Other providers work the same
 way. These settings decide who gets in, and how:
 
 | Setting | What it does |
 | --- | --- |
 | `WOBBO_PASSWORD_LOGIN=false` | Only allow single sign-on. Let everyone connect their account first. |
 | `WOBBO_OIDC_BUTTON=Sign in with Authelia` | Changes the text on the button. |
-| `WOBBO_OIDC_AUTO_REDIRECT=true` | Skips the sign in page. Only without passwords. |
+| `WOBBO_OIDC_AUTO_REDIRECT=true` | Skips the sign-in page. Only without passwords. |
 | `WOBBO_OIDC_AUTO_REGISTER=false` | New people need an invite. |
 | `WOBBO_OIDC_ALLOWED_GROUPS=family,friends` | Only lets members of these groups in. |
-| `WOBBO_OIDC_ADMIN_GROUPS=admins` | Members are administrator, others who sign in this way are not. |
+| `WOBBO_OIDC_ADMIN_GROUPS=admins` | Members are administrators, others who sign in this way are not. |
 | `WOBBO_OIDC_LOGOUT_URL=https://auth.example.com/logout` | Also signs out at the provider. |
 
 Groups are checked when signing in, which people have to do again after

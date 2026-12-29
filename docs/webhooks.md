@@ -1,6 +1,6 @@
 # Webhooks
 
-Under settings, *API*, you can add addresses that get a request when a task is
+Under *Settings, API*, you can add addresses that get a request when a task is
 added, changed, completed, reopened, deleted or assigned, or when someone comments.
 Pick the events and projects, and press *Send a test* to see if it arrives.
 
@@ -11,7 +11,7 @@ Pick the events and projects, and press *Send a test* to see if it arrives.
   "changes": { "completed_at": { "from": null, "to": "2027-01-31T08:15:00.000Z" } } }
 ```
 
-- Tasks look the same as in the API. The OpenAPI specification describes everything.
+- Tasks look the same as in the [API](api.md). Its OpenAPI specification describes everything.
 - When there is no answer, it is tried again for about a day. Events stay in order,
   and can arrive twice with the same `id`. The settings show recent deliveries.
 - A webhook that keeps failing is turned off, and says so in the settings.
@@ -27,7 +27,7 @@ valid = hmac.compare_digest(expected, headers["webhook-signature"])
 ```
 
 Only administrators can use addresses on the network of the server. Change that with
-`WOBBO_WEBHOOKS`, see [`.env.example`](../.env.example).
+`WOBBO_WEBHOOKS`, see [Configuration](configuration.md).
 
 ## Home Assistant
 

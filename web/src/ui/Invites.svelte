@@ -3,6 +3,7 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
+  import { askFirst } from '../lib/question.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -72,8 +73,9 @@
     busy = false
   }
   async function revoke(token: string) {
-    if (!confirm('Revoke this link? Whoever still has it can’t use it anymore.')) return
-    if (await request('DELETE', `/invites/${token}`)) await load()
+    if (!(await askFirst({ title: 'Revoke this invite?', text: 'Whoever still has the link can’t use it anymore.', button: 'Revoke invite', danger: true }))) return
+    await request('DELETE', `/invites/${token}`)
+    await load()
   }
 </script>
 
@@ -104,13 +106,13 @@
   </form>
 {/if}
 {#if loading}<Loading small />{/if}
-{#if error}<p class="muted" role="alert">The invite links couldn't be loaded: {error}</p>{/if}
+{#if error}<p class="muted" role="alert">The invite links couldn’t be loaded: {error}</p>{/if}
 {#if invites.length}
   <ul>
     {#each invites as { token, expires_at, max_uses, uses } (token)}
       <li class="row">
         <div class="grow">
-          <CopyLink link="{location.origin}/invite/{token}" />
+          <CopyLink link="{location.origin}/invite/{token}" opens="Invite link" />
           <span class="small muted">{max_uses === 1 ? 'Works once' : `Used ${uses} of ${max_uses} times`} · Expires {formatMoment(expires_at)}</span>
         </div>
         <button type="button" class="icon-btn" title="Revoke" aria-label="Revoke invite" onclick={() => revoke(token)}><Icon name="trash" /></button>

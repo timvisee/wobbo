@@ -1,5 +1,6 @@
 //! Notifications that arrive while the app is closed: when a task is due, and
-//! optionally when someone assigns a task or comments. They go to browsers, see
+//! optionally an overview of the day, or when someone assigns a task or
+//! comments. They go to browsers, see
 //! `push.rs`, to ntfy, https://ntfy.sh, and by email, see `mail.rs`.
 //!
 //! What to send waits in the database, one row for each place. That way it
@@ -15,8 +16,9 @@ use std::{
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
+    response::Html,
 };
 use chrono::DateTime;
 use serde::Deserialize;
@@ -26,19 +28,30 @@ use tokio::{sync::Notify, task::JoinSet};
 use crate::{
     App,
     audit::{self, Area},
-    auth::{Settings, User, cookie, hash_token},
+    auth::{Settings, User, cookie, hash_token, random_token},
     changes::{Actor, Change},
     config::Webhooks,
     db::{Conn, DAY_MS, Flag, new_id, now},
     delivery::{Outcome, allows_local, check_url},
     error::{Error, Result},
-    mail, push, waiting,
+    mail::{self, Letter},
+    push, tasks, waiting,
 };
 
 const MINUTE_MS: i64 = 60_000;
+const CLOCK: &str = "%Y-%m-%dT%H:%M";
 /// Reminders that are later than this are of no use, such as after the server
 /// was off for a while. The app itself does the same.
 const LATE_MS: i64 = 60 * MINUTE_MS;
+/// An overview is of use for longer, as long as it's still the same day.
+const LATE_OVERVIEW_MS: i64 = 6 * 60 * MINUTE_MS;
+/// For who doesn't choose. The app has the same default.
+const OVERVIEW_AT: &str = "08:00";
+/// How long "In an hour" in a notification puts it off.
+const LATER_MS: i64 = 60 * MINUTE_MS;
+/// Lines of an overview, also when there is enough room.
+const MAX_LINES: usize = 8;
+const MAX_LINES_EMAIL: usize = 50;
 /// Wait a moment with what isn't urgent, for things that happen together.
 const GATHER_MS: i64 = 3000;
 /// Nobody wants an email for every single thing.
@@ -71,6 +84,10 @@ struct Message {
     body: String,
     /// What opens when it is clicked.
     task: Option<String>,
+    /// When that is due, for a reminder that can be answered.
+    due: Option<String>,
+    /// Or else this page.
+    page: &'static str,
     /// Replaces an earlier one with the same tag.
     tag: String,
     urgent: bool,
@@ -79,6 +96,7 @@ struct Message {
 /// Where notifications go.
 #[derive(sqlx::FromRow)]
 struct Target {
+    id: String,
     kind: String,
     url: String,
     secret: String,
@@ -92,7 +110,7 @@ struct Target {
 
 /// Those that can be used now. A browser has to be signed in.
 const SELECT_TARGET: &str =
-    "SELECT n.kind, n.url, n.secret, n.user_id, n.problem, u.is_admin, u.settings
+    "SELECT n.id, n.kind, n.url, n.secret, n.user_id, n.problem, u.is_admin, u.settings
      FROM notify_targets n JOIN users u ON u.id = n.user_id AND u.disabled = 0
      LEFT JOIN sessions s ON s.token_hash = n.session_hash
      WHERE (n.kind <> 'push' OR s.expires_at > $1)";
@@ -114,9 +132,33 @@ fn is_allowed(app: &App, channel: &str) -> bool {
 fn wants(settings: &Settings, kind: &str) -> bool {
     match kind {
         "due" => settings.flag("notify_due").unwrap_or(true),
+        "overview" => settings.flag("notify_overview").unwrap_or(false),
         "assigned" => settings.flag("notify_assigned").unwrap_or(false),
         _ => settings.flag("notify_comments").unwrap_or(false),
     }
+}
+
+/// How many minutes before a task is due someone wants to know, at most a week.
+fn minutes_before(settings: &Settings) -> i64 {
+    let minutes = settings.number("notify_before").unwrap_or(0);
+    minutes.clamp(0, 7 * 24 * 60)
+}
+
+/// What the clock of someone says at a moment, like the date and time of tasks.
+fn clock(settings: &Settings, at: i64) -> String {
+    let at = settings.local(DateTime::from_timestamp_millis(at).unwrap_or_default());
+    at.format(CLOCK).to_string()
+}
+
+/// The same for some minutes later. An hour is really an hour when the clocks
+/// change, but a day later it is the same time.
+fn clock_after(settings: &Settings, at: i64, minutes: i64) -> String {
+    let days = minutes / (24 * 60);
+    let at = at + (minutes - days * 24 * 60) * MINUTE_MS;
+    let at = settings.local(DateTime::from_timestamp_millis(at).unwrap_or_default());
+    (at + chrono::Duration::days(days))
+        .format(CLOCK)
+        .to_string()
 }
 
 fn shorten(text: &str, max: usize) -> String {
@@ -130,12 +172,14 @@ fn shorten(text: &str, max: usize) -> String {
 /// Something for the queue.
 struct Entry<'a> {
     user_id: &'a str,
-    task_id: &'a str,
+    task_id: Option<&'a str>,
     comment_id: Option<&'a str>,
     kind: &'a str,
     title: String,
     body: String,
     due: Option<&'a str>,
+    /// When to send it, if not soon.
+    at: Option<i64>,
 }
 
 async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
@@ -144,10 +188,10 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
             .bind(entry.user_id)
             .fetch_all(&mut *conn)
             .await?;
-    let now = now();
+    let now = entry.at.unwrap_or_else(now);
     for (target, channel) in targets {
         let wait = match (entry.kind, channel.as_str()) {
-            ("due", _) => 0,
+            ("due" | "overview", _) => 0,
             (_, "email") => GATHER_EMAIL_MS,
             _ => GATHER_MS,
         };
@@ -247,12 +291,13 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
         };
         let entry = Entry {
             user_id,
-            task_id: &change.id,
+            task_id: Some(&change.id),
             comment_id: comment.and_then(|comment| comment["id"].as_str()),
             kind,
             title,
             body,
             due: None,
+            at: None,
         };
         add(conn, entry).await?;
     }
@@ -266,12 +311,12 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
 struct Due {
     user_id: String,
     id: String,
-    content: String,
     due: String,
-    project: String,
-    #[sqlx(try_from = "i64")]
-    is_inbox: Flag,
 }
+
+/// People by ID. What is due after the first moment, up to the second, needs a
+/// reminder.
+type Windows = HashMap<String, (Settings, (String, String))>;
 
 impl App {
     /// Queue reminders for what is due by now, and wasn't at the last check.
@@ -297,102 +342,171 @@ impl App {
             .await?;
         // Nothing is known the first time.
         let since = if last == 0 { until - MINUTE_MS } else { last };
-        let since = since.clamp(until - LATE_MS, until);
-        // What the clock of someone said back then, and says now.
-        let local = |settings: &Settings, at: i64| {
-            let at = settings.local(DateTime::from_timestamp_millis(at).unwrap_or_default());
-            at.format("%Y-%m-%dT%H:%M").to_string()
-        };
         let people: Vec<(String, String)> = sqlx::query_as(
             "SELECT id, settings FROM users
              WHERE disabled = 0 AND id IN (SELECT user_id FROM notify_targets)",
         )
         .fetch_all(&mut *tx)
         .await?;
-        let people: HashMap<_, _> = people
-            .into_iter()
-            .map(|(id, settings)| (id, Settings::from(settings)))
-            .filter(|(_, settings)| wants(settings, "due"))
-            .map(|(id, settings)| {
-                let window = (local(&settings, since), local(&settings, until));
-                (id, (settings, window))
-            })
-            .collect();
-        let first = people.values().map(|(_, (since, _))| since).min();
-        let last = people.values().map(|(_, (_, until))| until).max();
-        let (Some(first), Some(last)) = (first, last) else {
-            tx.commit().await?;
-            return Ok(());
-        };
-        // The same tasks as in web/src/lib/reminders.svelte.ts.
-        let tasks: Vec<Due> = sqlx::query_as(
-            "SELECT m.user_id, t.id, t.content, t.due_date || 'T' || t.due_time AS due,
-                p.name AS project, p.is_inbox
-             FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0
-             JOIN project_members m ON m.project_id = t.project_id
-             WHERE t.completed_at IS NULL AND t.due_time IS NOT NULL
-                AND t.due_date >= $1 AND t.due_date <= $2
-                AND t.due_date || 'T' || t.due_time > $3 AND t.due_date || 'T' || t.due_time <= $4
-                AND (t.assignee_id IS NULL OR t.assignee_id = m.user_id)
-                AND m.user_id IN (SELECT user_id FROM notify_targets)
-             ORDER BY due, t.priority, t.id",
-        )
-        .bind(&first[..10])
-        .bind(&last[..10])
-        .bind(first)
-        .bind(last)
-        .fetch_all(&mut *tx)
-        .await?;
-        let mut waiting: HashMap<String, HashSet<String>> = HashMap::new();
-        if tasks.is_empty() {
-            tx.commit().await?;
-            return Ok(());
+        let overviews_since = since.clamp(until - LATE_OVERVIEW_MS, until);
+        let since = since.clamp(until - LATE_MS, until);
+        // By how many minutes before it's due they want to know, as that keeps
+        // what to look through small.
+        let mut groups: BTreeMap<i64, Windows> = BTreeMap::new();
+        for (id, settings) in people {
+            let settings = Settings::from(settings);
+            if wants(&settings, "overview") {
+                queue_overview(&mut tx, &id, &settings, overviews_since, until).await?;
+            }
+            if !wants(&settings, "due") {
+                continue;
+            }
+            // Also at the time itself, for what was added too late to know
+            // about it earlier.
+            for minutes in BTreeSet::from([0, minutes_before(&settings)]) {
+                let window = (
+                    clock_after(&settings, since, minutes),
+                    clock_after(&settings, until, minutes),
+                );
+                let group = groups.entry(minutes).or_default();
+                group.insert(id.clone(), (settings.clone(), window));
+            }
         }
-        for task in tasks {
-            let Some((settings, (since, until))) = people.get(&task.user_id) else {
-                continue;
-            };
-            if !(*since < task.due && task.due <= *until) {
-                continue;
-            }
-            if !waiting.contains_key(&task.user_id) {
-                let hidden = waiting::hidden(&mut tx, &task.user_id, &until[..10]).await?;
-                waiting.insert(task.user_id.clone(), hidden);
-            }
-            if waiting[&task.user_id].contains(&task.id) {
-                continue;
-            }
-            // Clocks go back sometimes, and tasks can be reopened.
-            let new = sqlx::query(
-                "INSERT INTO notify_reminded (user_id, task_id, due, at) VALUES ($1, $2, $3, $4)
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(&task.user_id)
-            .bind(&task.id)
-            .bind(&task.due)
-            .bind(now())
-            .execute(&mut *tx)
-            .await?;
-            if new.rows_affected() == 0 {
-                continue;
-            }
-            let mut body = format_time(&task.due[11..], settings);
-            if !task.is_inbox.0 {
-                body += &format!(" · {}", task.project);
-            }
-            let entry = Entry {
-                user_id: &task.user_id,
-                task_id: &task.id,
-                comment_id: None,
-                kind: "due",
-                title: task.content,
-                body,
-                due: Some(&task.due),
-            };
-            add(&mut tx, entry).await?;
+        for people in groups.values() {
+            queue_due(&mut tx, people, until).await?;
         }
         tx.commit().await?;
         Ok(())
+    }
+}
+
+/// Queue the overview of the day when it's time for that.
+async fn queue_overview(
+    conn: &mut Conn,
+    user_id: &str,
+    settings: &Settings,
+    since: i64,
+    until: i64,
+) -> Result<()> {
+    let (since, until) = (clock(settings, since), clock(settings, until));
+    let time = settings.text("notify_overview_at");
+    let time = time.filter(|time| chrono::NaiveTime::parse_from_str(time, "%H:%M").is_ok());
+    let due = format!("{}T{}", &until[..10], time.unwrap_or(OVERVIEW_AT));
+    if !(since < due && due <= until) {
+        return Ok(());
+    }
+    // Clocks go back sometimes.
+    let new = sqlx::query(
+        "INSERT INTO notify_overviews (user_id, due) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE SET due = excluded.due WHERE notify_overviews.due <> excluded.due",
+    )
+    .bind(user_id)
+    .bind(&due)
+    .execute(&mut *conn)
+    .await?;
+    if new.rows_affected() == 0 {
+        return Ok(());
+    }
+    // What is in it is only looked up when it's sent.
+    let entry = Entry {
+        user_id,
+        task_id: None,
+        comment_id: None,
+        kind: "overview",
+        title: String::new(),
+        body: String::new(),
+        due: Some(&due),
+        at: None,
+    };
+    add(conn, entry).await
+}
+
+/// Queue reminders for what is due in the time that was checked for each.
+async fn queue_due(conn: &mut Conn, people: &Windows, now_ms: i64) -> Result<()> {
+    let first = people.values().map(|(_, (since, _))| since).min();
+    let last = people.values().map(|(_, (_, until))| until).max();
+    let (Some(first), Some(last)) = (first, last) else {
+        return Ok(());
+    };
+    // The same tasks as in web/src/lib/reminders.svelte.ts.
+    let tasks: Vec<Due> = sqlx::query_as(
+        "SELECT m.user_id, t.id, t.due_date || 'T' || t.due_time AS due
+         FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0
+         JOIN project_members m ON m.project_id = t.project_id
+         WHERE t.completed_at IS NULL AND t.due_time IS NOT NULL
+            AND t.due_date >= $1 AND t.due_date <= $2
+            AND t.due_date || 'T' || t.due_time > $3 AND t.due_date || 'T' || t.due_time <= $4
+            AND (t.assignee_id IS NULL OR t.assignee_id = m.user_id)
+            AND m.user_id IN (SELECT user_id FROM notify_targets)
+         ORDER BY due, t.priority, t.id",
+    )
+    .bind(&first[..10])
+    .bind(&last[..10])
+    .bind(first)
+    .bind(last)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut waiting: HashMap<String, HashSet<String>> = HashMap::new();
+    for task in tasks {
+        let Some((settings, (since, until))) = people.get(&task.user_id) else {
+            continue;
+        };
+        if !(*since < task.due && task.due <= *until) {
+            continue;
+        }
+        if !waiting.contains_key(&task.user_id) {
+            let today = &clock(settings, now_ms)[..10];
+            let hidden = waiting::hidden(conn, &task.user_id, today).await?;
+            waiting.insert(task.user_id.clone(), hidden);
+        }
+        if waiting[&task.user_id].contains(&task.id) {
+            continue;
+        }
+        // Clocks go back sometimes, tasks can be reopened, and most of them had
+        // one before they were due.
+        let new = sqlx::query(
+            "INSERT INTO notify_reminded (user_id, task_id, due, at) VALUES ($1, $2, $3, $4)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(&task.user_id)
+        .bind(&task.id)
+        .bind(&task.due)
+        .bind(now())
+        .execute(&mut *conn)
+        .await?;
+        if new.rows_affected() > 0 {
+            add(conn, reminder(&task.user_id, &task.id, &task.due, None)).await?;
+        }
+    }
+    Ok(())
+}
+
+/// What it says is only looked up when it's sent.
+fn reminder<'a>(user_id: &'a str, task_id: &'a str, due: &'a str, at: Option<i64>) -> Entry<'a> {
+    Entry {
+        user_id,
+        task_id: Some(task_id),
+        comment_id: None,
+        kind: "due",
+        title: String::new(),
+        body: String::new(),
+        due: Some(due),
+        at,
+    }
+}
+
+/// When a task is due, for someone whose clock says `now`.
+fn describe_due(due: &str, now: &str, settings: &Settings) -> String {
+    let time = format_time(&due[11..], settings);
+    let date = |text: &str| chrono::NaiveDate::parse_from_str(&text[..10], "%Y-%m-%d");
+    let (Ok(day), Ok(today)) = (date(due), date(now)) else {
+        return time;
+    };
+    match (day - today).num_days() {
+        0 => time,
+        1 => format!("Tomorrow at {time}"),
+        -1 => format!("Yesterday at {time}"),
+        _ => format!("{} at {time}", day.format("%A %-d %B")),
     }
 }
 
@@ -413,16 +527,127 @@ fn format_time(time: &str, settings: &Settings) -> String {
 #[derive(sqlx::FromRow)]
 struct Queued {
     id: String,
-    task_id: String,
+    /// Missing for an overview.
+    task_id: Option<String>,
     content: String,
     kind: String,
     title: String,
     body: String,
+    due: Option<String>,
     attempts: i64,
 }
 
-/// Turn what waits into messages, along with the rows that they are for.
-fn compose(rows: Vec<Queued>) -> Vec<(Message, Vec<Queued>)> {
+/// The same, with what is needed to describe a reminder.
+#[derive(sqlx::FromRow)]
+struct QueuedTask {
+    #[sqlx(flatten)]
+    row: Queued,
+    project: String,
+    #[sqlx(try_from = "i64")]
+    is_inbox: Flag,
+}
+
+impl QueuedTask {
+    fn describe(self, now: &str, settings: &Settings) -> Queued {
+        let mut row = self.row;
+        if let Some(due) = row.due.as_deref().filter(|_| row.kind == "due") {
+            row.title = shorten(&row.content, 200);
+            row.body = describe_due(due, now, settings);
+            if !self.is_inbox.0 {
+                row.body += &format!(" · {}", self.project);
+            }
+        }
+        row
+    }
+}
+
+/// The overview that waits for one place, as things are now. Nothing when
+/// there is nothing to do, or when it's about another day by now.
+async fn read_overview(
+    conn: &mut Conn,
+    target: &Target,
+    target_id: &str,
+    until: i64,
+    now: &str,
+) -> Result<Option<Queued>> {
+    let today = &now[..10];
+    let waits: Option<(String, i64)> = sqlx::query_as(
+        "SELECT id, attempts FROM notify_queue
+         WHERE target_id = $1 AND next_at <= $2 AND kind = 'overview' AND due >= $3
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(target_id)
+    .bind(until)
+    .bind(today)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((id, attempts)) = waits else {
+        return Ok(None);
+    };
+    // The same as on the page for today, apart from what isn't urgent.
+    let tasks: Vec<(String, String, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT t.id, t.content, t.due_date, t.due_time,
+            CASE WHEN t.due_date < $2 AND COALESCE(t.recurrence, '') NOT LIKE '%FLEX=1%'
+                THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS overdue
+         FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0
+         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+         WHERE t.completed_at IS NULL AND t.due_date <= $2
+            AND (t.assignee_id IS NULL OR t.assignee_id = m.user_id)
+         ORDER BY overdue, t.due_date DESC, COALESCE(t.due_time, '99'), t.priority, t.position, t.id",
+    )
+    .bind(&target.user_id)
+    .bind(today)
+    .fetch_all(&mut *conn)
+    .await?;
+    let waiting = waiting::hidden(conn, &target.user_id, today).await?;
+    let tasks = tasks.iter().filter(|(id, ..)| !waiting.contains(id));
+    let (late, new): (Vec<_>, Vec<_>) = tasks.partition(|(.., overdue)| *overdue == 1);
+    let count = |count: usize| match count {
+        1 => "1 task".to_owned(),
+        count => format!("{count} tasks"),
+    };
+    let title = match (new.len(), late.len()) {
+        (0, 0) => return Ok(None),
+        (0, late) => format!("{} overdue", count(late)),
+        (new, 0) => format!("{} for today", count(new)),
+        (new, late) => format!("{} for today, {late} overdue", count(new)),
+    };
+    let max = match target.kind.as_str() {
+        "email" => MAX_LINES_EMAIL,
+        _ => MAX_LINES,
+    };
+    let all = new.len() + late.len();
+    let lines = new.into_iter().chain(late).take(max);
+    let mut lines: Vec<String> = lines
+        .map(|(_, content, date, time, overdue)| {
+            let content = shorten(content, 80);
+            match time {
+                _ if *overdue == 1 => format!("{content} · overdue"),
+                Some(time) if date == today => {
+                    format!("{} {content}", format_time(time, &target.settings))
+                }
+                _ => content,
+            }
+        })
+        .collect();
+    if all > max {
+        lines.push(format!("and {} more", all - max));
+    }
+    Ok(Some(Queued {
+        id,
+        task_id: None,
+        content: String::new(),
+        kind: "overview".into(),
+        title,
+        body: lines.join("\n"),
+        due: None,
+        attempts,
+    }))
+}
+
+/// Turn what waits into messages, along with the rows that they are for. The
+/// clock of who gets them says `now`.
+fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
     let mut kinds: BTreeMap<String, Vec<Queued>> = BTreeMap::new();
     for row in rows {
         kinds.entry(row.kind.clone()).or_default().push(row);
@@ -430,9 +655,15 @@ fn compose(rows: Vec<Queued>) -> Vec<(Message, Vec<Queued>)> {
     let mut messages = vec![];
     for (kind, rows) in kinds {
         let urgent = kind == "due";
+        let page = match kind.as_str() {
+            "due" | "overview" => "/today",
+            _ => "/",
+        };
         if rows.len() > MAX_SEPARATE {
             let count = rows.len();
+            let later = |row: &Queued| row.due.as_deref().is_some_and(|due| due > now);
             let title = match kind.as_str() {
+                "due" if rows.iter().any(later) => format!("{count} tasks are due soon"),
                 "due" => format!("{count} tasks are due"),
                 "assigned" => format!("{count} tasks were assigned to you"),
                 _ => format!("{count} new comments"),
@@ -453,6 +684,8 @@ fn compose(rows: Vec<Queued>) -> Vec<(Message, Vec<Queued>)> {
                 title,
                 body: names.join("\n"),
                 task: None,
+                due: None,
+                page,
                 tag: rows[0].id.clone(),
                 urgent,
             };
@@ -463,9 +696,15 @@ fn compose(rows: Vec<Queued>) -> Vec<(Message, Vec<Queued>)> {
             let message = Message {
                 title: row.title.clone(),
                 body: row.body.clone(),
-                task: Some(row.task_id.clone()),
+                task: row.task_id.clone(),
+                due: row.due.clone().filter(|_| urgent),
+                page,
                 // The app uses the ID of the task for reminders as well.
-                tag: if urgent { &row.task_id } else { &row.id }.clone(),
+                tag: row
+                    .task_id
+                    .clone()
+                    .filter(|_| urgent)
+                    .unwrap_or_else(|| row.id.clone()),
                 urgent,
             };
             messages.push((message, vec![row]));
@@ -575,7 +814,8 @@ impl App {
             return Ok(());
         };
         let local = allows_local(self, target.is_admin.0);
-        for (message, rows) in compose(rows) {
+        let clock = clock(&target.settings, started);
+        for (message, rows) in compose(rows, &clock) {
             // No connection is held on to here.
             let problem = match self.send_message(&target, local, &message).await? {
                 Outcome::Delivered => None,
@@ -638,8 +878,9 @@ impl App {
         .await?;
         let mut rows: Vec<Queued> = vec![];
         if let Some(target) = &target {
-            rows = sqlx::query_as(
-                "SELECT q.id, q.task_id, q.kind, q.title, q.body, q.attempts, t.content
+            let found: Vec<QueuedTask> = sqlx::query_as(
+                "SELECT q.id, q.task_id, q.kind, q.title, q.body, q.due, q.attempts, t.content,
+                    p.name AS project, p.is_inbox
                  FROM notify_queue q JOIN tasks t ON t.id = q.task_id
                  JOIN projects p ON p.id = t.project_id AND p.archived = 0
                  JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
@@ -658,11 +899,18 @@ impl App {
             .bind(until - DAY_MS)
             .fetch_all(&mut *tx)
             .await?;
+            let now = clock(&target.settings, until);
+            rows = found
+                .into_iter()
+                .map(|row| row.describe(&now, &target.settings))
+                .collect();
             if rows.iter().any(|row| row.kind == "due") {
-                let today = target.settings.now().format("%Y-%m-%d").to_string();
-                let waiting = waiting::hidden(&mut tx, &target.user_id, &today).await?;
-                rows.retain(|row| row.kind != "due" || !waiting.contains(&row.task_id));
+                let waiting = waiting::hidden(&mut tx, &target.user_id, &now[..10]).await?;
+                let is_waiting =
+                    |row: &Queued| row.task_id.as_ref().is_some_and(|id| waiting.contains(id));
+                rows.retain(|row| row.kind != "due" || !is_waiting(row));
             }
+            rows.extend(read_overview(&mut tx, target, target_id, until, &now).await?);
             rows.retain(|row| wants(&target.settings, &row.kind));
         }
         let keep: HashSet<_> = rows.iter().map(|row| row.id.as_str()).collect();
@@ -713,30 +961,47 @@ impl App {
             .bind(&target.user_id)
             .fetch_one(&self.db)
             .await?;
-        let text = format!(
-            "{}\n{}\n\nYou can turn off these emails in the settings, under Reminders.",
-            message.title, message.body
-        );
+        let stop = self.stop_link(&target.id).await?;
         let link = self.link(message);
-        Ok(
-            match self
-                .mail
-                .send(&to, &message.title, &text, Some(&link))
-                .await
-            {
-                Ok(()) => Outcome::Delivered,
-                Err(error) => {
-                    tracing::warn!("failed to mail a notification: {error:#}");
-                    // The details are for administrators.
-                    let text = "The mail server didn't accept it".to_owned();
-                    if mail::is_final(&error) {
-                        Outcome::Refused(text)
-                    } else {
-                        Outcome::Failed(text)
-                    }
+        let letter = Letter {
+            subject: &message.title,
+            title: Some(&message.title),
+            text: &message.body,
+            button: Some(match message.task {
+                Some(_) => ("Open task", &link),
+                None => ("Open Wobbo", &link),
+            }),
+            stop: Some(&stop),
+        };
+        Ok(match self.mail.send_letter(&to, &letter).await {
+            Ok(()) => Outcome::Delivered,
+            Err(error) => {
+                tracing::warn!("failed to mail a notification: {error:#}");
+                // The details are for administrators.
+                let text = "The mail server didn't accept it".to_owned();
+                if mail::is_final(&error) {
+                    Outcome::Refused(text)
+                } else {
+                    Outcome::Failed(text)
                 }
-            },
-        )
+            }
+        })
+    }
+
+    /// Where someone can turn off these emails without signing in.
+    async fn stop_link(&self, target_id: &str) -> Result<String> {
+        let mut conn = self.db.acquire().await?;
+        // Those from before this existed have none yet.
+        sqlx::query("UPDATE notify_targets SET secret = $1 WHERE id = $2 AND secret = ''")
+            .bind(random_token())
+            .bind(target_id)
+            .execute(&mut *conn)
+            .await?;
+        let token: String = sqlx::query_scalar("SELECT secret FROM notify_targets WHERE id = $1")
+            .bind(target_id)
+            .fetch_one(&mut *conn)
+            .await?;
+        Ok(format!("{}/api/stop-mail/{token}", self.config.public_url))
     }
 
     /// Where a message leads to.
@@ -744,20 +1009,31 @@ impl App {
         let site = &self.config.public_url;
         match &message.task {
             Some(id) => format!("{site}/today?task={id}"),
-            None => format!("{site}/"),
+            None => format!("{site}{}", message.page),
         }
     }
 
     async fn send_push(&self, target: &Target, local: bool, message: &Message) -> Result<Outcome> {
         let (key, secret) = target.secret.split_once(' ').unwrap_or_default();
         let own = self.push_key().await?;
-        let text = json!({
-            "title": message.title,
-            "body": message.body,
-            "task": message.task,
-            "tag": message.tag,
-        });
-        let body = push::Receiver::new(key, secret)?.encrypt(&text.to_string())?;
+        let mut body = message.body.clone();
+        let text = loop {
+            let text = json!({
+                "title": message.title,
+                "body": body,
+                "task": message.task,
+                "due": message.due,
+                "page": message.page,
+                "tag": message.tag,
+            });
+            let text = text.to_string();
+            if text.len() <= push::MAX_TEXT || body.chars().count() <= 1 {
+                break text;
+            }
+            // There is less room when letters take more than one byte.
+            body = shorten(&body, body.chars().count() * 3 / 4);
+        };
+        let body = push::Receiver::new(key, secret)?.encrypt(&text)?;
         // For the service to contact, in case something is wrong.
         let contact = Some(self.config.public_url.as_str()).filter(|url| url.starts_with("https:"));
         let authorization = push::authorization(&own, &target.url, contact, now() / 1000)?;
@@ -866,7 +1142,7 @@ fn require_on(app: &App) -> Result<()> {
     Ok(())
 }
 
-pub async fn show(State(app): State<App>, user: User) -> Result<Json<Value>> {
+pub async fn show(State(app): State<App>, user: User, headers: HeaderMap) -> Result<Json<Value>> {
     let key = push::public_text(&app.push_key().await?);
     let ntfy = find_ntfy(&mut *app.db.acquire().await?, &user.id).await?;
     // Whether it is on, and the problem.
@@ -874,6 +1150,13 @@ pub async fn show(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "SELECT problem FROM notify_targets WHERE user_id = $1 AND kind = 'email'",
     )
     .bind(&user.id)
+    .fetch_optional(&app.db)
+    .await?;
+    let session = cookie(&headers, "session").map(|token| hash_token(&token));
+    let here: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT problem FROM notify_targets WHERE session_hash = $1 AND kind = 'push'",
+    )
+    .bind(session)
     .fetch_optional(&app.db)
     .await?;
     let browsers: i64 = sqlx::query_scalar(
@@ -888,6 +1171,8 @@ pub async fn show(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "local": allows_local(&app, user.is_admin.0),
         "push_key": key,
         "browsers": browsers,
+        // Why the last one didn't arrive in this browser.
+        "push_problem": here.flatten(),
         // Missing when the server can't send email.
         "email": app.mail.enabled().then(|| json!({
             "address": user.email,
@@ -983,27 +1268,37 @@ pub async fn delete_ntfy(State(app): State<App>, user: User) -> Result<StatusCod
     Ok(StatusCode::NO_CONTENT)
 }
 
+fn test_message() -> Message {
+    Message {
+        title: "It works".into(),
+        body: "This is where your reminders will show up.".into(),
+        task: None,
+        due: None,
+        page: "/",
+        tag: "test".into(),
+        urgent: true,
+    }
+}
+
+fn problem_of(outcome: Outcome) -> Option<String> {
+    match outcome {
+        Outcome::Delivered => None,
+        Outcome::Refused(problem)
+        | Outcome::Missing(problem)
+        | Outcome::Failed(problem)
+        | Outcome::Gone(problem) => Some(problem),
+    }
+}
+
 /// Send something right away, and tell how that went.
 pub async fn test_ntfy(State(app): State<App>, user: User) -> Result<Json<Value>> {
     require_on(&app)?;
     let ntfy = find_ntfy(&mut *app.db.acquire().await?, &user.id).await?;
     let (url, token, _) = ntfy.ok_or_else(Error::not_found)?;
-    let message = Message {
-        title: "It works".into(),
-        body: "This is where your reminders will show up.".into(),
-        task: None,
-        tag: "test".into(),
-        urgent: false,
-    };
+    let message = test_message();
     let _permit = app.webhooks.reserve_test()?;
     let local = allows_local(&app, user.is_admin.0);
-    let error = match app.send_ntfy(&url, &token, local, &message).await? {
-        Outcome::Delivered => None,
-        Outcome::Refused(error)
-        | Outcome::Missing(error)
-        | Outcome::Failed(error)
-        | Outcome::Gone(error) => Some(error),
-    };
+    let error = problem_of(app.send_ntfy(&url, &token, local, &message).await?);
     sqlx::query("UPDATE notify_targets SET problem = $1 WHERE user_id = $2 AND kind = 'ntfy'")
         .bind(&error)
         .bind(&user.id)
@@ -1020,16 +1315,51 @@ pub async fn save_email(State(app): State<App>, user: User) -> Result<StatusCode
     let mut tx = app.write().await?;
     sqlx::query(
         "INSERT INTO notify_targets (id, user_id, kind, url, secret, created_at)
-         SELECT $1, $2, 'email', '', '', $3 WHERE NOT EXISTS (
+         SELECT $1, $2, 'email', '', $4, $3 WHERE NOT EXISTS (
             SELECT 1 FROM notify_targets WHERE user_id = $2 AND kind = 'email')",
     )
     .bind(new_id())
     .bind(&user.id)
     .bind(now())
+    .bind(random_token())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The link in emails. This only asks, as programs that check emails for
+/// viruses open links too.
+pub async fn ask_to_stop_mail(
+    State(app): State<App>,
+    Path(token): Path<String>,
+) -> Result<Html<String>> {
+    let found: Option<String> = sqlx::query_scalar(
+        "SELECT u.email FROM notify_targets n JOIN users u ON u.id = n.user_id
+         WHERE n.kind = 'email' AND n.secret = $1 AND n.secret <> ''",
+    )
+    .bind(&token)
+    .fetch_optional(&app.db)
+    .await?;
+    let name = app.options().name.clone();
+    Ok(Html(match found {
+        Some(email) => {
+            let text = format!("{name} sends reminders to {email}.");
+            mail::page("Turn off these emails?", &text, Some("Turn off"))
+        }
+        None => mail::page("These emails are off", STOPPED, None),
+    }))
+}
+
+const STOPPED: &str = "You can turn them on again in the settings, under Reminders.";
+
+/// Turn off emails, from the page above or by the mail program of someone.
+pub async fn stop_mail(State(app): State<App>, Path(token): Path<String>) -> Result<Html<String>> {
+    sqlx::query("DELETE FROM notify_targets WHERE kind = 'email' AND secret = $1 AND secret <> ''")
+        .bind(&token)
+        .execute(&app.db)
+        .await?;
+    Ok(Html(mail::page("These emails are off", STOPPED, None)))
 }
 
 pub async fn delete_email(State(app): State<App>, user: User) -> Result<StatusCode> {
@@ -1109,6 +1439,63 @@ pub async fn save_push(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The same as for ntfy, for this browser.
+pub async fn test_push(
+    State(app): State<App>,
+    user: User,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    require_on(&app)?;
+    let session = cookie(&headers, "session").map(|token| hash_token(&token));
+    let target: Target = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_TARGET} AND n.kind = 'push' AND n.session_hash = $2"
+    )))
+    .bind(now())
+    .bind(session)
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or_else(Error::not_found)?;
+    let _permit = app.webhooks.reserve_test()?;
+    let local = allows_local(&app, user.is_admin.0);
+    let error = problem_of(app.send_push(&target, local, &test_message()).await?);
+    set_problem(&mut *app.db.acquire().await?, &target.id, error.as_deref()).await?;
+    Ok(Json(json!({ "error": error })))
+}
+
+#[derive(Deserialize)]
+pub struct LaterInput {
+    task_id: String,
+}
+
+/// Remind of a task again in an hour. That doesn't change the task, which
+/// others may see too, and which may repeat at this time.
+pub async fn remind_later(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<LaterInput>,
+) -> Result<StatusCode> {
+    let mut tx = app.write().await?;
+    let task = tasks::find(&mut tx, &user.id, &input.task_id).await?;
+    let (Some(date), Some(time), None) = (&task.due_date, &task.due_time, task.completed_at) else {
+        return Err(Error::bad("There is nothing to be reminded of anymore"));
+    };
+    // Also when this is asked for on several devices.
+    sqlx::query(
+        "DELETE FROM notify_queue WHERE kind = 'due' AND task_id = $1
+            AND target_id IN (SELECT id FROM notify_targets WHERE user_id = $2)",
+    )
+    .bind(&task.id)
+    .bind(&user.id)
+    .execute(&mut *tx)
+    .await?;
+    let due = format!("{date}T{time}");
+    let entry = reminder(&user.id, &task.id, &due, Some(now() + LATER_MS));
+    add(&mut tx, entry).await?;
+    tx.commit().await?;
+    app.notifications.wake();
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Stop sending to this browser.
 pub async fn delete_push(
     State(app): State<App>,
@@ -1155,20 +1542,49 @@ mod tests {
             (0..count)
                 .map(|i| Queued {
                     id: format!("{i}"),
-                    task_id: format!("task {i}"),
+                    task_id: Some(format!("task {i}")),
                     content: format!("Task {i}"),
                     kind: "due".into(),
                     title: format!("Task {i}"),
                     body: "9:00".into(),
+                    due: Some("2026-03-01T09:00".into()),
                     attempts: 0,
                 })
                 .collect()
         };
-        assert_eq!(compose(rows(5)).len(), 5);
-        let one = compose(rows(12));
+        let now = "2026-03-01T09:00";
+        assert_eq!(compose(rows(5), now).len(), 5);
+        let one = compose(rows(12), now);
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].0.title, "12 tasks are due");
         assert!(one[0].0.body.ends_with("Task 9\nand 2 more"));
         assert_eq!(one[0].1.len(), 12);
+        let early = compose(rows(6), "2026-03-01T08:50");
+        assert_eq!(early[0].0.title, "6 tasks are due soon");
+    }
+
+    #[test]
+    fn looks_ahead_when_the_clocks_change() {
+        let settings = Settings::from(r#"{"timezone":"Europe/Amsterdam"}"#.to_owned());
+        let at = |text: &str| {
+            DateTime::parse_from_rfc3339(text)
+                .unwrap()
+                .timestamp_millis()
+        };
+        // They go from 2:00 to 3:00 that night.
+        let night = at("2026-03-29T01:30:00+01:00");
+        assert_eq!(clock(&settings, night), "2026-03-29T01:30");
+        assert_eq!(clock_after(&settings, night, 60), "2026-03-29T03:30");
+        let day = at("2026-03-28T09:00:00+01:00");
+        assert_eq!(clock_after(&settings, day, 24 * 60), "2026-03-29T09:00");
+    }
+
+    #[test]
+    fn says_when_it_is_due() {
+        let settings = Settings::from(r#"{"time_format":"12"}"#.to_owned());
+        let describe = |due: &str| describe_due(due, "2026-12-31T08:00", &settings);
+        assert_eq!(describe("2026-12-31T21:05"), "9:05 PM");
+        assert_eq!(describe("2027-01-01T09:00"), "Tomorrow at 9:00 AM");
+        assert_eq!(describe("2027-01-04T09:00"), "Monday 4 January at 9:00 AM");
     }
 }

@@ -25,9 +25,10 @@
 <style>
   nav { display: none; }
   @media (max-width: 760px) {
-    nav { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; padding: 5px 6px calc(5px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
-    a, button { display: grid; justify-items: center; gap: 2px; padding: 4px 0; border-radius: 10px; color: var(--muted); font-size: 11.5px; }
+    nav { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; padding: 5px 6px calc(5px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+    a, button { display: grid; justify-items: center; gap: 2px; min-height: 44px; align-content: center; border-radius: 10px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; color: var(--muted); font-size: 11.5px; }
     .active { color: var(--accent); font-weight: 650; }
+    :is(a, button):active { background: var(--bg-hover); }
     .add { place-items: center; place-self: center; width: 50px; height: 42px; border-radius: 14px; background: var(--accent); color: var(--on-accent); }
   }
 </style>

@@ -1,6 +1,7 @@
 pub mod config;
 pub mod db;
 
+mod account;
 mod activity;
 mod admin;
 mod api;
@@ -21,10 +22,12 @@ mod keys;
 mod labels;
 mod look;
 mod mail;
+mod metrics;
 mod notify;
 mod oidc;
 mod options;
 mod password;
+mod problems;
 mod projects;
 mod push;
 mod quickadd;
@@ -40,13 +43,13 @@ mod waiting;
 mod walls;
 mod webhooks;
 
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderMap, HeaderName, HeaderValue, Method, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::Response,
     routing::{delete, get, patch, post, put},
@@ -56,6 +59,7 @@ use tower_http::{
     classify::ServerErrorsFailureClass, compression::CompressionLayer,
     set_header::SetResponseHeaderLayer, trace::TraceLayer,
 };
+use tracing::{instrument::WithSubscriber, subscriber::NoSubscriber};
 
 use crate::{
     config::Config,
@@ -73,6 +77,7 @@ pub struct App {
     passwords: auth::Passwords,
     webhooks: delivery::Deliveries,
     mail: mail::Mail,
+    problems: problems::Problems,
     notifications: notify::Wake,
     guests: guests::Limits,
     api: keys::Limits,
@@ -89,6 +94,7 @@ impl App {
             options: options::Current::new(&config),
             mail: mail::Mail::new(&config)?,
             jobs: Default::default(),
+            problems: Default::default(),
             cache: Default::default(),
             started_at: db::now(),
             config: Arc::new(config),
@@ -155,18 +161,32 @@ impl App {
             .await
     }
 
-    /// Write a copy of an SQLite database to a new file, also while the server
-    /// is running.
-    pub async fn backup(&self, path: &str) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.config.database_url.starts_with("sqlite:"),
-            "this is for SQLite, use pg_dump to back up PostgreSQL"
-        );
-        sqlx::query("VACUUM INTO $1")
-            .bind(path)
-            .execute(&self.db)
-            .await?;
+    /// Write a copy of the database to a new file, also while the server is
+    /// running. That is an SQLite database, also when this one is PostgreSQL.
+    pub async fn backup(&self, path: &Path) -> anyhow::Result<()> {
+        anyhow::ensure!(!path.exists(), "{} exists already", path.display());
+        // Only gets its name once it's complete, also when this is interrupted.
+        let mut part = path.as_os_str().to_owned();
+        part.push(".unfinished");
+        self.write_backup(Path::new(&part)).await?;
+        tokio::fs::rename(&part, path).await?;
         Ok(())
+    }
+
+    /// Write one to a file that is replaced, and gone again when this fails.
+    async fn write_backup(&self, part: &Path) -> anyhow::Result<()> {
+        if part.exists() {
+            tokio::fs::remove_file(part).await?;
+        }
+        let postgres = self.config.database_url.starts_with("postgres");
+        // Reading whole tables takes long, which is no reason to warn about it.
+        let result = transfer::back_up(&self.db, postgres, part)
+            .with_subscriber(NoSubscriber::new())
+            .await;
+        if result.is_err() {
+            tokio::fs::remove_file(part).await.ok();
+        }
+        result
     }
 
     /// Tell everyone in a project that something changed. Call this after
@@ -215,12 +235,14 @@ impl App {
             .route("/auth/login", post(auth::login))
             .route("/auth/logout", post(auth::logout))
             .route("/auth/reset", post(auth::reset_password))
+            .route("/auth/reset/{token}", get(auth::show_reset))
             .route("/auth/forgot", post(auth::forgot_password))
             .route("/auth/sso", get(oidc::start))
             .route("/auth/sso/callback", get(oidc::callback))
             .route("/me", patch(auth::update_me))
             .route("/me/password", post(auth::change_password))
             .route("/me/email", post(auth::change_email))
+            .route("/me/delete", get(account::preview).post(account::delete))
             .route(
                 "/me/sessions",
                 get(sessions::list).delete(sessions::delete_others),
@@ -246,6 +268,12 @@ impl App {
             .route(
                 "/me/notifications/push",
                 put(notify::save_push).delete(notify::delete_push),
+            )
+            .route("/me/notifications/push/test", post(notify::test_push))
+            .route("/me/notifications/later", post(notify::remind_later))
+            .route(
+                "/stop-mail/{token}",
+                get(notify::ask_to_stop_mail).post(notify::stop_mail),
             )
             .route("/me/webhooks", get(webhooks::list).post(webhooks::create))
             .route(
@@ -336,7 +364,10 @@ impl App {
                 get(tasks::comments).post(tasks::create_comment),
             )
             .route("/comments", get(tasks::all_comments))
-            .route("/comments/{id}", delete(tasks::delete_comment))
+            .route(
+                "/comments/{id}",
+                patch(tasks::edit_comment).delete(tasks::delete_comment),
+            )
             .route(
                 "/invites",
                 get(invites::list_account).post(invites::create_account),
@@ -376,6 +407,10 @@ impl App {
             .layer(middleware::from_fn_with_state(self.clone(), same_origin))
             // Lets clients tell our responses from those of a proxy in between,
             // such as an error page while the server is down.
+            .layer(middleware::from_fn_with_state(
+                self.clone(),
+                problems::watch,
+            ))
             .layer(response_header("x-wobbo", "1"))
             .layer(no_store());
 
@@ -383,6 +418,7 @@ impl App {
             .nest("/api/v1", api::router(&self).layer(no_store()))
             .nest("/api", api)
             .route("/healthz", get(health))
+            .route("/metrics", get(metrics::show))
             .fallback(assets::serve)
             .layer(CompressionLayer::new())
             .layer(response_header("x-content-type-options", "nosniff"))
@@ -421,9 +457,15 @@ fn log_failure(failure: ServerErrorsFailureClass, latency: Duration, _: &tracing
 }
 
 /// Whether the server works, including its database.
-async fn health(State(app): State<App>) -> Result<&'static str> {
-    sqlx::query("SELECT 1").execute(&app.db).await?;
-    Ok("ok")
+async fn health(State(app): State<App>) -> (StatusCode, &'static str) {
+    let ask = sqlx::query("SELECT 1").execute(&app.db);
+    // Whoever asks doesn't wait forever either. The log has the reason.
+    match tokio::time::timeout(Duration::from_secs(5), ask).await {
+        Ok(Ok(_)) => (StatusCode::OK, "ok"),
+        // Its only connection can be busy with a backup for a while.
+        Err(_) if app.config.database_url.starts_with("sqlite:") => (StatusCode::OK, "busy"),
+        _ => (StatusCode::SERVICE_UNAVAILABLE, "can't reach the database"),
+    }
 }
 
 /// Keep browsers and proxies from storing what the API says.

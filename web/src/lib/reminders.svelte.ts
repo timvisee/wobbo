@@ -2,9 +2,10 @@
 // supports that, which also works while the app is closed. Otherwise the app
 // itself reminds of tasks when their time comes, for as long as it is open.
 
+import { completeTasks } from './actions'
 import { api, isUnreachable } from './api'
-import { localDate } from './dates'
-import { openTask } from './router.svelte'
+import { describeDue, dueBetween, minute, minuteAfter } from './due'
+import { go, openTask } from './router.svelte'
 import { settings } from './settings.svelte'
 import { activeProjects, availableTasks, remembered, store } from './store.svelte'
 import { connection } from './sync.svelte'
@@ -84,15 +85,14 @@ async function keepSubscribed(userId: string) {
   if (!(await subscribe())) subscribed = ''
 }
 
-const minute = (at: number) => `${localDate(at)}T${new Date(at).toTimeString().slice(0, 5)}`
-
-/** Tasks for the user whose time came after `since`, up to `until`. The server does the same, see src/notify.rs. */
-export const dueBetween = (tasks: Task[], userId: string, since: string, until: string) =>
-  tasks.filter((task) => {
-    if (!task.due_date || !task.due_time || (task.assignee_id && task.assignee_id !== userId)) return false
-    const due = `${task.due_date}T${task.due_time}`
-    return since < due && due <= until
-  })
+/** Remember what was reminded of. Returns those that weren't before. */
+function firstTime(tasks: Task[]): Task[] {
+  const key = (task: Task) => `${task.id} ${task.due_date}T${task.due_time}`
+  const known: string[] = JSON.parse(localStorage.getItem('reminded-of') ?? '[]')
+  const found = tasks.filter((task) => !known.includes(key(task)))
+  if (found.length) localStorage.setItem('reminded-of', JSON.stringify([...known, ...found.map(key)].slice(-200)))
+  return found
+}
 
 function check() {
   if (!store.user || reminders.value === 'off') return
@@ -109,16 +109,31 @@ function check() {
   const since = last && last > earliest ? last : last ? earliest : minute(now - 60_000)
   const projects = new Set(activeProjects().map(({ id }) => id))
   const tasks = availableTasks().filter((task) => projects.has(task.project_id))
-  for (const task of dueBetween(tasks, store.user.id, since, until)) remind(task)
+  // Also at the time itself, for what was added too late to know about it earlier.
+  const before = settings().notify_before
+  const found = new Set(dueBetween(tasks, store.user.id, since, until))
+  if (before) {
+    const early = dueBetween(tasks, store.user.id, minuteAfter(new Date(since).getTime(), before), minuteAfter(now, before))
+    for (const task of early) found.add(task)
+  }
+  for (const task of firstTime([...found])) remind(task)
 }
 
-async function remind({ id, content }: Task) {
+async function remind({ id, content, due_date, due_time }: Task) {
+  const when = describeDue(due_date!, due_time!, store.today)
   if (canNotify && Notification.permission === 'granted') {
-    const options = { icon: '/icon.svg', tag: id, data: { task: id } }
+    const options = { body: when, icon: '/notification.png', badge: '/badge.png', tag: id, data: { task: id, due: `${due_date}T${due_time}` } }
     const worker = await navigator.serviceWorker?.getRegistration()
-    if (worker) return worker.showNotification(content, options)
+    // The server can only remind again of what it knows to send here.
+    const actions = [{ action: 'done', title: 'Done' }]
+    if (worker) return worker.showNotification(content, { ...options, actions } as NotificationOptions)
   }
-  toast(`It's time: ${content}`, { action: { label: 'Open', run: () => openTask(id) }, seconds: 120 })
+  toast(`${when}: ${content}`, { action: { label: 'Open', run: () => openTask(id) }, seconds: 120 })
+}
+
+async function clearShown() {
+  const worker = await navigator.serviceWorker?.getRegistration()
+  for (const shown of (await worker?.getNotifications?.()) ?? []) shown.close()
 }
 
 export function startReminders() {
@@ -126,6 +141,25 @@ export function startReminders() {
   // Timers may be paused in the background.
   document.addEventListener('visibilitychange', check)
   navigator.serviceWorker?.addEventListener('message', ({ data }) => {
-    if (data.task && store.tasks.some(({ id }) => id === data.task)) openTask(data.task)
+    const task = store.tasks.find(({ id }) => id === (data.task ?? data.done))
+    // Done from a notification, without a connection.
+    if (data.done) {
+      if (task && task.completed_at === null && `${task.due_date}T${task.due_time}` === data.due) completeTasks([task])
+    } else if (task) openTask(task.id)
+    else if (!data.task && data.page && data.page !== '/') go(data.page)
+  })
+  let wasSignedIn = false
+  $effect.root(() => {
+    $effect(() => {
+      if (store.user) {
+        wasSignedIn = true
+        return
+      }
+      // The server forgot this browser along with the session. Whoever signs in
+      // next has to subscribe again, and shouldn't see what is left on the screen.
+      subscribed = ''
+      if (wasSignedIn) clearShown()
+      wasSignedIn = false
+    })
   })
 }

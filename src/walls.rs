@@ -210,7 +210,7 @@ pub async fn create(
         .await?;
     if count >= MAX_DISPLAYS {
         return Err(Error::bad(format!(
-            "You can have at most {MAX_DISPLAYS} displays"
+            "You can have at most {MAX_DISPLAYS} displays, delete one first"
         )));
     }
     let mut display = Display {

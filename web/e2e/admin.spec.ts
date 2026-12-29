@@ -222,7 +222,10 @@ test('finds people in a large project', async ({ app }) => {
     const real = window.fetch
     window.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input, location.href)
-      const response = await real(input, init)
+      // Always ask for all of it, not only for what changed.
+      const headers = new Headers(init?.headers)
+      if (url.pathname === '/api/state') headers.delete('if-none-match')
+      const response = await real(input, { ...init, headers })
       if (url.pathname !== '/api/state' || response.status !== 200) return response
       const state = await response.json()
       for (const { id } of state.projects) for (let i = 0; i < 3000; i++) state.members[id].push({ id: `u${i}`, name: `Person ${i}`, email: `p${i}@example.com` })

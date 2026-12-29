@@ -15,7 +15,7 @@ test('settings are saved and apply', async ({ app }) => {
   await app.open('/', 'Upcoming')
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'violet')
   await app.row('Later today').hover()
-  await app.row('Later today').getByLabel('Schedule').click()
+  await app.row('Later today').getByRole('button', { name: 'Date', exact: true }).click()
   await expect(page.locator('.picker .grid > span').first()).toHaveAttribute('title', 'Sunday')
   await page.getByLabel('Time').fill('17:30')
   await page.keyboard.press('Escape')
@@ -48,7 +48,7 @@ test('downloads an export, and imports it again', async ({ app }) => {
   expect(download.suggestedFilename()).toMatch(/\.json$/)
   await page.getByLabel('Files to import').setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: await buffer(await download.createReadStream()) })
   // It is here already, so nothing happens unless you choose it.
-  await expect(page.getByText('You have this already').first()).toBeVisible()
+  await expect(page.getByText('You already have this').first()).toBeVisible()
   await page.getByRole('checkbox', { name: /Inbox/ }).check()
   await page.getByRole('button', { name: 'Import 2 tasks' }).click()
   await expect(page.getByText('2 tasks imported')).toBeVisible()
@@ -78,8 +78,8 @@ test('has a calendar link and API keys', async ({ app }) => {
   await expect(link).toHaveValue(/calendar/)
   const address = await link.inputValue()
   expect(await (await fetch(address)).text()).toContain('SUMMARY:Tea time')
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'Remove link' }).click()
+  await app.sure('Remove calendar link')
   await expect.poll(async () => (await fetch(address)).status).toBe(404)
 
   await app.open('/settings/api', 'Settings')
@@ -93,8 +93,8 @@ test('has a calendar link and API keys', async ({ app }) => {
   expect((await call('GET', '/tasks')).status, 'this key only adds').toBe(403)
   await page.reload()
   await expect(page.getByLabel('API key')).toHaveCount(0)
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByLabel('Delete Watch').click()
+  await app.sure('Delete key')
   await expect.poll(async () => (await call('GET', '/key')).status).toBe(401)
 })
 
@@ -107,8 +107,8 @@ test('reminds of tasks when it is time', async ({ app }) => {
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await page.waitForTimeout(500)
-  await page.evaluate(() => { localStorage.setItem('reminded', '2020-01-01T00:00'); document.dispatchEvent(new Event('visibilitychange')) })
-  await expect(page.getByText("It's time: Tea time")).toBeVisible()
+  await page.evaluate(() => { localStorage.setItem('reminded', '2020-01-01T00:00'); localStorage.removeItem('reminded-of'); document.dispatchEvent(new Event('visibilitychange')) })
+  await expect(page.getByText(/: Tea time$/)).toBeVisible()
 })
 
 test('the shortcuts can be scrolled to the end', async ({ app }) => {

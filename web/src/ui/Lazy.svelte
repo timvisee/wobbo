@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Component } from 'svelte'
-  import { connection } from '../lib/sync.svelte'
+  import { connection, isReachable } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
 
   type Load = () => Promise<{ default: Component<any> }>
@@ -8,9 +8,11 @@
   const loaded = new Map<Load, Component<any>>()
 
   /** After an upgrade of the server, parts of the version that is open may be gone. The new one has them. */
-  function startOver(): boolean {
+  async function startOver(): Promise<boolean> {
     const last = Number(sessionStorage.getItem('started-over') ?? 0)
     if (!connection.online || connection.unsaved || Math.abs(Date.now() - last) < 60_000) return false
+    // Or the connection is gone, and the page would be as well.
+    if (!(await isReachable())) return false
     sessionStorage.setItem('started-over', `${Date.now()}`)
     location.reload()
     return true
@@ -29,19 +31,23 @@
   // svelte-ignore state_referenced_locally
   let Part = $state.raw<Component<any> | undefined>(loaded.get(load))
   // svelte-ignore state_referenced_locally
-  if (!Part) {
-    load().then((part) => {
+  if (!Part) attempt()
+
+  async function attempt() {
+    failed = false
+    try {
+      const part = await load()
       loaded.set(load, part.default)
       Part = part.default
-    }, () => {
-      if (startOver()) return
+    } catch {
+      if (await startOver()) return
       failed = true
       if (!dialog) return
       toast('This couldn’t be loaded', { error: true })
       onclose?.()
-    })
+    }
   }
 </script>
 
 {#if Part}<Part {...rest} {onclose} />
-{:else if !dialog}<Loading {failed} />{/if}
+{:else if !dialog}<Loading {failed} retry={attempt} />{/if}

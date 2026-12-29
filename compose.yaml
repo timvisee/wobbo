@@ -39,6 +39,9 @@ services:
       # WOBBO_OIDC_CLIENT_ID: wobbo
       # WOBBO_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?put this in .env}
       # WOBBO_OIDC_BUTTON: Sign in with Authelia
+    volumes:
+      # The daily backups, in /data/backups. Copy them to another machine too.
+      - data:/data
     depends_on:
       db:
         condition: service_healthy
@@ -57,3 +60,4 @@ services:
 
 volumes:
   db:
+  data:

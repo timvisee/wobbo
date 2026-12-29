@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { describe, merge, who, type Entry, type Page } from '../lib/activity'
+  import { SvelteSet } from 'svelte/reactivity'
+  import { grouped, merge, who, type Entry, type Page } from '../lib/activity'
   import { api } from '../lib/api'
-  import { formatDate, formatMoment, formatTime, localDate } from '../lib/dates'
+  import { formatPastDay, formatMoment, formatTime, localDate } from '../lib/dates'
   import { go, openTask } from '../lib/router.svelte'
   import { project, store } from '../lib/store.svelte'
   import { connection, load } from '../lib/sync.svelte'
   import { color } from '../lib/theme.svelte'
   import { showError } from '../lib/toasts.svelte'
+  import Icon from '../ui/Icon.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import Empty from '../ui/Empty.svelte'
   import Loading from '../ui/Loading.svelte'
@@ -24,7 +26,9 @@
     return [...new Map(members.map(({ id, name }) => [id, name]))].sort(([, a], [, b]) => a.localeCompare(b))
   })
   const context = $derived({ today: store.today, me: store.user?.id, projectName: (id: string) => project(id)?.name })
-  const groups = $derived(Object.entries(Object.groupBy(loaded?.items ?? [], ({ at }) => localDate(at))))
+  const days = $derived(Object.entries(Object.groupBy(loaded?.items ?? [], ({ at }) => localDate(at))).map(([day, entries]) => ({ day, groups: grouped(entries ?? [], context) })))
+  /** Groups that show all of their tasks. */
+  const open = new SvelteSet<string>()
   const timeOf = (at: number) => {
     const date = new Date(at)
     return formatTime(`${date.getHours()}:${date.getMinutes()}`)
@@ -80,20 +84,31 @@
   </div>
   {#if !connection.online && loaded}<p class="small muted">From when you were last connected.</p>{/if}
 
-  {#each groups as [day, entries] (day)}
-    <h2>{formatDate(day, store.today)}</h2>
+  {#snippet name(entry: Entry)}
+    {#if entry.task === 'gone'}<span class="task">{entry.content}</span>
+    {:else}<button type="button" class="task link" onclick={() => show(entry)}>{entry.content}</button>{/if}
+    {#if entry.task === 'trash'}<span class="small muted">in the trash</span>{/if}
+  {/snippet}
+  {#each days as { day, groups } (day)}
+    <h2>{formatPastDay(day, store.today)}</h2>
     <ul>
-      {#each entries ?? [] as entry (entry.id)}
+      {#each groups as { id, text, entries } (id)}
+        {const entry = $derived(entries[0])}
         {const where = $derived(project(entry.project_id))}
+        {const several = $derived(entries.length > 1)}
         <li>
           <Avatar id={entry.user?.id ?? entry.user?.name ?? '0'} name={entry.user?.name ?? '?'} size={26} />
           <div class="what">
-            {#if entry.task_id}
-              {#if entry.task === 'gone'}<span class="task">{entry.content}</span>
-              {:else}<button type="button" class="task link" onclick={() => show(entry)}>{entry.content}</button>{/if}
-              {#if entry.task === 'trash'}<span class="small muted">in the trash</span>{/if}
+            {#if entry.task_id && !several}{@render name(entry)}{/if}
+            <p><strong>{who(entry, store.user?.id)}</strong> {text}</p>
+            {#if several && open.has(id)}
+              <div class="names">{#each entries as each (each.id)}<div>{@render name(each)}</div>{/each}</div>
             {/if}
-            <p><strong>{who(entry, store.user?.id)}</strong> {describe(entry, context)}</p>
+            {#if several}
+              <button type="button" class="fold small muted" aria-expanded={open.has(id)} onclick={() => (open.has(id) ? open.delete(id) : open.add(id))}>
+                <span class="truncate">{open.has(id) ? 'Show less' : entries.map(({ content }) => content).join(', ')}</span><Icon name="right" size={14} />
+              </button>
+            {/if}
           </div>
           <div class="side small muted">
             <time datetime={new Date(entry.at).toISOString()} title={formatMoment(entry.at)}>{timeOf(entry.at)}</time>
@@ -122,6 +137,11 @@
   .what strong { font-weight: 600; color: var(--text); }
   .task { text-align: left; font-weight: 500; color: var(--text); }
   .task.link:hover { text-decoration: underline; }
+  .names { display: grid; gap: 4px; padding: 6px 0 2px; }
+  .fold { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 0; }
+  .fold:hover { color: var(--text); }
+  .fold > :global(svg) { flex: none; transform: rotate(90deg); }
+  .fold[aria-expanded='true'] > :global(svg) { transform: rotate(-90deg); }
   .side { display: grid; justify-items: end; gap: 2px; max-width: 34%; padding-top: 2px; }
   .where { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
   .more { margin-top: 14px; }

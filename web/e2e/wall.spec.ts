@@ -2,7 +2,6 @@ import { day, expect, newPerson, startServer, test } from './app'
 
 test('shows who does what on a wall', async ({ app, browser }) => {
   const { page } = app
-  page.on('dialog', (dialog) => dialog.accept())
   await app.saved((state) => state.user.settings?.timezone).toBeTruthy()
   await app.addTask('Cook dinner', { due_date: await day(app, 0), due_time: '18:00' })
   await app.addTask('Taxes', { due_date: await day(app, -1) })
@@ -27,11 +26,12 @@ test('shows who does what on a wall', async ({ app, browser }) => {
   await app.api('POST', `/tasks/${task.id}/complete`, { today: await day(app, 0) })
   await expect(anna.locator('.done')).toHaveText(/Taxes/)
   // Says how much doesn't fit.
-  for (let i = 0; i < 12; i++) await app.addTask(`Chore ${i}`, { due_date: await day(app, 0) })
-  await expect(anna.getByText(/^\d+ more$/)).toBeVisible()
+  for (let i = 0; i < 40; i++) await app.addTask(`Chore ${i}`, { due_date: await day(app, 0) })
+  await expect(anna.getByText(/^\d+ more · 1 done$/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Remove Kitchen' }).click()
-  await expect(wall.getByText('This display was removed')).toBeVisible()
+  await page.getByRole('button', { name: 'Delete Kitchen' }).click()
+  await app.sure('Delete display')
+  await expect(wall.getByText('This display was deleted')).toBeVisible()
   await wall.context().close()
 })
 
@@ -94,12 +94,54 @@ test('has other columns, and shows only some labels', async ({ app, browser }) =
   await expect(wall.locator('.people section')).toHaveText([/garden.*Mow the lawn/s, /kitchen.*Cook dinner/s])
   await expect(wall.getByText('Doctor')).toHaveCount(0)
   await wall.screenshot({ path: 'test-results/wall-label.png' })
-  await page.getByRole('button', { name: 'Change Kitchen' }).click()
+  await page.getByRole('button', { name: 'Edit Kitchen' }).click()
   await page.locator('form').filter({ hasText: 'Columns' }).screenshot({ path: 'test-results/wall-form.png' })
   await page.getByLabel('Columns').selectOption('One list')
-  await page.getByRole('button', { name: 'Save display' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(wall.locator('.people section')).toHaveText([/Today.*Cook dinner.*Mow the lawn/s])
   await expect(wall.getByText('@garden @kitchen')).toBeVisible()
   await wall.screenshot({ path: 'test-results/wall-list.png' })
+  await wall.context().close()
+})
+
+test('is calm when there is nothing left', async ({ app, browser }) => {
+  await app.saved((state) => state.user.settings?.timezone).toBeTruthy()
+  const { token } = await app.api('POST', '/me/walls', { name: 'Kitchen', theme: 'light', clock: '12' })
+  const { page: wall } = await newPerson(browser, app.url, { viewport: { width: 800, height: 1280 } })
+  await wall.goto(`${app.url}/wall/${token}`)
+  await expect(wall.getByRole('heading', { name: 'Nothing to do today' })).toBeVisible()
+  // Never on two lines.
+  await expect(wall.locator('.clock small')).toHaveText(/AM|PM/i)
+  const [clock, date] = [(await wall.locator('.clock').boundingBox())!, (await wall.locator('.date').boundingBox())!]
+  expect(clock.x + clock.width).toBeLessThan(date.x)
+  expect(clock.height).toBeLessThan(clock.width / 2)
+  await app.addTask('Cook dinner', { due_date: await day(app, 0) })
+  await expect(wall.locator('.today')).toHaveText(/Cook dinner/)
+  await app.api('POST', `/tasks/${(await app.task('Cook dinner'))!.id}/complete`, { today: await day(app, 0) })
+  await expect(wall.getByRole('heading', { name: 'All done for today' })).toBeVisible()
+  await expect(wall.getByText('1 task is checked off')).toBeVisible()
+  await wall.context().close()
+})
+
+test('leaves out what is done first when there is little space', async ({ app, browser }) => {
+  const today = await day(app, 0)
+  for (let i = 0; i < 6; i++) {
+    const { id } = await app.addTask(`Done ${i}`, { due_date: today })
+    await app.api('POST', `/tasks/${id}/complete`, { today })
+  }
+  for (let i = 0; i < 5; i++) await app.addTask(`Chore ${i}`, { due_date: today })
+  const { token } = await app.api('POST', '/me/walls', { name: 'Kitchen', theme: 'light', clock: '24' })
+  const { page: wall } = await newPerson(browser, app.url, { viewport: { width: 1024, height: 600 } })
+  // Another person makes it narrow, with one column there would be room for everything.
+  await wall.route('**/api/wall/*/events', (route) => route.abort())
+  await wall.route('**/api/wall/*', async (route) => {
+    const response = await route.fetch()
+    const view = await response.json()
+    await route.fulfill({ response, json: { ...view, people: [...view.people, 'Ben', 'Eve'] } })
+  })
+  await wall.goto(`${app.url}/wall/${token}`)
+  for (let i = 0; i < 5; i++) await expect(wall.getByText(`Chore ${i}`)).toBeVisible()
+  await expect(wall.getByText('6 done')).toBeVisible()
+  await expect(wall.getByText('Done 0')).toBeHidden()
   await wall.context().close()
 })

@@ -43,3 +43,19 @@ test('copes with other shapes', () => {
   merged({ labels: [{ name: 'a', color: 'x' }] }, { labels: [{ name: 'a', color: 'y' }, { name: 'b' }] })
   merged({}, { tasks: [task('a')], server: { name: 'x' } })
 })
+
+test('copies only what differs from an earlier copy', () => {
+  const known = { tasks: [task('a'), task('b', 'b', ['x']), task('c')], user: null, more: {} }
+  expect(plain(structuredClone(known), known)).toBe(known)
+  const now = structuredClone(known)
+  now.tasks[1].labels.push('y')
+  const copy = plain(now, known)
+  expect(copy).toEqual(now)
+  expect(copy.tasks[1]).not.toBe(now.tasks[1])
+  expect(copy.tasks[1].labels).not.toBe(now.tasks[1].labels)
+  expect(copy.tasks[0]).toBe(known.tasks[0])
+  expect(known.tasks[1].labels).toEqual(['x'])
+  // Whatever was there before, the outcome is the same.
+  const values = [null, 1, 'x', [], {}, [1], [1, 2], [undefined], { a: 1 }, { b: 1 }, { a: undefined }, { a: [1] }, { a: 1, b: 2 }]
+  for (const value of values) for (const before of [undefined, ...values]) expect(plain(value, before)).toStrictEqual(value)
+})

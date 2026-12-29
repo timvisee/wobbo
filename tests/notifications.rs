@@ -536,3 +536,219 @@ async fn pushes_to_browsers() {
     let status = bob.ok("GET", "/me/notifications", NONE).await;
     assert_eq!(status["browsers"], 0);
 }
+
+/// Skip the wait of what is in the queue.
+async fn hurry(app: &App) {
+    sqlx::query("UPDATE notify_queue SET next_at = 0")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.queue_reminders().await.unwrap();
+}
+
+async fn queued(app: &App) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM notify_queue")
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn reminds_some_time_before() {
+    let (app, server) = start(Webhooks::Everyone).await;
+    let to = Receiver::start().await;
+    let mut anna = server.register("anna", None).await;
+    ntfy(&mut anna, &to).await;
+    settings(&mut anna, json!({ "notify_before": 60 })).await;
+    let soon = ago("Leave", -58, UTC);
+    let time = soon["due_time"].as_str().unwrap().to_owned();
+    let is_today = soon["due_date"] == ago("", 0, UTC)["due_date"];
+    anna.task(soon).await;
+    anna.task(ago("Too early", -90, UTC)).await;
+    // Added when an hour before was over already, so at the time itself.
+    anna.task(ago("Tea", 1, UTC)).await;
+    anna.task(ago("Coffee", -30, UTC)).await;
+    check(&app, 5).await;
+    let mut texts = to.texts(2).await;
+    texts.sort();
+    let when = if is_today {
+        time
+    } else {
+        format!("Tomorrow at {time}")
+    };
+    assert_eq!(texts[0], ("Leave".into(), when));
+    assert_eq!(texts[1].0, "Tea");
+    check(&app, 5).await;
+    assert!(to.is_quiet().await);
+
+    // Once is enough, so not again when it's really due.
+    let sql = "UPDATE notify_reminded SET due = $1
+        WHERE task_id = (SELECT id FROM tasks WHERE content = 'Leave')";
+    sqlx::query(sql)
+        .bind(due_of(&ago("", 2, UTC)))
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let at = ago("", 2, UTC);
+    sqlx::query("UPDATE tasks SET due_date = $1, due_time = $2 WHERE content = 'Leave'")
+        .bind(at["due_date"].as_str().unwrap())
+        .bind(at["due_time"].as_str().unwrap())
+        .execute(&app.db)
+        .await
+        .unwrap();
+    check(&app, 5).await;
+    assert!(to.is_quiet().await);
+
+    settings(&mut anna, json!({ "notify_before": 1440 })).await;
+    anna.task(ago("Birthday", -1439, UTC)).await;
+    check(&app, 5).await;
+    let (title, text) = to.texts(1).await.remove(0);
+    assert_eq!(title, "Birthday");
+    assert!(text.starts_with("Tomorrow at "), "{text}");
+}
+
+fn due_of(task: &Value) -> String {
+    let text = |name: &str| task[name].as_str().unwrap().to_owned();
+    format!("{}T{}", text("due_date"), text("due_time"))
+}
+
+#[tokio::test]
+async fn gives_an_overview_of_the_day() {
+    let (app, server) = start(Webhooks::Everyone).await;
+    let (mut anna, mut bob, project) = share(&server).await;
+    let to = Receiver::start().await;
+    ntfy(&mut anna, &to).await;
+    let at = |minutes: i64| ago("", minutes, UTC)["due_time"].clone();
+    let today = ago("", 0, UTC)["due_date"].clone();
+    let day = |content: &str| json!({ "content": content, "due_date": today });
+    // The minutes before midnight are of another day.
+    let time = chrono::Utc::now().format("%H:%M").to_string();
+    if !("00:10".."23:58").contains(&time.as_str()) {
+        return;
+    }
+
+    // It's off at first, and says nothing when there is nothing to do.
+    let task = anna
+        .task(with(day("Call"), json!({ "due_time": "23:59" })))
+        .await;
+    check(&app, 5).await;
+    assert!(to.is_quiet().await);
+    let path = format!("/tasks/{task}");
+    anna.ok("PATCH", &path, json!({ "due_date": "2999-01-01" }))
+        .await;
+    let overview =
+        json!({ "notify_overview": true, "notify_overview_at": at(3), "notify_due": false });
+    settings(&mut anna, overview).await;
+    check(&app, 5).await;
+    assert!(to.is_quiet().await);
+    assert_eq!(queued(&app).await, 0);
+
+    anna.ok("PATCH", &path, json!({ "due_date": today })).await;
+    anna.task(day("Shop")).await;
+    anna.task(json!({ "content": "Pay rent", "due_date": "2020-01-01" }))
+        .await;
+    let bob_id = my_id(&mut bob).await;
+    let for_bob = json!({ "project_id": project, "assignee_id": bob_id });
+    anna.task(with(day("Of Bob"), for_bob)).await;
+    anna.task(with(day("Waits"), json!({ "wait_until": "2999-01-01" })))
+        .await;
+    let done = anna.task(day("Done")).await;
+    anna.ok(
+        "POST",
+        &format!("/tasks/{done}/complete"),
+        json!({ "today": today }),
+    )
+    .await;
+    // One for each time that was chosen, however often it's looked at.
+    settings(&mut anna, json!({ "notify_overview_at": at(2) })).await;
+    check(&app, 5).await;
+    let expected = (
+        "2 tasks for today, 1 overdue".to_owned(),
+        "23:59 Call\nShop\nPay rent · overdue".to_owned(),
+    );
+    assert_eq!(to.texts(1).await, [expected]);
+    check(&app, 5).await;
+    assert!(to.is_quiet().await);
+
+    // A long list is cut off.
+    for i in 0..9 {
+        anna.task(day(&format!("Task {i}"))).await;
+    }
+    settings(&mut anna, json!({ "notify_overview_at": at(1) })).await;
+    check(&app, 5).await;
+    let (title, text) = to.texts(1).await.remove(0);
+    assert_eq!(title, "11 tasks for today, 1 overdue");
+    assert!(text.ends_with("\nand 4 more"), "{text}");
+}
+
+#[tokio::test]
+async fn reminds_again_in_an_hour() {
+    let (app, server) = start(Webhooks::Everyone).await;
+    let to = Receiver::start().await;
+    let mut anna = server.register("anna", None).await;
+    ntfy(&mut anna, &to).await;
+    let tea = anna.task(ago("Tea", 1, UTC)).await;
+    check(&app, 5).await;
+    to.take(1).await;
+    let path = "/me/notifications/later";
+    let later = |id: &str| json!({ "task_id": id });
+    // Also when it's asked for twice.
+    for _ in 0..2 {
+        anna.ok("POST", path, later(&tea)).await;
+    }
+    assert!(to.is_quiet().await);
+    let next_at: i64 = sqlx::query_scalar("SELECT next_at FROM notify_queue")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let minutes = (next_at - chrono::Utc::now().timestamp_millis()) as f64 / 60_000.0;
+    assert!((59.0..=60.0).contains(&minutes), "{minutes}");
+    hurry(&app).await;
+    assert_eq!(to.texts(1).await[0].0, "Tea");
+
+    // Not when it was done in the meantime.
+    anna.ok("POST", path, later(&tea)).await;
+    anna.ok(
+        "POST",
+        &format!("/tasks/{tea}/complete"),
+        json!({ "today": "2026-01-01" }),
+    )
+    .await;
+    hurry(&app).await;
+    assert!(to.is_quiet().await);
+    anna.err("POST", path, later(&tea), 400).await;
+    let whole_day = anna.task(json!({ "content": "Whole day" })).await;
+    anna.err("POST", path, later(&whole_day), 400).await;
+    // Tasks of others don't exist.
+    let invite = token(&anna.ok("POST", "/invites", NONE).await);
+    let mut bob = server.register("bob", Some(&invite)).await;
+    bob.err("POST", path, later(&tea), 404).await;
+}
+
+#[tokio::test]
+async fn long_texts_fit_in_a_push_message() {
+    let (app, server) = start(Webhooks::Everyone).await;
+    let to = Receiver::start().await;
+    let mut anna = server.register("anna", None).await;
+    let path = "/me/notifications/push";
+    let test = "/me/notifications/push/test";
+    anna.err("POST", test, NONE, 404).await;
+    let browser = json!({ "endpoint": format!("{}/a", to.url), "p256dh": KEY, "auth": SECRET });
+    anna.ok("PUT", path, browser).await;
+    assert_eq!(anna.ok("POST", test, NONE).await["error"], NONE);
+    to.take(1).await;
+    to.answers.lock().unwrap().push_back(403);
+    let result = anna.ok("POST", test, NONE).await;
+    assert_eq!(result["error"], "Answered with status 403");
+    to.take(1).await;
+    let status = anna.ok("GET", "/me/notifications", NONE).await;
+    assert_eq!(status["push_problem"], "Answered with status 403");
+
+    for i in 0..12 {
+        let name = format!("{i}{}", "🌻".repeat(100));
+        anna.task(ago(&name, 1, UTC)).await;
+    }
+    check(&app, 5).await;
+    let got = to.take(1).await;
+    assert!(got[0].2.len() < 4096);
+}

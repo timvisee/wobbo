@@ -124,6 +124,8 @@ export interface Server {
   /** Whether it can send email. Older copies don't say. */
   mail?: boolean
   maintenance: string | null
+  /** What is wrong with the server. Only for administrators. */
+  problems?: { name: string; title: string; detail: string; since: number }[]
 }
 
 /** Everything that is kept in the browser. */

@@ -1,6 +1,7 @@
 // Saving and using templates. Like other changes, these work offline.
 
 import { last, newId, newTask } from './actions'
+import { askFirst, quoted } from './question.svelte'
 import { go } from './router.svelte'
 import { drafts, isShared, membersOf, project as findProject, sectionsOf, store } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
@@ -59,8 +60,11 @@ export function saveTemplate(name: string, data: TemplateData, id?: string) {
 
 export const renameTemplate = (template: Template, name: string) => changeAll([saveStep({ ...($state.snapshot(template) as Template), name })])
 
-export function deleteTemplate(template: Template) {
-  if (!confirm(`Delete the template “${template.name}”? Projects made from it stay.`)) return
+export async function deleteTemplate({ id, name }: Template) {
+  if (!(await askFirst({ title: `Delete the template ${quoted(name)}?`, text: 'Projects made from it stay.', button: 'Delete template', danger: true }))) return
+  // As it is now.
+  const template = findTemplate(id)
+  if (!template) return
   const undo = saveStep($state.snapshot(template) as Template)
   changeAll([deleteStep(template.id)])
   toast('Template deleted', { undo: () => changeAll([undo]) })

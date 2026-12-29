@@ -2,17 +2,21 @@
 
 import { isFlexible, isGoodTime } from './chores'
 import { completeTasks, updateTask } from './actions'
-import { nextOccurrence } from './recurrence'
+import { nextOccurrence, ruleAfter } from './recurrence'
 import { SUGGESTIONS, arrange, isSuggestion, toPlan, type Reason } from './plan'
 import { settings, updateSettings } from './settings.svelte'
 import { availableTasks, byDate, schedule, store, task as findTask } from './store.svelte'
 import type { Schedule, Task } from './types'
+import { movedAlong } from './waiting'
+
+/** What planning can change about a task. */
+type Choice = Schedule & Pick<Task, 'wait_until'>
 
 interface Decision {
   id: string
   reason: Reason
   /** What it was before, to go back. */
-  before: Schedule
+  before: Choice
   completed?: boolean
   /** Chosen for today. */
   today?: boolean
@@ -60,17 +64,17 @@ export function chosen(): Task[] {
 }
 
 function decide(task: Task, reason: Reason, { completed = false, today = false } = {}) {
-  session.decisions = [...session.decisions.filter(({ id }) => id !== task.id), { id: task.id, reason, before: schedule(task), completed, today }]
+  session.decisions = [...session.decisions.filter(({ id }) => id !== task.id), { id: task.id, reason, before: { ...schedule(task), wait_until: task.wait_until }, completed, today }]
 }
 const proceed = () => { if (!progress().current) finishPlan() }
 
 /** Change the date of a task, or keep what it has. */
-export function choose(task: Task, reason: Reason, to: Partial<Schedule> = {}) {
+export function choose(task: Task, reason: Reason, to: Partial<Choice> = {}) {
   const today = to.due_date === store.today
   decide(task, reason, { today })
   // Now is as good a time as its date, which tells how long it has been.
   if (today && isFlexible(task)) to = {}
-  const changed = (Object.keys(to) as (keyof Schedule)[]).some((key) => to[key] !== task[key])
+  const changed = (Object.keys(to) as (keyof Choice)[]).some((key) => to[key] !== task[key])
   if (changed) updateTask(task, to)
   proceed()
 }
@@ -78,7 +82,13 @@ export function choose(task: Task, reason: Reason, to: Partial<Schedule> = {}) {
 /** Not this time: leave out this occurrence, or take off the date. */
 export function letGo(task: Task, reason: Reason) {
   const next = skipTo(task)
-  choose(task, reason, next ? { due_date: next } : { due_date: null, due_time: null, recurrence: null })
+  if (!next) return choose(task, reason, { due_date: null, due_time: null, recurrence: null })
+  // The rest moves along just like when it's completed.
+  choose(task, reason, {
+    due_date: next,
+    recurrence: ruleAfter(task.recurrence!, task.due_date!, next),
+    wait_until: movedAlong(task.wait_until, task.due_date!, next),
+  })
 }
 export const skipTo = ({ recurrence, due_date }: Task) => (recurrence && due_date ? nextOccurrence(recurrence, due_date, store.today) : null)
 
@@ -96,7 +106,7 @@ export function goBack() {
   if (!last) return
   const task = findTask(last.id)
   if (last.completed) uncomplete.get(last.id)?.()
-  else if (task && (Object.keys(last.before) as (keyof Schedule)[]).some((key) => last.before[key] !== task[key])) updateTask(task, last.before)
+  else if (task && (Object.keys(last.before) as (keyof Choice)[]).some((key) => last.before[key] !== task[key])) updateTask(task, last.before)
 }
 
 export function finishPlan() {

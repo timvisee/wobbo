@@ -3,6 +3,7 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { formatDate, formatMoment, localDate } from '../lib/dates'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import type { Project } from '../lib/types'
@@ -102,13 +103,14 @@
     if (await request('PATCH', `/links/${link.id}`, { enabled: !link.enabled })) await load()
   }
   async function remove(link: GuestLink) {
-    if (!confirm(`Delete “${link.name}”? The link stops working for everyone who has it.`)) return
-    if (await request('DELETE', `/links/${link.id}`)) await load()
+    if (!(await askFirst({ title: `Delete the link ${quoted(link.name)}?`, text: 'It stops working for everyone who has it.', button: 'Delete link', danger: true }))) return
+    await request('DELETE', `/links/${link.id}`)
+    await load()
   }
 
   const allowed = (link: GuestLink) => {
     const words = PERMISSIONS.filter(([key]) => link.can[key] && key !== 'done').map(([key]) => ({ view: 'See', add: 'add', complete: 'check off', change: 'change', clear: 'delete checked off', done: '' })[key])
-    return link.can.view ? `${words.join(', ')} tasks${link.can.done ? '' : ', without those checked off'}` : 'Only add tasks, without seeing any'
+    return link.can.view ? `${new Intl.ListFormat('en').format(words as string[])} tasks${link.can.done ? '' : ', without those checked off'}` : 'Only add tasks, without seeing any'
   }
   const expired = ({ expires_at }: GuestLink) => expires_at !== null && expires_at < Date.now()
   const details = (link: GuestLink) => [
@@ -159,7 +161,7 @@
 <section>
   <p class="small muted">For people without an account. Whoever has the link can use this project within the limits you choose.</p>
   {#if loading}<Loading small />{/if}
-  {#if error}<p class="muted" role="alert">The guest links couldn't be loaded: {error}</p>{/if}
+  {#if error}<p class="muted" role="alert">The guest links couldn’t be loaded: {error}</p>{/if}
   {#if links.length}
     <ul>
       {#each links as link (link.id)}
@@ -171,10 +173,10 @@
                 <p class="small muted">{#if !link.enabled}<b>Turned off</b> · {/if}{details(link)}</p>
               </div>
               <input type="checkbox" role="switch" aria-label="{link.name} works" title={link.enabled ? 'Turn off' : 'Turn on'} checked={link.enabled} onchange={() => toggle(link)} />
-              <button type="button" class="icon-btn" title="Change" aria-label="Change {link.name}" onclick={() => edit(link)}><Icon name="edit" size={17} /></button>
+              <button type="button" class="icon-btn" title="Edit" aria-label="Edit {link.name}" onclick={() => edit(link)}><Icon name="edit" size={17} /></button>
               <button type="button" class="icon-btn" title="Delete" aria-label="Delete {link.name}" onclick={() => remove(link)}><Icon name="trash" size={17} /></button>
             </div>
-            {#if link.enabled && !expired(link)}<CopyLink link="{location.origin}/shared/{link.token}" label="Guest link" />{/if}
+            {#if link.enabled && !expired(link)}<CopyLink link="{location.origin}/shared/{link.token}" label="Guest link" opens={link.can.view ? project.name : link.name} />{/if}
         </li>
       {/each}
     </ul>
@@ -186,7 +188,7 @@
   {/if}
 </section>
 {#if editing}
-  <Modal title={current ? `Change “${current.name}”` : 'New guest link'} onclose={() => (editing = null)}>{@render form()}</Modal>
+  <Modal title={current ? `Edit “${current.name}”` : 'New guest link'} onclose={() => (editing = null)}>{@render form()}</Modal>
 {/if}
 
 <style>

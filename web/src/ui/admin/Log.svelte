@@ -87,7 +87,7 @@
     thead { display: none; }
     tr { display: grid; grid-template-columns: 1fr auto; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
     td { padding: 0; border: 0; }
-    td:nth-child(3) { order: -1; grid-column: 1 / -1; font-weight: 500; }
+    td:nth-child(3) { order: -2; grid-column: 1 / -1; font-weight: 500; }
     td:nth-child(2) { order: -1; }
     td:nth-child(4) { grid-column: 1 / -1; }
   }

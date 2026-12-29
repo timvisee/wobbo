@@ -306,3 +306,37 @@ async fn import_keeps_what_waits() {
     assert_eq!(find("C")["waits_for"], NONE);
     assert_eq!(find("D")["waits_for"], NONE);
 }
+
+/// Checking each task looks at all that it waits for.
+#[tokio::test]
+async fn long_chains_do_not_keep_the_server_busy() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let count = 1000;
+    let tasks: Vec<_> = (0..count)
+        .map(|n: usize| {
+            let before = n.checked_sub(1);
+            json!({ "task": { "content": n.to_string() }, "waits_for": before, "comments": [] })
+        })
+        .collect();
+    let project = json!({
+        "id": uuid::Uuid::now_v7().to_string(), "inbox": false, "name": "Steps", "color": "teal",
+        "layout": "list", "archived": false, "sections": [], "tasks": tasks,
+    });
+    anna.ok("POST", "/import", json!({ "projects": [project] }))
+        .await;
+    let state = anna.state().await;
+    let tasks = state["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), count);
+    let waiting = |n: usize| {
+        let name = n.to_string();
+        let task = tasks
+            .iter()
+            .find(|task| task["content"].as_str() == Some(&name));
+        !task.unwrap()["waits_for"].is_null()
+    };
+    assert!((1..=100).all(waiting));
+    // Those that go too far just don't wait.
+    assert!(!waiting(101));
+    assert!(waiting(102));
+}

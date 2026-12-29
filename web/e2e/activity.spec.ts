@@ -72,7 +72,7 @@ test('needs a connection, and knows when offline changes were made', async ({ ap
   await page.context().setOffline(true)
   await app.nameOf('Call').click()
   await app.dialog.getByRole('button', { name: 'Activity' }).click()
-  await expect(app.dialog.getByText("You can see this when you're connected again.")).toBeVisible()
+  await expect(app.dialog.getByText("You can see this when you’re connected again.")).toBeVisible()
   await page.keyboard.press('Escape')
   await app.nameOf('Water plants').click()
   await app.dialog.getByRole('button', { name: 'Activity' }).click()

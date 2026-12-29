@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
+  import { isLost, toContent } from '../lib/focus'
   import { isFresh } from '../lib/fresh.svelte'
   import { isOverdue } from '../lib/chores'
   import { describeRule, formatSchedule } from '../lib/dates'
@@ -29,6 +30,7 @@
   // Checking off shows for a moment before the task moves away. It's never lost
   // when the page closes in the meantime.
   let checking = $state(false)
+  let circle = $state<HTMLElement>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let target: GuestTask | undefined
   function finish() {
@@ -36,7 +38,17 @@
     const checked = target
     target = undefined
     checking = false
-    if (checked) ontoggle(checked)
+    if (!checked) return
+    // It moves away along with the focus, so continue with the next one.
+    const checks = document.activeElement === circle ? [...document.querySelectorAll<HTMLElement>('main .check')] : []
+    ontoggle(checked)
+    if (!checks.length) return
+    const next = checks[checks.indexOf(circle!) + 1]
+    void tick().then(() => {
+      if (!isLost()) return
+      next?.focus({ preventScroll: true })
+      if (isLost()) toContent()
+    })
   }
   /** Moves the others, so not while one of those is being clicked. */
   function settle() {
@@ -72,7 +84,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class={['task', { done, checking, fresh: isFresh(task.id) }]} data-task={task.id} {onclick}>
     {#if can.complete}
-      <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)} aria-label="{done ? 'Uncheck' : 'Check off'} {task.content}" onclick={toggle}><Icon name="check" size={15} /></button>
+      <button type="button" bind:this={circle} class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)} aria-label="{done ? 'Uncheck' : 'Check off'} {task.content}" onclick={toggle}><Icon name="check" size={15} /></button>
     {:else}
       <span class="bullet" style:background={priorityColor(task.priority)}>{#if done}<Icon name="check" size={13} />{/if}</span>
     {/if}

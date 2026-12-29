@@ -1,8 +1,11 @@
 <script lang="ts">
   // What can be done with the selected tasks.
   import { completeTasks, deleteTasks, updateTasks } from '../lib/actions'
+  import { resume } from '../lib/keys'
   import { clearSelection, selectedTasks } from '../lib/selection.svelte'
   import { schedule as scheduleOf } from '../lib/store.svelte'
+  import { announce } from '../lib/toasts.svelte'
+  import { hint } from '../lib/shortcuts.svelte'
   import type { Schedule, Task } from '../lib/types'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
@@ -28,16 +31,17 @@
   function finish(action: () => void) {
     action()
     clearSelection()
+    void resume()
   }
 </script>
 
 {#if tasks.length}
   <div class="bar" role="toolbar" aria-label="Selected tasks">
     <strong role="status">{tasks.length} selected</strong>
-    <button type="button" class="icon-btn" aria-label="Complete" title="Complete (e)" onclick={() => finish(() => completeTasks(tasks))}><Icon name="check" /></button>
-    <Popover label="Schedule">
+    <button type="button" class="icon-btn" aria-label="Complete" title={hint('Complete', 'e')} onclick={() => finish(() => completeTasks(tasks))}><Icon name="check" /></button>
+    <Popover label="Date">
       {#snippet button()}<Icon name="calendar" />{/snippet}
-      {#snippet children(close)}<DatePicker value={schedule} onchange={reschedule} removable={tasks.some((task) => task.due_date)} close={() => { close(); clearSelection() }} />{/snippet}
+      {#snippet children(close)}<DatePicker value={schedule} onchange={reschedule} removable={tasks.some((task) => task.due_date)} close={() => { close(); finish(() => {}) }} />{/snippet}
     </Popover>
     <Popover label="Priority">
       {#snippet button()}<Icon name="flag" />{/snippet}
@@ -53,12 +57,12 @@
       {#snippet button()}<Icon name="move" />{/snippet}
       {#snippet children(close)}
         <ProjectMenu projectId={common('project_id') ?? ''} sectionId={common('section_id')}
-          onpick={(project_id, section_id) => { close(); finish(() => updateTasks(tasks, () => ({ project_id, section_id }))) }} />
+          onpick={(project_id, section_id) => { close(); finish(() => { announce(tasks.length === 1 ? 'Task moved' : `${tasks.length} tasks moved`); updateTasks(tasks, () => ({ project_id, section_id })) }) }} />
       {/snippet}
     </Popover>
     <button type="button" class="icon-btn" aria-label="Delete" title="Delete (Delete)" onclick={() => finish(() => deleteTasks(tasks))}><Icon name="trash" /></button>
     <span class="line"></span>
-    <button type="button" class="icon-btn" aria-label="Clear selection" title="Clear selection (Esc)" onclick={clearSelection}><Icon name="close" /></button>
+    <button type="button" class="icon-btn" aria-label="Clear selection" title="Clear selection (Esc)" onclick={() => finish(() => {})}><Icon name="close" /></button>
   </div>
 {/if}
 

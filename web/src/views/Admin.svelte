@@ -16,10 +16,10 @@
   <header><h1>Administration</h1></header>
   <nav class="tabs" aria-label="Administration">
     {#each ADMIN_TABS as { path, title } (path)}
-      <a href={path} aria-current={path === current ? 'page' : undefined} {@attach showTab(path === current)}>{title === 'People and invites' ? 'People' : title === 'Server settings' ? 'Settings' : title}</a>
+      <a href={path} aria-current={path === current ? 'page' : undefined} {@attach showTab(path === current)}>{title}</a>
     {/each}
   </nav>
-  {#if Page}<Page />{:else}<p>This page doesn't exist. <a href="/admin">Go to the overview</a></p>{/if}
+  {#if Page}<Page />{:else}<p>This page doesn’t exist. <a href="/admin">Go to the overview</a></p>{/if}
 </div>
 
 <style>

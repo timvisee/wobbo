@@ -40,7 +40,7 @@ const SHOTS: Record<string, Shot[]> = {
       await page.keyboard.press('q')
       await page.keyboard.type('Water the plants every monday 9:00 p2 @quick ')
     } },
-    { file: 'search', title: 'Search', text: 'Finds tasks, projects, templates and settings.', path: '/today', prepare: async (page) => {
+    { file: 'search', title: 'Search', text: 'Finds tasks, projects, templates, settings and things to do.', path: '/today', prepare: async (page) => {
       await page.keyboard.press('/')
       await page.keyboard.type('pla')
     } },

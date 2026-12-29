@@ -96,4 +96,5 @@
   .grid .today { color: var(--today); font-weight: 700; }
   .shortcuts .current, .grid .current { background: var(--accent) !important; color: var(--on-accent); }
   .current .muted { color: inherit; }
+  @media (hover: none) { .grid button { height: 37px; } }
 </style>

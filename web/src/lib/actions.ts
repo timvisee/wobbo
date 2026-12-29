@@ -2,6 +2,7 @@
 // the server is going to do. The state is loaded again after, so a prediction
 // only has to be right enough until then.
 
+import { askFirst, quoted } from './question.svelte'
 import { toRestore } from './reopened'
 import { SvelteSet } from 'svelte/reactivity'
 import { markFresh } from './fresh.svelte'
@@ -34,7 +35,8 @@ export function addTasks(inputs: NewTask[]): Task[] {
   const steps = inputs.map((input): Step => {
     const task = newTask(input, added, position++)
     added.push(task)
-    return { method: 'POST', path: '/tasks', body: { ...input, id: task.id, at: task.created_at }, name: input.content, apply: () => store.tasks.push(task) }
+    // A parent decides the project, unless it is gone by then.
+    return { method: 'POST', path: '/tasks', body: { ...input, project_id: task.project_id, id: task.id, at: task.created_at }, name: input.content, apply: () => store.tasks.push(task) }
   })
   changeAll(steps)
   markFresh(added.map(({ id }) => id))
@@ -164,6 +166,19 @@ export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, don
   const chosen = new Set(included)
   changeAll(steps.filter(({ task }) => chosen.has(task)).map(({ task, input }) => updateStep(task, input)))
   if (done) toast(`${count(tasks)} ${done}`, { undo: () => changeAll(undo) })
+}
+
+/** Move tasks to a project, for when that isn't on screen. Can be undone. */
+export function moveTasks(tasks: Task[], project_id: string, section_id: string | null) {
+  const moved = withoutSubtasks(tasks).filter((task) => task.parent_id || task.project_id !== project_id || task.section_id !== section_id)
+  const place = section_id ? store.sections.find(({ id }) => id === section_id) : store.projects.find(({ id }) => id === project_id)
+  if (!moved.length || !place) return
+  const undo = moved.map((task) => {
+    const { project_id, section_id, parent_id, assignee_id, turns = [], waits_for = null } = task
+    return updateStep({ ...task }, { project_id, section_id, parent_id, assignee_id, turns: [...turns], waits_for })
+  })
+  changeAll(moved.map((task) => updateStep(task, { project_id, section_id })))
+  toast(`${count(moved)} moved to ${place.name}`, { undo: () => changeAll(undo) })
 }
 
 /** Hide tasks until a day, until another task is done, or both. */
@@ -357,6 +372,12 @@ export function addComment(task: Task, content: string) {
   }, content)
 }
 
+export function updateComment(task: Task, id: string, content: string) {
+  change('PATCH', `/comments/${id}`, { content }, () => {
+    store.comments[task.id] = (store.comments[task.id] ?? []).map((comment) => (comment.id === id ? { ...comment, content } : comment))
+  }, content)
+}
+
 export function deleteComment(task: Task, id: string) {
   change('DELETE', `/comments/${id}`, undefined, () => {
     store.comments[task.id] = (store.comments[task.id] ?? []).filter((comment) => comment.id !== id)
@@ -414,6 +435,7 @@ export function addSection({ id: project_id }: Project, name: string) {
   change('POST', `/projects/${project_id}/sections`, { id, name }, () => {
     store.sections.push({ id, project_id, name, position: last(sectionsOf(project_id)) })
   }, name)
+  return id
 }
 
 export const renameSection = (section: Section, name: string) =>
@@ -445,11 +467,11 @@ export function saveLabel(label: Label, previous?: string) {
 }
 
 /** Ask to take a label off all tasks. Returns whether that was done. */
-export function confirmDeleteLabel(name: string): boolean {
+export async function confirmDeleteLabel(name: string): Promise<boolean> {
   const tasks = store.tasks.filter((task) => task.labels.includes(name))
   const others = tasks.some((task) => isShared(task.project_id)) ? ', also for others in projects you share' : ''
-  const effect = tasks.length ? ` It is taken off ${tasks.length === 1 ? 'a task' : `${tasks.length} tasks`}${others}. The tasks themselves stay.` : ''
-  if (!confirm(`Delete the label “${name}”?${effect}`)) return false
+  const effect = tasks.length ? `It is taken off ${tasks.length === 1 ? 'a task' : `${tasks.length} tasks`}${others}. The tasks themselves stay.` : 'No open task has it.'
+  if (!(await askFirst({ title: `Delete the label ${quoted(name)}?`, text: effect, button: 'Delete label', danger: true }))) return false
   change('DELETE', '/labels', { name }, () => {
     store.labels = store.labels.filter((label) => label.name !== name)
     for (const task of store.tasks) {

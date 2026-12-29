@@ -97,7 +97,7 @@ test('the suggestion can be put off, or turned off', async ({ app }) => {
   await app.api('PATCH', '/me', { settings: { plan_later: null } })
   await expect(link).toBeVisible()
   await app.open('/settings', 'Settings')
-  await page.getByLabel(/Suggest to plan my day/).uncheck()
+  await page.getByLabel(/Suggest planning my day/).uncheck()
   await app.saved((state) => state.user.settings.plan_hint).toBe(false)
   await page.getByRole('link', { name: 'Today' }).first().click()
   await expect(app.row('Late')).toBeVisible()
@@ -162,4 +162,22 @@ test('chores for when it suits come up too, and join the day when chosen', async
   await expect(app.row('Clean the oven')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Good time for' })).toHaveCount(0)
   expect((await app.task('Clean the oven'))!.due_date).toBe(await day(app, 2))
+})
+
+test('skipping moves everything along, like completing does', async ({ app }) => {
+  const { page } = app
+  await app.addTask('Birthday', { due_date: '2024-02-29', recurrence: 'FREQ=YEARLY' })
+  await app.addTask('Water', { due_date: await day(app, -1), recurrence: 'FREQ=DAILY', wait_until: await day(app, -3) })
+  await app.open('/plan', 'Good')
+  await title(app, 'Birthday')
+  await page.getByRole('button', { name: /Skip it/ }).click()
+  await title(app, 'Water')
+  await app.saved(async () => (await app.task('Birthday'))!.due_date).not.toBe('2024-02-29')
+  // It would be on the 28th from then on.
+  const { due_date, recurrence } = (await app.task('Birthday'))!
+  expect(recurrence).toBe(due_date!.endsWith('28') ? 'FREQ=YEARLY;BYMONTHDAY=29' : 'FREQ=YEARLY')
+  await page.getByRole('button', { name: /Skip it/ }).click()
+  await app.savedTask('Water').toMatchObject({ due_date: await day(app, 1), wait_until: await day(app, -1) })
+  await page.keyboard.press('Backspace')
+  await app.savedTask('Water').toMatchObject({ due_date: await day(app, -1), wait_until: await day(app, -3) })
 })

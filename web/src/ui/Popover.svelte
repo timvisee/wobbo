@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
 
   interface Props {
     /** Class of the button. */
@@ -37,16 +37,31 @@
       const below = rect.bottom + 4 + height <= innerHeight - 8
       const top = below ? rect.bottom + 4 : Math.max(8, Math.min(rect.top - height - 4, innerHeight - height - 8))
       panel.style.top = `${top}px`
+      // It comes out of the button, also when it's above that.
+      panel.classList.toggle('above', !below)
       panel.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - width - 8))}px`
     }
     place()
     const observer = new ResizeObserver(place)
     observer.observe(panel)
-    // Continue from here with the keyboard.
+    enter(panel)
+    return () => observer.disconnect()
+  }
+
+  /** Continue from here with the keyboard. */
+  function enter(panel: HTMLElement) {
     const first = panel.querySelector<HTMLElement>('[data-autofocus], .menu button, .menu a')
     // Not in a text field on a touch screen, as the keyboard would cover the rest.
     if (!first?.matches('input') || !matchMedia('(hover: none)').matches) first?.focus({ preventScroll: true })
-    return () => observer.disconnect()
+  }
+  /** An option can replace the menu with the next one, along with what had the focus. */
+  async function onclick() {
+    await tick()
+    if (open && shown?.isConnected && document.activeElement === document.body) enter(shown)
+  }
+  /** Going on with Tab leaves it. */
+  function onfocusout({ relatedTarget }: FocusEvent) {
+    if (relatedTarget instanceof Node && relatedTarget !== anchor && !shown?.contains(relatedTarget)) shown?.hidePopover()
   }
 
   function onToggle(event: ToggleEvent) {
@@ -54,16 +69,18 @@
     open = false
   }
 
-  /** Move through the options of a menu with the arrow keys. */
+  /** Move through the options of a menu with the arrow keys, Home and End. */
   function onkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
-    if ((event.target as Element).matches('select, [type=time]')) return
+    const { key } = event
+    if (event.defaultPrevented || event.altKey || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return
+    const target = event.target as Element
+    if (target.matches('select, textarea, [type=time], [type=date]') || (target.matches('input') && !key.startsWith('Arrow'))) return
     const panel = event.currentTarget as HTMLElement
     const options = [...panel.querySelectorAll<HTMLElement>('.menu button, .menu a, .menu input')]
     if (!options.length) return
     event.preventDefault()
     const index = options.indexOf(document.activeElement as HTMLElement)
-    const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? -1 : index - 1
+    const next = key === 'Home' ? 0 : key === 'End' ? -1 : key === 'ArrowDown' ? index + 1 : index < 0 ? -1 : index - 1
     options.at(next % options.length)?.focus()
   }
 </script>
@@ -72,8 +89,8 @@
   {@render button()}
 </button>
 {#if open}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div popover="auto" class="panel" ontoggle={onToggle} {onkeydown} {@attach show}>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
+  <div popover="auto" class="panel" role="group" aria-label={label} ontoggle={onToggle} {onkeydown} {onclick} {onfocusout} {@attach show}>
     <!-- Rather than just removing it, which would lose the keyboard focus. -->
     {@render children(() => shown?.hidePopover())}
   </div>
@@ -98,5 +115,6 @@
     font-size: 14px;
     animation: appear 0.12s ease-out;
   }
-  @keyframes appear { from { opacity: 0; transform: translateY(-5px); } }
+  .panel:global(.above) { --from: 5px; }
+  @keyframes appear { from { opacity: 0; transform: translateY(var(--from, -5px)); } }
 </style>

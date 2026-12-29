@@ -36,7 +36,7 @@
     onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); pick(0) } }} />
   <div class="options">
     {#each options as { project, section }, i (section?.id ?? project.id)}
-      <button type="button" class={{ nested: section }} onclick={() => pick(i)}>
+      <button type="button" aria-pressed={project.id === projectId && (section?.id ?? null) === sectionId} class={{ nested: section, active: filter && i === 0 }} onclick={() => pick(i)}>
         {#if section}<span class="muted">/</span>{:else}<span class="dot" style:background={color(project.color)}></span>{/if}
         <span class="truncate">{section?.name ?? project.name}</span>
         {#if project.id === projectId && (section?.id ?? null) === sectionId}<span class="end"><Icon name="check" size={16} /></span>{/if}

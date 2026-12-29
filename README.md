@@ -26,7 +26,7 @@ and stays out of the way otherwise.
   and are never overdue.
 - **[Tasks that wait](docs/features.md#waiting-tasks-and-views)** for a day or another task, and stay out of sight until then.
 - **[Share](docs/features.md#sharing)** projects with others, or give out a [guest link](docs/features.md#guest-links) that works without an account.
-- **[Wall display](docs/features.md#wall-display)** for a tablet in the kitchen, with who does what today.
+- **[Wall display](docs/features.md#wall-display)** for a tablet in the kitchen, showing who does what today.
 - **[Reminders](docs/features.md#reminders-and-calendar)** on your phone or computer, also when the app is closed, or by email.
 - **[Works offline](docs/offline.md)**, and catches up by itself.
 - **Connects** to other things with an [API](docs/api.md), [webhooks](docs/webhooks.md) and a calendar feed.
@@ -48,7 +48,7 @@ docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo-test
 Open <http://localhost:8080> and create an account.
 
 **Nothing is kept:** everything you add is gone once you stop the container. See [Run it](#run-it) to
-use it for real.
+set it up for real.
 
 To look around with examples instead, load the demo data first. This prints three accounts to sign in with:
 
@@ -58,8 +58,8 @@ docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo-test sh -c 'wobbo demo
 
 ## Run it
 
-Save [`compose.yaml`](compose.yaml) in a new directory. It runs Wobbo with a PostgreSQL database, and keeps
-everything in a volume. Then choose a password for the database, and start both:
+You need Docker with Compose. Save [`compose.yaml`](compose.yaml) in a new directory. It runs Wobbo with a PostgreSQL database, keeps
+everything in volumes, and makes a [backup](docs/backups.md) every day. Then choose a password for the database, and start both:
 
 ```sh
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
@@ -72,7 +72,8 @@ containers, and upgrades.
 
 ## Work on it
 
-The server is written in Rust, and the web interface in Svelte.
+The server is written in Rust, and the web interface in Svelte. With Rust and Node.js installed, this runs it
+on <http://localhost:8080>:
 
 ```sh
 (cd web && npm install && npm run build)

@@ -161,7 +161,7 @@
 <div class={['text', { roomy: autofocus || parsed.matches.length }]}>
   <!-- Shows the text, as a text field can't style parts of it. -->
   <div class="shown" aria-hidden="true" bind:this={shown}>{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else}{text}{/if}{/each}&#8203;</div>
-  <textarea rows="1" maxlength="2000" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"
+  <textarea rows="1" maxlength="2000" enterkeyhint="done" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"
     aria-autocomplete="list" aria-controls={suggestions.length ? listId : undefined} aria-activedescendant={suggestions.length ? `${listId}-${active}` : undefined}
     {onkeydown} {onpaste} {onfocus} {onblur} {onclick} oninput={track} onkeyup={track}
     {@attach (element) => { if (autofocus) element.focus() }}></textarea>
@@ -194,7 +194,7 @@
   mark {
     --color: var(--accent);
     --tint: color-mix(in srgb, var(--color) 17%, transparent);
-    color: var(--color); background: var(--tint); box-shadow: -3px 0 var(--tint), 3px 0 var(--tint); border-radius: 4px;
+    color: color-mix(in srgb, var(--color) 60%, var(--text)); background: var(--tint); box-shadow: -3px 0 var(--tint), 3px 0 var(--tint); border-radius: 4px;
     box-decoration-break: clone; -webkit-box-decoration-break: clone;
   }
   .suggestions { position: fixed; inset: auto; margin: 0; max-width: min(340px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--text); word-spacing: normal; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 1.45; }

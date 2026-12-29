@@ -20,6 +20,7 @@
 3. The server checks whether you may do this, saves it, and tells the devices of everyone in the
    project that something changed.
 4. Those load the new state. Webhooks for the project are sent.
+   Devices mention which version they have, so the answer is empty when that is still the latest.
 
 The app loads all open tasks at once, and filters them itself. That is why pages
 open right away and work offline. Completed tasks, the trash and statistics are only
@@ -36,8 +37,7 @@ that is still open during an upgrade.
 
 - `src/` is the server, using Axum and sqlx. Queries and `migrations/` stick to
   the SQL that PostgreSQL and SQLite share, so there is one version of each.
-- `web/` is the interface, using Svelte. It loads all open tasks at once and
-  filters them locally.
+- `web/` is the interface, using Svelte.
 - Changes are made in `web/src/lib/actions.ts`, which applies them locally and
   puts them in a queue. `web/src/lib/sync.svelte.ts` sends the queue and loads the
   result. Changes may arrive late or twice, so the server has to handle that.

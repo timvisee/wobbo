@@ -1,6 +1,6 @@
 //! Tasks, subtasks, labels and comments.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use anyhow::Context;
 use axum::{
@@ -9,6 +9,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{NaiveDate, NaiveTime};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
@@ -187,14 +188,14 @@ pub async fn reopen_above(conn: &mut Conn, id: &str) -> Result<()> {
 
 /// Load tasks matching a condition, which may use `$2`.
 async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Result<Vec<Task>> {
-    let sql = format!(
-        "{SELECT_TASK} WHERE CAST($2 AS TEXT) IS NOT NULL AND ({condition}) ORDER BY t.position, t.id"
-    );
+    let sql = format!("{SELECT_TASK} WHERE CAST($2 AS TEXT) IS NOT NULL AND ({condition})");
     let mut tasks: Vec<Task> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
         .bind(arg)
         .fetch_all(&mut *conn)
         .await?;
+    // A lot faster than when the database does it, with all these columns.
+    tasks.sort_unstable_by(|a, b| (a.position, &a.id).cmp(&(b.position, &b.id)));
     let sql = format!("{SELECT_LABELS} WHERE CAST($2 AS TEXT) IS NOT NULL AND ({condition})");
     let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
@@ -320,6 +321,9 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
             "t.id IN (SELECT task_id FROM task_labels WHERE name = {label})"
         ));
     }
+    let other_letters = (filter.search.as_ref())
+        .filter(|search| !search.is_ascii())
+        .map(|search| search.to_lowercase());
     if let Some(search) = filter.search {
         let text = arg(format!("%{}%", like_escape(&search.to_lowercase())));
         // SQLite only knows the lowercase of plain letters.
@@ -341,16 +345,31 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
     if let Some(priority) = filter.priority {
         conditions.push(format!("t.priority = {priority}"));
     }
-    let sql = format!(
-        "{SELECT_TASK} WHERE {} ORDER BY {order}{direction} LIMIT {}",
-        conditions.join(" AND "),
-        filter.limit
+    let mut sql = format!(
+        "{SELECT_TASK} WHERE {} ORDER BY {order}{direction}",
+        conditions.join(" AND ")
     );
-    let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(user_id.to_owned());
+    // The database finds too much then, so stop here instead.
+    if other_letters.is_none() {
+        sql += &format!(" LIMIT {}", filter.limit);
+    }
+    let mut query = sqlx::query_as::<_, Task>(sqlx::AssertSqlSafe(sql)).bind(user_id.to_owned());
     for value in args {
         query = query.bind(value);
     }
-    let mut tasks: Vec<Task> = query.fetch_all(&mut *conn).await?;
+    let mut tasks: Vec<Task> = vec![];
+    let mut rows = query.fetch(&mut *conn);
+    while tasks.len() < filter.limit
+        && let Some(task) = rows.try_next().await?
+    {
+        let has = |text: &str| {
+            (other_letters.as_ref()).is_none_or(|search| text.to_lowercase().contains(search))
+        };
+        if has(&task.content) || has(&task.description) {
+            tasks.push(task);
+        }
+    }
+    drop(rows);
     for task in &mut tasks {
         let labels: Vec<String> =
             sqlx::query_scalar("SELECT name FROM task_labels WHERE task_id = $1")
@@ -362,13 +381,18 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
     Ok(tasks)
 }
 
-/// Selects open tasks of user `$1`, plus everything below those.
-const OPEN: &str = "t.id IN (WITH RECURSIVE shown (id) AS (
-            SELECT o.id FROM tasks o
-            JOIN project_members om ON om.project_id = o.project_id AND om.user_id = $1
-            WHERE o.completed_at IS NULL
-            UNION SELECT child.id FROM tasks child JOIN shown ON child.parent_id = shown.id
-         ) SELECT id FROM shown)";
+/// Selects open tasks of user `$1`, plus everything below those. Only looks for
+/// what is below when that was completed, as the rest is open itself. Checks access
+/// too, as not every query with this does.
+const OPEN: &str = "(t.completed_at IS NULL AND t.project_id IN (
+            SELECT mine.project_id FROM project_members mine WHERE mine.user_id = $1
+         ) OR t.id IN (WITH RECURSIVE below (id) AS (
+            SELECT child.id FROM tasks child
+            JOIN tasks o ON o.id = child.parent_id AND o.completed_at IS NULL
+            JOIN project_members om ON om.project_id = child.project_id AND om.user_id = $1
+            WHERE child.completed_at IS NOT NULL
+            UNION SELECT child.id FROM tasks child JOIN below ON child.parent_id = below.id
+         ) SELECT id FROM below))";
 
 pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
     load(conn, user_id, OPEN, "").await
@@ -1026,6 +1050,9 @@ pub async fn restore(
         reopen_above(&mut tx, &id).await?;
     }
     for mut comment in deleted.comments {
+        if id_taken(&mut tx, "comments", &comment.id).await? {
+            continue;
+        }
         keep_existing(&mut tx, "users", &mut comment.user_id).await?;
         sqlx::query(
             "INSERT INTO comments (id, task_id, user_id, content, created_at)
@@ -1229,18 +1256,27 @@ pub struct Done {
 
 /// Complete subtasks again, that were reopened when their task moved on.
 async fn finish_again(conn: &mut Conn, id: &str, done: &[Done]) -> Result<()> {
+    if done.is_empty() {
+        return Ok(());
+    }
     let sql = format!(
-        "UPDATE tasks SET completed_at = $1
-         WHERE id = $2 AND completed_at IS NULL AND id <> $3 AND id IN {}",
-        tree("$3")
+        "SELECT id FROM tasks WHERE completed_at IS NULL AND id <> $1 AND id IN {}",
+        tree("$1")
     );
+    let open: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+    let mut open: HashSet<String> = open.into_iter().collect();
+    // Each of them once, as the list can be long and repeat itself.
     for done in done {
-        sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
-            .bind(happened(Some(done.completed_at)))
-            .bind(&done.id)
-            .bind(id)
-            .execute(&mut *conn)
-            .await?;
+        if open.remove(&done.id) {
+            sqlx::query("UPDATE tasks SET completed_at = $1 WHERE id = $2")
+                .bind(happened(Some(done.completed_at)))
+                .bind(&done.id)
+                .execute(&mut *conn)
+                .await?;
+        }
     }
     Ok(())
 }
@@ -1400,7 +1436,12 @@ pub async fn reorder(
         .map(|(id, project_id, position)| (id.as_str(), (project_id.as_str(), *position)))
         .collect();
     let mut touched = BTreeSet::new();
+    let mut seen = HashSet::new();
     for (position, id) in input.ids.iter().enumerate() {
+        // Others would have to wait while it's done over and over.
+        if !seen.insert(id) {
+            continue;
+        }
         let Some(&(project_id, current)) = known.get(id.as_str()) else {
             continue;
         };
@@ -1607,6 +1648,16 @@ pub async fn update_comment(app: &App, user_id: &str, id: &str, content: &str) -
         .await?;
     tx.commit().await?;
     app.notify_project(&project_id).await
+}
+
+pub async fn edit_comment(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+    Json(input): Json<CommentInput>,
+) -> Result<StatusCode> {
+    update_comment(&app, &user.id, &id, &input.content).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Delete one of your own comments.

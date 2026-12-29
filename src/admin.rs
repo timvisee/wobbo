@@ -348,38 +348,7 @@ pub async fn delete_user(
     if disabled == 0 {
         return Err(Error::bad("Disable this account first"));
     }
-    let others: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT o.user_id FROM project_members m
-         JOIN project_members o ON o.project_id = m.project_id
-         WHERE m.user_id = $1 AND o.user_id <> $1",
-    )
-    .bind(&id)
-    .fetch_all(&mut *tx)
-    .await?;
-    let projects: Vec<String> =
-        sqlx::query_scalar("SELECT project_id FROM project_members WHERE user_id = $1")
-            .bind(&id)
-            .fetch_all(&mut *tx)
-            .await?;
-    for project in &projects {
-        crate::turns::leave(&mut tx, project, &id).await?;
-    }
-    // The member with the oldest account, as IDs are in order of creation.
-    const NEXT: &str = "(SELECT MIN(m.user_id) FROM project_members m
-         JOIN users u ON u.id = m.user_id AND u.disabled = 0
-         WHERE m.project_id = projects.id AND m.user_id <> $1)";
-    let sql = format!(
-        "UPDATE projects SET owner_id = {NEXT}
-         WHERE owner_id = $1 AND is_inbox = 0 AND {NEXT} IS NOT NULL"
-    );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
+    let others = crate::account::remove(&mut tx, &id).await?;
     let action = format!("Deleted the account of {name}");
     audit::record(&mut tx, Area::Accounts, &admin.0.id, &action).await?;
     tx.commit().await?;
@@ -441,6 +410,7 @@ pub async fn statistics(
     let (mut value, at) = app.cache.get(key, compute).await?;
     // For when it isn't of this moment.
     value["at"] = at.into();
+    value["server"] = describe_server(&app).await?;
     Ok(Json(value))
 }
 
@@ -551,19 +521,24 @@ async fn compute_statistics(app: &App, today: i64) -> Result<Value> {
         counts.insert(name.to_owned(), count.into());
     }
     tx.commit().await?;
+    Ok(json!({ "counts": counts }))
+}
+
+/// How the server is set up and doing, always of this moment.
+async fn describe_server(app: &App) -> Result<Value> {
     let config = &app.config;
     Ok(json!({
-        "counts": counts,
-        "server": {
-            "version": env!("CARGO_PKG_VERSION"),
-            "started_at": app.started_at,
-            "database": if config.database_url.starts_with("sqlite:") { "SQLite" } else { "PostgreSQL" },
-            "database_bytes": app.database_bytes().await?,
-            "public_url": config.public_url,
-            "password_login": config.password_login,
-            "sso": config.oidc.as_ref().map(|oidc| &oidc.name),
-            "webhooks": app.options().webhooks != Webhooks::Off,
-        },
+        "version": env!("CARGO_PKG_VERSION"),
+        "started_at": app.started_at,
+        "database": if config.database_url.starts_with("sqlite:") { "SQLite" } else { "PostgreSQL" },
+        "database_bytes": app.database_bytes().await?,
+        // What is left where the database and backups are.
+        "disk": app.disk_space(),
+        "public_url": config.public_url,
+        "password_login": config.password_login,
+        "sso": config.oidc.as_ref().map(|oidc| &oidc.name),
+        "webhooks": app.options().webhooks != Webhooks::Off,
+        "mail": app.mail.health(),
     }))
 }
 

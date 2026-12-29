@@ -161,7 +161,7 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
     let config = config(app)?;
     if let Some(error) = query.error {
         let reason = query.error_description.unwrap_or(error);
-        return Err(Error::bad(format!("Sign in was refused: {reason}")));
+        return Err(Error::bad(format!("Signing in was refused: {reason}")));
     }
     let expired = || Error::bad("Signing in took too long, please try again");
     let state = query.state.ok_or_else(expired)?;
@@ -372,15 +372,16 @@ async fn resolve(
     }
     if let Some((id, disabled)) = known {
         if disabled != 0 {
-            return Err(Error::forbidden("Your account is disabled"));
+            return Err(Error::forbidden(
+                "Your account is disabled, ask your administrator for help",
+            ));
         }
         return Ok((id, None));
     }
 
-    let email = identity
-        .email
-        .as_deref()
-        .ok_or_else(|| Error::bad("The provider did not share your email address"))?;
+    let email = identity.email.as_deref().ok_or_else(|| {
+        Error::bad("The provider didn't share your email address, ask your administrator for help")
+    })?;
     let email = auth::clean_email(email)?;
     let existing: Option<(String, i64, Option<String>)> =
         sqlx::query_as("SELECT id, disabled, oidc_subject FROM users WHERE email = $1")
@@ -392,13 +393,15 @@ async fn resolve(
         // the address at the provider, so it is opt-in.
         if !config.link_by_email || !identity.email_verified || subject.is_some() {
             return Err(Error::conflict(if app.config.password_login {
-                "There already is an account with your email address. Sign in with your password, then connect single sign-on in your settings."
+                "There is already an account with your email address. Sign in with your password, then connect single sign-on in your settings."
             } else {
-                "There already is an account with your email address, which isn't connected to single sign-on. Ask your administrator for help."
+                "There is already an account with your email address, which isn't connected to single sign-on. Ask your administrator for help."
             }));
         }
         if disabled != 0 {
-            return Err(Error::forbidden("Your account is disabled"));
+            return Err(Error::forbidden(
+                "Your account is disabled, ask your administrator for help",
+            ));
         }
         link(&mut tx, &id, &identity.subject).await?;
         let action = format!("Connected {} by email address", config.name);

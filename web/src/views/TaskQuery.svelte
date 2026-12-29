@@ -24,5 +24,5 @@
   <TaskGroups tasks={shown} {view} />
   {#if defaults}<AddTask {defaults} />{/if}
   <WaitingHint {page} count={tasks.length - shown.length} />
-  {#if !tasks.length}<Empty {icon} title="Nothing here" text={empty} />{/if}
+  {#if !tasks.length}<Empty {icon} title={page === 'waiting' ? 'Nothing is waiting' : page === 'assigned' ? 'Nothing assigned to you' : 'Nothing here'} text={empty} />{/if}
 </div>

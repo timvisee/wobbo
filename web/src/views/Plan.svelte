@@ -1,15 +1,18 @@
 <script lang="ts">
   // Go through what is due one task at a time, to end up with a day that fits.
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { cubicOut } from 'svelte/easing'
   import { describeRipeness } from '../lib/chores'
   import { addDays, describeRule, format, formatDate, formatTime, localDate } from '../lib/dates'
+  import { isLost, toContent } from '../lib/focus'
   import { describeDay, isSuggestion, usualPace } from '../lib/plan'
   import { choose, chosen, completeNow, finishPlan, goBack, letGo, myDay, openPlan, planAgain, progress, saveOrder, skipTo } from '../lib/plan.svelte'
   import { go, openTask } from '../lib/router.svelte'
+  import { hint as shortcut, isOff, lettersWork } from '../lib/shortcuts.svelte'
   import { isShared, membersOf, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
   import { load } from '../lib/sync.svelte'
-  import { color, labelColor, priorityColor } from '../lib/theme.svelte'
+  import { color, labelColor, PRIORITY_NAMES, priorityColor } from '../lib/theme.svelte'
+  import { announce } from '../lib/toasts.svelte'
   import type { Schedule } from '../lib/types'
   import AddTask from '../ui/AddTask.svelte'
   import DatePicker from '../ui/DatePicker.svelte'
@@ -38,7 +41,8 @@
   let completed = $state.raw<string[]>([])
   $effect(() => {
     void number
-    load<{ recent: { at: number }[] }>('/stats').then((stats) => (completed = (stats?.recent ?? []).map(({ at }) => localDate(at)))).catch(() => {})
+    // The pace looks back eight weeks, and this loads again after every choice.
+    load<{ recent: { at: number }[] }>('/stats?days=70').then((stats) => (completed = (stats?.recent ?? []).map(({ at }) => localDate(at)))).catch(() => {})
   })
   const planned = $derived(chosen().length)
   const done = $derived(completed.filter((day) => day === today).length)
@@ -92,11 +96,15 @@
   const act = (run: () => void, backwards = false) => {
     back = backwards
     run()
+    void tick().then(() => {
+      if (!task) announce('Your day')
+      if (isLost()) toContent()
+    })
   }
 
   let later = $state<HTMLElement>()
   function onkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
+    if (isOff(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
     if ((event.target as Element).closest('input, textarea, select, dialog, [popover], [data-task]')) return
     const { key } = event
     const actions: Record<string, (() => void) | undefined> = {
@@ -129,9 +137,10 @@
     if (!event.altKey || !by || index < 0) return
     event.preventDefault()
     const ids = day.map(({ id }) => id)
-    if (index + by < 0 || index + by >= ids.length) return
+    if (index + by < 0 || index + by >= ids.length) return announce(by < 0 ? 'Already at the top' : 'Already at the bottom')
     ids.splice(index + by, 0, ...ids.splice(index, 1))
     saveOrder(ids)
+    announce(`Moved to ${index + by + 1} of ${ids.length}`)
     const list = event.currentTarget as HTMLElement
     requestAnimationFrame(() => list.querySelector<HTMLElement>(`[data-task="${id}"] [data-open]`)?.focus())
   }
@@ -154,12 +163,12 @@
         {#key task.id}
           <article aria-label="Task {number} of {total}" in:arrive|global out:leave>
             <p class="top"><span class={['why', current!.reason]}>{why}</span><span class="muted count">{number} of {total}</span></p>
-            <h2><button type="button" title="Open task (o)" onclick={() => openTask(task.id)}>{task.content}</button></h2>
+            <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{task.content}</button></h2>
             {#if task.description}<p class="description muted">{task.description}</p>{/if}
             <p class="details muted">
               <span><i class="dot" style:background={color(project(task.project_id)?.color ?? '')}></i>{project(task.project_id)?.name}</span>
               {#if task.parent_id && findTask(task.parent_id)}<span><Icon name="subtasks" size={15} />{findTask(task.parent_id)!.content}</span>{/if}
-              {#if task.priority < 4}<span style:color={priorityColor(task.priority)}><Icon name="flag" size={15} />Priority {task.priority}</span>{/if}
+              {#if task.priority < 4}<span><i style:color={priorityColor(task.priority)}><Icon name="flag" size={15} /></i>{PRIORITY_NAMES[task.priority]}</span>{/if}
               {#if task.due_time}<span><Icon name="clock" size={15} />{formatTime(task.due_time)}</span>{/if}
               {#if task.recurrence}<span><Icon name="repeat" size={15} />{describeRule(task.recurrence)}</span>{/if}
               {#if subtasksOf(task.id).length}<span><Icon name="subtasks" size={15} />{subtasksOf(task.id).filter(({ completed_at }) => !completed_at).length} subtasks to do</span>{/if}
@@ -171,7 +180,7 @@
       </div>
 
       {#snippet face(icon: IconName, name: string, hint: string, key: string)}
-        <Icon name={icon} size={24} /><strong>{name}</strong><span class="hint truncate">{hint}</span><kbd>{key}</kbd>
+        <Icon name={icon} size={24} /><strong>{name}</strong><span class="hint truncate">{hint}</span>{#if lettersWork()}<kbd>{key}</kbd>{/if}
       {/snippet}
       {#snippet option({ icon, name, hint, run }: Choice, key: string, main = false)}
         <button type="button" class={{ main }} onclick={() => act(run)}>{@render face(icon, name, hint, key)}</button>
@@ -191,7 +200,7 @@
       </div>
       <div class="row small">
         <button type="button" class="quiet" disabled={!canGoBack} title="Take back the last choice (Backspace)" onclick={() => act(goBack, true)}><Icon name="left" size={16} />Back</button>
-        <button type="button" class="quiet" title="Complete it (e)" onclick={() => act(() => completeNow(task, current!.reason))}><Icon name="check" size={16} />Already done</button>
+        <button type="button" class="quiet" title={shortcut('Complete it', 'e')} onclick={() => act(() => completeNow(task, current!.reason))}><Icon name="check" size={16} />Already done</button>
         <span class="grow"></span>
         <button type="button" class="quiet" title="Leave the rest as it is" onclick={finishPlan}>That’s enough<Icon name="right" size={16} /></button>
       </div>
@@ -235,6 +244,8 @@
   header { position: relative; padding: 38px 40px 0 54%; }
   h1 { font-size: 32px; }
   header p { margin-top: 4px; font-size: 16px; opacity: 0.9; }
+  /* A phone held sideways, where the card would cover the greeting. */
+  @media (max-height: 480px) and (min-width: 761px) { header { padding: 26px 24px 0 34px; } h1 { font-size: 26px; } }
   .body { position: relative; max-width: 640px; margin: -92px auto 0; padding: 0 24px 60px; display: grid; gap: 16px; }
 
   /* The next cards show from under the current one. */

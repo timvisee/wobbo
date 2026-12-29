@@ -9,6 +9,10 @@ use crate::{
     tasks::{self, parse_date},
 };
 
+/// How many tasks can follow each other. All of them are looked at for each task
+/// that waits, which takes forever when someone imports thousands in a row.
+const MAX_CHAIN: i64 = 100;
+
 /// Why a task can't wait for another one, if so. Its place may not be stored yet.
 pub async fn problem(
     conn: &mut Conn,
@@ -40,13 +44,17 @@ pub async fn problem(
             SELECT id, waits_for, parent_id FROM tasks WHERE id = $1
             UNION SELECT next.id, next.waits_for, next.parent_id FROM tasks next
             JOIN chain ON next.id = chain.waits_for OR next.id = chain.parent_id
-         ) SELECT id FROM chain",
+         ) SELECT id FROM chain LIMIT $2",
     )
     .bind(waits_for)
+    .bind(MAX_CHAIN + 1)
     .fetch_all(conn)
     .await?;
     if chain.iter().any(is) {
         return Ok(Some("These tasks would wait for each other"));
+    }
+    if chain.len() as i64 > MAX_CHAIN {
+        return Ok(Some("Too many tasks wait for one another in a row"));
     }
     Ok(None)
 }
@@ -111,7 +119,11 @@ pub async fn wait_again(
     project_id: &str,
     pairs: &[(String, String)],
 ) -> Result<()> {
+    let mut seen = HashSet::new();
     for (id, waits_for) in pairs {
+        if !seen.insert(id) {
+            continue;
+        }
         let task: Option<(Option<String>, String)> = sqlx::query_as(
             "SELECT parent_id, project_id FROM tasks WHERE id = $1 AND waits_for IS NULL",
         )

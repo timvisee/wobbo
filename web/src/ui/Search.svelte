@@ -1,19 +1,28 @@
 <script lang="ts">
   import { go, openTask } from '../lib/router.svelte'
   import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, store } from '../lib/store.svelte'
-  import { ADMIN_TABS, TABS } from '../lib/tabs'
+  import { fold, startsWords } from '../lib/fold'
+  import { ADMIN_TABS, SECTIONS, showHeading, TABS } from '../lib/tabs'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { EXAMPLES } from '../lib/templates'
-  import { color, priorityColor } from '../lib/theme.svelte'
+  import { chooseTheme, color, priorityColor } from '../lib/theme.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Modal from './Modal.svelte'
 
-  let { onclose, onadd }: { onclose: () => void; onadd: (text: string) => void } = $props()
+  interface Props {
+    onclose: () => void
+    onadd: (text: string) => void
+    onhelp: () => void
+    onproject: () => void
+  }
+  let { onclose, onadd, onhelp, onproject }: Props = $props()
 
   interface Result {
     key: string
     icon: IconName
     name: string
+    /** Of the first ones, a heading above those that belong together. */
+    group?: string
     hint?: string
     color?: string
     /** Of a task, which looks like it does elsewhere. */
@@ -30,13 +39,29 @@
     ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'], ['Plan my day', '/plan', 'sun'],
     ['Assigned to me', '/assigned', 'user'], ['Waiting', '/waiting', 'wait'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Activity', '/activity', 'clock'], ['Trash', '/trash', 'trash'], ['Settings', '/settings', 'settings'],
   ]
+  /** Things to do. These are below the tasks, as those have such words too. */
+  const actions: Result[] = [
+    { key: 'project', icon: 'plus', name: 'New project', words: 'create list add', run: () => onproject() },
+    { key: 'help', icon: 'help', name: 'Tips and shortcuts', words: 'help keyboard keys how to', run: () => onhelp() },
+    { key: 'template', icon: 'template', name: 'Add from a template', words: 'use create', run: () => void (templateDialog.open = { use: true }) },
+    ...([['dark', 'Dark theme'], ['light', 'Light theme'], ['system', 'Automatic theme']] as const).map(([value, name]) => ({
+      key: `theme ${value}`, icon: 'palette' as const, name, words: 'mode appearance night day', run: () => chooseTheme(value),
+    })),
+    ...SECTIONS.map(({ path, heading, title, words }) => ({ key: `section ${title}`, icon: 'settings' as const, name: title, hint: 'Settings', words, run: () => { go(path); showHeading(heading) } })),
+  ]
   const results = $derived.by<Result[]>(() => {
-    const words = query.toLowerCase().split(/[\s/]+/).filter(Boolean)
-    const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word))
+    const words = fold(query).split(/[\s/]+/).filter(Boolean)
+    const matches = (text: string) => {
+      const folded = fold(text)
+      return words.every((word) => folded.includes(word))
+    }
+    const starts = (text: string) => startsWords(fold(text), words)
+    /** Found by name, with those where a word starts with it first. */
+    const named = (all: Result[]) => all.filter(({ name }) => matches(name)).sort((a, b) => Number(starts(b.name)) - Number(starts(a.name)))
     const places: Result[] = [
-      ...pages.map(([name, path, icon]) => ({ key: path, icon, name, run: () => go(path) })),
+      ...pages.map(([name, path, icon]) => ({ key: path, icon, name, group: 'Go to', run: () => go(path) })),
       ...activeProjects().filter((project) => !project.is_inbox).map((project) => ({
-        key: project.id, icon: 'list' as const, name: project.name, color: color(project.color), run: () => go(`/project/${project.id}`),
+        key: project.id, icon: 'list' as const, name: project.name, group: 'Projects', color: color(project.color), run: () => go(`/project/${project.id}`),
       })),
       ...allLabels().map((label) => ({ key: `@${label}`, icon: 'label' as const, name: `@${label}`, run: () => go(`/label/${encodeURIComponent(label)}`) })),
       ...[...store.templates, ...EXAMPLES].map((template, i) => ({
@@ -48,18 +73,24 @@
       })),
       ...(store.user?.is_admin ? ADMIN_TABS.map(({ path, title, words }) => ({ key: path, icon: 'shield' as const, name: title, hint: 'Administration', words, run: () => go(path) })) : []),
     ]
-    if (!words.length) return places.slice(0, 12)
+    if (!words.length) return places.filter(({ group }) => group).concat(actions.slice(0, 3).map((action) => ({ ...action, group: 'More' })))
+    const archived = store.projects.filter((project) => project.archived).map((project): Result => ({
+      key: project.id, icon: 'list', name: project.name, hint: 'Archived', color: color(project.color), run: () => go(`/project/${project.id}`),
+    }))
     const tasks = openTasks()
       .filter((task) => matches(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`))
       .sort(byDate)
       .map((task) => ({ key: task.id, icon: 'done' as const, priority: task.priority, name: task.content, hint: `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}`, run: () => openTask(task.id) }))
     const text = query.trim()
     // Those with another word for it come after the tasks, or typing a common
-    // word would show settings first.
-    return places.filter(({ name }) => matches(name)).slice(0, 8).concat(
-      tasks.filter(({ name }) => matches(name)).concat(tasks.filter(({ name }) => !matches(name))).slice(0, 40),
-      places.filter(({ name, hint = '', words = '' }) => !matches(name) && matches(`${hint} ${name} ${words}`)).slice(0, 8),
+    // word would show settings first. So do those with it in the middle of a word.
+    const others = [...actions, ...archived]
+    return places.filter(({ name }) => starts(name)).slice(0, 8).concat(
+      named(tasks).concat(tasks.filter(({ name }) => !matches(name))).slice(0, 40),
+      named([...others, ...places.filter(({ name }) => !starts(name))]).slice(0, 8),
+      [...others, ...places].filter(({ name, hint = '', words = '' }) => !matches(name) && starts(`${hint} ${name} ${words}`)).slice(0, 8),
       { key: 'add', icon: 'plus', name: `Add task “${text}”`, run: () => onadd(text) },
+      { key: 'completed', icon: 'search', name: `Find “${text}” in completed tasks`, run: () => go(`/completed?find=${encodeURIComponent(text)}`) },
     )
   })
   $effect(() => {
@@ -87,10 +118,11 @@
 <Modal title="Search" bare width={560} {onclose}>
   <div class="search row">
     <Icon name="search" />
-    <input data-autofocus placeholder="Search tasks, projects and labels" aria-label="Search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="results" aria-activedescendant="result-{active}" bind:value={query} {onkeydown} />
+    <input data-autofocus enterkeyhint="go" placeholder="Find tasks, projects, settings and more" aria-label="Search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="results" aria-activedescendant="result-{active}" bind:value={query} {onkeydown} />
   </div>
   <div class="menu results" id="results" role="listbox" aria-label="Results">
     {#each results as result, i (result.key)}
+      {#if !query.trim() && result.group && result.group !== results[i - 1]?.group}<p class="group" role="presentation">{result.group}</p>{/if}
       <button type="button" role="option" aria-selected={i === active} tabindex="-1" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
         {#if result.priority}<span class="circle" style:--color={priorityColor(result.priority)}></span>{:else if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
         <span class="grow truncate">{result.name}</span><span class="small muted">{result.hint}</span>
@@ -103,6 +135,9 @@
   .search { padding: 13px 16px; border-bottom: 1px solid var(--line); }
   input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; }
   .results { max-height: 50vh; overflow: auto; }
+  .group { padding: 10px 10px 4px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+  /* At the bottom of the screen, so the text field would move with every result. */
+  @media (max-width: 760px) { .results { height: 75vh; height: calc(80dvh - var(--keyboard, 0px)); max-height: none; } }
   .results .dot { margin: 3px; }
   .circle { flex: none; width: 14px; height: 14px; margin: 1px; border: 1.5px solid var(--color); border-radius: 50%; }
 </style>

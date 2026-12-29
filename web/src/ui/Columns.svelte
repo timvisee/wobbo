@@ -20,7 +20,7 @@
 
   let width = $state(600)
   /** Leave out labels that would run into each other, always keeping the last. */
-  const every = $derived(Math.ceil(46 / (width / columns.length)))
+  const every = $derived(Math.ceil(56 / (width / columns.length)))
   let active = $state<number>()
   const shown = $derived(active === undefined ? undefined : columns[active])
 

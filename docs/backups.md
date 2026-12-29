@@ -1,29 +1,92 @@
 # Backups
 
-Everything is in the database, including pictures. Keep your `.env` file as well.
+A backup is made every day, and the last 7 are kept. It is a single file with everything:
+accounts, tasks, pictures and settings. That goes for PostgreSQL as well as SQLite, and nobody
+has to wait while it's made. Keep your `.env` file and `compose.yaml` too, as those aren't in it.
 
-## SQLite
+| Server | Where backups are |
+| --- | --- |
+| With `compose.yaml` | `/data/backups` in the volume `data` |
+| One container with SQLite | `/data/backups` in the volume `wobbo` |
+| Without containers, SQLite | `backups` next to the database |
+| Without containers, PostgreSQL | `backups` in the directory that the server runs in |
 
-A backup is made every day, and the last 7 are kept. They are in `backups` next to
-the database, or in `WOBBO_BACKUP_DIR`. Administrators can change how often and how
-many under *Administration, Settings*, and make or download one under *Maintenance*.
+Use `WOBBO_BACKUP_DIR` for another place. Administrators can change how often and how many,
+make one right away, and download them under *Administration, Maintenance*. The overview there
+tells when one fails, which is tried again every hour.
 
-**They are on the same disk as the database, so copy them elsewhere too.**
-
-To make one yourself, also while the server is running:
+**They are on the same machine as the database, so copy them elsewhere too.**
 
 ```sh
-wobbo backup /somewhere/else/wobbo.db
-docker exec wobbo wobbo backup /data/backups/extra.db   # with a container
-docker cp wobbo:/data/backups ./wobbo-backups           # get them out of it
+docker compose cp wobbo:/data/backups ./wobbo-backups   # with compose
+docker cp wobbo:/data/backups ./wobbo-backups           # with a single container
 ```
 
-Don't copy the database file itself while the server runs, as the copy can be broken.
+To save one in a file that you choose, also while the server is running:
 
-Servers can share a backup directory if the files of their databases have
-different names.
+```sh
+docker compose exec wobbo wobbo backup /data/backups/extra.db   # with compose
+docker exec wobbo wobbo backup /data/backups/extra.db           # with a single container
+wobbo backup /somewhere/else/wobbo.db                           # without containers
+```
 
-### Put one back
+Those with a name of your own are never deleted, and aren't in the list of the administration pages.
+
+## Put one back
+
+A backup is always an SQLite database, so how to put it back depends on what the server uses.
+These examples use the backup `backup-wobbo-20270131-030000.db`. This shows which there are:
+
+```sh
+docker compose exec wobbo ls -l /data/backups
+```
+
+Everyone's changes since the backup are gone afterwards. Apps that still have changes from
+while they were offline send those later.
+
+### PostgreSQL with compose
+
+`copy-database` only writes to an empty database. So this gives the current one another name,
+and makes a new one:
+
+```sh
+docker compose stop wobbo
+docker compose exec db psql -U wobbo postgres \
+  -c 'ALTER DATABASE wobbo RENAME TO wobbo_old' -c 'CREATE DATABASE wobbo'
+docker compose run --rm wobbo sh -c \
+  'wobbo copy-database sqlite:///data/backups/backup-wobbo-20270131-030000.db "$WOBBO_DATABASE_URL"'
+docker compose up -d
+```
+
+Sign in to see if all is well, and then delete the old one:
+
+```sh
+docker compose exec db psql -U wobbo postgres -c 'DROP DATABASE wobbo_old'
+```
+
+To use a backup that you kept elsewhere, for example on a new machine, first start an empty
+server as in [Set up a server](server.md#with-containers-and-postgresql). Then put the file in the volume, and
+do the same as above:
+
+```sh
+docker compose exec -T wobbo sh -c 'cat > /data/backups/old.db' < wobbo-backups/old.db
+```
+
+### PostgreSQL without containers
+
+Stop the server, and run these as the user and in the directory of the server:
+
+```sh
+psql -h localhost -U wobbo postgres \
+  -c 'ALTER DATABASE wobbo RENAME TO wobbo_old' -c 'CREATE DATABASE wobbo'
+wobbo copy-database sqlite://backups/backup-wobbo-20270131-030000.db \
+  postgres://wobbo:password@localhost/wobbo
+```
+
+The user of the database needs the right to create one for this. Otherwise do the first as `postgres`, and
+add `OWNER wobbo` after `CREATE DATABASE wobbo`.
+
+### SQLite
 
 1. Stop the server.
 2. Move `wobbo.db` out of the way, along with `wobbo.db-wal` and `wobbo.db-shm`
@@ -35,34 +98,31 @@ With the container from [Set up a server](server.md#with-one-container-and-sqlit
 
 ```sh
 docker stop wobbo
-docker run --rm -v wobbo:/data wobbo sh -c '
-  mkdir -p old && mv wobbo.db* old/ && cp backups/extra.db wobbo.db'
+docker run --rm -v wobbo:/data docker.io/timvisee/wobbo-test sh -c '
+  mkdir -p old && mv wobbo.db* old/ && cp backups/backup-wobbo-20270131-030000.db wobbo.db'
 docker start wobbo
 ```
 
-## PostgreSQL
+### After an upgrade
 
-The server doesn't make backups of PostgreSQL. Run this every day, from cron for example:
-
-```sh
-docker compose exec -T db pg_dump -U wobbo -Fc wobbo > wobbo-$(date +%F).dump
-```
-
-### Put one back
-
-```sh
-docker compose stop wobbo
-docker compose exec -T db pg_restore -U wobbo -d wobbo --clean --if-exists < wobbo-2027-01-31.dump
-docker compose start wobbo
-```
+A backup from an older version works too, as it's upgraded on the way. To go back to the
+older version itself, put back a backup from before the upgrade with that version.
 
 ## Try it
 
 A backup is only worth something if it works. Put one back on another machine now
 and then, and see if you can sign in.
 
+## Good to know
+
+- Don't copy the file of an SQLite database itself while the server runs, as the copy can be broken.
+- Servers can share a backup directory if their databases have different names.
+- The files are only readable by the user of the server. They have everything of everyone in them,
+  so be careful where you put copies.
+- For PostgreSQL, `pg_dump` works as well: `docker compose exec -T db pg_dump -U wobbo -Fc wobbo > wobbo.dump`.
+
 ## Only your own data
 
 Everyone can download what they have themselves under *Settings, Your data*, and import that on
-another server. This doesn't replace a backup: it has no accounts,
-pictures or activity.
+another server. This doesn't replace a backup: it has no accounts or activity,
+and only what that person can see.

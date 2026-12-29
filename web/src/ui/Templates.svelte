@@ -44,7 +44,7 @@
 </section>
 <section>
   <h2>Examples</h2>
-  <p class="muted">To get you started. Make a project of one, change it, and save it as your own template.</p>
+  <p class="muted">To get you started. Make a project from one, change it, and save it as a template of your own.</p>
   <ul>
     {#each EXAMPLES as template (template.name)}
       <li class="row">

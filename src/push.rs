@@ -22,7 +22,8 @@ use sha2::Sha256;
 const SIGNED_FOR: i64 = 12 * 60 * 60;
 /// The size that is announced. Everything has to fit in one record.
 const RECORD: u32 = 4096;
-const MAX_TEXT: usize = 3000;
+/// What fits in one, in bytes.
+pub const MAX_TEXT: usize = 3000;
 
 /// A new private key.
 pub fn new_key() -> SecretKey {

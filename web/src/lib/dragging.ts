@@ -1,0 +1,74 @@
+// What happens on the page while a task is dragged. The library only knows about
+// lists, so this adds what else a task can be dropped on: elements with `data-drop`,
+// such as projects in the sidebar and folded sections.
+import { moveTasks } from './actions'
+import { clearSelection, targetsOf } from './selection.svelte'
+import type { Task } from './types'
+
+const root = document.documentElement
+let over: HTMLElement | null = null
+/** How fast the sidebar scrolls, when holding a task near its top or bottom. */
+let speed = 0
+let frame = 0
+
+const EDGE = 40
+function scroll() {
+  document.querySelector('.app > aside')?.scrollBy(0, speed)
+  // Something else is below the pointer now.
+  if (speed) look()
+  frame = speed ? requestAnimationFrame(scroll) : 0
+}
+
+function point(element: HTMLElement | null) {
+  if (element === over) return
+  over?.removeAttribute('data-over')
+  element?.setAttribute('data-over', '')
+  over = element
+  root.toggleAttribute('data-over', !!element)
+}
+let at = { clientX: 0, clientY: 0 }
+let pending = 0
+function follow(event: MouseEvent | TouchEvent) {
+  at = 'touches' in event ? event.touches[0] : event
+  // Once per frame, as this takes a while on a page with a lot on it.
+  pending ||= requestAnimationFrame(look)
+}
+function look() {
+  pending = 0
+  const { clientX, clientY } = at
+  // What is dragged is on top of it.
+  const element = document.elementsFromPoint(clientX, clientY).find((element) => !element.closest('#dnd-action-dragged-el'))
+  point(element?.closest<HTMLElement>('[data-drop]') ?? null)
+  const side = element?.closest('.app > aside')?.getBoundingClientRect()
+  speed = !side ? 0 : clientY < side.top + EDGE ? -8 : clientY > side.bottom - EDGE ? 8 : 0
+  if (speed && !frame) frame = requestAnimationFrame(scroll)
+}
+
+/** Where a task goes when it's dropped on this. */
+export const dropPlace = (project: string, section?: string) => (section ? `${project}/${section}` : project)
+
+export function startDragging() {
+  root.toggleAttribute('data-dragging', true)
+  addEventListener('mousemove', follow)
+  addEventListener('touchmove', follow)
+}
+
+/** Returns whether the task was dropped on something other than a list, and moves it there. */
+export function stopDragging(task?: Task) {
+  removeEventListener('mousemove', follow)
+  removeEventListener('touchmove', follow)
+  if (pending) {
+    cancelAnimationFrame(pending)
+    look()
+  }
+  root.removeAttribute('data-dragging')
+  speed = 0
+  const place = over?.dataset.drop
+  point(null)
+  if (!place || !task) return false
+  const [project_id, section_id = null] = place.split('/')
+  const tasks = targetsOf(task)
+  moveTasks(tasks, project_id, section_id)
+  if (tasks.length > 1) clearSelection()
+  return true
+}

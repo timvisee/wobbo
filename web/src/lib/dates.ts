@@ -72,6 +72,16 @@ export function formatDate(date: string, today: string): string {
   return format(date, { day: 'numeric', month: 'short', year })
 }
 
+/** Above what happened on a day, with the weekday as that is easier to remember. */
+export function formatPastDay(date: string, today: string): string {
+  if (Math.abs(daysBetween(date, today)) < 2) return formatDate(date, today)
+  const year = date.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric'
+  return format(date, { weekday: 'long', day: 'numeric', month: 'short', year })
+}
+
+/** Within a sentence: today, Friday, 5 Jan. */
+export const inText = (date: string, today: string) => formatDate(date, today).replace(/^(Today|Tomorrow|Yesterday)$/, (word) => word.toLowerCase())
+
 export function formatTime(time: string, hour12: boolean | null | undefined = formatting.hour12): string {
   const [hour, minute] = time.split(':').map(Number)
   return new Intl.DateTimeFormat(typeof navigator === 'undefined' ? locale : navigator.language, {

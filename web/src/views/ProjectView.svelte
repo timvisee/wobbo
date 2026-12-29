@@ -1,17 +1,21 @@
 <script lang="ts">
+  import { askFirst, quoted, type Question } from '../lib/question.svelte'
   import { settings } from '../lib/settings.svelte'
   import { CompletedTasks } from '../lib/completed.svelte'
-  import { flushSync, untrack } from 'svelte'
+  import { flushSync, tick, untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
   import { imageOf, loadImage, lookOf } from '../lib/looks.svelte'
   import { isDrawing } from '../lib/looks'
   import { color } from '../lib/theme.svelte'
-  import { go } from '../lib/router.svelte'
-  import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask } from '../lib/actions'
-  import { isWaiting, membersOf, remembered, sectionsOf, store, task as findTask } from '../lib/store.svelte'
+  import { go, route } from '../lib/router.svelte'
+  import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
+  import { dropPlace } from '../lib/dragging'
+  import { targetsOf } from '../lib/selection.svelte'
+  import { isShared, isWaiting, membersOf, remembered, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { setDragging } from '../lib/sync.svelte'
+  import { announce } from '../lib/toasts.svelte'
   import type { Project, Section } from '../lib/types'
   import { COMPARE, changeView, groupsOf, viewOf } from '../lib/view.svelte'
   import type { TaskGroup } from '../lib/views'
@@ -49,6 +53,10 @@
   const isFolded = (id: string) => !board && folded.value.includes(id)
   const fold = (id: string) => (folded.value = isFolded(id) ? folded.value.replace(id, '') : folded.value + id)
   let addingSection = $state(false)
+  /** The section that a new one goes behind, instead of at the end. */
+  let addingAfter = $state<string | null>(null)
+  /** Stands in for a section that doesn't have a name yet. */
+  const NEW = 'new'
   let editing = $state<string | null>(null)
 
   const owner = $derived(project.owner_id === store.user?.id)
@@ -61,7 +69,7 @@
   const board = $derived(project.layout === 'board')
   const view = $derived(viewOf('project', project))
   const all = $derived(store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at))
-  const tasks = $derived((view.waiting ? all : all.filter((task) => !isWaiting(task))).toSorted(COMPARE[view.sort]))
+  const tasks = $derived(sorted(view.waiting ? all : all.filter((task) => !isWaiting(task)), COMPARE[view.sort]))
   const sections = $derived(sectionsOf(project.id))
   const bare = $derived(!all.length && !sections.length && !view.completed && !addingSection)
   const tasksIn = (id: string | null) => tasks.filter((task) => task.section_id === id)
@@ -81,7 +89,8 @@
   let grabbed = $state(false)
   let dragging = $state(false)
   $effect.pre(() => {
-    const next = sections
+    const at = sections.findIndex(({ id }) => id === addingAfter)
+    const next = at < 0 ? sections : sections.toSpliced(at + 1, 0, { id: NEW, project_id: project.id, name: '', position: 0 })
     if (!untrack(() => dragging)) items = next
   })
   function grab(event: MouseEvent) {
@@ -107,66 +116,118 @@
     dragging = grabbed = false
     items = event.detail.items
     setDragging(false)
-    const ids = items.map(({ id }) => id)
+    const ids = items.flatMap(({ id }) => (id === NEW ? [] : [id]))
     if (ids.some((id, i) => id !== sections[i]?.id)) reorderSections(project, ids)
   }
 
   const update = (input: Partial<Project>) =>
     updateProject(project, input)
 
-  function remove() {
-    if (!confirm(`Delete “${project.name}” and everything in it? This can't be undone.`)) return
+  /** Asks first, and stays when it's gone already or someone went to another page. */
+  async function askAndGo(asked: Question, run: (project: Project) => void) {
+    const [current, { path }] = [project, route]
+    if (!(await askFirst(asked)) || !store.projects.some(({ id }) => id === current.id)) return
     // Before leaving, as the project is no longer passed in after that.
-    deleteProject(project)
-    go('/today')
+    run(current)
+    if (route.path === path) go('/today')
   }
-  function leave() {
-    if (!confirm(`Leave “${project.name}”? You need a new invite to get back in.`)) return
-    removeMember(project, store.user!.id)
-    go('/today')
-  }
+  const remove = () => askAndGo({ title: `Delete ${quoted(project.name)}?`, text: `Everything in it is deleted too${isShared(project.id) ? ', for everyone in it' : ''}. This can’t be undone.`, button: 'Delete project', danger: true }, deleteProject)
+  const leave = () => askAndGo({ title: `Leave ${quoted(project.name)}?`, text: 'You need a new invite to get back in.', button: 'Leave project', danger: true }, (project) => removeMember(project, store.user!.id))
 
   function saveSection(event: SubmitEvent, section: Section | null) {
     event.preventDefault()
     const input = (event.currentTarget as HTMLFormElement).elements.namedItem('name') as HTMLInputElement
     const name = input.value.trim()
     if (section) {
-      editing = null
+      void closeForm(section)
       if (name && name !== section.name) renameSection(section, name)
     } else if (name) {
-      addSection(project, name)
+      const id = addSection(project, name)
       input.value = ''
+      if (addingAfter) {
+        const ids = sections.flatMap((other) => (other.id === id ? [] : other.id === addingAfter ? [other.id, id] : [other.id]))
+        reorderSections(project, ids)
+        addingAfter = null
+      }
     } else {
-      addingSection = false
+      void closeForm(null)
     }
+  }
+  const dismissForm = () => {
+    editing = addingAfter = null
+    addingSection = false
+  }
+  /** Going elsewhere without typing anything. Switching to another window doesn't count. */
+  function leaveForm(event: FocusEvent, section: Section | null) {
+    const form = event.currentTarget as HTMLFormElement
+    if (!document.hasFocus() || form.contains(event.relatedTarget as Node | null)) return
+    if ((form.elements.namedItem('name') as HTMLInputElement).value.trim() === (section?.name ?? '')) dismissForm()
   }
   function moveSection(index: number, by: number) {
     const ids = sections.map(({ id }) => id)
     ids.splice(index + by, 0, ...ids.splice(index, 1))
     reorderSections(project, ids)
+    announce(`Moved to ${index + by + 1} of ${ids.length}`)
+    tick().then(() => focusSection(ids[index + by]))
   }
-  function confirmDeleteSection(section: Section) {
+  async function confirmDeleteSection(section: Section) {
     const count = all.filter((task) => task.section_id === section.id).length
-    if (count && !confirm(`Delete “${section.name}”? The ${count} open task(s) in it go to the trash.`)) return
-    deleteSection(section)
+    if (count && !(await askFirst({ title: `Delete the section ${quoted(section.name)}?`, text: `${count === 1 ? 'The open task in it goes' : `The ${count} open tasks in it go`} to the trash.`, button: 'Delete section', danger: true }))) return
+    if (store.sections.some(({ id }) => id === section.id)) deleteSection(section)
   }
   function drop(ids: string[], id: string, section_id: string | null) {
     const task = findTask(id)
+    // The rest of the selection comes along, right below it.
+    const others = task ? targetsOf(task).filter((other) => other !== task && !other.parent_id).toSorted(COMPARE[view.sort]) : []
+    if (others.length) {
+      const moved = others.map((other) => other.id)
+      ids = ids.filter((each) => !moved.includes(each)).flatMap((each) => (each === id ? [id, ...moved] : [each]))
+      const elsewhere = others.filter((other) => other.section_id !== section_id)
+      if (elsewhere.length) updateTasks(elsewhere, () => ({ project_id: project.id, section_id }))
+    }
     if (view.sort === 'manual') reorderTasks(ids, { task_id: id, project_id: project.id, section_id })
     else if (task && task.section_id !== section_id) updateTask(task, { section_id })
   }
   /** Groups can be moved between, other than those like “later”. */
   function dropInGroup({ tasks, input }: TaskGroup, id: string) {
     const task = findTask(id)
-    if (task && input && !tasks.includes(task)) updateTask(task, input)
+    if (!task || !input) return
+    const moved = targetsOf(task).filter((each) => !tasks.includes(each))
+    if (moved.length) updateTasks(moved, () => input)
   }
-  const focus = (element: HTMLInputElement) => element.select()
+  /** Near the side, the library scrolls faster and faster, as it starts over without stopping what
+   * it did before. That races past the next column on a phone, so only move a little per frame. */
+  function calm(element: HTMLElement) {
+    let last: unknown
+    element.scrollBy = ((x: number, y: number) => {
+      const { currentTime } = document.timeline
+      if (currentTime === last) return
+      last = currentTime
+      Element.prototype.scrollBy.call(element, Math.max(-9, Math.min(x, 9)), y)
+    }) as typeof element.scrollBy
+  }
+  function focus(element: HTMLInputElement) {
+    element.focus()
+    element.select()
+    // With the button next to it.
+    element.form?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  /** Where the form for a section was opened, which takes the place of that. */
+  async function closeForm(section: Section | null) {
+    const after = sections.find(({ id }) => id === addingAfter)
+    dismissForm()
+    await tick()
+    if (section ?? after) focusSection((section ?? after)!.id)
+    else document.querySelector<HTMLElement>('main .new button, main [aria-label="Project actions"]')?.focus()
+  }
+  const focusSection = (id: string) =>
+    document.querySelector<HTMLElement>(`main [data-section="${CSS.escape(id)}"] [aria-label="Section actions"]`)?.focus({ preventScroll: true })
 </script>
 
 {#snippet sectionForm(section: Section | null)}
-  <form class="section-form row" onsubmit={(event) => saveSection(event, section)}>
+  <form class="section-form row" onsubmit={(event) => saveSection(event, section)} onfocusout={(event) => leaveForm(event, section)}>
     <input class="field" name="name" aria-label="Section name" placeholder="Section name" value={section?.name ?? ''} maxlength="120" {@attach focus}
-      onkeydown={(event) => { if (event.key === 'Escape') { editing = null; addingSection = false } }} />
+      onkeydown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); void closeForm(section) } }} />
     <button class="btn primary">{section ? 'Save' : 'Add'}</button>
   </form>
 {/snippet}
@@ -175,7 +236,7 @@
   {#if editing === section.id}
     {@render sectionForm(section)}
   {:else}
-    <div class="row section-title">
+    <div class="row section-title" data-section={section.id} data-drop={isFolded(section.id) ? dropPlace(project.id, section.id) : undefined}>
       {#if !board}
         <button type="button" class={['fold', { folded: isFolded(section.id) }]} aria-expanded={!isFolded(section.id)} aria-label="Show tasks in {section.name}" onclick={() => fold(section.id)}><Icon name="down" size={16} /></button>
       {/if}
@@ -187,6 +248,7 @@
         {#snippet children(close)}
           <div class="menu">
             <button type="button" onclick={() => { close(); editing = section.id }}><Icon name="edit" size={16} />Rename</button>
+            <button type="button" onclick={() => { close(); addingSection = false; addingAfter = section.id }}><Icon name="plus" size={16} />Add section {board ? 'to the right' : 'below'}</button>
             {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}>{#if board}<Icon name="left" size={16} />{:else}<span class="up"><Icon name="down" size={16} /></span>{/if}Move {board ? 'left' : 'up'}</button>{/if}
             {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name={board ? 'right' : 'down'} size={16} />Move {board ? 'right' : 'down'}</button>{/if}
             <hr />
@@ -199,9 +261,9 @@
 {/snippet}
 
 {#snippet content(section_id: string | null)}
-  <div class="tasks">
+  <div class={['tasks', { column: board, fill: board && !completedBySection.get(section_id) }]} data-scrolls={board || undefined}>
     <TaskList tasks={tasksIn(section_id)} card={board} ordered={view.sort === 'manual'} showWaiting={view.waiting} ondrop={(ids, id) => drop(ids, id, section_id)} />
-    <AddTask defaults={{ project_id: project.id, section_id }} />
+    <div class="adding"><AddTask defaults={{ project_id: project.id, section_id }} /></div>
     {#if completedBySection.get(section_id)}<div class="inside" role="group" aria-label="Completed"><CompletedRows tasks={completedBySection.get(section_id)!} most={10} card={board} /></div>{/if}
   </div>
 {/snippet}
@@ -226,7 +288,7 @@
       {#snippet button()}<Icon name="more" />{/snippet}
       {#snippet children(close)}
         <div class="menu">
-          <button type="button" onclick={() => { close(); if (view.group !== 'section') changeView('project', { group: 'section' }, project); addingSection = true }}><Icon name="plus" size={16} />Add section</button>
+          <button type="button" onclick={() => { close(); if (view.group !== 'section') changeView('project', { group: 'section' }, project); addingAfter = null; addingSection = true }}><Icon name="plus" size={16} />Add section</button>
           <button type="button" onclick={() => { close(); go(`/activity/${project.id}`) }}><Icon name="clock" size={16} />Activity</button>
           {#if !project.is_inbox}
             <button type="button" onclick={() => { close(); dialog = 'share' }}><Icon name="users" size={16} />{owner ? 'Share and guest links…' : 'People…'}</button>
@@ -255,7 +317,7 @@
   <TemplateBanner {project} />
 
   {#if view.group === 'section'}
-  <div class="groups">
+  <div class="groups" {@attach calm}>
     {#if !board || tasksIn(null).length || completedBySection.has(null) || !sections.length}
       <section>
         {#if board}<div class="row section-title"><h2 class="muted">No section</h2></div>{/if}
@@ -265,10 +327,14 @@
     {#if items.length}
       <div class="sections" {onconsider} {onfinalize}
         {@attach fromAction(dndzone, () => ({ items, type: 'section', flipDurationMs: 0, dragDisabled: !grabbed, useCursorForDetection: true, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {} }))}>
-        {#each items as section, i (section.id)}
+        {#each items as section (section.id)}
           <section>
-            {@render heading(section, i, tasksIn(section.id).length)}
-            {#if !isFolded(section.id)}{@render content(section.id)}{/if}
+            {#if section.id === NEW}
+              {@render sectionForm(null)}
+            {:else}
+              {@render heading(section, sections.indexOf(section), tasksIn(section.id).length)}
+              {#if !isFolded(section.id)}{@render content(section.id)}{/if}
+            {/if}
           </section>
         {/each}
       </div>
@@ -276,19 +342,19 @@
     {#if addingSection}
       <section>{@render sectionForm(null)}</section>
     {:else if board}
-      <section class="new"><button type="button" onclick={() => (addingSection = true)}><Icon name="plus" size={16} />Add section</button></section>
+      <section class="new"><button type="button" onclick={() => { addingAfter = null; addingSection = true }}><Icon name="plus" size={16} />Add section</button></section>
     {/if}
   </div>
   {:else}
-  <div class="groups">
+  <div class="groups" {@attach calm}>
     {#each groupsOf(tasks, view, { project, all: board }) as group (group.key)}
       <section>
         {#if group.title}<div class="row section-title"><h2 class="truncate">{group.title}</h2><span class="muted small">{group.tasks.length || ''}</span></div>{/if}
-        <div class="tasks">
+        <div class={['tasks', { column: board, fill: board }]} data-scrolls={board || undefined}>
           <TaskList tasks={group.tasks} card={board} hideDate={group.key === 'today'} showWaiting={view.waiting}
             ordered={view.group === 'none' && view.sort === 'manual'}
             ondrop={view.group === 'label' ? undefined : view.group === 'none' ? (view.sort === 'manual' ? (ids) => reorderTasks(ids) : undefined) : (_, id) => dropInGroup(group, id)} />
-          {#if board && (group.input || view.group === 'none')}<AddTask defaults={{ project_id: project.id, ...group.input }} />{/if}
+          {#if board && (group.input || view.group === 'none')}<div class="adding"><AddTask defaults={{ project_id: project.id, ...group.input }} /></div>{/if}
         </div>
       </section>
     {/each}
@@ -325,32 +391,46 @@
   .fold { display: grid; place-items: center; width: 24px; height: 24px; margin: 0 -4px 0 -3px; border-radius: 6px; color: var(--muted); }
   .up { rotate: 180deg; }
   .fold:hover { background: var(--bg-hover); }
+  @media (hover: none) { .fold { position: relative; } .fold::after { content: ''; position: absolute; inset: -9px -8px; } }
   .fold :global(svg) { transition: transform 0.12s; }
   .folded :global(svg) { transform: rotate(-90deg); }
   .section-form { margin: 4px 0; }
-  .members { display: flex; align-items: center; padding: 2px; }
+  .members { display: flex; align-items: center; margin-left: 6px; padding: 2px; }
   .members :global(.avatar) { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
   .inside { margin-top: 6px; font-size: 13.5px; }
   .completed { max-width: 760px; }
 
   .banner { padding-top: 22px; }
   .badge { position: relative; width: max-content; margin: -56px 0 6px -3px; font-size: 44px; line-height: 1.15; }
-  .board { --edge: 28px; max-width: none; padding-right: 0; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
-  .board.banner { min-height: calc(100% - 132px); }
+  .board { --edge: 28px; max-width: none; padding-right: 0; display: flex; flex-direction: column; padding-bottom: 6px; height: 100%; }
+  .board.banner { height: calc(100% - 132px); }
   .board header { padding-right: 28px; }
   /* Columns move all the way to the side of the page. */
-  .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; margin-left: calc(-1 * var(--edge)); padding: 0 var(--edge) 14px; }
+  .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1 0 0; min-height: min(420px, 70dvh); margin-left: calc(-1 * var(--edge)); padding: 0 var(--edge) 14px; }
   /* What to do first is right below, instead of at the bottom. */
-  .bare .groups { flex: none; }
+  .bare .groups { flex: none; min-height: 0; }
   /* Only for swiping. While dragging it would follow a section that moves. */
-  @media (hover: none) { .board .groups { scroll-snap-type: x proximity; scroll-padding-inline: var(--edge); } }
-  .board .sections { display: flex; align-items: flex-start; gap: 14px; flex: none; }
-  .board section { width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
-  .board .section-title { border: 0; }
+  @media (hover: none) { :global(:root:not([data-dragging])) .board .groups { scroll-snap-type: x proximity; scroll-padding-inline: var(--edge); } }
+  .board .sections { display: flex; align-items: flex-start; gap: 14px; flex: none; height: 100%; }
+  .board section { display: flex; flex-direction: column; max-height: 100%; width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
+  .board .section-title { flex: none; border: 0; }
+  /* Every column scrolls by itself, so that its name and the button stay in reach. */
+  .column { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin-inline: -10px; padding-inline: 10px; overflow-y: auto; scrollbar-width: thin; scroll-padding-bottom: 44px; overscroll-behavior-x: auto; }
+  .column .adding:not(:has(:global(form))) { position: sticky; bottom: 0; background: var(--bg-column); }
+  .column > :global(*) { flex: none; }
+  /* Tasks can be dropped all the way down. Changing `display` for this would take long with a lot of tasks. */
+  :global([data-dragging]) .fill { flex-grow: 1; }
+  :global([data-dragging]) .board section:has(.fill) { height: 100%; }
+  :global([data-dragging]) .fill > :global(.list) { flex: 1 0 auto; }
+  /* Including the space between columns, or it would jump back when letting go there. */
+  :global([data-dragging]) .column, :global([data-dragging]) .column > :global(.list) { margin-inline: -17px; padding-inline: 17px; }
+  /* What a task is about to be dropped on. */
+  .section-title:global([data-over]) { border-radius: 8px; background: color-mix(in srgb, var(--accent) 14%, var(--bg)); outline: 2px dashed color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: -2px; }
+  @media print { .board, .board .groups, .board .sections { height: auto !important; } .board .groups, .board .sections { flex-wrap: wrap; } .board section { max-height: none; } .column { overflow: visible; } }
   .board .new { background: none; }
   .new button { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 10px 4px; }
   .new button:hover { color: var(--accent); }
-  @media (max-width: 760px) { .members { display: none; } .banner { padding-top: 14px; } .badge { margin-top: -44px; font-size: 38px; } .board.banner { min-height: calc(100% - 92px); } .board { --edge: 16px; } .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
+  @media (max-width: 760px) { .members { display: none; } .banner { padding-top: 14px; } .badge { margin-top: -44px; font-size: 38px; } .board.banner { height: calc(100% - 92px); } .board { --edge: 16px; } .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
   /* These stay together, and move below a name that doesn't fit next to them. */
   @media (max-width: 760px) { header { flex-wrap: wrap; row-gap: 4px; } .page > header h1 { flex: 1 1 auto; max-width: 100%; } }
 </style>

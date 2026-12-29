@@ -31,7 +31,7 @@ export function followTheme(usual: Theme) {
 export function labelColor(name: string) {
   const settings = labelSettings(name)
   const mixed = (part: number) => `color-mix(in srgb, ${color(settings!.color)} ${part}%, var(--text))`
-  return settings ? `light-dark(${mixed(62)}, ${mixed(74)})` : 'var(--accent)'
+  return settings ? `light-dark(${mixed(54)}, ${mixed(74)})` : 'var(--accent)'
 }
 
 export { PRIORITY_NAMES } from './priorities'

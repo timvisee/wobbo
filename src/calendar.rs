@@ -39,7 +39,7 @@ pub async fn delete(State(app): State<App>, user: User) -> Result<StatusCode> {
 async fn set_token(app: &App, user: &User, hash: Option<String>) -> Result<()> {
     let action = match hash {
         Some(_) => "Created a link to their calendar",
-        None => "Turned off the link to their calendar",
+        None => "Removed the link to their calendar",
     };
     let mut conn = app.db.acquire().await?;
     sqlx::query("UPDATE users SET calendar_token_hash = $1 WHERE id = $2")

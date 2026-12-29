@@ -77,7 +77,7 @@
     const reasons: Record<string, string> = {}
     for (const { id, key } of projects) {
       if (before[key]) reasons[id] = `You imported this before, ${formatMoment(before[key])}`
-      else if (store.projects.some((project) => key === `wobbo:${project.id}`)) reasons[id] = 'You have this already'
+      else if (store.projects.some((project) => key === `wobbo:${project.id}`)) reasons[id] = 'You already have this'
     }
     return reasons
   }

@@ -1,6 +1,9 @@
 //! Sends email through the SMTP server from the configuration, if there is one.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 
 use anyhow::{Context, Result, bail};
 use axum::{Json, extract::State, http::StatusCode};
@@ -22,12 +25,25 @@ use crate::{
     audit::{self, Area},
     auth::Admin,
     config::{Config, Security, SmtpConfig},
+    db::now,
     error::Error,
 };
 
 const MAX_SENDING: usize = 4;
 
 type Transport = AsyncSmtpTransport<Tokio1Executor>;
+
+/// What an email says.
+pub struct Letter<'a> {
+    pub subject: &'a str,
+    /// In large letters, above the text.
+    pub title: Option<&'a str>,
+    pub text: &'a str,
+    /// What it says on it, and where it leads to.
+    pub button: Option<(&'a str, &'a str)>,
+    /// Where to turn off emails like this one.
+    pub stop: Option<&'a str>,
+}
 
 #[derive(Clone)]
 pub struct Mail(Option<Arc<Sender>>);
@@ -39,6 +55,10 @@ struct Sender {
     /// Keeps connections open for a while, to use them again.
     transport: Mutex<Transport>,
     slots: Semaphore,
+    /// Why the last email could not be sent, and when that was.
+    problem: Mutex<Option<(i64, String)>>,
+    /// How many failed since the last one that didn't.
+    failures: AtomicU64,
 }
 
 /// Keeps others from answering automatically, such as when they are away.
@@ -54,6 +74,40 @@ impl Header for AutoSubmitted {
     }
     fn display(&self) -> HeaderValue {
         HeaderValue::new(Self::name(), "auto-generated".into())
+    }
+}
+
+/// Lets mail programs show a button to turn these emails off (RFC 2369).
+#[derive(Clone)]
+struct ListUnsubscribe(String);
+
+impl Header for ListUnsubscribe {
+    fn name() -> HeaderName {
+        HeaderName::new_from_ascii_str("List-Unsubscribe")
+    }
+    fn parse(text: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self(text.into()))
+    }
+    fn display(&self) -> HeaderValue {
+        // The address must stay in one piece, however long it is.
+        let text = format!("<{}>", self.0);
+        HeaderValue::dangerous_new_pre_encoded(Self::name(), text.clone(), text)
+    }
+}
+
+/// Says that this works without opening a page (RFC 8058).
+#[derive(Clone)]
+struct OneClick;
+
+impl Header for OneClick {
+    fn name() -> HeaderName {
+        HeaderName::new_from_ascii_str("List-Unsubscribe-Post")
+    }
+    fn parse(_: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self)
+    }
+    fn display(&self) -> HeaderValue {
+        HeaderValue::new(Self::name(), "List-Unsubscribe=One-Click".into())
     }
 }
 
@@ -86,7 +140,29 @@ impl Mail {
             transport: Mutex::new(builder.clone().build()),
             builder,
             slots: Semaphore::new(MAX_SENDING),
+            problem: Mutex::new(None),
+            failures: AtomicU64::new(0),
         }))))
+    }
+
+    /// Whether it works, for administrators. None when it isn't set up.
+    pub fn health(&self) -> Option<Value> {
+        let sender = self.0.as_ref()?;
+        let problem = sender.problem.lock().unwrap().clone();
+        Some(json!({
+            "host": sender.config.host,
+            "problem": problem.map(|(at, message)| json!({ "at": at, "message": message })),
+        }))
+    }
+
+    /// Why, when at least this many emails in a row could not be sent.
+    pub fn keeps_failing(&self, many: u64) -> Option<String> {
+        let sender = self.0.as_ref()?;
+        if sender.failures.load(Ordering::Relaxed) < many {
+            return None;
+        }
+        let problem = sender.problem.lock().unwrap();
+        problem.as_ref().map(|(_, message)| message.clone())
     }
 
     pub fn enabled(&self) -> bool {
@@ -101,52 +177,75 @@ impl Mail {
         text: &str,
         link: Option<&str>,
     ) -> Result<()> {
+        let letter = Letter {
+            subject,
+            title: None,
+            text,
+            button: link.map(|link| ("Open", link)),
+            stop: None,
+        };
+        self.send_letter(to, &letter).await
+    }
+
+    pub async fn send_letter(&self, to: &str, letter: &Letter<'_>) -> Result<()> {
         let Some(sender) = &self.0 else {
             bail!("Email isn't set up on this server");
         };
-        let message = sender.message(to, subject, text, link)?;
+        let message = sender.message(to, letter)?;
         let _slot = sender.slots.acquire().await?;
         let transport = sender.transport.lock().unwrap().clone();
         let place = format!("{}:{}", sender.config.host, sender.config.port);
-        match tokio::time::timeout(sender.config.timeout, transport.send(message)).await {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(error)) => {
-                let text = describe(&error, &place);
-                Err(anyhow::Error::new(error).context(text))
-            }
-            Err(_) => {
-                // The connection stopped halfway, so nothing may use it again.
-                *sender.transport.lock().unwrap() = sender.builder.clone().build();
-                bail!("{place} didn't answer in time")
-            }
+        let result =
+            match tokio::time::timeout(sender.config.timeout, transport.send(message)).await {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(error)) => {
+                    let text = describe(&error, &place);
+                    Err(anyhow::Error::new(error).context(text))
+                }
+                Err(_) => {
+                    // The connection stopped halfway, so nothing may use it again.
+                    *sender.transport.lock().unwrap() = sender.builder.clone().build();
+                    Err(anyhow::anyhow!("{place} didn't answer in time"))
+                }
+            };
+        match &result {
+            Ok(()) => sender.failures.store(0, Ordering::Relaxed),
+            Err(_) => _ = sender.failures.fetch_add(1, Ordering::Relaxed),
         }
+        let problem = result.as_ref().err();
+        *sender.problem.lock().unwrap() = problem.map(|error| (now(), error.to_string()));
+        result
     }
 }
 
 impl Sender {
-    fn message(&self, to: &str, subject: &str, text: &str, link: Option<&str>) -> Result<Message> {
+    fn message(&self, to: &str, letter: &Letter) -> Result<Message> {
         let to: Address = to.parse().context("This email address isn't valid")?;
         // A line break would start another header.
-        let subject: String = subject
+        let subject: String = letter
+            .subject
             .chars()
             .map(|letter| if letter.is_control() { ' ' } else { letter })
             .collect();
         let domain = self.config.from.email.domain();
-        let plain = match link {
-            Some(link) => format!("{text}\n\n{link}\n\n-- \n{}\n", self.public_url),
-            None => format!("{text}\n\n-- \n{}\n", self.public_url),
-        };
-        Ok(Message::builder()
+        let mut message = Message::builder()
             .from(self.config.from.clone())
             .to(Mailbox::new(None, to))
             .subject(subject)
             .date_now()
             .message_id(Some(format!("<{}@{domain}>", uuid::Uuid::new_v4())))
-            .header(AutoSubmitted)
-            .multipart(MultiPart::alternative_plain_html(
-                plain,
-                html(text, link, &self.public_url),
-            ))?)
+            .header(AutoSubmitted);
+        if let Some(stop) = letter.stop.filter(|link| link.is_ascii()) {
+            message = message.header(ListUnsubscribe(stop.to_owned()));
+            // Only allowed with HTTPS.
+            if stop.starts_with("https://") {
+                message = message.header(OneClick);
+            }
+        }
+        Ok(message.multipart(MultiPart::alternative_plain_html(
+            plain(letter, &self.public_url),
+            html(letter, &self.public_url),
+        ))?)
     }
 }
 
@@ -173,28 +272,98 @@ fn escape(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-fn html(text: &str, link: Option<&str>, from: &str) -> String {
-    let text = escape(text).replace('\n', "<br>\n");
-    let button = link.map(escape).map_or_else(String::new, |link| {
+fn plain(letter: &Letter, from: &str) -> String {
+    let mut parts = vec![];
+    parts.extend(letter.title.map(str::to_owned));
+    parts.push(letter.text.to_owned());
+    parts.extend(letter.button.map(|(_, link)| link.to_owned()));
+    let mut text = parts.join("\n\n") + &format!("\n\n-- \n{from}\n");
+    if let Some(stop) = letter.stop {
+        text += &format!("Turn off these emails: {stop}\n");
+    }
+    text
+}
+
+/// Programs that ignore the part for dark still get a page that can be read,
+/// as every color is set along with what is behind it.
+const STYLE: &str = ":root { color-scheme: light dark } \
+    @media (prefers-color-scheme: dark) { \
+    .page { background: #1b1d1f !important; color: #e6e6e3 !important } \
+    .card { background: #25282a !important; border-color: #35393b !important } \
+    .line { border-color: #35393b !important } \
+    .quiet, .quiet a { color: #9da3a5 !important } \
+    .button { background: #7cc4a4 !important; color: #14261e !important } }";
+const FONT: &str = "font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+const BUTTON: &str = "display:inline-block;padding:11px 22px;border:0;border-radius:9px;\
+    background:#2f7d5b;color:#ffffff;font-weight:600;font-size:16px;text-decoration:none";
+
+fn html(letter: &Letter, from: &str) -> String {
+    let title = letter.title.map(escape).map_or_else(String::new, |title| {
+        format!("<h1 style=\"margin:0 0 6px;font-size:20px;line-height:1.35;font-weight:650;overflow-wrap:anywhere\">{title}</h1>\n")
+    });
+    let lines: Vec<String> = letter.text.lines().map(escape).collect();
+    // Several lines below a title are a list, such as of tasks.
+    let text = if letter.title.is_some() && lines.len() > 1 {
+        let row = |line: &String| {
+            format!(
+                "<div class=\"line\" style=\"padding:9px 0;border-top:1px solid #ebebe7;overflow-wrap:anywhere\">{line}</div>\n"
+            )
+        };
+        let rows: String = lines.iter().map(row).collect();
+        format!("<div style=\"margin-top:14px\">{rows}</div>\n")
+    } else {
+        let text = lines.join("<br>\n");
+        format!("<p style=\"margin:0;overflow-wrap:anywhere\">{text}</p>\n")
+    };
+    let button = letter.button.map_or_else(String::new, |(label, link)| {
         format!(
-            "<p style=\"margin:24px 0 0\"><a href=\"{link}\" style=\"display:inline-block;padding:11px 22px;\
-             border-radius:9px;background:#2f7d5b;color:#ffffff;font-weight:600;text-decoration:none\">Open</a></p>\n"
+            "<p style=\"margin:22px 0 0\"><a class=\"button\" href=\"{}\" style=\"{BUTTON}\">{}</a></p>\n",
+            escape(link),
+            escape(label)
         )
     });
-    let from = escape(from);
+    let mut footer = escape(from);
+    if let Some(stop) = letter.stop {
+        footer += &format!(
+            "<br>\n<a href=\"{}\" style=\"color:#6b7174\">Turn off these emails</a>",
+            escape(stop)
+        );
+    }
+    document(&format!("{title}{text}{button}"), &footer)
+}
+
+fn document(card: &str, footer: &str) -> String {
     format!(
-        "<!doctype html>\n<html><head><meta charset=\"utf-8\">\
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
-         <meta name=\"color-scheme\" content=\"light dark\">\n<style>\
-         :root {{ color-scheme: light dark }} \
-         @media (prefers-color-scheme: dark) {{ .page {{ background: #1b1d1f !important; color: #e6e6e3 !important }} \
-         .card {{ background: #25282a !important }} }}</style></head>\n\
-         <body class=\"page\" style=\"margin:0;padding:28px 14px;background:#f5f5f2;color:#262a2c;\
-         font:16px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif\">\n\
-         <div class=\"card\" style=\"max-width:480px;margin:0 auto;padding:28px;border-radius:14px;background:#ffffff\">\n\
-         <p style=\"margin:0;overflow-wrap:anywhere\">{text}</p>\n{button}</div>\n\
-         <p style=\"max-width:480px;margin:16px auto 0;text-align:center;font-size:13px;color:#83888b\">{from}</p>\n\
-         </body></html>\n"
+         <meta name=\"color-scheme\" content=\"light dark\">\
+         <meta name=\"supported-color-schemes\" content=\"light dark\">\n\
+         <title>Wobbo</title><style>{STYLE}</style></head>\n\
+         <body class=\"page\" style=\"margin:0;padding:0;background:#f5f5f2;color:#262a2c;{FONT}\">\n\
+         <div class=\"page\" style=\"padding:28px 14px;background:#f5f5f2;color:#262a2c\">\n\
+         <div class=\"card\" style=\"max-width:480px;margin:0 auto;padding:24px;border:1px solid #e6e6e1;\
+         border-radius:14px;background:#ffffff\">\n{card}</div>\n\
+         <p class=\"quiet\" style=\"max-width:480px;margin:16px auto 0;text-align:center;font-size:13px;color:#6b7174\">\
+         {footer}</p>\n</div>\n</body></html>\n"
+    )
+}
+
+/// A page that looks like the emails, with a button that sends a form to the
+/// same address.
+pub fn page(title: &str, text: &str, button: Option<&str>) -> String {
+    let button = button.map(escape).map_or_else(String::new, |label| {
+        format!(
+            "<form method=\"post\" style=\"margin:22px 0 0\">\
+             <button class=\"button\" style=\"{BUTTON};cursor:pointer\">{label}</button></form>\n"
+        )
+    });
+    let (title, text) = (escape(title), escape(text));
+    document(
+        &format!(
+            "<h1 style=\"margin:0 0 6px;font-size:20px;line-height:1.35\">{title}</h1>\n\
+             <p style=\"margin:0;overflow-wrap:anywhere\">{text}</p>\n{button}"
+        ),
+        "",
     )
 }
 
@@ -236,11 +405,14 @@ mod tests {
 
     #[test]
     fn html_has_no_markup_of_others() {
-        let page = html(
-            "<b>Hi</b>\n\"you\"",
-            Some("http://a/\"><script>"),
-            "http://a",
-        );
+        let letter = Letter {
+            subject: "",
+            title: None,
+            text: "<b>Hi</b>\n\"you\"",
+            button: Some(("Open", "http://a/\"><script>")),
+            stop: None,
+        };
+        let page = html(&letter, "http://a");
         assert!(page.contains("&lt;b&gt;Hi&lt;/b&gt;<br>"));
         assert!(!page.contains("<script>"));
     }

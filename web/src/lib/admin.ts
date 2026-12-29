@@ -34,6 +34,8 @@ export interface Options {
   keep_log_days: number
   backup_days: number
   keep_backups: number
+  problem_emails: boolean
+  problem_address: string
 }
 export interface ShownOptions { options: Options; defaults: Options; changed: (keyof Options)[] }
 

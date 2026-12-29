@@ -79,7 +79,7 @@ curl -H "$AUTH" "$API/tasks?due_to=2027-01-31"
 # Add a task to a project, exactly as written
 curl -H "$AUTH" "$API/tasks" --json '{"title": "Read p1 of the manual", "project_id": "…"}'
 
-# My most urgent tasks about the garden
+# My tasks about the garden, by date
 curl -H "$AUTH" "$API/tasks?search=garden&assignee_id=me&order=due"
 
 # Add a task just once, however often this is sent

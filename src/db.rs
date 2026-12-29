@@ -41,7 +41,11 @@ pub async fn open(url: &str) -> Result<Db> {
             .max_lifetime(None)
     } else if url.starts_with("postgres:") || url.starts_with("postgresql:") {
         wait_for(url).await?;
-        AnyPoolOptions::new().max_connections(20)
+        AnyPoolOptions::new()
+            .max_connections(20)
+            // Long enough when it's busy, and people don't wait forever when
+            // it's gone.
+            .acquire_timeout(Duration::from_secs(10))
     } else {
         bail!("the address of the database must start with postgres:// or sqlite://");
     };

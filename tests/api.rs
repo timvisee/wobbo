@@ -170,11 +170,18 @@ async fn admin_manages_users() {
             .await,
     );
     let mut visitor = server.client();
+    // Looking at the link tells who it is for, and doesn't use it up.
+    let page = format!("/auth/reset/{reset}");
+    for _ in 0..2 {
+        let shown = visitor.ok("GET", &page, Value::Null).await;
+        assert_eq!(shown["email"], "bob@example.com");
+    }
     let body = json!({ "token": reset, "password": "a new password" });
     visitor.ok("POST", "/auth/reset", body.clone()).await;
     visitor.state().await;
     bob.err("GET", "/state", Value::Null, 401).await;
     visitor.err("POST", "/auth/reset", body, 400).await;
+    visitor.err("GET", &page, Value::Null, 400).await;
 
     admin
         .ok(
@@ -506,6 +513,20 @@ async fn sharing() {
     assert_eq!(anna.find(&task).await.unwrap()["comment_count"], 1);
     anna.err("DELETE", &format!("/comments/{comment}"), Value::Null, 404)
         .await;
+    // Only your own can be changed.
+    let (path_to, edited) = (
+        format!("/comments/{comment}"),
+        json!({ "content": " Done " }),
+    );
+    anna.err("PATCH", &path_to, edited.clone(), 404).await;
+    bob.err("PATCH", &path_to, json!({ "content": " " }), 400)
+        .await;
+    bob.ok("PATCH", &path_to, edited).await;
+    let comments = format!("{task_path}/comments");
+    assert_eq!(
+        anna.ok("GET", &comments, Value::Null).await[0]["content"],
+        "Done"
+    );
     bob.err("PATCH", &path, json!({ "name": "Mine" }), 403)
         .await;
     bob.err("DELETE", &path, Value::Null, 403).await;
@@ -1260,5 +1281,26 @@ async fn undoing_an_occurrence_keeps_the_progress() {
             "{}",
             task["content"]
         );
+    }
+}
+
+#[tokio::test]
+async fn statistics_of_the_last_days() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    for days in [0, 1, 5] {
+        let task = anna.task(json!({ "content": "Water plants" })).await;
+        let done = json!({ "today": "2026-01-05", "at": now - days * 24 * 60 * 60 * 1000 });
+        anna.ok("POST", &format!("/tasks/{task}/complete"), done)
+            .await;
+    }
+    for (path, expected) in [("/stats", 3), ("/stats?days=2", 2), ("/stats?days=-9", 1)] {
+        let stats = anna.ok("GET", path, Value::Null).await;
+        assert_eq!(stats["recent"].as_array().unwrap().len(), expected);
+        assert_eq!(stats["total"], 3);
     }
 }

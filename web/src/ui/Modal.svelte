@@ -6,7 +6,9 @@
 </script>
 
 <script lang="ts">
+  import { pullsDown } from '../lib/touch'
   import { tick, untrack, type Snippet } from 'svelte'
+  import { isLost, toContent } from '../lib/focus'
   import Icon from './Icon.svelte'
   import Toasts from './Toasts.svelte'
 
@@ -29,12 +31,16 @@
   /** Continue where the keyboard was. Browsers only do this for a dialog that closes itself. */
   function giveBack(from: HTMLElement | undefined) {
     // Something else took the focus already, such as the next dialog.
-    if (document.activeElement && document.activeElement !== document.body) return
+    if (!isLost()) return
     const task = onPage?.closest<HTMLElement>('main [data-task]')?.dataset.task
     const target = [from, onPage].find((element) => element?.isConnected)
       // It may have moved to another list.
       ?? (task && document.querySelector<HTMLElement>(`main [data-task="${CSS.escape(task)}"] [data-open]`))
     if (target) target.focus({ preventScroll: true })
+    // The start of the page can't take it back by itself.
+    if (!isLost()) return
+    if (dialogs.length) [...document.querySelectorAll<HTMLElement>('dialog[open]')].at(-1)?.focus()
+    else toContent()
   }
 
   const show = (element: HTMLDialogElement) => {
@@ -42,13 +48,18 @@
     const from = active instanceof HTMLElement && active !== document.body ? active : undefined
     if (from && !from.closest('dialog')) onPage = from
     element.showModal()
+    pullsDown(element)
     // Or the dialog itself, instead of the first button that happens to be in it.
     ;(element.querySelector<HTMLElement>('[data-autofocus]') ?? element).focus()
     // Untracked, as this would otherwise run again for every other dialog.
     untrack(() => dialogs.push(id))
     return () => {
       dialogs.splice(dialogs.indexOf(id), 1)
-      tick().then(() => giveBack(from))
+      tick().then(() => {
+        giveBack(from)
+        // Not for a dialog that is opened later on, from somewhere else.
+        if (!dialogs.length) onPage = undefined
+      })
     }
   }
 </script>
@@ -64,6 +75,7 @@
   onclick={(event) => event.target === dialog && pressedOutside && dialog.close()}
   {@attach show}
 >
+  <div class="grip"></div>
   <div class="content">
     {#if !bare}
       <header>
@@ -96,9 +108,20 @@
   @keyframes appear { from { opacity: 0; transform: translateY(-10px); } }
   @keyframes fade { from { opacity: 0; } }
   header { position: sticky; top: 0; z-index: 1; background: var(--bg-raised); display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 4px 18px; }
-  h2 { font-size: 17px; }
+  h2 { min-width: 0; font-size: 17px; overflow-wrap: anywhere; }
+  .grip { display: none; }
   @media (max-width: 760px) {
-    dialog { margin-top: 8px; max-height: calc(100dvh - 16px); }
-    dialog.full { width: 100vw !important; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; }
+    /* From the bottom, within reach of a thumb. Pull it down to close it, see lib/touch.ts. */
+    dialog:not(.full) {
+      width: 100vw !important; max-width: 560px; max-height: calc(100dvh - 24px - env(safe-area-inset-top) - var(--keyboard, 0px)); margin: auto auto var(--keyboard, 0px);
+      padding-bottom: env(safe-area-inset-bottom); border-width: 1px 0 0; border-radius: 18px 18px 0 0; animation-name: rise;
+    }
+    dialog { overscroll-behavior: contain; transition: translate 0.17s ease-out; }
+    @keyframes rise { from { transform: translateY(60px); opacity: 0; } }
+    .grip { display: block; position: sticky; top: 0; z-index: 2; height: 0; pointer-events: none; }
+    .grip::before { content: ''; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line); }
+    dialog:not(.full) .content { padding-top: 10px; }
+    header { padding-top: 10px; }
+    dialog.full { width: 100vw !important; height: calc(100dvh - var(--keyboard, 0px)); max-width: none; max-height: none; margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-radius: 0; }
   }
 </style>

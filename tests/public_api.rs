@@ -695,3 +695,43 @@ async fn sending_again() {
     let tasks = api.ok("GET", "/tasks", NONE).await;
     assert_eq!(tasks["items"].as_array().unwrap().len(), 2);
 }
+
+/// SQLite only knows upper and lower case of plain letters.
+#[tokio::test]
+async fn searching_in_any_language() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let api = Api::new(&mut anna, json!({ "name": "x", "access": "write" })).await;
+    for title in ["Zoë bellen", "Zoo bellen", "ÜBEN", "Uben", "Naar Zoë"] {
+        api.ok("POST", "/tasks", json!({ "title": title })).await;
+    }
+    let names = async |query: &str| {
+        let query = query.replace('ë', "%C3%AB").replace('ü', "%C3%BC");
+        let list = api.ok("GET", &format!("/tasks?{query}"), NONE).await;
+        let items = list["items"].as_array().unwrap().iter();
+        let names = items.map(|task| task["content"].as_str().unwrap());
+        let cursor = list["next_cursor"].as_str().map(str::to_owned);
+        (names.collect::<Vec<_>>().join(", "), cursor)
+    };
+    assert_eq!(names("search=zoë").await.0, "Zoë bellen, Naar Zoë");
+    assert_eq!(names("search=üben").await.0, "ÜBEN");
+    assert_eq!(names("search=ë").await.0, "Zoë bellen, Naar Zoë");
+    // What doesn't match is not on a page either.
+    let (first, cursor) = names("search=ë&limit=1").await;
+    assert_eq!(first, "Zoë bellen");
+    let rest = names(&format!("search=ë&limit=1&cursor={}", cursor.unwrap())).await;
+    assert_eq!(rest, ("Naar Zoë".to_owned(), None));
+}
+
+/// The answer would be a task that isn't there.
+#[tokio::test]
+async fn ids_of_deleted_tasks_stay_taken() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let api = Api::new(&mut anna, json!({ "name": "x", "access": "write" })).await;
+    let task = json!({ "id": uuid::Uuid::now_v7().to_string(), "title": "One" });
+    let path = format!("/tasks/{}", task["id"].as_str().unwrap());
+    api.ok("POST", "/tasks", task.clone()).await;
+    api.ok("DELETE", &path, NONE).await;
+    api.fails(409, "POST", "/tasks", task).await;
+}

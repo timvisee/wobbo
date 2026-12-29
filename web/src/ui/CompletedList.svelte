@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { formatDate, localDate } from '../lib/dates'
+  import { formatPastDay, localDate } from '../lib/dates'
   import { deleteTasks } from '../lib/actions'
   import { CompletedTasks } from '../lib/completed.svelte'
+  import { askFirst } from '../lib/question.svelte'
+  import { route } from '../lib/router.svelte'
   import { store } from '../lib/store.svelte'
   import CompletedRows from './CompletedRows.svelte'
   import Empty from './Empty.svelte'
@@ -11,23 +13,28 @@
   let { projectId }: { projectId?: string } = $props()
 
   let search = $state('')
+  // Continues from the search of everything.
+  $effect(() => {
+    if (route.find && !projectId) search = route.find
+  })
   const completed = new CompletedTasks(() => ({ projectId, search }))
   const tasks = $derived(completed.tasks)
   const groups = $derived(Object.entries(Object.groupBy(tasks ?? [], (task) => localDate(task.completed_at!))))
 
-  function removeAll() {
+  async function removeAll() {
     const all = $state.snapshot(tasks!)
-    const what = all.length === 1 ? 'this completed task' : `these ${all.length} completed tasks`
-    if (confirm(`Delete ${what}? You can restore them from the trash for a while. Your statistics stay the same.`)) deleteTasks(all)
+    const what = all.length === 1 ? 'this completed task' : `${all.length} completed tasks`
+    const yes = await askFirst({ title: `Delete ${what}?`, text: `You can restore ${all.length === 1 ? 'it' : 'them'} from the trash for a while. Your statistics stay the same.`, button: all.length === 1 ? 'Delete task' : 'Delete tasks', danger: true })
+    if (yes) deleteTasks(all)
   }
 </script>
 
 <div class="top">
   <input class="field" type="search" placeholder="Find a completed task" aria-label="Find a completed task" bind:value={search} />
-  {#if tasks?.length}<button type="button" class="btn" onclick={removeAll}><Icon name="trash" size={16} />{search.trim() ? 'Delete these' : 'Delete all'}</button>{/if}
+  {#if tasks?.length}<button type="button" class="clear small muted" onclick={removeAll}><Icon name="trash" size={16} />{search.trim() ? 'Delete these' : 'Delete all'}</button>{/if}
 </div>
 {#each groups as [day, list] (day)}
-  <h2>{formatDate(day, store.today)}</h2>
+  <h2>{formatPastDay(day, store.today)} <span class="muted small">{list?.length}</span></h2>
   <CompletedRows tasks={list ?? []} showProject={!projectId} />
 {:else}
   {#if completed.missing}<Empty icon="offline" title="Not available right now" text="Completed tasks can be seen offline once you have opened this page before." />
@@ -40,7 +47,9 @@
 <style>
   .top { display: flex; gap: 8px; }
   .top .field { flex: 1; min-width: 0; }
-  .top .btn { display: flex; align-items: center; gap: 7px; flex: none; }
+  .clear { display: flex; align-items: center; gap: 7px; flex: none; padding: 0 10px; border-radius: 8px; }
+  .clear:hover { color: var(--danger); background: var(--bg-hover); }
   h2 { padding: 6px 2px; margin-top: 14px; border-bottom: 1px solid var(--line); }
+  h2 .small { font-weight: 400; margin-left: 3px; }
   .more { margin-top: 14px; }
 </style>

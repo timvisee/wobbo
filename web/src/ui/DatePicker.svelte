@@ -7,6 +7,7 @@
   import { store } from '../lib/store.svelte'
   import type { Schedule } from '../lib/types'
   import Days from './Days.svelte'
+  import Icon from './Icon.svelte'
 
   interface Props {
     value: Schedule
@@ -78,11 +79,14 @@
   <Days value={value.due_date} onpick={pick} />
 
   <div class="options">
+    <div class="time">
     <label>
       <span>Time</span>
       <input class="field" type="time" value={value.due_time ?? ''}
         onchange={(event) => { const due_time = event.currentTarget.value || null; onchange((current) => ({ ...current, due_date: current.due_date ?? today, due_time })) }} />
     </label>
+    {#if value.due_time}<button type="button" class="icon-btn" aria-label="Clear" title="Without a time" onclick={() => onchange((current) => ({ ...current, due_time: null }))}><Icon name="close" size={15} /></button>{/if}
+    </div>
     <label>
       <span>Repeat</span>
       <select class="field" value={value.recurrence ?? ''}
@@ -108,6 +112,8 @@
   form p { margin-top: 5px; }
   .options { display: grid; gap: 6px; }
   .options label { display: grid; grid-template-columns: 56px 1fr; align-items: center; }
+  .time { display: flex; align-items: center; gap: 4px; }
+  .time label { flex: 1; min-width: 0; }
   .options .flex { grid-template-columns: 16px 1fr; align-items: start; gap: 8px; margin-left: 56px; font-size: 14px; }
   .flex input { margin: 3px 0 0; }
   .flex .small { display: block; line-height: 1.35; }

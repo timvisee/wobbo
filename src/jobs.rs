@@ -78,7 +78,13 @@ pub struct Backup {
 /// same place, so this has the name of the database.
 fn prefix_for(database_url: &str) -> String {
     let path = database_url.split('?').next().unwrap_or_default();
-    let path = path.trim_start_matches("sqlite:").trim_start_matches("//");
+    let path = match path.split_once("://") {
+        // Only what comes after the host, as there is a password before it.
+        Some(("postgres" | "postgresql", rest)) => {
+            rest.split_once('/').map_or("", |(_, name)| name)
+        }
+        _ => path.trim_start_matches("sqlite:").trim_start_matches("//"),
+    };
     let name = Path::new(path).file_stem().and_then(|name| name.to_str());
     let name = name.unwrap_or("database").chars().map(|letter| {
         let is_plain = letter.is_ascii_alphanumeric() || "-_".contains(letter);
@@ -127,10 +133,8 @@ async fn backups_in(dir: &Path, prefix: &str) -> anyhow::Result<Vec<Backup>> {
 }
 
 impl App {
-    /// Where backups go. PostgreSQL has its own tools for those.
     fn backup_dir(&self) -> Option<&PathBuf> {
-        let is_sqlite = self.config.database_url.starts_with("sqlite:");
-        self.config.backup_dir.as_ref().filter(|_| is_sqlite)
+        self.config.backup_dir.as_ref()
     }
 
     fn backup_prefix(&self) -> String {
@@ -162,6 +166,7 @@ impl App {
             if let Err(error) = self.run_due_jobs().await {
                 tracing::warn!("failed to run jobs: {error:?}");
             }
+            self.look_for_problems().await;
         }
     }
 
@@ -172,19 +177,31 @@ impl App {
         }
         let runs = self.last_runs().await?;
         let days = [(Job::CleanUp, 1), (Job::Backup, options.backup_days)];
+        // They can be lost with a container, or be somewhere else before.
+        let no_backups = self.backups().await.is_ok_and(|found| found.is_empty());
         for (job, days) in days {
             // A bit less, or it would be a little later every time.
             let before = now() - days * DAY_MS + 15 * 60_000;
             let last = runs.iter().find(|run| run.name == job.name());
             let is_due = last.is_none_or(|run| {
                 // Also when the server stopped halfway, or its clock was ahead.
-                run.finished_at.is_none() || run.started_at < before || run.started_at > now()
+                run.finished_at.is_none()
+                    || run.started_at < before
+                    || run.started_at > now()
+                    || (run.failed.0 && run.started_at < now() - DAY_MS / 24)
+                    || (job == Job::Backup && !run.failed.0 && no_backups)
             });
             if days > 0 && is_due && self.is_available(job) {
                 self.run_job(job).await?;
             }
         }
         Ok(())
+    }
+
+    async fn look_for_problems(&self) {
+        if let Err(error) = self.check_problems().await {
+            tracing::warn!("failed to look for problems: {error:?}");
+        }
     }
 
     fn is_available(&self, job: Job) -> bool {
@@ -220,7 +237,9 @@ impl App {
                 })),
             })
         });
-        Ok(json!({ "jobs": jobs, "backups": self.backups().await? }))
+        // When these can't be read, making one fails too, which says why.
+        let backups = self.backups().await.unwrap_or_default();
+        Ok(json!({ "jobs": jobs, "backups": backups }))
     }
 
     /// Start a job, without waiting for it.
@@ -234,6 +253,7 @@ impl App {
             if let Err(error) = app.run_reserved(job, guard).await {
                 tracing::warn!("failed to run {}: {error:?}", job.name());
             }
+            app.look_for_problems().await;
         });
         Ok(())
     }
@@ -248,7 +268,7 @@ impl App {
 
     fn reserve(&self, job: Job) -> Result<Guard> {
         if !self.jobs.0.lock().unwrap().insert(job) {
-            return Err(Error::conflict("This is running already"));
+            return Err(Error::conflict("This is already running"));
         }
         Ok(Guard(self.jobs.clone(), job))
     }
@@ -271,6 +291,9 @@ impl App {
             Job::Webhooks => self.retry_webhooks().await,
         };
         let failed = result.is_err();
+        if let Ok(message) = &result {
+            tracing::info!("{}: {message}", job.name());
+        }
         let message = result.unwrap_or_else(|error| {
             tracing::warn!("{} failed: {error:#}", job.name());
             format!("{error:#}")
@@ -338,7 +361,9 @@ impl App {
             tokio::fs::create_dir_all(dir)
                 .await
                 .with_context(|| format!("failed to create {}", dir.display()))?;
-            only_for_owner(dir, 0o700)?;
+            // It has everything of everyone.
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         }
         let prefix = self.backup_prefix();
         let name = format!("{prefix}{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
@@ -346,12 +371,7 @@ impl App {
         ensure!(!path.exists(), "there is a backup of this moment already");
         // Only gets its name once it's complete, also when the server stops.
         let part = dir.join(format!("{prefix}unfinished"));
-        if part.exists() {
-            tokio::fs::remove_file(&part).await?;
-        }
-        self.backup(part.to_str().context("this path can't be used")?)
-            .await?;
-        only_for_owner(&part, 0o600)?;
+        self.write_backup(&part).await?;
         tokio::fs::rename(&part, &path).await?;
         let backups = backups_in(dir, &prefix).await?;
         for old in backups.iter().skip(self.options().keep_backups as usize) {
@@ -370,7 +390,7 @@ impl App {
         Ok(if saved >= 100_000 {
             format!("Freed {:.1} MB", saved as f64 / 1e6)
         } else {
-            "The database was compact already".into()
+            "The database was already compact".into()
         })
     }
 
@@ -381,6 +401,25 @@ impl App {
             "SELECT pg_database_size(current_database())"
         };
         Ok(sqlx::query_scalar(sql).fetch_one(&self.db).await?)
+    }
+
+    /// What is free and in total, in bytes, on the disk with the least room of those
+    /// that we write to. None when there is no such disk.
+    pub fn disk_space(&self) -> Option<(u64, u64)> {
+        // Another database is elsewhere, but its backups can be here.
+        let database = self.config.database_url.strip_prefix("sqlite:");
+        let path = database.map(|url| url.split('?').next().unwrap_or_default());
+        let path = path.map(|path| Path::new(path.trim_start_matches("//")));
+        if path.is_some_and(|path| path.starts_with(":memory:")) {
+            return None;
+        }
+        let dir = path.map(|path| match path.parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        });
+        // The place for backups only exists after the first one.
+        let dirs = [dir, self.backup_dir().map(PathBuf::as_path)];
+        dirs.into_iter().flatten().filter_map(space_in).min()
     }
 
     /// Send what is waiting right away.
@@ -399,10 +438,25 @@ impl App {
     }
 }
 
-/// It has everything of everyone.
-fn only_for_owner(path: &Path, mode: u32) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+/// What is free for us and in total, in bytes, on the disk that has this path.
+fn space_in(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: the path ends with a zero, and this fills all of it when it succeeds.
+    let info = unsafe {
+        if libc::statvfs(path.as_ptr(), info.as_mut_ptr()) != 0 {
+            return None;
+        }
+        info.assume_init()
+    };
+    #[allow(clippy::unnecessary_cast)]
+    let (size, free, total) = (
+        info.f_frsize as u64,
+        info.f_bavail as u64,
+        info.f_blocks as u64,
+    );
+    Some((size * free, size * total))
 }
 
 #[cfg(test)]
@@ -410,10 +464,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn knows_the_room_on_a_disk() {
+        let (free, total) = space_in(Path::new(".")).unwrap();
+        assert!(free <= total && total > 1_000_000);
+        assert_eq!(space_in(Path::new("/does/not/exist")), None);
+    }
+
+    #[test]
     fn only_touches_its_own_files() {
         let prefix = prefix_for("sqlite:///srv/my data/to.do.db?mode=rwc");
         assert_eq!(prefix, "backup-to_do-");
         assert_eq!(prefix_for("sqlite:home.db"), "backup-home-");
+        let postgres = |end| prefix_for(&format!("postgres://me:secret@db{end}"));
+        assert_eq!(postgres("/wobbo?sslmode=disable"), "backup-wobbo-");
+        assert_eq!(postgres(""), "backup-database-");
+        assert_eq!(postgres("/"), "backup-database-");
         assert!(is_backup("backup-to_do-20261229-153000.db", &prefix));
         for other in [
             "backup.db",

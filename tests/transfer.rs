@@ -57,3 +57,24 @@ async fn import_restores_what_an_export_has() {
         .await;
     assert_eq!(anna.ok("POST", "/import/known", keys).await, json!({}));
 }
+
+/// What someone completed takes little space in a file, but others have to wait
+/// while it is saved.
+#[tokio::test]
+async fn an_import_has_a_limit_for_everything() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let mut import = async |done: usize| {
+        let project = json!({
+            "id": uuid::Uuid::now_v7().to_string(), "inbox": false, "name": "Home", "color": "teal",
+            "layout": "list", "archived": false, "sections": [],
+            "tasks": [{ "task": { "content": "Plants" }, "done": vec![json!({ "at": 5 }); done], "comments": [] }],
+        });
+        let (status, _) = anna
+            .call("POST", "/import", json!({ "projects": [project] }))
+            .await;
+        status.as_u16()
+    };
+    assert_eq!(import(3).await, 200);
+    assert_eq!(import(100_001).await, 400);
+}

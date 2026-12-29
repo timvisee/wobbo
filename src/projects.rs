@@ -1,11 +1,13 @@
 //! Projects, their sections and members, and the combined client state.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
+use anyhow::Context;
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,10 +15,10 @@ use serde_json::{Value, json};
 use crate::{
     App,
     audit::{self, Area},
-    auth::{Settings, User, clean_email, clean_text},
+    auth::{Settings, User, clean_email, clean_text, hash_token},
     db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
-    labels, look, tasks, templates,
+    labels, look, problems, tasks, templates,
 };
 
 /// A project as seen by one of its members.
@@ -151,12 +153,28 @@ pub fn clean_color(color: &str) -> Result<&str> {
         .ok_or_else(|| Error::bad("Unknown color"))
 }
 
+#[derive(Serialize)]
+pub struct Everything {
+    user: User,
+    projects: Vec<Project>,
+    sections: Vec<Section>,
+    /// Sorted, as the same has to give the same text.
+    members: BTreeMap<String, Vec<Value>>,
+    tasks: Vec<tasks::Task>,
+    labels: Vec<labels::Label>,
+    templates: Vec<templates::Template>,
+    server: Value,
+}
+
 /// Everything the client needs to render, apart from completed tasks and
 /// comments. The client filters and sorts locally, which keeps it fast.
-pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
+pub async fn everything(app: &App, user: User) -> Result<Everything> {
     let mut server = app.options().public();
     server["mail"] = app.mail.enabled().into();
     let mut tx = app.db.begin().await?;
+    if user.is_admin.0 {
+        server["problems"] = problems::describe(&mut tx).await?;
+    }
     let projects = load_all(&mut tx, &user.id).await?;
     let sections: Vec<Section> = sqlx::query_as(
         "SELECT s.id, s.project_id, s.name, s.position FROM sections s
@@ -180,21 +198,36 @@ pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
     let templates = templates::load(&mut tx, &user.id).await?;
     tx.commit().await?;
 
-    let mut by_project: HashMap<String, Vec<Value>> = HashMap::new();
+    let mut by_project: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for (project_id, id, name, email) in members {
         let member = json!({ "id": id, "name": name, "email": email });
         by_project.entry(project_id).or_default().push(member);
     }
-    Ok(Json(json!({
-        "user": user,
-        "projects": projects,
-        "sections": sections,
-        "members": by_project,
-        "tasks": tasks,
-        "labels": labels,
-        "templates": templates,
-        "server": server,
-    })))
+    Ok(Everything {
+        user,
+        projects,
+        sections,
+        members: by_project,
+        tasks,
+        labels,
+        templates,
+        server,
+    })
+}
+
+/// The client asks for this a lot, and often nothing changed since. The answer
+/// is empty if it mentions the tag of what it has already.
+pub async fn state(State(app): State<App>, user: User, headers: HeaderMap) -> Result<Response> {
+    let everything = everything(&app, user).await?;
+    let text = serde_json::to_string(&everything).context("the state is valid JSON")?;
+    // A proxy that compresses may add the first part by itself.
+    let tag = format!("W/\"{}\"", hash_token(&text));
+    let known = headers.get(header::IF_NONE_MATCH);
+    if known.is_some_and(|known| known.as_bytes() == tag.as_bytes()) {
+        return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, tag)]).into_response());
+    }
+    let json = "application/json".to_owned();
+    Ok(([(header::CONTENT_TYPE, json), (header::ETAG, tag)], text).into_response())
 }
 
 #[derive(Deserialize)]
@@ -393,7 +426,7 @@ pub async fn share(
             .fetch_optional(&mut *tx)
             .await?;
     let other = other.ok_or_else(|| {
-        Error::bad("Nobody here uses this email address. Send them an invite link instead.")
+        Error::bad("There is no account with this email address. Create an invite link instead.")
     })?;
     add_member(&mut tx, &id, &other).await?;
     let action = format!("Shared a project with {email}");

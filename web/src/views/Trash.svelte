@@ -1,6 +1,7 @@
 <script lang="ts">
   import { restoreTask } from '../lib/actions'
-  import { formatDate, localDate } from '../lib/dates'
+  import { formatPastDay, localDate } from '../lib/dates'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { project, store } from '../lib/store.svelte'
   import { connection, load, request } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
@@ -46,11 +47,12 @@
     toast(`Restored to ${project(tasks[0].project_id)?.name ?? 'its project'}`)
   }
   async function remove({ id, tasks }: Trashed) {
-    if (!confirm(`Delete “${tasks[0].content}” for good? This can't be undone.`)) return
-    if (await request('DELETE', `/trash/${id}`)) refresh()
+    if (!(await askFirst({ title: `Delete ${quoted(tasks[0].content)} for good?`, text: 'This can’t be undone.', button: 'Delete task', danger: true }))) return
+    await request('DELETE', `/trash/${id}`)
+    refresh()
   }
   async function empty() {
-    if (!confirm("Delete everything in the trash for good? This includes what others deleted in projects you share, and can't be undone.")) return
+    if (!(await askFirst({ title: 'Empty the trash?', text: 'Everything in it is deleted for good, also what others deleted in projects you share. This can’t be undone.', button: 'Empty trash', danger: true }))) return
     if (await request('DELETE', '/trash')) refresh()
   }
 
@@ -64,7 +66,7 @@
   </header>
   {#if trash?.length}<p class="muted small">Deleted tasks are kept for {days}, along with their subtasks and comments.</p>{/if}
   {#each groups as [day, list] (day)}
-    <h2>{formatDate(day, store.today)}</h2>
+    <h2>{formatPastDay(day, store.today)}</h2>
     <ul>
       {#each list ?? [] as item (item.id)}
         {@render row(item)}

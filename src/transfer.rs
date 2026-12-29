@@ -1,13 +1,16 @@
-//! Copies everything to another database, such as from SQLite to PostgreSQL.
+//! Copies everything to another database, such as from SQLite to PostgreSQL, or
+//! from PostgreSQL to a file as backup.
 //!
 //! The tables, columns and references are read from a new database with all
 //! migrations, so this doesn't need changes when those are added.
+
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::TryStreamExt;
 use sqlx::{AssertSqlSafe, Column as _, Row, any::AnyRow};
 
-use crate::db::{self, Conn};
+use crate::db::{self, Conn, Db};
 
 /// Triggers write here. It's only used within a transaction, so always empty.
 const TRANSIENT: &str = "task_changes";
@@ -33,12 +36,91 @@ struct Column {
 /// Copy everything into an empty database, and return how many rows each table
 /// has. The database that it comes from doesn't change.
 pub async fn copy(from: &str, to: &str) -> Result<Vec<(String, i64)>> {
-    let source = db::open(&with_mode(from, "ro", true))
+    let mut source = db::open(&with_mode(from, "ro", true))
         .await
         .context("can't open the database to copy from")?;
+    let mut upgraded = None;
+    if from.starts_with("sqlite:") && is_older(&source).await? {
+        // Such as a backup from before an upgrade.
+        let copy = Temporary::new();
+        copy_file(&source, &copy.0).await?;
+        source.close().await;
+        source = db::open(&address(&copy.0)?).await?;
+        db::migrate(&source).await?;
+        upgraded = Some(copy);
+    }
+    let copied = copy_from(&source, from.starts_with("postgres"), to).await;
+    source.close().await;
+    drop(upgraded);
+    copied
+}
+
+/// Write a copy to a new file with an SQLite database, also while others use it.
+pub async fn back_up(db: &Db, postgres: bool, file: &Path) -> Result<()> {
+    if postgres {
+        create(file)?;
+        copy_from(db, true, &address(file)?).await?;
+        Ok(())
+    } else {
+        copy_file(db, file).await
+    }
+}
+
+/// Make an empty file. A database has everything of everyone, so only its owner
+/// can read it from the start.
+fn create(file: &Path) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = std::fs::OpenOptions::new();
+    let options = options.write(true).create_new(true).mode(0o600);
+    (options.open(file)).with_context(|| format!("can't write to {}", file.display()))?;
+    Ok(())
+}
+
+/// Copy an SQLite database to a new file.
+async fn copy_file(db: &Db, file: &Path) -> Result<()> {
+    create(file)?;
+    sqlx::query("VACUUM INTO $1")
+        .bind(file.to_str().context("this path can't be used")?)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// The address of a file with an SQLite database.
+fn address(file: &Path) -> Result<String> {
+    let path = std::path::absolute(file)?;
+    let path = path.to_str().context("this path can't be used")?;
+    let mut url = "sqlite://".to_owned();
+    for letter in path.chars() {
+        match letter {
+            '%' | '?' | '#' => url.push_str(&format!("%{:02X}", letter as u32)),
+            letter => url.push(letter),
+        }
+    }
+    Ok(url + "?mode=rwc")
+}
+
+/// A database that is gone when we're done with it.
+struct Temporary(PathBuf);
+
+impl Temporary {
+    fn new() -> Self {
+        let name = format!("wobbo-{}.db", uuid::Uuid::new_v4());
+        Self(std::env::temp_dir().join(name))
+    }
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).ok();
+    }
+}
+
+async fn copy_from(source: &Db, postgres: bool, to: &str) -> Result<Vec<(String, i64)>> {
     let mut source = source.begin().await?;
-    if from.starts_with("postgres") {
+    if postgres {
         // See the same data all the time, also when a server is still running.
+        // Nobody has to wait for this.
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *source)
             .await?;
@@ -46,11 +128,11 @@ pub async fn copy(from: &str, to: &str) -> Result<Vec<(String, i64)>> {
     check_version(&mut source).await?;
     let tables = tables().await?;
 
-    let target = db::open(&with_mode(to, "rwc", false))
+    let place = db::open(&with_mode(to, "rwc", false))
         .await
         .context("can't open the database to copy to")?;
-    db::migrate(&target).await?;
-    let mut target = target.begin().await?;
+    db::migrate(&place).await?;
+    let mut target = place.begin().await?;
     let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(&mut *target)
         .await?;
@@ -82,6 +164,8 @@ pub async fn copy(from: &str, to: &str) -> Result<Vec<(String, i64)>> {
         }
     }
     target.commit().await?;
+    // Everything is in its file after this.
+    place.close().await;
     Ok(copied)
 }
 
@@ -108,17 +192,35 @@ async fn run(conn: &mut Conn, sql: String) -> Result<()> {
     Ok(())
 }
 
+async fn versions(source: &mut Conn) -> Result<Vec<i64>> {
+    sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+        .fetch_all(source)
+        .await
+        .context("the database to copy from is not one of Wobbo")
+}
+
+fn known_versions() -> Vec<i64> {
+    db::MIGRATOR.iter().map(|one| one.version).collect()
+}
+
+async fn is_older(source: &Db) -> Result<bool> {
+    let (versions, known) = (
+        versions(&mut *source.acquire().await?).await?,
+        known_versions(),
+    );
+    Ok(versions.len() < known.len() && known.starts_with(&versions))
+}
+
 /// Migrating it here would change the source.
 async fn check_version(source: &mut Conn) -> Result<()> {
-    let versions: Vec<i64> =
-        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
-            .fetch_all(source)
-            .await
-            .context("the database to copy from is not one of Wobbo")?;
-    let expected: Vec<i64> = db::MIGRATOR.iter().map(|one| one.version).collect();
+    let (versions, known) = (versions(source).await?, known_versions());
     ensure!(
-        versions == expected,
-        "the database to copy from belongs to another version, start the server with it once to upgrade it"
+        versions.iter().all(|version| known.contains(version)),
+        "the database to copy from was used by a newer version of Wobbo, use that"
+    );
+    ensure!(
+        versions == known,
+        "the database to copy from belongs to an older version, start the server with it once to upgrade it"
     );
     Ok(())
 }
@@ -304,5 +406,7 @@ mod tests {
         let target = |url| with_mode(url, "rwc", false);
         assert_eq!(target("sqlite://a.db"), "sqlite://a.db?mode=rwc");
         assert_eq!(target("sqlite://a.db?mode=rw"), "sqlite://a.db?mode=rw");
+        let file = address(Path::new("/srv/my data/100%?.db")).unwrap();
+        assert_eq!(file, "sqlite:///srv/my data/100%25%3F.db?mode=rwc");
     }
 }

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { DAY_NAMES, formatTime } from '../lib/dates'
+  import { askFirst } from '../lib/question.svelte'
   import { ACCENTS, settings, updateSettings, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
@@ -13,6 +14,7 @@
   import About from '../ui/About.svelte'
   import ApiKeys from '../ui/ApiKeys.svelte'
   import CopyLink from '../ui/CopyLink.svelte'
+  import DeleteAccount from '../ui/DeleteAccount.svelte'
   import Icon from '../ui/Icon.svelte'
   import Import from '../ui/Import.svelte'
   import AppearanceSettings from '../ui/AppearanceSettings.svelte'
@@ -21,12 +23,15 @@
   import Sessions from '../ui/Sessions.svelte'
   import Templates from '../ui/Templates.svelte'
   import WallDisplays from '../ui/WallDisplays.svelte'
+  import { letterKeys, lettersWork } from '../lib/shortcuts.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
 
   let { tab }: { tab: string } = $props()
 
   const user = $derived(store.user!)
   const current = $derived(settings())
+  /** Picking a color wouldn't show then. */
+  const ownAccent = $derived(!!(current.look?.light?.accent || current.look?.dark?.accent))
   const isCurrent = (path: string) => path === `/settings${tab && `/${tab}`}`
 
   let auth = $state<AuthInfo>()
@@ -39,6 +44,10 @@
   let password = $state('')
   let revokeKeys = $state(false)
   let newPassword = $state<NewPassword>()
+  let changingPassword = $state(false)
+  /** What the server said about these, to show where it was typed. */
+  let emailError = $state('')
+  let passwordError = $state('')
 
   async function saveName(event: SubmitEvent) {
     event.preventDefault()
@@ -46,7 +55,8 @@
   }
   async function saveEmail(event: SubmitEvent) {
     event.preventDefault()
-    if (await request('POST', '/me/email', { email, password: emailPassword })) {
+    emailError = ''
+    if (await request('POST', '/me/email', { email, password: emailPassword }, (error) => (emailError = error.message))) {
       emailPassword = ''
       email = store.user!.email
       toast('Email address saved')
@@ -55,22 +65,26 @@
   async function savePassword(event: SubmitEvent) {
     event.preventDefault()
     if (!newPassword?.check()) return
-    if (await request('POST', '/me/password', { current: currentPassword, password, revoke_keys: revokeKeys })) {
-      currentPassword = ''
-      revokeKeys = false
-      newPassword.reset()
+    passwordError = ''
+    if (await request('POST', '/me/password', { current: currentPassword, password, revoke_keys: revokeKeys }, (error) => (passwordError = error.message))) {
+      newPassword?.reset()
+      stopPassword()
       toast('Password saved, other devices are signed out')
     }
+  }
+  function stopPassword() {
+    changingPassword = revokeKeys = false
+    currentPassword = password = passwordError = ''
   }
   /** Only known right after creating it. */
   let calendar = $state('')
   async function createCalendar() {
-    if (user.has_calendar && !confirm('Create a new link? Calendars that use the current one stop updating.')) return
+    if (user.has_calendar && !(await askFirst({ title: 'Create a new calendar link?', text: 'Calendars that use the current one stop updating.', button: 'Create new link', danger: true }))) return
     const created = await request<{ path: string }>('POST', '/me/calendar')
     if (created) calendar = location.origin + created.path
   }
   async function deleteCalendar() {
-    if (!confirm('Remove the link? Calendars that use it stop updating.')) return
+    if (!(await askFirst({ title: 'Remove the calendar link?', text: 'Calendars that use it stop updating.', button: 'Remove calendar link', danger: true }))) return
     if (!(await request('DELETE', '/me/calendar'))) return
     calendar = ''
     toast('Calendar link removed')
@@ -105,7 +119,7 @@
       <p class="muted">Shown to people you share projects with.</p>
       <form class="inline" onsubmit={saveName}>
         <input class="field" aria-label="Name" required maxlength="100" autocomplete="name" bind:value={name} />
-        <button class="btn primary" disabled={name.trim() === user.name}>Save name</button>
+        <button class="btn primary" disabled={!name.trim() || name.trim() === user.name}>Save name</button>
       </form>
     </section>
     {#if auth?.password_login}
@@ -114,26 +128,35 @@
           <h2><Icon name="mail" />Email address</h2>
           <p class="muted">You sign in with it, and others use it to share projects with you.</p>
           <form onsubmit={saveEmail}>
-            <label class="stack">Email address<input class="field" type="email" required autocomplete="email" bind:value={email} /></label>
+            <input class="field" type="email" aria-label="Email address" required autocomplete="email" bind:value={email} />
             {#if email !== user.email}
-              <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" bind:value={emailPassword} /></label>
+              <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" aria-describedby={emailError ? 'email-error' : undefined} bind:value={emailPassword} /></label>
             {/if}
+            {#if emailError}<p id="email-error" class="error small" role="alert">{emailError}</p>{/if}
             <button class="btn primary" disabled={email === user.email}>Save email address</button>
           </form>
         </section>
       {/if}
       <section>
         <h2><Icon name="lock" />Password</h2>
-        <p class="muted">Saving a new password signs out your other devices.</p>
-        <form onsubmit={savePassword}>
-          <input type="text" hidden autocomplete="username" value={user.email} />
-          {#if user.has_password}
-            <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" bind:value={currentPassword} /></label>
-          {/if}
-          <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
-          <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks, calendar link and wall displays</label>
-          <button class="btn primary">Save password</button>
-        </form>
+        {#if changingPassword}
+          <p class="muted">Saving a new password signs out your other devices.</p>
+          <form onsubmit={savePassword}>
+            <input type="text" hidden autocomplete="username" value={user.email} />
+            {#if user.has_password}
+              <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" aria-describedby={passwordError ? 'password-error' : undefined} bind:value={currentPassword} {@attach (element) => element.focus()} /></label>
+            {/if}
+            <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
+            <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks, calendar link and wall displays</label>
+            {#if passwordError}<p id="password-error" class="error small" role="alert">{passwordError}</p>{/if}
+            <div class="row"><button class="btn primary">Save password</button><button type="button" class="btn" onclick={stopPassword}>Cancel</button></div>
+          </form>
+        {:else}
+          <div class="row line">
+            <p class="muted grow">{user.has_password ? 'Choose a new one when someone may know it.' : 'You don’t have one yet. Choose one to sign in without single sign-on too.'}</p>
+            <button type="button" class="btn" onclick={() => (changingPassword = true)}>{user.has_password ? 'Change password' : 'Choose a password'}</button>
+          </div>
+        {/if}
       </section>
     {/if}
     {#if auth?.sso}
@@ -148,6 +171,7 @@
       </section>
     {/if}
     <Sessions />
+    <DeleteAccount />
   {:else if tab === 'labels'}
     <Labels />
   {:else if tab === 'templates'}
@@ -163,11 +187,16 @@
       <Import />
     </section>
     <section>
+      <h2><Icon name="download" />Export</h2>
+      <p class="muted">Download all projects, tasks and comments you have access to, including completed tasks, as a JSON file.</p>
+      <button type="button" class="btn" onclick={download}><Icon name="download" size={16} />Download export</button>
+    </section>
+    <section>
       <h2><Icon name="calendar" />Calendar</h2>
       <p class="muted">Show tasks with a date in your calendar app, by subscribing to a private link. Anyone who has the link can see these tasks.</p>
       {#if calendar}
         <div class="address"><CopyLink link={calendar} /></div>
-        <p class="small muted">Copy it now, it's not shown again.</p>
+        <p class="small muted">Copy it now, it won’t be shown again.</p>
       {/if}
       <div class="row buttons">
         <button type="button" class="btn" onclick={createCalendar}>{user.has_calendar ? 'Create a new link' : 'Create link'}</button>
@@ -175,17 +204,8 @@
       </div>
     </section>
     <WallDisplays />
-    <section>
-      <h2><Icon name="download" />Export</h2>
-      <p class="muted">Download all projects, tasks and comments you have access to, including completed tasks, as a JSON file.</p>
-      <button type="button" class="btn" onclick={download}><Icon name="download" size={16} />Download export</button>
-    </section>
-    <section>
-      <h2><Icon name="done" />Completed tasks</h2>
-      <p class="muted">Completed tasks are kept, and can be reopened.</p>
-      <p class="links"><a href="/completed">See completed tasks</a><a href="/statistics">See statistics</a></p>
-    </section>
   {:else}
+    <p class="muted small intro">Changes are saved right away.</p>
     <section>
       <h2><Icon name="palette" />Appearance</h2>
       <div class="setting">
@@ -197,23 +217,13 @@
         </div>
       </div>
       <div class="setting">
-        <strong id="accent">Color</strong>
+        <div><strong id="accent">Color</strong><p class="muted small">{ownAccent ? 'Your own accent under Advanced goes before this one' : 'On all of your devices'}</p></div>
         <div class="colors" role="radiogroup" aria-labelledby="accent">
           {#each Object.entries(ACCENTS) as [value, title] (value)}
             <label {title} data-accent={value}><input type="radio" name="accent" aria-label={title} checked={current.accent === value} onchange={() => updateSettings({ accent: value as Settings['accent'] })} /><Icon name="check" size={16} /></label>
           {/each}
         </div>
       </div>
-      <AppearanceSettings />
-    </section>
-    <section>
-      <h2><Icon name="goal" />Planning</h2>
-      <label class="setting">
-        <strong>Start page</strong>
-        <select class="field" value={current.home} onchange={(event) => updateSettings({ home: event.currentTarget.value as Settings['home'] })}>
-          <option value="today">Today</option><option value="upcoming">Upcoming</option><option value="inbox">Inbox</option>
-        </select>
-      </label>
       <label class="setting">
         <span><strong>Show the look of projects</strong><span class="muted small">Their backgrounds, headers and emoji. Turn it off for a calmer view, just for you.</span></span>
         <input type="checkbox" checked={current.looks} onchange={(event) => updateSettings({ looks: event.currentTarget.checked })} />
@@ -224,17 +234,8 @@
           <option value="section">In their section</option><option value="below">Below everything</option>
         </select>
       </label>
-      <label class="setting">
-        <span><strong>Daily goal</strong><span class="muted small">Tasks to complete on a day, 0 for no goal</span></span>
-        <input class="field" type="number" min="0" max="99" required value={current.goal}
-          onchange={(event) => { if (event.currentTarget.reportValidity()) updateSettings({ goal: event.currentTarget.valueAsNumber }) }} />
-      </label>
-      <label class="setting">
-        <span><strong>Suggest to plan my day</strong><span class="muted small">On Today, as long as you haven't planned it</span></span>
-        <input type="checkbox" checked={current.plan_hint} onchange={(event) => updateSettings({ plan_hint: event.currentTarget.checked })} />
-      </label>
+      <AppearanceSettings />
     </section>
-    <Notifications />
     <section>
       <h2><Icon name="clock" />Date and time</h2>
       <label class="setting">
@@ -248,6 +249,32 @@
         <select class="field" value={current.time_format} onchange={(event) => updateSettings({ time_format: event.currentTarget.value as Settings['time_format'] })}>
           <option value="auto">Automatic</option><option value="24">24 hours (17:30)</option><option value="12">12 hours (5:30 PM)</option>
         </select>
+      </label>
+    </section>
+    <section>
+      <h2><Icon name="goal" />Planning</h2>
+      <label class="setting">
+        <strong>Start page</strong>
+        <select class="field" value={current.home} onchange={(event) => updateSettings({ home: event.currentTarget.value as Settings['home'] })}>
+          <option value="today">Today</option><option value="upcoming">Upcoming</option><option value="inbox">Inbox</option>
+        </select>
+      </label>
+      <label class="setting">
+        <span><strong>Daily goal</strong><span class="muted small">Tasks to complete on a day, 0 for no goal</span></span>
+        <input class="field" type="number" min="0" max="99" required value={current.goal}
+          onchange={(event) => { if (event.currentTarget.reportValidity()) updateSettings({ goal: event.currentTarget.valueAsNumber }) }} />
+      </label>
+      <label class="setting">
+        <span><strong>Suggest planning my day</strong><span class="muted small">On Today, until you’ve planned it</span></span>
+        <input type="checkbox" checked={current.plan_hint} onchange={(event) => updateSettings({ plan_hint: event.currentTarget.checked })} />
+      </label>
+    </section>
+    <Notifications />
+    <section>
+      <h2><Icon name="keyboard" />Keyboard</h2>
+      <label class="setting">
+        <span><strong>Shortcuts of a single letter</strong><span class="muted small">Such as q to add a task. Turn them off if you hit them by accident, or use your voice to type. For this device only.</span></span>
+        <input type="checkbox" checked={lettersWork()} onchange={(event) => (letterKeys.value = event.currentTarget.checked ? 'on' : 'off')} />
       </label>
     </section>
   {/if}
@@ -265,7 +292,11 @@
   .address { margin-top: 12px; }
   .address + p { margin-top: 5px; }
   .buttons { gap: 8px; margin-top: 12px; }
-  .links { display: flex; gap: 18px; margin-top: 8px; }
+  .intro { margin: -8px 0 20px; }
+  .line { flex-wrap: wrap; gap: 10px 20px; }
+  .line .grow { flex-basis: 260px; }
+  .line .btn { margin-top: 0; }
+  .error { color: var(--danger); }
   .setting { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; min-height: 58px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
   .setting strong { display: block; font-weight: 500; }
   .setting .field { width: 210px; flex: none; }
@@ -273,7 +304,7 @@
   .setting [type='number'] { width: 84px; }
   .choices { display: flex; padding: 3px; border-radius: 9px; background: var(--bg-hover); }
   .choices label { padding: 5px 13px; border-radius: 7px; font-size: 14px; cursor: pointer; }
-  .choices label:has(:checked) { background: var(--bg-raised); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+  .choices label:has(:checked) { background: var(--bg-chosen); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
   .choices input, .colors input { position: absolute; opacity: 0; pointer-events: none; }
   .choices label:has(:focus-visible), .colors label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .colors { display: flex; flex-wrap: wrap; gap: 9px; }

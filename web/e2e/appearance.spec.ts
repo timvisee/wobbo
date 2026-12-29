@@ -111,3 +111,12 @@ test('font, size and shape, and sharing a look as text', async ({ app }) => {
   await field.press('Enter')
   await saved(app).toEqual(look)
 })
+
+test('says when an own accent goes before the color', async ({ app }) => {
+  await app.open('/settings', 'Settings')
+  const note = app.page.getByText('Your own accent under Advanced goes before this one')
+  await expect(note).toHaveCount(0)
+  await app.api('PATCH', '/me', { settings: { look: { light: { accent: '#ff5fa2' } } } })
+  await app.page.reload()
+  await expect(note).toBeVisible()
+})

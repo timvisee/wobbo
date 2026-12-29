@@ -2,7 +2,9 @@
 
 import { tick } from 'svelte'
 import { completeTasks, deleteTasks, reorderTasks, updateTasks } from './actions'
-import { clearSelection, selectRange, selectedTasks, taskRows } from './selection.svelte'
+import { clearSelection, selectRange, selectedTasks, taskRows, toggleSelected } from './selection.svelte'
+import { isLost, toContent } from './focus'
+import { announce } from './toasts.svelte'
 import { subtasksOf, task as findTask } from './store.svelte'
 
 /** The last task that had the focus, to continue there when it goes away. */
@@ -10,6 +12,7 @@ let last: { id: string; index: number; path: string } | undefined
 if (typeof document !== 'undefined')
   document.addEventListener('focusin', ({ target }) => {
     const element = target as Element
+    if (element.matches('main')) return
     const row = element.closest<HTMLElement>('main [data-task]')
     if (row) last = { id: row.dataset.task!, index: taskRows().indexOf(row), path: location.pathname }
     // Dialogs and the selection bar are about the same task.
@@ -20,6 +23,18 @@ const focus = (row?: HTMLElement) => {
   row?.querySelector<HTMLElement>('[data-open]')?.focus()
   row?.scrollIntoView({ block: 'nearest' })
 }
+
+/** Continue at the same task, or the one that took its place, after what had the focus went away. */
+export async function resume() {
+  await tick()
+  if (!isLost()) return
+  const all = taskRows()
+  const row = last && (all.find((row) => row.dataset.task === last!.id) ?? all[Math.min(last.index, all.length - 1)])
+  if (row) row.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true })
+  else toContent()
+}
+
+const announceSelection = () => announce(`${selectedTasks().length} selected`)
 
 /** Move a task up or down in its list, if that has an order of its own. */
 export function moveTask(row: HTMLElement, by: number): boolean {
@@ -38,10 +53,19 @@ export function moveTask(row: HTMLElement, by: number): boolean {
   if (to >= 0 && to < ids.length) {
     ids.splice(to, 0, ...ids.splice(index, 1))
     reorderTasks(ids)
-  }
+    announce(`Moved to ${to + 1} of ${ids.length}`)
+  } else announce(by < 0 ? 'Already at the top' : 'Already at the bottom')
   // Moving it takes the focus away.
-  tick().then(() => focus(taskRows().find((row) => row.dataset.task === task.id)))
+  const page = row.closest('dialog, main')
+  tick().then(() => focus(page?.querySelector<HTMLElement>(`[data-task="${CSS.escape(task.id)}"]`) ?? undefined))
   return true
+}
+
+/** Subtasks can be moved in the details of a task too. */
+export function onDialogKey(event: KeyboardEvent) {
+  const row = (event.target as Element).closest<HTMLElement>('dialog [data-task]')
+  const by = { ArrowUp: -1, ArrowDown: 1 }[event.key]
+  if (row && by && event.altKey && !(event.target as Element).closest('[popover]') && moveTask(row, by)) event.preventDefault()
 }
 
 /** Handle a key, returning whether it meant something. */
@@ -69,7 +93,10 @@ export function onTaskKey(event: KeyboardEvent): boolean {
       else to = same + (down ? 1 : -1)
     }
     const next = all[Math.max(0, Math.min(to, all.length - 1))]
-    if (event.shiftKey) selectRange(next.dataset.task!, { from: row?.dataset.task })
+    if (event.shiftKey) {
+      selectRange(next.dataset.task!, { from: row?.dataset.task })
+      announceSelection()
+    }
     focus(next)
   } else if (key === 'Escape') {
     if (!selection.length) return false
@@ -86,11 +113,14 @@ export function onTaskKey(event: KeyboardEvent): boolean {
       action()
       clearSelection()
     }
-    if (key === 'e' || key === 'x') remove(() => completeTasks(tasks))
+    if (key === 's' && task) {
+      toggleSelected(task.id)
+      announceSelection()
+    } else if (key === 'e' || key === 'x') remove(() => completeTasks(tasks))
     else if (key === 'Delete') remove(() => deleteTasks(tasks))
     else if (key === 'd') {
       const place = selection.length ? document.querySelector('[role=toolbar]') : row
-      place?.querySelector<HTMLElement>('[aria-label=Schedule]')?.click()
+      place?.querySelector<HTMLElement>('button[aria-label=Date]')?.click()
     } else if (key >= '1' && key <= '4') {
       updateTasks(tasks, () => ({ priority: Number(key) }), selection.length ? 'changed' : undefined)
     } else return false

@@ -13,7 +13,7 @@
 {#if members.length > MANY}<div class="find"><input class="field" type="search" data-autofocus placeholder="Find someone" aria-label="Find someone" bind:value={query} /></div>{/if}
 <div class="menu">
   {#each found.shown as member (member.id)}
-    <button type="button" onclick={() => onpick(member.id)}>
+    <button type="button" aria-pressed={member.id === value} onclick={() => onpick(member.id)}>
       <Avatar id={member.id} name={member.name} /><span class="truncate">{member.name}</span>
       {#if member.id === value}<span class="end"><Icon name="check" size={16} /></span>{/if}
     </button>

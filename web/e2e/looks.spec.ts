@@ -42,7 +42,7 @@ test('gives a project a look that everyone sees', async ({ app, browser }) => {
   await page.getByLabel('Project actions').click()
   await page.getByRole('button', { name: 'Look…' }).click()
   await dialog.getByRole('radio', { name: 'pink' }).check()
-  await dialog.getByRole('radio', { name: 'Hills' }).check({ force: true })
+  await dialog.getByTitle('Hills').click()
   await dialog.getByRole('button', { name: '🏡' }).click()
   await dialog.getByRole('button', { name: 'Save' }).click()
   await app.saved((state) => state.projects.find((project) => project.id === id)?.look).toMatchObject({ tint: 'pink', header: 'hills', emoji: '🏡' })
@@ -115,7 +115,7 @@ test('uses a picture, also without a connection', async ({ app, context, browser
 
   // Undoing brings the picture back, though the server no longer had it.
   await choose()
-  await dialog.getByRole('radio', { name: 'Waves' }).check({ force: true })
+  await dialog.getByTitle('Waves').click()
   await dialog.getByRole('button', { name: 'Save' }).click()
   await app.saved((state) => state.projects.find((project) => project.id === id)?.look?.header).toBe('waves')
   expect(await page.evaluate((path) => fetch(path).then(({ status }) => status), `/api/projects/${id}/images/${first}`)).toBe(404)

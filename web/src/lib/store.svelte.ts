@@ -109,6 +109,16 @@ export const byName = (a: Task, b: Task) => a.content.localeCompare(b.content, u
 /** The newest first. */
 export const byAdded = (a: Task, b: Task) => b.created_at - a.created_at || byPosition(a, b)
 
+/** Sort tasks. Only looks at each of them once, as that takes a while when it's done for every comparison. */
+export const sorted = (tasks: readonly Task[], compare: (a: Task, b: Task) => number): Task[] =>
+  tasks
+    .map((task) => {
+      const { content, priority, due_date, due_time, wait_until, position, created_at } = task
+      return { task, sort: { content, priority, due_date, due_time, wait_until, position, created_at } as Task }
+    })
+    .sort((a, b) => compare(a.sort, b.sort))
+    .map(({ task }) => task)
+
 /** What typed text can refer to, see `parse`. */
 export const parseContext = (projectId: string, subtask: boolean): Context => ({
   today: store.today,

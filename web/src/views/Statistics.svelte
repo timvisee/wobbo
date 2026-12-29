@@ -1,8 +1,8 @@
 <script lang="ts">
   import { isOverdue } from '../lib/chores'
-  import { addDays, daysBetween, format, localDate } from '../lib/dates'
+  import { addDays, DAY_NAMES, daysBetween, format, localDate } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
-  import { countBy, periods, startOf, startOfWeek, streak, type Unit } from '../lib/stats'
+  import { busiestWeekday, countBy, longestStreak, periods, startOf, startOfWeek, streak, type Unit } from '../lib/stats'
   import { openTasks, project, remembered, store } from '../lib/store.svelte'
   import { connection, load } from '../lib/sync.svelte'
   import { color } from '../lib/theme.svelte'
@@ -48,6 +48,13 @@
   // Up to the same day, so that the comparison is fair.
   const lastWeek = $derived(between(addDays(week, -7), addDays(today, -7)))
   const inARow = $derived(streak(days, today))
+  const longest = $derived(longestStreak(days))
+  const busiest = $derived(busiestWeekday(byDay))
+  const streakText = $derived.by(() => {
+    if (inARow && !done) return 'Complete a task to keep it going'
+    if (longest > inARow) return `Longest was ${longest} ${longest === 1 ? 'day' : 'days'}`
+    return inARow > 1 ? 'Your longest so far' : 'Days in a row with a completed task'
+  })
   const open = $derived(openTasks())
   const overdue = $derived(open.filter((task) => isOverdue(task, today)).length)
 
@@ -87,13 +94,13 @@
       <div>
         <dt><Icon name="goal" size={16} />Completed today</dt><dd>{done}{#if goal}<small>of {goal}</small>{/if}</dd>
         {#if goal}
-          <div class="meter" role="progressbar" aria-label="Daily goal" aria-valuemin="0" aria-valuemax={goal} aria-valuenow={Math.min(done, goal)}><span style:width="{Math.min(done / goal, 1) * 100}%"></span></div>
-          <p>{done >= goal ? 'Goal reached' : `${goal - done} to go`}</p>
-        {:else}<p><a href="/settings">Set a daily goal</a></p>{/if}
+          <dd class="note"><div class="meter" role="progressbar" aria-label="Daily goal" aria-valuemin="0" aria-valuemax={goal} aria-valuenow={Math.min(done, goal)}><span style:width="{Math.min(done / goal, 1) * 100}%"></span></div>
+            {done >= goal ? 'Goal reached' : `${goal - done} to go`}</dd>
+        {:else}<dd class="note"><a href="/settings">Set a daily goal</a></dd>{/if}
       </div>
-      <div><dt><Icon name="week" size={16} />This week</dt><dd>{thisWeek}</dd><p>{comparison}</p></div>
-      <div><dt><Icon name="streak" size={16} />Streak</dt><dd>{inARow}<small>{inARow === 1 ? 'day' : 'days'}</small></dd><p>{inARow && !done ? 'Complete a task to keep it going' : 'Days in a row with a completed task'}</p></div>
-      <div><dt><Icon name="trophy" size={16} />All time</dt><dd>{stats.total.toLocaleString()}</dd><p>{open.length} open{overdue ? `, ${overdue} overdue` : ''}</p></div>
+      <div><dt><Icon name="week" size={16} />This week</dt><dd>{thisWeek}</dd><dd class="note">{comparison}</dd></div>
+      <div><dt><Icon name="streak" size={16} />Streak</dt><dd>{inARow}<small>{inARow === 1 ? 'day' : 'days'}</small></dd><dd class="note">{streakText}</dd></div>
+      <div><dt><Icon name="trophy" size={16} />All time</dt><dd>{stats.total.toLocaleString()}</dd><dd class="note">{open.length} open{overdue ? `, ${overdue} overdue` : ''}</dd></div>
     </dl>
 
     {#if stats.total}
@@ -109,6 +116,7 @@
       </section>
       <section>
         <h2>Past year</h2>
+        {#if busiest !== null}<p class="small muted">Most gets done on {DAY_NAMES[busiest]}s</p>{/if}
         <Heatmap counts={byDay} title="Completed tasks per day" unit="completed" />
       </section>
       {#if projects.length}
@@ -135,16 +143,16 @@
 </div>
 
 <style>
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 22px 28px; margin: 4px 0 34px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 22px 28px; margin: 4px 0 34px; }
   dt { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
   dd { margin: 0; font-size: 34px; font-weight: 650; line-height: 1.25; letter-spacing: -0.02em; }
   dd small { margin-left: 6px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
-  .tiles p { font-size: 13px; color: var(--muted); }
+  .tiles .note { font-weight: 400; line-height: inherit; letter-spacing: 0; font-size: 13px; color: var(--muted); }
   .meter { height: 6px; margin: 4px 0 5px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }
   .meter span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.3s; }
   .ranges { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 22px; border-radius: 9px; background: var(--bg-hover); }
   .ranges button { padding: 5px 13px; border-radius: 7px; font-size: 14px; }
-  .ranges [aria-pressed='true'] { background: var(--bg-raised); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+  .ranges [aria-pressed='true'] { background: var(--bg-chosen); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
   section { margin-bottom: 38px; }
   h2 { font-size: 17px; }
   ul { margin-top: 10px; }

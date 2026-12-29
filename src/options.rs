@@ -54,6 +54,10 @@ pub struct Options {
     /// How often to make a backup, or zero for never.
     pub backup_days: i64,
     pub keep_backups: i64,
+    /// Whether to send an email when something on the server fails.
+    pub problem_emails: bool,
+    /// Who gets those, or empty for all administrators.
+    pub problem_address: String,
 }
 
 impl Options {
@@ -80,6 +84,8 @@ impl Options {
             keep_log_days: 365,
             backup_days: 1,
             keep_backups: 7,
+            problem_emails: true,
+            problem_address: String::new(),
         }
     }
 
@@ -110,6 +116,11 @@ impl Options {
         text(&self.announcement, "The announcement", 500)?;
         text(&self.sign_in_text, "The text", 1000)?;
         text(&self.maintenance_message, "The message", 500)?;
+        text(&self.problem_address, "The address", 200)?;
+        let is_address = self.problem_address.parse::<lettre::Address>().is_ok();
+        if !self.problem_address.is_empty() && !is_address {
+            return Err(Error::bad("This email address isn't valid"));
+        }
         if self.name.trim().is_empty() {
             return Err(Error::bad("The name can't be empty"));
         }

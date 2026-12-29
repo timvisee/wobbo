@@ -3,9 +3,17 @@ import App from './App.svelte'
 import './app.css'
 import './fonts.css'
 import { applyTheme } from './lib/theme.svelte'
+import { colorStatusBar, followKeyboard } from './lib/touch'
+import { keepUpdated } from './lib/update'
 
 applyTheme()
+followKeyboard()
+colorStatusBar()
+// The theme and colors are all set there.
+new MutationObserver(colorStatusBar).observe(document.documentElement, { attributes: true })
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', colorStatusBar)
 mount(App, { target: document.getElementById('app')! })
+keepUpdated()
 
 // Not while developing, where it would get in the way of hot reloading. Browsers
 // only support this on HTTPS and localhost.

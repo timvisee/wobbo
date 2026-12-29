@@ -65,19 +65,19 @@
     <hr />
     <div class="choices" role="group" aria-label="Date">
       {#each dates as [name, date, icon]}
-        <button type="button" class={{ active: !several && task.due_date === date }} onclick={() => update({ due_date: date }, 'rescheduled')}>
+        <button type="button" class={{ active: !several && task.due_date === date }} aria-pressed={!several && task.due_date === date} onclick={() => update({ due_date: date }, 'rescheduled')}>
           <Icon name={icon} />{name}<span class="muted">{format(date, { weekday: 'short', day: 'numeric' })}</span>
         </button>
       {/each}
     </div>
     <div class="choices" role="group" aria-label="Priority">
       {#each [1, 2, 3, 4] as priority}
-        <button type="button" class={{ active: !several && task.priority === priority }} title="{PRIORITY_NAMES[priority]} ({priority})" aria-label="Priority {PRIORITY_NAMES[priority]}"
+        <button type="button" class={{ active: !several && task.priority === priority }} aria-pressed={!several && task.priority === priority} title="{PRIORITY_NAMES[priority]} ({priority})" aria-label="Priority {PRIORITY_NAMES[priority]}"
           style:color={priorityColor(priority)} onclick={() => update({ priority }, 'changed')}><Icon name="flag" size={18} fill={priority < 4} /></button>
       {/each}
     </div>
     <hr />
-    {#if !several && task.recurrence}<button type="button" title="So that it won’t repeat another time" onclick={() => run(() => completeForever(task))}><Icon name="done" size={16} />Complete forever</button>{/if}
+    {#if !several && task.recurrence}<button type="button" title="It won’t repeat after this" onclick={() => run(() => completeForever(task))}><Icon name="done" size={16} />Complete for good</button>{/if}
     {#if !several && next && task.assignee_id}
       <button type="button" onclick={() => run(() => skipTurn(task))}><Icon name="right" size={16} /><span class="truncate">{task.assignee_id === store.user?.id ? 'Skip my turn' : 'Skip this turn'}</span><span class="end small then truncate">then {next.name}</span></button>
     {/if}

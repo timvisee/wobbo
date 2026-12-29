@@ -55,9 +55,9 @@
 </script>
 
 <section>
-  <h2><Icon name="devices" />Active sessions</h2>
-  <p class="muted">Everywhere you are signed in. Don't recognize one? Sign it out, and choose a new password.</p>
-  {#if error}<p class="muted" role="alert">The list couldn't be loaded: {error}</p>{/if}
+  <h2><Icon name="devices" />Devices</h2>
+  <p class="muted">Everywhere you are signed in. Don’t recognize one? Sign it out, and choose a new password.</p>
+  {#if error}<p class="muted" role="alert">The list couldn’t be loaded: {error}</p>{/if}
   {#if !sessions.length && !error}<Loading small />{/if}
   <ul>
     {#each devices as { name, mobile, ...session } (session.id)}

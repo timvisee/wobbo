@@ -1,7 +1,12 @@
 //! Statistics about completed tasks, and exporting everything.
 
-use axum::{Json, extract::State, http::header, response::IntoResponse};
-use serde::Serialize;
+use axum::{
+    Json,
+    extract::{Query, State},
+    http::header,
+    response::IntoResponse,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
@@ -19,15 +24,27 @@ struct Completion {
     project_id: Option<String>,
 }
 
+const YEAR: i64 = 400;
+
+#[derive(Deserialize)]
+pub struct Period {
+    /// How far to look back, to not load a year for the count of today.
+    days: Option<i64>,
+}
+
 /// What the user completed in the past year. The client counts these per day,
 /// because it knows the timezone.
-pub async fn stats(State(app): State<App>, user: User) -> Result<Json<Value>> {
+pub async fn stats(
+    State(app): State<App>,
+    user: User,
+    Query(Period { days }): Query<Period>,
+) -> Result<Json<Value>> {
     let recent: Vec<Completion> = sqlx::query_as(
         "SELECT completed_at AS at, project_id FROM completions
          WHERE user_id = $1 AND completed_at > $2 ORDER BY completed_at",
     )
     .bind(&user.id)
-    .bind(now() - 400 * DAY_MS)
+    .bind(now() - days.unwrap_or(YEAR).clamp(1, YEAR) * DAY_MS)
     .fetch_all(&app.db)
     .await?;
     let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM completions WHERE user_id = $1")
@@ -55,7 +72,7 @@ async fn load_completions(conn: &mut Conn, user_id: &str) -> Result<Vec<Value>> 
 
 /// Everything the user has access to, as a file.
 pub async fn export(State(app): State<App>, user: User) -> Result<impl IntoResponse> {
-    let Json(mut data) = projects::state(State(app.clone()), user.clone()).await?;
+    let mut data = json!(projects::everything(&app, user.clone()).await?);
     // About this server rather than the user.
     data.as_object_mut().map(|data| data.remove("server"));
     let mut tx = app.db.begin().await?;

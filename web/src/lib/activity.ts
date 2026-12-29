@@ -144,3 +144,41 @@ export function merge(loaded: Page | undefined, latest: Page): Page {
   const older = loaded.items.slice(loaded.items.findIndex(({ id }) => id === last.id) + 1)
   return older.length ? { items: [...latest.items, ...older], next_cursor: loaded.next_cursor } : latest
 }
+
+/** The same thing that someone did to several tasks after each other. */
+export interface Group {
+  /** Of the latest one. */
+  id: string
+  text: string
+  entries: Entry[]
+}
+
+const HOUR = 3_600_000
+
+/** Only gave it another day, as happens to a lot of tasks when plans change. */
+const isMoved = ({ kind, changes: { due, ...others } }: Entry) =>
+  kind === 'changed' && !!due?.from.due_date && !!due.to.due_date && due.from.due_date !== due.to.due_date && due.from.recurrence === due.to.recurrence && !Object.keys(others).length
+
+/** What someone did many times in a row goes together, such as adding a whole list. */
+export function grouped(entries: Entry[], context: Context, most = 3): Group[] {
+  const groups: (Group & { key: string })[] = []
+  for (const entry of entries) {
+    const text = describe(entry, context)
+    // When it comes back, or the day it moved to, can differ.
+    const same = entry.kind === 'completed' ? 'completed it' : isMoved(entry) ? 'moved it to another day' : text
+    const key = `${entry.user?.id ?? entry.user?.name} ${entry.project_id} ${same}`
+    const group = groups.at(-1)
+    // Only sentences that can be about several tasks, such as “moved it to Friday”.
+    if (group?.key === key && entry.task_id && /^\w+ it\b/.test(same) && !/\bit.*\bits?\b/.test(same) && group.entries.at(-1)!.at - entry.at < HOUR) group.entries.push(entry)
+    else groups.push({ id: entry.id, key, text: same, entries: [entry] })
+  }
+  return groups.flatMap(({ key: _, ...group }) => {
+    const { entries } = group
+    if (entries.length <= most) return entries.map((entry) => ({ id: entry.id, text: describe(entry, context), entries: [entry] }))
+    const first = describe(entries[0], context)
+    const base = isMoved(entries[0]) && entries.every((entry) => describe(entry, context) === first) ? first : group.text
+    // The same task may be in there more than once.
+    const count = new Set(entries.map(({ task_id }) => task_id)).size
+    return [{ ...group, text: base.replace(/\bit\b/, count === 1 ? 'a task' : `${count} tasks`) }]
+  })
+}

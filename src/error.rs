@@ -6,7 +6,6 @@ use axum::{
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-#[derive(Debug)]
 pub enum Error {
     /// An expected failure with a message that is safe to show to the user.
     Client(StatusCode, String),
@@ -28,6 +27,16 @@ impl Error {
     }
     pub fn conflict(message: impl Into<String>) -> Self {
         Self::Client(StatusCode::CONFLICT, message.into())
+    }
+}
+
+/// For the log, on a single line.
+impl std::fmt::Debug for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Client(_, message) => f.write_str(message),
+            Self::Internal(error) => write!(f, "{error:#}"),
+        }
     }
 }
 
@@ -57,6 +66,14 @@ fn cannot_save(error: &anyhow::Error) -> bool {
     matches!(sqlite.map(|code| code & 0xff), Some(8 | 13)) || matches!(&*code, "53100" | "25006")
 }
 
+/// Whether the database is gone, or has too much to do.
+fn cannot_reach(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref(),
+        Some(sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::Io(_))
+    )
+}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, message) = match self {
@@ -65,6 +82,8 @@ impl IntoResponse for Error {
                 tracing::error!("internal error: {error:#}");
                 let message = if cannot_save(&error) {
                     "The server can't save anything right now, its disk may be full"
+                } else if cannot_reach(&error) {
+                    "The server can't reach its database right now, try again later"
                 } else {
                     "Something went wrong"
                 };

@@ -16,7 +16,8 @@ for (const layout of ['list', 'board'])
     await app.open(`/project/${project_id}`, 'Long')
     await expect(page.getByText('Task 1', { exact: true })).toBeVisible()
     await page.mouse.move(500, 500)
-    const position = () => page.locator('main').evaluate((main) => ({ top: main.scrollTop, height: main.scrollHeight, end: main.scrollHeight - main.clientHeight - main.scrollTop }))
+    // A column of a board scrolls by itself.
+    const position = () => page.locator(layout === 'board' ? '.column' : 'main').first().evaluate((main) => ({ top: main.scrollTop, height: main.scrollHeight, end: main.scrollHeight - main.clientHeight - main.scrollTop }))
     const start = await position()
     // As much as there is at first. Nothing moves away while getting there.
     let last = start
@@ -28,6 +29,7 @@ for (const layout of ['list', 'board'])
       last = now
     }
     expect(Math.abs(last.height - start.height) / start.height).toBeLessThan(0.15)
+    if (layout === 'board') await page.getByRole('button', { name: 'Done before', exact: true }).scrollIntoViewIfNeeded()
     await expect(page.getByRole('button', { name: 'Done before', exact: true })).toBeInViewport()
     // And it stays there.
     await page.waitForTimeout(500)

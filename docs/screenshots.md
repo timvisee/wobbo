@@ -32,7 +32,7 @@ Dates, priorities, labels and projects are recognized while typing.
 
 ### Search
 
-Finds tasks, projects, templates and settings.
+Finds tasks, projects, templates, settings and things to do.
 
 ![Search](images/search.png)
 

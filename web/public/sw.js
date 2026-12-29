@@ -2,7 +2,7 @@
 // the app itself. Data is kept and synchronized by the app, see lib/sync.svelte.ts.
 
 const CACHE = 'app'
-const EXTRA = ['/icon.svg', '/manifest.webmanifest', '/look.js']
+const EXTRA = ['/icon.svg', '/icon-192.png', '/manifest.webmanifest', '/look.js']
 const TIMEOUT_MS = 4000
 
 /** The scripts and styles of a page, including parts that are only used later. */
@@ -66,23 +66,70 @@ self.addEventListener('install', (event) => {
   event.waitUntil(fetch('/').then(store))
 })
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
-// Sent by the server, see src/notify.rs. Reminders from the app itself use the same tag.
-self.addEventListener('push', (event) => {
-  const { title, body, task, tag } = event.data.json()
-  event.waitUntil(self.registration.showNotification(title, { body, tag, icon: '/icon.svg', data: { task } }))
-})
-// Reminders, see lib/reminders.svelte.ts.
+
+// Notifications. The server sends them, see src/notify.rs. Without a connection
+// the app itself reminds of tasks, see lib/reminders.svelte.ts, with the same tag.
+
+const LOOK = { icon: '/notification.png', badge: '/badge.png' }
+const ACTIONS = [{ action: 'done', title: 'Done' }, { action: 'later', title: 'In an hour' }]
+
+async function showPushed({ title, body, tag, task, due, page }) {
+  const [shown] = await self.registration.getNotifications({ tag }).catch(() => [])
+  // Only silent when it's the same one again, and not for the next day of a repeating task.
+  const renotify = !!shown && shown.data?.due !== due
+  await self.registration.showNotification(title, { ...LOOK, body, tag, renotify, data: { task, due, page }, actions: due ? ACTIONS : [] })
+}
+
+/** A window of the app, if there is one. */
+const openWindow = async () =>
+  (await self.clients.matchAll({ type: 'window' })).find(({ url }) => !OTHER_PAGES.test(new URL(url).pathname))
+
+async function openFrom({ task, page = '/' }) {
+  const client = await openWindow()
+  if (!client) return self.clients.openWindow(task ? `/today?task=${task}` : page)
+  client.postMessage({ task, page })
+  await client.focus()
+}
+
+/** Do what was chosen in a notification, also when the app is closed. */
+async function answer(action, { title, body, tag, data }) {
+  const { task, due } = data
+  const now = new Date()
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
+  const [path, input] = action === 'done'
+    ? [`/api/tasks/${task}/complete`, { today, due_date: due.slice(0, 10) }]
+    : ['/api/me/notifications/later', { task_id: task }]
+  let problem = "That didn't work, as there is no connection."
+  try {
+    const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
+    // Something else may answer, such as the login page of a proxy.
+    const isOurs = response.headers.has('x-wobbo')
+    // It may be gone or done by now, and then nothing is left to do.
+    if (isOurs && (response.ok || response.status === 404 || response.status === 400)) return
+    problem = response.status === 401 ? 'Sign in to do that.' : "That didn't work, the server can't do it right now."
+  } catch {
+    // The app keeps changes until there is a connection.
+    const client = action === 'done' && (await openWindow())
+    if (client) return client.postMessage({ done: task, due })
+  }
+  await self.registration.showNotification(title, { ...LOOK, body: [body, problem].filter(Boolean).join('\n'), tag, data, actions: ACTIONS })
+}
+
+/** Browsers can change where to send to, and then the server has to know without the app being opened. */
+async function renew({ oldSubscription, newSubscription }) {
+  const applicationServerKey = oldSubscription?.options.applicationServerKey
+  if (!newSubscription && !applicationServerKey) return
+  const current = newSubscription ?? (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }))
+  const { endpoint, keys } = current.toJSON()
+  await fetch('/api/me/notifications/push', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint, ...keys }) })
+}
+
+self.addEventListener('pushsubscriptionchange', (event) => event.waitUntil(renew(event)))
+self.addEventListener('push', (event) => event.waitUntil(showPushed(event.data.json())))
 self.addEventListener('notificationclick', (event) => {
-  event.notification.close()
-  const { task } = event.notification.data ?? {}
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window' }).then(async (all) => {
-      const client = all.find(({ url }) => !OTHER_PAGES.test(new URL(url).pathname))
-      if (!client) return self.clients.openWindow(task ? `/today?task=${task}` : '/')
-      client.postMessage({ task })
-      await client.focus()
-    }),
-  )
+  const { action, notification } = event
+  notification.close()
+  event.waitUntil(action ? answer(action, notification) : openFrom(notification.data ?? {}))
 })
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)

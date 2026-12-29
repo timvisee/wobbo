@@ -9,19 +9,21 @@
     labels?: string[]
     /** Text to start with. */
     text?: string
+    description?: string
   }
 </script>
 
 <script lang="ts">
   // Add a task. Details can be typed as text or picked with the buttons.
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import { nextTurn, repeating, turnsOf, type Repeat } from '../lib/chores'
-  import { describeRule, formatDate, formatSchedule } from '../lib/dates'
+  import { describeRule, formatSchedule, inText } from '../lib/dates'
+  import { onListEnter } from '../lib/prose'
   import { parse, type Ignored } from '../lib/quickadd'
   import { addTask, addTasks } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
   import { inbox, isShared, membersOf, parseContext, person, project, store } from '../lib/store.svelte'
-  import { toast } from '../lib/toasts.svelte'
+  import { announce, toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
   import type { Schedule } from '../lib/types'
   import Avatar from './Avatar.svelte'
@@ -38,16 +40,17 @@
     defaults?: Defaults
     onclose: () => void
     /** Called when it closes with text that wasn't added. */
-    onunfinished?: (text: string) => void
+    onunfinished?: (text: string, description: string) => void
     /** Without a border, for when it has a window of its own. */
     plain?: boolean
   }
   let { defaults = {}, onclose, onunfinished, plain = false }: Props = $props()
 
   let text = $state(untrack(() => defaults.text ?? ''))
-  let description = $state('')
+  let description = $state(untrack(() => defaults.description ?? ''))
   let ignored = $state.raw<Ignored[]>([])
   let field: TaskText
+  let form = $state<HTMLElement>()
 
   // Choices made with the buttons, which win over what was typed.
   let picked = $state<{
@@ -97,7 +100,7 @@
   const section = $derived(store.sections.find(({ id }) => id === location.section_id))
 
   onDestroy(() => {
-    if (text.trim()) onunfinished?.(text)
+    if (text.trim() || description.trim()) onunfinished?.(text, description)
   })
 
   /** The task as it is now. */
@@ -118,6 +121,8 @@
     ignored = []
     picked = picked.location ? { location: picked.location } : {}
     field.focus()
+    // Each task pushes the form down.
+    if (!plain) tick().then(() => form?.scrollIntoView({ block: 'nearest' }))
   }
 
   function submit() {
@@ -127,9 +132,9 @@
     if (!defaults.parent_id) {
       // Say where it went when that isn't obvious.
       const place = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
-      const message = task.wait_until ? `${place}, hidden until ${formatDate(task.wait_until, store.today)}` : place
+      const message = task.wait_until ? `${place}, hidden until ${inText(task.wait_until, store.today)}` : place
       toast(message, { icon: 'plus', action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
-    }
+    } else announce('Subtask added')
     reset()
   }
 
@@ -161,7 +166,10 @@
   }
 </script>
 
-<form class={['editor', { plain }]} onsubmit={(event) => { event.preventDefault(); submit() }}>
+<!-- What a button is for, once it shows what was chosen. -->
+{#snippet named(name: string)}<span class="visually-hidden">{name}: </span>{/snippet}
+
+<form class={['editor', { plain }]} bind:this={form} {@attach (element) => { if (!plain) element.scrollIntoView({ block: 'nearest' }) }} onsubmit={(event) => { event.preventDefault(); submit() }}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="body" onkeydown={(event) => {
     // Not when it closes something on top of this.
@@ -178,24 +186,24 @@
       </p>
     {/if}
     <textarea class="description" rows="1" maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
-      onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } }}></textarea>
+      onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
     <div class="pills">
       <Popover class="pill {when.due_date ? 'set' : ''}">
         {#snippet button()}
           <Icon name={when.recurrence ? 'repeat' : 'calendar'} size={15} />
-          <span title={when.recurrence ? describeRule(when.recurrence) : undefined}>{formatSchedule(when, store.today) || 'Date'}</span>
+          <span title={when.recurrence ? describeRule(when.recurrence) : undefined}>{#if when.due_date}{@render named('Date')}{/if}{formatSchedule(when, store.today) || 'Date'}</span>
         {/snippet}
         {#snippet children(close)}<DatePicker value={when} onchange={(change) => (picked.schedule = change(when))} {close} />{/snippet}
       </Popover>
       <Popover class="pill {priority < 4 ? 'set' : ''}">
         {#snippet button()}
           <span style:color={priority < 4 ? priorityColor(priority) : undefined}><Icon name="flag" size={15} fill={priority < 4} /></span>
-          <span>{priority < 4 ? PRIORITY_NAMES[priority] : 'Priority'}</span>
+          <span>{#if priority < 4}{@render named('Priority')}{/if}{priority < 4 ? PRIORITY_NAMES[priority] : 'Priority'}</span>
         {/snippet}
         {#snippet children(close)}<PriorityMenu value={priority} onpick={(value) => { picked.priority = value; close() }} />{/snippet}
       </Popover>
       <Popover class="pill {labels.length ? 'set' : ''}">
-        {#snippet button()}<Icon name="label" size={15} /><span class="truncate">{labels.length ? labels.join(', ') : 'Labels'}</span>{/snippet}
+        {#snippet button()}<Icon name="label" size={15} /><span class="truncate">{#if labels.length}{@render named('Labels')}{/if}{labels.length ? labels.join(', ') : 'Labels'}</span>{/snippet}
         {#snippet children()}<LabelMenu value={labels} onchange={(labels) => (picked.labels = labels)} />{/snippet}
       </Popover>
       {#if isShared(location.project_id)}
@@ -214,7 +222,7 @@
       <Popover class="pill set">
         {#snippet button()}
           <span class="dot" style:background={color(where?.color ?? 'gray')}></span>
-          <span class="truncate">{where?.name}{section ? ` / ${section.name}` : ''}</span><Icon name="down" size={13} />
+          <span class="truncate">{@render named('Project')}{where?.name}{section ? ` / ${section.name}` : ''}</span><Icon name="down" size={13} />
         {/snippet}
         {#snippet children(close)}
           <ProjectMenu projectId={location.project_id} sectionId={location.section_id}
@@ -230,7 +238,8 @@
 </form>
 
 <style>
-  .editor { border: 1px solid var(--line); border-radius: 10px; background: var(--bg-raised); }
+  /* Clear of the bar at the bottom of a phone. */
+  .editor { scroll-margin-bottom: 90px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-raised); }
   .plain { border: 0; }
   /* Within an open task, tell it apart from the task itself. */
   :global(dialog) .editor:not(.plain) { background: var(--bg-row); }

@@ -1,25 +1,32 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
   import { inbox, openTasks, project, remembered, serverName, store, waitingTasks } from './lib/store.svelte'
   import { tintOf } from './lib/looks'
   import { keepImages, lookOf } from './lib/looks.svelte'
-  import { onTaskKey } from './lib/keys'
+  import { isLost, toContent } from './lib/focus'
+  import { onDialogKey, onTaskKey } from './lib/keys'
   import { applySettings, settings, shareTimezone } from './lib/settings.svelte'
+  import { hint, isOff } from './lib/shortcuts.svelte'
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection } from './lib/selection.svelte'
   import { connection, start } from './lib/sync.svelte'
+  import { colorStatusBar, swipes, type Swipe } from './lib/touch'
+  import { ADMIN_TABS, TABS } from './lib/tabs'
   import { templateDialog } from './lib/template-actions.svelte'
-  import { toast } from './lib/toasts.svelte'
+  import { announce, toast, undoLast } from './lib/toasts.svelte'
+  import AskDialog from './ui/AskDialog.svelte'
   import CompletedTask from './ui/CompletedTask.svelte'
   import CompletedList from './ui/CompletedList.svelte'
   import ConnectionStatus from './ui/ConnectionStatus.svelte'
+  import Empty from './ui/Empty.svelte'
   import Icon from './ui/Icon.svelte'
   import Lazy from './ui/Lazy.svelte'
   import LabelDialog from './ui/LabelDialog.svelte'
   import TabBar from './ui/TabBar.svelte'
   import Modal, { dialogs } from './ui/Modal.svelte'
+  import ProjectDialog from './ui/ProjectDialog.svelte'
   import Search from './ui/Search.svelte'
   import SelectionBar from './ui/SelectionBar.svelte'
   import Sidebar from './ui/Sidebar.svelte'
@@ -48,8 +55,9 @@
   startReminders()
 
   let failed = $state('')
-  start()
+  const begin = () => start()
     .then(() => {
+      failed = ''
       // Connecting an account from the settings failed.
       const error = new URLSearchParams(location.search).get('sso_error')
       if (store.user && error) {
@@ -58,10 +66,18 @@
       }
     })
     .catch((error: Error) => (failed = error.message))
+  begin()
+  // Continues by itself, like the rest of the app does.
+  $effect(() => {
+    if (!failed) return
+    const timer = setInterval(begin, 5000)
+    return () => clearInterval(timer)
+  })
 
-  let overlay = $state<'add' | 'search' | 'help' | null>(null)
+  let overlay = $state<'add' | 'search' | 'help' | 'project' | null>(null)
   /** What was typed in the search, to add as a task. */
   let typed = $state('')
+  let typedDescription = $state('')
   let menuOpen = $state(false)
   let editingLabel = $state(false)
   const sidebar = remembered<'shown' | 'hidden'>('sidebar', 'shown')
@@ -86,6 +102,27 @@
     if (connection.loaded) untrack(keepImages)
   })
   const look = $derived(page === 'inbox' && store.user ? lookOf(inbox()) : current ? lookOf(current) : null)
+
+  // The color of a project goes all the way to the top of the screen.
+  $effect(() => {
+    void look
+    if (store.ready) colorStatusBar()
+  })
+
+  // From a shortcut of the installed app, or shared from another one.
+  $effect(() => {
+    if (!store.user || (page !== 'add' && page !== 'search')) return
+    const shared = new URLSearchParams(location.search)
+    const parts = ['title', 'text', 'url'].map((name) => shared.get(name)?.replace(/\s+/g, ' ').trim() ?? '')
+    // Some repeat the address or the title in the text.
+    const text = parts.filter((part, i) => part && !parts.some((other, j) => j !== i && other.includes(part) && (other !== part || j < i))).join(' ')
+    const next = page === 'add' ? 'add' : 'search'
+    untrack(() => {
+      go('/', true)
+      typed = next === 'add' ? text : ''
+      overlay = next
+    })
+  })
 
   // Before anything shows a time.
   $effect.pre(applySettings)
@@ -121,10 +158,32 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', waiting: 'Waiting', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'Administration', label: `@${param}`,
+      today: 'Today', inbox: 'Inbox', invite: 'Invite', upcoming: 'Upcoming', assigned: 'Assigned to me', waiting: 'Waiting', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'Administration', label: `@${param}`,
     }
-    const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
+    const tab = param && [...TABS, ...ADMIN_TABS].find(({ path }) => path === `/${page}/${param}`)
+    const name = !store.user ? undefined : tab ? `${tab.title} · ${names[page]}` : (current?.name ?? names[page] ?? 'Not found')
     document.title = name ? `${name} · ${serverName()}` : serverName()
+  })
+
+  // Browsers tell that another page opened, and start at the top of it. That doesn't
+  // happen by itself here.
+  let before: string | undefined
+  $effect(() => {
+    const { path } = route
+    if (!store.user) {
+      // Signing in opens a page too.
+      if (store.ready) before = ''
+      return
+    }
+    if (before !== undefined && before !== path) {
+      tick().then(() => {
+        announce(document.title.split(' · ')[0])
+        // What was clicked on is gone, or behind the closed menu.
+        const covered = !!document.activeElement?.closest('aside') && matchMedia('(max-width: 760px)').matches
+        if (isLost() || covered) toContent()
+      })
+    }
+    before = path
   })
 
   // Quick add starts from what is on screen.
@@ -140,6 +199,17 @@
     document.querySelector<HTMLElement>('nav [aria-label="Open menu"]')?.focus()
   }
 
+  /** While the menu is swiped away. */
+  let menuSwipe = $state.raw<Swipe | null>(null)
+  // On Android, the back button closes it. Others go back a page, see lib/router.svelte.ts.
+  $effect(() => {
+    const Watcher = (window as { CloseWatcher?: new () => EventTarget & { destroy: () => void } }).CloseWatcher
+    if (!menuOpen || !Watcher) return
+    const watcher = new Watcher()
+    watcher.addEventListener('close', closeMenu)
+    return () => watcher.destroy()
+  })
+
   let chord = 0
   function onkeydown(event: KeyboardEvent) {
     if (!store.user || event.defaultPrevented) return
@@ -152,9 +222,15 @@
       if (!document.querySelector('dialog[open]')) overlay = 'search'
       return
     }
+    const typing = !!(event.target as Element).closest('input, textarea, select, dialog, [popover]:not([role=status])')
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z' && !typing) {
+      if (undoLast()) event.preventDefault()
+      return
+    }
     if (event.ctrlKey || event.metaKey) return
     if (event.altKey && !event.key.startsWith('Arrow')) return
-    if ((event.target as Element).closest('input, textarea, select, dialog, [popover]')) return
+    if (typing) return onDialogKey(event)
+    if (isOff(event)) return
     const afterG = Date.now() - chord < 1000
     chord = 0
     const actions: Record<string, () => void> = afterG
@@ -164,6 +240,7 @@
           '/': () => (overlay = 'search'),
           '?': () => (overlay = 'help'),
           m: toggleSidebar,
+          z: undoLast,
           g: () => (chord = Date.now()),
         }
     if (!afterG && onTaskKey(event)) return
@@ -172,26 +249,29 @@
       actions[event.key]()
     }
   }
-  const close = () => {
+  /** Closing takes a moment. Something else may have opened meanwhile, so leave that alone. */
+  const closes = (which: typeof overlay) => () => {
+    if (overlay !== which) return
     overlay = null
-    typed = ''
+    typed = typedDescription = ''
   }
   /** What someone was typing when the session ended. */
-  let interrupted: { user?: string; text: string } | undefined
+  let interrupted: { user?: string; text: string; description: string } | undefined
   let latest: string | undefined
   $effect(() => {
     const id = store.user?.id
     if (!id) return
     latest = id
     if (!interrupted) return
-    const { user, text } = interrupted
+    const { user, text, description } = interrupted
     interrupted = undefined
     typed = user === id ? text : ''
+    typedDescription = user === id ? description : ''
     overlay = user === id ? 'add' : null
   })
-  const onunfinished = (text: string) => {
-    if (!store.user) return void (interrupted = { user: latest, text })
-    toast('That task wasn’t added', { action: { label: 'Continue', run: () => { typed = text; overlay = 'add' } } })
+  const onunfinished = (text: string, description: string) => {
+    if (!store.user) return void (interrupted = { user: latest, text, description })
+    toast('That task wasn’t added', { action: { label: 'Continue', run: () => { typed = text; typedDescription = description; overlay = 'add' } } })
   }
 </script>
 
@@ -199,20 +279,24 @@
 <svelte:document onclick={onLinkClick} />
 
 {#if failed}
-  <p class="failed">{failed}. <button type="button" class="link" onclick={() => location.reload()}>Try again</button></p>
+  <main class="failed">
+    <Empty icon="offline" title={failed} text="Check your connection, or whether the server is running. This page continues by itself." />
+    <button type="button" class="btn" onclick={() => location.reload()}>Try again</button>
+  </main>
 {:else if store.ready && page === 'reset' && param}
   <Welcome />
 {:else if store.ready && !store.user && store.auth}
   <Welcome />
 {:else if store.ready && store.user}
+  <a href="#content" class="skip btn primary" onclick={(event) => { event.preventDefault(); toContent() }}>Skip to content</a>
   <div class={['app', { wide: sidebar.value === 'hidden' }]}>
-    <aside class={{ open: menuOpen }} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
+    <aside class={{ open: menuOpen }} style:translate={menuSwipe && menuSwipe.x < 0 ? `${menuSwipe.x}px` : undefined} {@attach swipes(() => menuOpen, (next) => (menuSwipe = next), (right) => right || closeMenu())} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
       <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={closeMenu}></button>{/if}
-    <main {...tintOf(look)}>
+    <main id="content" {...tintOf(look)}>
       {#if sidebar.value === 'hidden'}
-        <button type="button" class="icon-btn show" aria-label="Show sidebar" title="Show sidebar (m)" onclick={toggleSidebar}><Icon name="sidebar" /></button>
+        <button type="button" class="icon-btn show" aria-label="Show sidebar" title={hint('Show sidebar', 'm')} onclick={toggleSidebar}><Icon name="sidebar" /></button>
       {/if}
       <ConnectionStatus />
       {#if page === 'today'}
@@ -229,7 +313,7 @@
         <TaskQuery page="label" title="@{param}" tasks={openTasks().filter((task) => task.labels.includes(param))} defaults={{ labels: [param] }} icon="label" empty="No open tasks have this label. Type @{param} when adding a task to use it.">
           {#snippet actions()}
             <button type="button" class="icon-btn" title="Edit label" aria-label="Edit label" onclick={() => (editingLabel = true)}><Icon name="edit" /></button>
-            <button type="button" class="icon-btn" title="Delete label" aria-label="Delete label" onclick={() => confirmDeleteLabel(param) && go('/', true)}><Icon name="trash" /></button>
+            <button type="button" class="icon-btn" title="Delete label" aria-label="Delete label" onclick={async () => { const path = route.path; if ((await confirmDeleteLabel(param)) && route.path === path) go('/', true) }}><Icon name="trash" /></button>
           {/snippet}
         </TaskQuery>
         {#if editingLabel}<LabelDialog name={param} onclose={() => (editingLabel = false)} onsaved={(name) => go(`/label/${encodeURIComponent(name)}`, true)} />{/if}
@@ -252,7 +336,12 @@
       {:else if page === 'invite'}
         <Lazy load={AcceptInvite} token={param} />
       {:else}
-        <div class="page"><header><h1>Not found</h1></header><p>This page doesn't exist, or you have no access to it. <a href="/today">Go to today</a></p></div>
+        <div class="page">
+          <header><h1>Not found</h1></header>
+          {#if page === 'project'}<Empty icon="list" title="This project isn’t here" text="It may have been deleted, or is no longer shared with you." />
+          {:else}<Empty icon="search" title="This page doesn’t exist" text="Or it is only there for administrators." />{/if}
+          <a class="btn away" href="/today">Go to today</a>
+        </div>
       {/if}
       <SelectionBar />
     </main>
@@ -263,12 +352,16 @@
   {#if elsewhere}{#key elsewhere}<CompletedTask id={elsewhere} />{/key}{/if}
   {#if templateDialog.open}<Lazy load={TemplateDialogs} dialog onclose={() => (templateDialog.open = null)} />{/if}
   {#if overlay === 'add'}
-    <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} {onunfinished} plain /></Modal>
+    <Modal title="Add task" bare width={560} onclose={closes('add')}><TaskEditor defaults={{ ...defaults, text: typed, description: typedDescription }} onclose={closes('add')} {onunfinished} plain /></Modal>
   {:else if overlay === 'search'}
-    <Search onclose={close} onadd={(text) => { typed = text; overlay = 'add' }} />
+    <Search onclose={closes('search')} onadd={(text) => { typed = text; overlay = 'add' }} onhelp={() => (overlay = 'help')} onproject={() => (overlay = 'project')} />
+  {:else if overlay === 'project'}
+    <ProjectDialog onclose={closes('project')} />
   {:else if overlay === 'help'}
-    <Lazy load={Help} dialog onclose={close} />
+    <Lazy load={Help} dialog onclose={closes('help')} />
   {/if}
+  <!-- Last, as it goes on top of the others. -->
+  <AskDialog />
 {:else if !store.ready}
   <div class="start"><Loading /></div>
 {/if}
@@ -279,17 +372,23 @@
   .app { display: grid; grid-template-columns: 272px 1fr; height: 100dvh; }
   aside { background: var(--bg-side); overflow-y: auto; }
   main { background: var(--bg); overflow-y: auto; min-width: 0; position: relative; }
+  .skip { position: fixed; top: 8px; left: 8px; z-index: 30; }
+  .skip:not(:focus) { translate: 0 -200%; }
+  /* Keeps clear of the camera, when a phone is held sideways. */
+  .app { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
   .wide { grid-template-columns: 1fr; }
   .wide aside { display: none; }
   .show { position: absolute; top: 10px; left: 10px; z-index: 5; background: var(--bg); }
   .start { display: grid; place-items: center; height: 100dvh; }
-  .failed { padding: 20vh 20px; text-align: center; }
+  .failed { display: grid; place-content: center; justify-items: center; height: 100dvh; }
+  .failed .btn { margin-top: -40px; }
+  .away { display: block; width: fit-content; margin: -44px auto 0; }
   @media (max-width: 760px) {
     .app { grid-template: 1fr auto / 1fr; }
     .wide aside { display: block; }
     .show { display: none; }
-    aside { position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 20; padding-bottom: env(safe-area-inset-bottom); transform: translateX(-102%); visibility: hidden; transition: transform 0.18s, visibility 0.18s; }
+    aside { position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 20; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: pan-y; overscroll-behavior: contain; transform: translateX(-102%); visibility: hidden; transition: transform 0.18s, visibility 0.18s; }
     aside.open { transform: none; visibility: visible; box-shadow: var(--shadow); }
-    .backdrop { position: fixed; inset: 0; z-index: 10; background: var(--backdrop); }
+    .backdrop { position: fixed; inset: 0; z-index: 10; background: var(--backdrop); animation: fade 0.18s; }
   }
 </style>

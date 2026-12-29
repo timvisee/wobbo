@@ -1,6 +1,7 @@
 <script lang="ts">
   // Shown on a project that is only there to change a template.
   import { deleteProject } from '../lib/actions'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { go } from '../lib/router.svelte'
   import { sectionsOf, store } from '../lib/store.svelte'
   import { findTemplate, forgetOrigin, originOf, saveTemplate, templateDialog } from '../lib/template-actions.svelte'
@@ -34,15 +35,17 @@
   function use() {
     templateDialog.open = { use: true, template: save() }
   }
-  function cancel() {
-    if (confirm(`Stop changing the template “${template!.name}”? What you changed here is lost.`)) done()
+  async function cancel() {
+    const { id } = project
+    const yes = await askFirst({ title: `Stop editing ${quoted(template!.name)}?`, text: 'Your changes to the template will be lost.', button: 'Stop editing', danger: true })
+    if (yes && project?.id === id) done()
   }
 </script>
 
 {#if template && origin}
   <div class="banner" role="status">
     <p>
-      <strong>You're changing the template “{template.name}”.</strong>
+      <strong>You’re editing the template “{template.name}”.</strong>
       Change this project as you like, then save it. {#if hasDates(template.data)}Dates count from {longDate(origin.day)}.{/if}
     </p>
     <div class="row">

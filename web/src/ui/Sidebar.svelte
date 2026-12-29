@@ -5,11 +5,15 @@
   import { fromAction } from 'svelte/attachments'
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
   import { route } from '../lib/router.svelte'
+  import { dropPlace } from '../lib/dragging'
   import { reorderProjects } from '../lib/actions'
   import { settings } from '../lib/settings.svelte'
   import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store, waitingTasks } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
+  import { forPage } from '../lib/view.svelte'
   import { chooseTheme, theme, labelColor } from '../lib/theme.svelte'
+  import { announce } from '../lib/toasts.svelte'
+  import { hint, lettersWork } from '../lib/shortcuts.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import Icon, { type IconName } from './Icon.svelte'
@@ -33,7 +37,7 @@
   })
   const pages = $derived<[string, string, IconName, number][]>([
     ['Inbox', '/inbox', 'inbox', counts[inbox().id] ?? 0],
-    ['Today', '/today', 'today', open.filter((task) => task.due_date && task.due_date <= store.today && !isFlexible(task)).length],
+    ['Today', '/today', 'today', forPage('today', open).filter((task) => task.due_date && task.due_date <= store.today && !isFlexible(task)).length],
     ['Upcoming', '/upcoming', 'upcoming', 0],
     ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
     ...(waiting || route.path === '/waiting' ? [['Waiting', '/waiting', 'wait', waiting] as [string, string, IconName, number]] : []),
@@ -72,10 +76,12 @@
     const to = index + (event.key === 'ArrowUp' ? -1 : 1)
     event.preventDefault()
     event.stopPropagation()
-    if (index < 0 || to < 0 || to >= items.length) return
+    if (index < 0) return
+    if (to < 0 || to >= items.length) return announce(to < 0 ? 'Already at the top' : 'Already at the bottom')
     const next = [...items]
     next.splice(to, 0, ...next.splice(index, 1))
     reorderProjects(next)
+    announce(`Moved to ${to + 1} of ${next.length}`)
     tick().then(() => link?.focus())
   }
 
@@ -94,7 +100,7 @@
 </script>
 
 {#snippet projectLink(project: Project)}
-  <a href="/project/{project.id}" {...here(route.path === `/project/${project.id}`)} draggable="false">
+  <a href="/project/{project.id}" {...here(route.path === `/project/${project.id}`)} draggable="false" data-drop={project.archived ? undefined : dropPlace(project.id)}>
     <ProjectMark {project} />
     <span class="grow truncate">{project.name}</span>
     {#if isShared(project.id)}<span class="muted"><Icon name="users" size={14} /></span>{/if}
@@ -122,7 +128,7 @@
           <button type="button" onclick={onhelp}><Icon name="help" size={16} />Tips and shortcuts</button>
           <hr />
           {#each [['system', 'Automatic theme'], ['light', 'Light theme'], ['dark', 'Dark theme']] as const as [value, name]}
-            <button type="button" onclick={() => chooseTheme(value)}>{name}{#if theme.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>
+            <button type="button" aria-pressed={theme.value === value} onclick={() => chooseTheme(value)}>{name}{#if theme.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>
           {/each}
           <hr />
           <button type="button" onclick={logout}><Icon name="logout" size={16} />Sign out</button>
@@ -130,16 +136,16 @@
       {/snippet}
     </Popover>
     <span class="grow"></span>
-    <button type="button" class="icon-btn" title="Search (/)" aria-label="Search" onclick={onsearch}><Icon name="search" /></button>
-    <button type="button" class="icon-btn hide" title="Hide sidebar (m)" aria-label="Hide sidebar" onclick={onhide}><Icon name="sidebar" /></button>
+    <button type="button" class="icon-btn" title={hint('Search', '/')} aria-label="Search" onclick={onsearch}><Icon name="search" /></button>
+    <button type="button" class="icon-btn hide" title={hint('Hide sidebar', 'm')} aria-label="Hide sidebar" onclick={onhide}><Icon name="sidebar" /></button>
   </div>
   <div class="adding">
-  <button type="button" class="add" title="Add task (q)" onclick={onadd}><span><Icon name="plus" size={16} /></span>Add task<kbd>q</kbd></button>
+  <button type="button" class="add" title={hint('Add task', 'q')} onclick={onadd}><span><Icon name="plus" size={16} /></span>Add task{#if lettersWork()}<kbd>q</kbd>{/if}</button>
   <button type="button" class="icon-btn" title="Add from a template" aria-label="Add from a template" onclick={() => (templateDialog.open = { use: true })}><Icon name="template" size={17} /></button>
   </div>
 
   {#each pages as [name, path, icon, count] (path)}
-    <a href={path} {...here(route.path === path || (route.path === '/' && path === `/${settings().home}`))}>
+    <a href={path} {...here(route.path === path || (route.path === '/' && path === `/${settings().home}`))} data-drop={path === '/inbox' ? dropPlace(inbox().id) : undefined}>
       <Icon name={icon} /><span class="grow">{name}</span><span class="count">{count || ''}</span>
     </a>
   {/each}
@@ -162,7 +168,7 @@
   </div>
   {#if !own.length}<button type="button" class="hint" onclick={() => (creating = true)}>Create your first project</button>{/if}
   {#if archived.length}
-    <button type="button" class="hint" onclick={() => (showArchived = !showArchived)}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</button>
+    <button type="button" class="hint" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</button>
     {#if showArchived}{#each archived as project (project.id)}{@render projectLink(project)}{/each}{/if}
   {/if}
 
@@ -179,18 +185,19 @@
 
 <style>
   nav { display: flex; flex-direction: column; padding: 10px 10px 30px; font-size: 14.5px; }
-  a { display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; min-width: 0; }
+  a { display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 8px; min-width: 0; }
   a:hover { background: var(--bg-hover); }
+  a:global([data-over]) { background: color-mix(in srgb, var(--accent) 14%, var(--bg-side)); outline: 2px dashed color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: -2px; }
   a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   a.all { display: inline; padding: 0; }
   a.all:hover { background: none; color: var(--text); }
   .label { display: grid; flex: none; }
   .top { padding: 2px 0 6px; }
-  .top :global(.account) { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 7px; border-radius: 7px; }
+  .top :global(.account) { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 7px; border-radius: 8px; }
   .top :global(.account:hover) { background: var(--bg-hover); }
   .adding { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
   .adding .icon-btn { color: var(--accent); }
-  .add { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 7px; color: var(--accent); font-weight: 700; }
+  .add { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 8px; color: var(--accent); font-weight: 700; }
   .add:hover { background: var(--bg-hover); }
   .add span { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
   .add kbd { margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font: 12px ui-monospace, monospace; }

@@ -23,8 +23,10 @@ pub struct Config {
     /// How long people stay signed in.
     pub session_days: i64,
     pub webhooks: Webhooks,
-    /// Where backups go, only for SQLite.
+    /// Where backups go. There is none for a database in memory.
     pub backup_dir: Option<PathBuf>,
+    /// Who has this can read `/metrics`, which is off without.
+    pub metrics_token: Option<String>,
     pub oidc: Option<OidcConfig>,
     /// To send email with.
     pub smtp: Option<SmtpConfig>,
@@ -171,9 +173,12 @@ fn flag(name: &str, default: bool) -> Result<bool> {
     }
 }
 
-/// A place for backups in the directory of an SQLite database.
+/// A place for backups in the directory of an SQLite database, or in the one
+/// that the server runs in.
 fn next_to(database_url: &str) -> Option<PathBuf> {
-    let path = database_url.strip_prefix("sqlite:")?;
+    let Some(path) = database_url.strip_prefix("sqlite:") else {
+        return Some("backups".into());
+    };
     let path = path.strip_prefix("//").unwrap_or(path);
     let (path, options) = path.split_once('?').unwrap_or((path, ""));
     if path == ":memory:" || path.is_empty() || options.contains("mode=memory") {
@@ -223,6 +228,7 @@ impl Config {
             password_login: flag("PASSWORD_LOGIN", true)?,
             session_days,
             webhooks,
+            metrics_token: var("METRICS_TOKEN")?,
             listen,
             oidc,
             smtp,
@@ -234,6 +240,10 @@ impl Config {
             bail!(
                 "WOBBO_PUBLIC_URL must be an address without a path, like https://todo.example.com"
             );
+        }
+        let token = config.metrics_token.as_deref().unwrap_or_default();
+        if (1..16).contains(&token.len()) {
+            bail!("WOBBO_METRICS_TOKEN is too easy to guess, use at least 16 characters");
         }
         if !config.password_login && config.oidc.is_none() {
             bail!("WOBBO_PASSWORD_LOGIN=false requires single sign-on to be configured");
@@ -453,7 +463,7 @@ mod tests {
         );
         assert_eq!(place("sqlite:///srv/a.db").unwrap(), "/srv/backups");
         assert_eq!(place("sqlite://a.db").unwrap(), "backups");
+        assert_eq!(place("postgres://me@db/a").unwrap(), "backups");
         assert_eq!(place("sqlite::memory:"), None);
-        assert_eq!(place("postgres://localhost/a"), None);
     }
 }

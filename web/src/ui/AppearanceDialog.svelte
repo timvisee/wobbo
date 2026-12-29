@@ -167,7 +167,7 @@
   .setting .row { flex: none; gap: 14px; }
   .choices { display: flex; padding: 3px; border-radius: 9px; background: var(--bg-hover); }
   .choices label { padding: 5px 13px; border-radius: 7px; font-size: 14px; cursor: pointer; }
-  .choices label:has(:checked) { background: var(--bg-raised); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+  .choices label:has(:checked) { background: var(--bg-chosen); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
   .choices input { position: absolute; opacity: 0; pointer-events: none; }
   .choices label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   [type='color'] { width: 46px; height: 32px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raised); cursor: pointer; }
@@ -180,7 +180,7 @@
   .buttons { padding-top: 14px; }
   @media (max-width: 760px) {
     .both { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-    .sample { order: -1; top: 50px; z-index: 1; }
+    .sample { order: -1; top: 50px; z-index: 1; box-shadow: 0 -8px var(--bg-raised); background: var(--bg-raised); }
     .setting:has(.choices) { flex-direction: column; align-items: flex-start; }
     .setting .field { width: 170px; }
   }

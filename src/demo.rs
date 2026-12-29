@@ -492,7 +492,7 @@ async fn personal(robin: &mut Person) -> Result<()> {
     let (reading, _) = robin.project(reading, &[]).await?;
     for name in [
         "The one about bread that everyone recommends",
-        "Short stories for on the train",
+        "Short stories for the train",
         "Field guide to garden birds",
     ] {
         robin.task(&reading, name, json!({})).await?;

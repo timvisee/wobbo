@@ -1,11 +1,15 @@
 # Development
 
-You need Rust and Node.js. This runs the server with SQLite, and the web
-interface with hot reloading on <http://localhost:5173>:
+You need Rust and Node.js. This runs the server with SQLite on <http://localhost:8080>:
 
 ```sh
 (cd web && npm install && npm run build)
 cargo run
+```
+
+For the web interface with hot reloading, leave that running and open <http://localhost:5173> after:
+
+```sh
 cd web && npm run dev
 ```
 

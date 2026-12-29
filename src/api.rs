@@ -1001,7 +1001,8 @@ async fn create_task(
     let id = client_id(input.id.clone())?;
     let mut conn = app.db.acquire().await?;
     // Says nothing about the task, as it may not be visible.
-    if id_taken(&mut conn, "tasks", &id).await? {
+    if id_taken(&mut conn, "tasks", &id).await? || id_taken(&mut conn, "deleted_tasks", &id).await?
+    {
         return Err(Error::conflict("A task with this ID exists already"));
     }
     // Where it goes, unless the text says otherwise.

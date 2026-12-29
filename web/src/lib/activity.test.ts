@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { ago, changed, describe as sentence, merge, who, type Changes, type Entry } from './activity'
+import { ago, changed, describe as sentence, grouped, merge, who, type Changes, type Entry } from './activity'
 
 const context = { today: '2027-01-05', me: 'a', projectName: (id: string) => ({ home: 'Home' })[id] }
 const none = { due_date: null, due_time: null, recurrence: null }
@@ -57,4 +57,25 @@ test('keeps older pages when loading the latest again', () => {
   expect(merge(older, page('fed', 'd')).next_cursor).toBe('x')
   expect(ids(merge(older, page('ihg', 'g')))).toBe('ihg')
   expect(ids(merge(older, page('', null)))).toBe('')
+})
+
+test('groups what someone did many times in a row', () => {
+  const made = (id: number, kind: string, changes: Changes = {}): Entry => ({ ...entry(kind, changes), id: `${id}`, task_id: `t${id}`, at: 1_000_000_000 - id * 60_000 })
+  const texts = (entries: Entry[]) => grouped(entries, context).map(({ text, entries }) => [text, entries.length])
+  const move = { due: { from: on('2027-01-02'), to: on('2027-01-05') } }
+  const due = { from: on('2027-01-05'), to: on('2027-01-08') }
+  expect(texts([1, 2, 3, 4].map((id) => made(id, 'added')))).toEqual([['added 4 tasks', 4]])
+  // Not for just a few.
+  expect(texts([1, 2, 3].map((id) => made(id, 'added')))).toEqual([['added it', 1], ['added it', 1], ['added it', 1]])
+  expect(texts([1, 2, 3, 4].map((id) => made(id, 'changed', move)))).toEqual([['moved 4 tasks to today', 4]])
+  expect(texts([made(1, 'changed', { due }), ...[2, 3, 4].map((id) => made(id, 'changed', move))])).toEqual([['moved 4 tasks to another day', 4]])
+  expect(texts([made(1, 'completed', { due }), ...[2, 3, 4].map((id) => made(id, 'completed'))])).toEqual([['completed 4 tasks', 4]])
+  // These say something about the task itself.
+  expect(texts([1, 2, 3, 4].map((id) => made(id, 'changed', { ...move, priority: { from: 4, to: 1 } })))).toHaveLength(4)
+  expect(texts([1, 2, 3, 4].map((id) => made(id, 'commented')))).toHaveLength(4)
+  // Someone else, another project, or a lot later.
+  const added = [1, 2, 3, 4].map((id) => made(id, 'added'))
+  expect(texts(added.with(1, { ...added[1], user: null }))).toHaveLength(4)
+  expect(texts(added.with(3, { ...added[3], project_id: 'q' }))).toHaveLength(4)
+  expect(texts(added.with(3, { ...added[3], at: 0 }))).toHaveLength(4)
 })

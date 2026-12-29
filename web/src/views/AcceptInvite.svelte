@@ -31,7 +31,7 @@
       <Empty icon="offline" title={error.message} text="You need a connection to open an invite." />
       <button type="button" class="btn" onclick={load}>Try again</button>
     {:else}
-      <Empty icon="link" title={error.message} text="Ask whoever sent it for a new one." />
+      <Empty icon="link" title={error.message} text="Did you use it yourself? Then you’re in, and find what is shared with you in the list of projects. Otherwise, ask whoever sent it for a new one." />
       <a class="btn" href="/">Go to your tasks</a>
     {/if}
   {:else if invite?.project}

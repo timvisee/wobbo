@@ -63,12 +63,12 @@
         {#each loaded.items as entry (entry.id)}
           <li><strong>{who(entry, store.user?.id)}</strong> {describe(entry, context)} <time class="small muted" datetime={new Date(entry.at).toISOString()} title={formatMoment(entry.at)}>{ago(entry.at, now, store.today)}</time></li>
         {:else}
-          <li class="muted">Nothing is known about this task yet.</li>
+          <li class="muted">Nothing happened to this task yet.</li>
         {/each}
       </ul>
       {#if loaded.next_cursor && connection.online}<button type="button" class="btn small" onclick={more}>Show more</button>{/if}
     {:else if missing}
-      <p class="muted">You can see this when you're connected again.</p>
+      <p class="muted">You can see this when you’re connected again.</p>
     {:else}
       <Loading small />
     {/if}

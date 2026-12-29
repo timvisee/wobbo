@@ -4,7 +4,8 @@
 
   const SOURCE = 'https://github.com/timvisee/wobbo'
   const LINKS: { href: string; icon: IconName; title: string; text: string }[] = [
-    { href: SOURCE, icon: 'link', title: 'Wobbo on GitHub', text: 'The source code, and news about new versions' },
+    { href: SOURCE, icon: 'link', title: 'Wobbo on GitHub', text: 'The source code' },
+    { href: `${SOURCE}/releases`, icon: 'sun', title: 'What’s new', text: 'What changed in each version' },
     { href: `${SOURCE}/blob/master/docs/features.md`, icon: 'list', title: 'Everything it can do', text: 'With tips, and what you can type' },
     { href: `${SOURCE}/tree/master/docs`, icon: 'settings', title: 'Documentation', text: 'About running a server, backups and the API' },
     { href: `${SOURCE}/issues`, icon: 'comment', title: 'Report a problem', text: 'Or suggest something' },

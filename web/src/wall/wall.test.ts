@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { type WallTask, type WallView, columns, coming, isDark, late, momentIn } from './wall'
+import { columns, coming, isDark, late, momentIn, splitTime, type WallTask, type WallView, width } from './wall'
 
 const TODAY = '2027-01-05'
 const task = (content: string, more: Partial<WallTask> = {}): WallTask => ({
@@ -65,4 +65,14 @@ test('groups by something else', () => {
   // What doesn't fit is still there, once.
   expect(by('label', 2)).toEqual([['fun', 'Cook'], ['Other', 'Old', 'Report']])
   expect(columns({ ...view([]), group_by: 'project' }, TODAY).map(({ name }) => name)).toEqual(['Today'])
+})
+
+test('gives more space to who has more to do', () => {
+  const [anna, bob, eve] = columns(view([task('Cook'), task('Bake'), task('Mow', { person: 1 })], ['Anna', 'Bob', 'Eve']), TODAY)
+  expect(width(anna)).toBeGreaterThan(width(bob))
+  expect(width(bob)).toBeGreaterThan(width(eve))
+})
+
+test('takes the time apart', () => {
+  expect(['9:41 PM', '9:41 p.m.', '21:41', '21.41'].map(splitTime)).toEqual([['9:41', 'PM'], ['9:41', 'p.m.'], ['21:41', ''], ['21.41', '']])
 })

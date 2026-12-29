@@ -62,8 +62,8 @@ test('tells other services what happens', async ({ app, service }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('House', { exact: true })).toBeVisible()
   expect(service.events.filter((event) => event.task?.content === 'Silent')).toEqual([])
-  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'Delete House' }).click()
+  await app.sure('Delete webhook')
   await expect(page.getByText('House', { exact: true })).toHaveCount(0)
 })
 

@@ -319,3 +319,162 @@ async fn server_without_mail() -> String {
     let (_, body) = anna.call("PUT", "/me/notifications/email", NONE).await;
     body["error"].as_str().unwrap().to_owned()
 }
+
+#[tokio::test]
+async fn administrators_hear_about_failing_backups() {
+    let dir = std::env::temp_dir().join(format!("wobbo-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A file, so that nothing can be saved in there.
+    let backups = dir.join("backups");
+    std::fs::write(&backups, "").unwrap();
+    let (smtp, inbox) = mail_server(Kind::Plain).await;
+    let app = app_with(|config| {
+        config.smtp = Some(smtp);
+        config.backup_dir = Some(backups.clone());
+        if config.database_url.starts_with("sqlite:") {
+            config.database_url = format!("sqlite://{}/a.db?mode=rwc", dir.display());
+        }
+    })
+    .await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    let invite = token(&anna.ok("POST", "/invites", NONE).await);
+    let mut ben = server.register("ben", Some(&invite)).await;
+
+    app.run_due_jobs().await.unwrap();
+    app.check_problems().await.unwrap();
+    let email = arrived(&inbox, 1).await;
+    assert!(email.contains("RCPT TO:<anna@example.com>"), "{email}");
+    assert!(email.contains("Subject: Wobbo: The last backup failed"));
+    assert!(email.contains("http://localhost/admin"));
+    let problems = anna.state().await["server"]["problems"].clone();
+    assert_eq!(problems[0]["name"], "backup");
+    assert!(ben.state().await["server"].get("problems").is_none());
+
+    // Once is enough.
+    app.check_problems().await.unwrap();
+    assert_eq!(inbox.lock().unwrap().len(), 1);
+
+    // It isn't tried again right away, but an hour later it is.
+    std::fs::remove_file(&backups).unwrap();
+    app.run_due_jobs().await.unwrap();
+    app.check_problems().await.unwrap();
+    assert_eq!(inbox.lock().unwrap().len(), 1);
+    sqlx::query("UPDATE jobs SET started_at = started_at - 3700000 WHERE name = 'backup'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    // To someone else from now on.
+    let input = json!({ "problem_address": "not an address" });
+    anna.err("PATCH", "/admin/options", input, 400).await;
+    let input = json!({ "problem_address": "ops@example.com" });
+    anna.ok("PATCH", "/admin/options", input).await;
+    app.run_due_jobs().await.unwrap();
+    app.check_problems().await.unwrap();
+    let email = arrived(&inbox, 2).await;
+    assert!(email.contains("RCPT TO:<ops@example.com>"), "{email}");
+    assert!(email.contains("Solved: The last backup failed"));
+    assert_eq!(anna.state().await["server"]["problems"], json!([]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn problems_are_kept_until_an_email_arrives() {
+    let (smtp, _) = mail_server(Kind::Refuses).await;
+    let app = app_with(|config| config.smtp = Some(smtp)).await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    let fail = "INSERT INTO jobs (name, started_at, finished_at, failed, message)
+                VALUES ('clean-up', 1, 2, 1, 'no luck')";
+    sqlx::query(fail).execute(&app.db).await.unwrap();
+    for _ in 0..4 {
+        app.check_problems().await.unwrap();
+    }
+    let mailed: Option<i64> =
+        sqlx::query_scalar("SELECT mailed_at FROM problems WHERE name = 'clean-up'")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(mailed, None);
+    // The app is the only place left to say so.
+    let problems = anna.state().await["server"]["problems"].clone();
+    let names: Vec<_> = problems
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| &p["name"])
+        .collect();
+    assert_eq!(names, ["clean-up", "email"]);
+
+    // Nor when nobody wants these.
+    let input = json!({ "problem_emails": false });
+    anna.ok("PATCH", "/admin/options", input).await;
+    app.check_problems().await.unwrap();
+}
+
+/// Whoever can read the old address has nothing to do with the account anymore.
+#[tokio::test]
+async fn links_stop_working_when_the_address_changes() {
+    let (smtp, inbox) = mail_server(Kind::Plain).await;
+    let server = server_with(|config| config.smtp = Some(smtp)).await;
+    let mut anna = server.register("anna", None).await;
+    let mut visitor = server.client();
+    let ask = json!({ "email": "anna@example.com" });
+    visitor.ok("POST", "/auth/forgot", ask).await;
+    let email = arrived(&inbox, 1).await;
+    let new = json!({ "email": "new@example.com", "password": "correct horse" });
+    anna.ok("POST", "/me/email", new).await;
+    let body = json!({ "token": link(&email, "reset"), "password": "a new password" });
+    visitor.err("POST", "/auth/reset", body, 400).await;
+}
+
+#[tokio::test]
+async fn emails_can_be_turned_off_from_the_email() {
+    let (smtp, inbox) = mail_server(Kind::Plain).await;
+    let app = app_with(|config| {
+        config.smtp = Some(smtp);
+        config.public_url = "https://todo.example.com".into();
+    })
+    .await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    anna.ok("PUT", "/me/notifications/email", NONE).await;
+    // As it was before these links existed.
+    sqlx::query("UPDATE notify_targets SET secret = ''")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let at = chrono::Utc::now() - chrono::Duration::minutes(2);
+    let due = json!({
+        "content": "Call the bank",
+        "due_date": at.format("%Y-%m-%d").to_string(), "due_time": at.format("%H:%M").to_string(),
+    });
+    anna.ok("POST", "/tasks", due).await;
+    sqlx::query("UPDATE notify_server SET checked_at = $1")
+        .bind(chrono::Utc::now().timestamp_millis() - 300_000)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    // Not before, as it would write that time as well.
+    tokio::spawn(app.clone().send_notifications());
+    hurry(&app).await;
+    let email = arrived(&inbox, 1).await;
+    let start = "\nList-Unsubscribe: <https://todo.example.com/api";
+    let (_, rest) = email.split_once(start).expect(&email);
+    let path = rest.split_once('>').unwrap().0.to_owned();
+    assert!(email.contains("\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\n"));
+
+    // Opening the link only asks, and needs no account.
+    let mut visitor = server.client();
+    let is_on = async |client: &mut Client<'_>| {
+        let shown = client.ok("GET", "/me/notifications", NONE).await;
+        shown["email"]["on"] == true
+    };
+    assert_eq!(visitor.call("GET", &path, NONE).await.0, 200);
+    assert_eq!(visitor.call("POST", "/stop-mail/wrong", NONE).await.0, 200);
+    assert!(is_on(&mut anna).await);
+    for _ in 0..2 {
+        assert_eq!(visitor.call("POST", &path, NONE).await.0, 200);
+    }
+    assert!(!is_on(&mut anna).await);
+}

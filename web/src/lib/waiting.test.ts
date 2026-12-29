@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { Task } from './types'
-import { changesOf, complete, groupTasks, type Group } from './views'
+import { changesOf, complete, groupTasks, isForOther, type Group } from './views'
 import { candidates, formatWait, movedAlong } from './waiting'
 
 const today = '2026-01-07' // A Wednesday.
@@ -14,7 +14,7 @@ describe('waiting', () => {
   test.each([
     [{ wait_until: '2026-01-09', waits_for: null }, 'until Friday'],
     [{ wait_until: null, waits_for: 'a' }, 'until “Buy paint” is done'],
-    [{ wait_until: '2026-01-08', waits_for: 'a' }, 'until Tomorrow and until “Buy paint” is done'],
+    [{ wait_until: '2026-01-08', waits_for: 'a' }, 'until tomorrow and until “Buy paint” is done'],
     [{ wait_until: today, waits_for: 'gone' }, ''],
   ])('%o', (wait, text) => expect(formatWait(wait, today, name)).toBe(text))
 
@@ -40,7 +40,7 @@ describe('waiting', () => {
 
 describe('views', () => {
   test('only changes are stored', () => {
-    expect(complete('project')).toEqual({ sort: 'manual', group: 'section', waiting: false, completed: false })
+    expect(complete('project')).toEqual({ sort: 'manual', group: 'section', waiting: false, completed: false, others: true })
     const view = complete('project', { sort: 'name', waiting: true })
     expect(changesOf('project', view)).toEqual({ sort: 'name', waiting: true })
     expect(changesOf('project', complete('project', {}))).toEqual({})
@@ -67,4 +67,13 @@ describe('views', () => {
     expect(groupTasks([], 'date', names, true).map(({ title }) => title)).toEqual(['Today', 'Tomorrow', 'No date'])
     expect(groupTasks([], 'person', names, true).map(({ title }) => title)).toEqual(['Anna', 'Ben', 'Nobody'])
   })
+})
+
+test('tasks of others can be left out', () => {
+  expect(changesOf('today', complete('today', { others: false }))).toEqual({ others: false })
+  expect(changesOf('today', complete('today', { others: true }))).toEqual({})
+  expect(isForOther({ assignee_id: 'ben' }, 'anna')).toBe(true)
+  expect(isForOther({ assignee_id: 'anna' }, 'anna')).toBe(false)
+  // It's for everyone.
+  expect(isForOther({ assignee_id: null }, 'anna')).toBe(false)
 })

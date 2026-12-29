@@ -5,9 +5,10 @@
 // can be reached. Once it is empty, the state is loaded from the server again to
 // pick up changes by others. The server handles changes that are sent twice.
 
-import { ApiError, api, apiText, isUnreachable } from './api'
-import { addChanges, atRisk, clearData, isUsable, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change } from './local'
+import { ApiError, api, apiChanged, isUnreachable } from './api'
+import { addChanges, atRisk, clearData, isUsable, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change, type Stored } from './local'
 import { merge, plain } from './merge'
+import { replay } from './replay'
 import { addNotice, clearNotices } from './notices.svelte'
 import { SERVER, store } from './store.svelte'
 import { showError, toast } from './toasts.svelte'
@@ -29,6 +30,8 @@ export const connection = $state({
   loads: 0,
   /** This browser can't store the changes that wait, so the page has to stay open. */
   unsaved: false,
+  /** Something between us and the server wants people to sign in first. */
+  blocked: false,
   /** The server can be reached, but fails to save this change. */
   stuck: undefined as { change: Change; attempts: number } | undefined,
   /** What people should know while the server is closed for maintenance. */
@@ -46,18 +49,22 @@ const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks
 
 function localData(): Data {
   const { user, projects, sections, members, tasks, labels, templates, server, comments } = store
-  return plain({ user, projects, sections, members, tasks, labels, templates, server, comments })
+  return plain({ user, projects, sections, members, tasks, labels, templates, server, comments }, shown && { ...shown.data, comments: undefined })
 }
 
-/** What was put in the store last, and when, to only touch what differs from that. */
-let shown: { data: Data; revision: number; text?: string } | undefined
+/**
+ * What was put in the store last, and when, to only touch what differs from that.
+ * The tag is there when it's what the server has, to not load the same again.
+ */
+let shown: { data: Data; revision: number; tag?: string } | undefined
+const tagShown = () => (shown?.revision === revision ? shown.tag : undefined)
 
 /** Show other data. Lists keep what stayed the same, so that it isn't drawn again. */
-function show(data: Omit<Data, 'comments'> & { comments?: Data['comments'] }, text?: string) {
+function show(data: Omit<Data, 'comments'> & { comments?: Data['comments'] }, tag?: string) {
   const before = shown?.revision === revision ? { ...shown.data, comments: store.comments } : localData()
   if (data.comments && before.comments === store.comments) before.comments = plain(store.comments)
   merge(store, before, data)
-  shown = { data: { ...before, ...data }, revision, text }
+  shown = { data: { ...before, ...data }, revision, tag }
 }
 
 export interface Step {
@@ -111,32 +118,34 @@ function saveNow() {
   // Copying everything takes a while, so remember it for when the state is loaded.
   if (shown?.revision !== revision) shown = { data: localData(), revision }
   // Without storage, the app still works while it is open.
-  saveData({ ...shown.data, comments: plain(store.comments) }).then(() => tell && tabs.postMessage('changed'), () => {})
+  saveData({ ...shown.data, comments: plain(store.comments), tag: shown.tag }).then(() => tell && tabs.postMessage('changed'), () => {})
 }
 addEventListener('pagehide', () => saveTimer && saveNow())
 addEventListener('beforeunload', (event) => atRisk() && event.preventDefault())
 
 /**
  * Do something that needs a connection. Resolves to undefined after showing a
- * message when it fails.
+ * message when it fails, or with `refused` when the server says no.
  */
-export async function request<T = true>(method: string, path: string, body?: unknown): Promise<T | undefined> {
+export async function request<T = true>(method: string, path: string, body?: unknown, refused: (error: Error) => void = showError): Promise<T | undefined> {
   // It may build on earlier changes.
   await synchronize()
+  const { online } = connection
   try {
     if (connection.closed && connection.waiting) throw new ApiError(connection.closed, CLOSED)
-    if (connection.stuck) throw new ApiError("Earlier changes have to be saved first, but the server can't right now", 500)
+    if (connection.stuck) throw new ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", 500)
     if (connection.waiting) throw new ApiError("This isn't possible while offline", 0)
     const result = await api<T>(method, path, body)
-    if (path === '/auth/logout') clearNotices()
+    if (path === '/auth/logout' || path === '/me/delete') clearNotices()
     await synchronize()
     return result ?? (true as T)
   } catch (error) {
     if (isUnreachable(error)) {
-      disconnected()
-      toast("This isn't possible while offline", { error: true })
+      disconnected(error)
+      // It may have arrived, with only the answer getting lost.
+      toast(online ? 'The connection was lost. Check whether this worked, as it may have.' : "This isn't possible while offline", { error: true })
     } else {
-      showError(error)
+      refused(error as Error)
     }
   }
 }
@@ -145,11 +154,12 @@ export async function request<T = true>(method: string, path: string, body?: unk
 export async function load<T>(path: string): Promise<T | undefined> {
   try {
     const result = await api<T>('GET', path)
-    saveValue(path, result).catch(() => {})
+    // Not for everything that is ever searched for.
+    if (!path.includes('search=')) saveValue(path, result).catch(() => {})
     return result
   } catch (error) {
     if ((error as ApiError).status === CLOSED) closed(error as ApiError)
-    else if (isUnreachable(error)) disconnected()
+    else if (isUnreachable(error)) disconnected(error)
     else throw error
     return loadValue<T>(path).catch(() => undefined)
   }
@@ -204,6 +214,8 @@ async function sendChanges() {
     connection.waiting = Math.max(connection.waiting, 1)
     return retry()
   }
+  // Another tab may have dealt with it.
+  if (!changes.some(({ id }) => id === connection.stuck?.change.id)) connection.stuck = undefined
   let sent = 0
   for (const change of changes) {
     if (!(await send(change))) break
@@ -224,8 +236,8 @@ async function send(change: Change): Promise<boolean> {
   } catch (error) {
     if (await isTemporary(error, change)) return false
     const { status, message } = error as ApiError
-    // Deleting what is gone already is fine.
-    if (!(status === 404 && change.method === 'DELETE')) {
+    // Deleting or completing what is gone already is fine.
+    if (!(status === 404 && (change.method === 'DELETE' || change.path.endsWith('/complete')))) {
       const rescued = await rescue(change, error as ApiError)
       if (rescued === 'later') return false
       if (!rescued) refuse(change, status === 404 ? 'it no longer exists' : message)
@@ -242,7 +254,7 @@ async function isTemporary(error: unknown, change: Change): Promise<boolean> {
   // Something between us and the server can refuse or lose a single request, such
   // as a proxy with a limit. That shouldn't hold up everything after it forever.
   if (status === 0 && !(await isReachable())) {
-    disconnected()
+    disconnected(error)
     return true
   }
   if (status === 401) {
@@ -261,7 +273,7 @@ async function isTemporary(error: unknown, change: Change): Promise<boolean> {
   return true
 }
 
-const isReachable = () => api('GET', '/auth', undefined, undefined, 5000).then(() => true, (error) => !isUnreachable(error))
+export const isReachable = () => api('GET', '/auth', undefined, undefined, 5000).then(() => true, (error) => !isUnreachable(error))
 
 /** Say that a change is not going to be saved, along with what was written. */
 function refuse({ user, name, body }: Change, reason: string) {
@@ -285,8 +297,15 @@ async function rescue(change: Change, { status, message }: ApiError): Promise<bo
   if (method !== 'POST' || path !== '/tasks') return false
   const { project_id, section_id, parent_id, assignee_id, ...rest } = body as Record<string, unknown>
   const attempts: [Record<string, unknown>, string][] = []
-  if (assignee_id) attempts.push([{ ...rest, project_id, section_id, parent_id }, 'without assigning it, because that person has no access to the project anymore'])
-  if (status === 404 || /section|part of|subtask/i.test(message) || assignee_id) attempts.push([rest, 'to your inbox, because its project or section is gone'])
+  const moved = status === 404 || /section|part of|subtask/i.test(message)
+  const project = store.projects.find(({ id }) => id === project_id)
+  const place = `to ${project ? `“${project.name}”` : 'its project'}, because its ${parent_id ? 'parent task' : 'section'} is gone`
+  if (moved && project_id && (section_id || parent_id)) attempts.push([{ ...rest, project_id, assignee_id }, place])
+  if (assignee_id) {
+    attempts.push([{ ...rest, project_id, section_id, parent_id }, 'without assigning it, because that person has no access to the project anymore'])
+    if (project_id && (section_id || parent_id)) attempts.push([{ ...rest, project_id }, `${place}, and without assigning it`])
+  }
+  if (moved || assignee_id) attempts.push([rest, 'to your inbox, because its project is gone'])
   for (const [input, how] of attempts) {
     try {
       await api(method, path, input, user, undefined, at)
@@ -304,28 +323,31 @@ async function loadState() {
   // The server doesn't know about these changes yet.
   if (connection.waiting || dragging) return
   const started = revision
-  let text: string
-  let data: Omit<Data, 'comments'>
+  const known = tagShown()
+  let data: Omit<Data, 'comments'> | undefined
+  let tag: string | undefined
   try {
-    text = await apiText('GET', '/state')
-    if (connection.loaded && started === revision && shown?.revision === revision && shown.text === text) {
-      connected()
-      connection.loads++
-      return void loadMissingComments()
-    }
-    data = JSON.parse(text)
+    ;({ data, tag } = await apiChanged<Omit<Data, 'comments'>>('/state', known))
   } catch (error) {
     if ((error as ApiError).status === 401) await signedOut()
-    else if (isUnreachable(error)) disconnected()
+    else if (isUnreachable(error)) disconnected(error)
     else if ((error as ApiError).status === CLOSED) closed(error as ApiError)
     else retry()
     return
   }
   connected()
+  if (!data) {
+    if (started !== revision || dragging) return
+    // Another tab replaced what this was about.
+    if (tagShown() !== known) return void (again = true)
+    connection.loads++
+    connection.loaded = true
+    return void loadMissingComments()
+  }
   // Another tab may have made changes in the meantime.
   const others = await loadChanges(data.user!.id).catch(() => [undefined])
   if (started !== revision || dragging || others.length) return
-  show(data, text)
+  show(data, tag)
   connection.loads++
   connection.loaded = true
   saveSoon()
@@ -347,7 +369,7 @@ export async function loadComments(taskId: string) {
     store.comments[taskId] = comments
     saveSoon()
   } catch (error) {
-    if (isUnreachable(error)) disconnected()
+    if (isUnreachable(error)) disconnected(error)
   }
 }
 
@@ -378,7 +400,7 @@ async function loadCommentsThatChanged() {
     store.comments = comments
     saveSoon()
   } catch (error) {
-    if (isUnreachable(error)) disconnected()
+    if (isUnreachable(error)) disconnected(error)
   }
 }
 
@@ -400,8 +422,9 @@ function retry(after = RETRY_MS) {
   }, after)
 }
 
-function disconnected() {
+function disconnected(error?: unknown) {
   connection.online = false
+  connection.blocked = error instanceof ApiError && error.blocked
   retry()
 }
 
@@ -414,6 +437,7 @@ function closed({ message }: ApiError) {
 
 function connected() {
   connection.online = true
+  connection.blocked = false
   connection.closed = undefined
   if (!events && !(document.hidden && resting)) listen()
 }
@@ -458,7 +482,7 @@ function listen() {
 }
 
 addEventListener('online', synchronizeSoon)
-addEventListener('offline', disconnected)
+addEventListener('offline', () => disconnected())
 document.addEventListener('visibilitychange', onVisibility)
 
 // Timers stand still while the device sleeps. The connection for live updates may
@@ -477,12 +501,13 @@ setInterval(() => {
 const tabs = new BroadcastChannel('wobbo')
 tabs.onmessage = async () => {
   const started = revision
-  const data = await loadData().catch(() => undefined)
+  const { tag, ...data } = (await loadData().catch(() => undefined)) ?? ({} as Stored)
   if (!store.user || dragging || saving || saveTimer || started !== revision) return
   if (isUsable(data) && data.user?.id === store.user.id) {
-    show(data)
+    show(data, tag)
     const changes = await loadChanges(data.user.id).catch(() => undefined)
     if (changes) connection.waiting = changes.length + saving
+    if (changes && !changes.length && connection.stuck) synchronizeSoon()
   } else {
     synchronizeSoon()
   }
@@ -493,12 +518,16 @@ tabs.onmessage = async () => {
 /** Start the app, or start over after signing in. */
 export async function start() {
   await recoverChanges().catch(() => {})
-  const data = await loadData().catch(() => undefined)
+  const { tag, ...data } = (await loadData().catch(() => undefined)) ?? ({} as Stored)
   if (isUsable(data)) {
+    // The app may have closed before it could store what these changed.
+    const saved = await loadValue<number>('saved').catch(() => undefined)
+    const missing = saved ? (await loadChanges(data.user!.id).catch(() => [])).filter(({ at }) => at && at >= saved) : []
+    if (missing.length) replay(data, missing)
     // Show what we have right away, the rest can follow. An older version may
     // have stored less.
     Object.assign(store, EMPTY, data)
-    shown = { data: { ...EMPTY, ...data }, revision }
+    shown = { data: { ...EMPTY, ...data }, revision, tag }
   } else {
     try {
       Object.assign(store, EMPTY, await api<Data>('GET', '/state'))

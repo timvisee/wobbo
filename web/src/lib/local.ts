@@ -84,8 +84,14 @@ async function transact<T>(
 }
 
 export const loadValue = <T>(key: string) => transact<T | undefined>('readonly', (values) => values.get(key))
+/** Store it without waiting for anything else, so that this also works while the page closes. */
+const finish = ({ transaction }: IDBObjectStore) => transaction.commit?.()
+
 export const saveValue = (key: string, value: unknown) =>
-  transact('readwrite', (values) => values.put(value, key))
+  transact('readwrite', (values) => {
+    values.put(value, key)
+    finish(values)
+  })
 
 /** Remove the values whose key matches. */
 export async function removeValues(matches: (key: string) => boolean) {
@@ -94,12 +100,20 @@ export async function removeValues(matches: (key: string) => boolean) {
   if (found.length) await transact('readwrite', (values) => found.forEach((key) => void values.delete(key)))
 }
 
-export const loadData = () => loadValue<Data>('data')
+/** With the tag that the server gave it, if nothing was changed here since. */
+export type Stored = Data & { tag?: string }
+export const loadData = () => loadValue<Stored>('data')
 /** Whether this can be shown, as nothing would work with a broken copy. */
 export const isUsable = (data: Data | undefined): data is Data =>
   !!data?.user?.id && [data.projects, data.sections, data.tasks, data.labels].every((list) => Array.isArray(list) && list.every((item) => item && typeof item === 'object')) &&
   data.projects.some((project) => project.is_inbox) && !!data.members && data.tasks.every((task) => typeof task.content === 'string' && Array.isArray(task.labels))
-export const saveData = (data: Data) => saveValue('data', data)
+/** Also remembers when, to tell which changes it doesn't include yet. */
+export const saveData = (data: Stored) =>
+  transact('readwrite', (values) => {
+    values.put(data, 'data')
+    values.put(Date.now(), 'saved')
+    finish(values)
+  })
 
 const NOTE = 'change:'
 
@@ -126,6 +140,7 @@ export async function addChanges(added: Change[]) {
     if (unstored.length) throw new Error()
     await transact('readwrite', (_, changes) => {
       for (const { change } of noted) changes.add(change)
+      finish(changes)
     })
   } catch {
     unstored.push(...noted)
@@ -208,6 +223,12 @@ export async function loadChanges(user: string): Promise<Change[]> {
   // Another tab may have stored what we couldn't.
   const known = new Set(stored.map(({ note }) => note))
   return [...stored, ...unstored.filter(({ note }) => !known.has(note)).map(({ change }) => change)].filter((change) => change.user === user && !done.has(change.id!))
+}
+
+/** How many changes wait on this device, whoever made them. */
+export async function countChanges(): Promise<number> {
+  const stored = await transact<number>('readonly', (_, changes) => changes.count()).catch(() => 0)
+  return stored + unstored.length
 }
 
 /** Forget what the user could see, but keep changes that were not sent yet. */

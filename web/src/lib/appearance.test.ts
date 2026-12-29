@@ -74,3 +74,23 @@ test('only keeps what is valid', () => {
   expect(cleanLook('look')).toEqual({})
   expect(cleanLook({ light: { background: 'url(//x)', text: '#ABCDEF', other: '#000000' }, dark: 'red', font: 'constructor', size: 'normal', density: 'compact', style: 5 })).toEqual({ light: { text: '#abcdef' }, density: 'compact' })
 })
+
+test('ready-made looks can be read where something is chosen or pointed at', () => {
+  for (const [name, look] of Object.entries(PRESETS)) for (const mode of MODES) {
+    const { style } = applied(look, mode, 'green')
+    for (const on of ['', 'side-', 'task-'].filter((on) => style[`--${on}bg`])) {
+      for (const under of ['bg', 'bg-side', 'bg-raised', 'bg-hover', 'accent-soft']) {
+        for (const text of ['text', 'muted', ...(under === 'accent-soft' ? ['accent'] : [])]) {
+          expect(contrast(style[`--${on}${text}`], style[`--${on}${under}`]), `${text} on ${under}, ${on}${name} ${mode}`).toBeGreaterThanOrEqual(4.4)
+        }
+      }
+    }
+  }
+})
+
+test('dialogs and buttons can be seen on black', () => {
+  for (const text of [undefined, '#ffffff']) {
+    const { style } = applied({ dark: { background: '#000000', text } }, 'dark', 'green')
+    for (const [name, least] of [['bg-raised', 1.1], ['bg-hover', 1.15], ['line', 1.3]] as const) expect(contrast(style[`--${name}`], '#000000'), name).toBeGreaterThan(least)
+  }
+})

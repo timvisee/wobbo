@@ -15,6 +15,7 @@
 - [Activity](#activity)
 - [Import and export](#import-and-export)
 - [Your own look](#your-own-look)
+- [On a phone](#on-a-phone)
 - [Keyboard and mouse](#keyboard-and-mouse)
 
 ## Adding tasks
@@ -49,27 +50,33 @@ Paste several lines to add a task for each. If you close the window by accident,
 ## Tasks
 
 - **Subtasks** go up to five levels deep.
-- **Comments** and a description, in which links work.
+- **Comments** and a description, in which links work. Start lines with `- ` or `1. ` for a list, or
+  with `- [ ] ` for boxes that you can check off. *Enter* starts the next item. You can
+  change and delete your own comments.
+- **Previous and next**: the arrows at the top of an open task, or `k` and `j`, go through the tasks of
+  the page behind it.
 - **Labels** have a color, and can be a favorite. Change them under *Settings,
   Labels*. Colors and favorites are personal. Renaming or deleting one counts for
   everyone in your shared projects.
 - **Undo** is in the message after completing, reopening, deleting and most other changes.
 - **Trash** keeps deleted tasks for 30 days, unless the administrator chose otherwise.
-- The **⋯ menu** of a task can copy a link to it, duplicate it, or make a subtask a
+- The **⋯ menu** of an open task can copy a link to it, duplicate it, or turn a subtask into a
   task of its own.
 
 ## Projects
 
 Show a project as a **list** or **board**. Sections divide it, and are the columns
-of the board. Drag tasks and sections to move them. *Move to* on a task
-and the menu of a section do that without dragging. Projects can be a favorite,
+of the board. Drag tasks and sections to move them, on a touch screen after holding a task
+for a moment. Drop a task on a project in the sidebar to move it there. When it's one of several
+selected tasks, all of them come along. *Move to* on a task
+and the menu of a section do that without dragging. That menu also adds a section right next to it. Projects can be a favorite,
 and be archived when you're done with them.
 
 ### The look of a project
 
 The owner of a project can choose *Look…* in its menu, to give it a background,
 a drawing or picture at the top, and an emoji. Everyone in the project sees it.
-You can turn this off for yourself under settings.
+You can turn this off for yourself in the settings.
 
 Pictures are made smaller in the browser, which also removes details such as
 where they were taken. They are stored in the database, so they are part of its
@@ -79,7 +86,9 @@ backups. Exports have them too, templates have the look without the picture.
 
 Click *Share* in a project to add someone who has an account, or to create an
 invite link. You choose how long a link works, and how many times. Someone who
-follows it ends up in the project, after creating an account if that's needed.
+follows it joins the project. Without an account they can create one first, if an administrator
+made the link or everyone can sign up.
+People from your other projects are suggested, so adding them takes one click.
 
 Everyone in a project can change its tasks and sections. Only the owner can rename,
 share or delete it. Changes show up for everyone right away. For people without
@@ -90,11 +99,14 @@ an account there are [guest links](#guest-links).
 - **Inbox**: tasks without a project. Only you see it.
 - **Today**: what is overdue, what is for today, and chores that it's a good time for.
   During the first week it suggests how to start, until there is something for today or you hide that.
-- **Upcoming**: the days ahead.
+  *Move to today* does that for everything overdue at once, and can be undone. It leaves tasks that are assigned to others alone, unless there are only those.
+- **Upcoming**: the days ahead, and below those what comes later. Long lists start short, with a button to show the rest.
+  Both list tasks of others in projects you share too. Turn off *Show tasks of others* under *View* to leave those out, also from the count in the sidebar. Tasks that nobody is assigned to stay.
 - **Assigned to me**, **Waiting**, **Completed** and **Trash**
 - **Statistics**: completed tasks by day, week, month and project, with a daily goal
   and a streak.
-- **Search** (`/`) finds tasks, projects, templates and settings.
+- **Search** (`/`) finds tasks, projects, labels, templates and settings, also without typing accents.
+  It starts things too, such as a new project or dark mode, and continues in the completed tasks.
 
 ## Plan my day
 
@@ -105,15 +117,15 @@ Only your own tasks come up: those assigned to you, and unassigned ones in proje
 ## Chores
 
 - **Roughly every so often:** add `Clean the oven every ~2 weeks`, or `about every
-  month`. The task stays out of the way at first. When it's about time, Today shows
-  it under "Good time for", with when it was last done. It's never overdue, and
-  doing it starts over from that day. About time is from a quarter of the period
-  before its date, so three or four days for two weeks.
+  month`. Today shows it under "Good time for", at first right away unless you give it
+  a date. Once done, it stays out of the way until it's about time again. It's never overdue, and
+  doing it starts over from that day. It comes back a quarter of the period
+  before its date, so about four days for two weeks.
 - **Taking turns:** open a task in a shared project, click the assignee and
   choose *Take turns*. If it doesn't repeat yet, you pick how often it should. Completing the task passes it on to the next person,
   whoever completed it. *Skip my turn* only passes it on.
-- **Done for good:** *Complete forever*, in the menu of a repeating task, completes it
-  without a next time.
+- **No next time:** *Complete for good*, in the menu of a repeating task, completes it
+  without repeating it again.
 
 ## Waiting tasks and views
 
@@ -133,13 +145,17 @@ This is personal, and the same on all of your devices.
 Choose *Save as template* in the menu of a project or task to use it again later,
 such as a packing list. Dates count from a day you pick, for example the day you
 leave, and move along when you use the template for another day. Use one with the
-button next to *Add task*, from the search or when adding a project, or under settings, *Templates*, where you can also change them.
+button next to *Add task*, from the search or when adding a project, or under *Settings, Templates*, where you can also change them.
 There are a few examples to start from. Templates are personal, and are part of
 the export but not of an import.
 
 ## Guest links
 
-The owner of a project can create links under *Share*, *Guest links* that work without an account. For each link you choose whether people can see, add, check off and change tasks, and delete those that are checked off, and whether those are shown at all. You find what they deleted in the trash. A link that only allows adding is a drop box, which reveals nothing that exists. Links can have a password and an expiry date, and can be turned off or changed later.
+The owner of a project can create links under *Share*, *Guest links* that work without an account. For each link you choose whether people can see, add, check off and change tasks, and delete those that are checked off, and whether those are shown at all. What they delete goes to your trash. A link that only allows adding is a drop box, which reveals nothing that exists. Links can have a password and an expiry date, and can be turned off or changed later.
+
+Copy the link, or show it as a QR code to scan with a phone. The code is drawn in the browser, so no other service gets to know the link.
+
+After opening it once, the page also opens without a connection, for a shop without reception. What someone adds or checks off there is kept on their phone and sent later. This needs HTTPS. The list stays on the phone until the link stops working.
 
 On a large screen, a guest can let the page fill it, with sections side by side. Their browser remembers that.
 
@@ -147,25 +163,35 @@ Guests never see who is in a project, comments, or anything in other projects. A
 
 ## Wall display
 
-Turn a tablet in the kitchen into an overview of who does what today. Create a display under *Settings → Your data* and open its link on the screen. It shows what is overdue, what is for today and the days ahead, for the projects you choose. Columns can stand for people, projects, labels or priorities, or everything can be in one list. A display can also be limited to tasks with one of the labels you choose. The screen then gets nothing about other tasks. The text gets smaller when there is a lot, before it leaves anything out. It can't change anything, follows along live, and recovers by itself when the server or wifi was gone. Anyone who has the link can see these tasks.
+Turn a tablet in the kitchen into an overview of who does what today. Create a display under *Settings, Your data* and open its link on the screen, by scanning the QR code or typing it over. It shows what is overdue, what is for today and the days ahead, for the projects you choose. Columns can stand for people, projects, labels or priorities, or everything can be in one list. A display can also be limited to tasks with one of the labels you choose. The screen then gets nothing about other tasks. The text is as large as fits, and people with more to do get more space. When there is a lot, what is done is left out first. It can't change anything, follows along live, and recovers by itself when the server or wifi was gone. Anyone who has the link can see these tasks.
 
 Browsers only let the page keep the screen on with HTTPS. Otherwise, change that in the settings of the tablet.
 
 ## Reminders and calendar
 
 Get a reminder when a task with a time is due, also while Wobbo is closed. You choose
-where under *Settings → Reminders*, and can use more than one:
+how under *Reminders* in the settings, and can use more than one way:
 
 - **On this device** gives notifications in the browser, or in the app if you installed it. Turn it on for every device that should have them. This needs HTTPS. On an iPhone or iPad, add Wobbo to the home screen first and turn it on there. Without HTTPS, or in a browser that doesn't support this, reminders only show up while Wobbo is open. Signing out stops them.
 - **[ntfy](https://ntfy.sh)** is a free app for phones and computers, and works without HTTPS. Enter the address of a topic on your own ntfy server or a public one, and subscribe to the same topic in the app. Anyone who knows the name of a topic can read along, and so can the server that it is on, so pick a name that can't be guessed or use an access token.
 - **By email** goes to the address of your account. This is available when the server can [send email](email.md). What isn't urgent waits a minute, so that you get fewer of them.
 
 You're reminded of tasks that are assigned to you, and of those without a person in your own
-and shared projects. Not of tasks that are waiting. You can also be told when someone else assigns a task to
+and shared projects. Not of tasks that are waiting. This is at the time itself, or up to a day before,
+as you choose. A task that you add when it's too late for that still gives a reminder at the time itself.
+
+Turn on *My day starts* to get an overview in the morning, or at any other time that you choose. It has
+what is due today and what is overdue, and isn't sent when there is nothing to do.
+
+In most browsers a reminder has buttons, which also work while Wobbo is closed. *Done* completes the task, and
+*In an hour* reminds you again without changing it. iPhones, iPads and Safari don't show these.
+
+You can also be told when someone else assigns a task to
 you, and when someone comments on a task that is assigned to you or that you added. When a lot happens at once you get one
 notification for all of it. A reminder that can't be delivered within an hour is skipped.
 
-Notifications in browsers go through a service of the browser's maker, which can't read them.
+Notifications in browsers go through a service of the browser's maker, which can't read them. A public ntfy server
+and your email provider can: they get the name of the task, its time and project, or the text of the comment.
 
 The calendar feed is a link for apps that can subscribe to a calendar. Anyone
 with the link can see your tasks with a date, so create a new one if it leaks.
@@ -176,7 +202,7 @@ Most apps check for changes every few hours.
 *Activity*, at the bottom of a task, shows who added, changed and completed it, and
 when. *Activity* in the menu under your name has that for all your projects, and
 in the menu of a project for just that one. Edits that follow each other are
-shown as one, and undoing something right away leaves nothing behind.
+shown as one, and so is doing the same with more than three tasks in a row. Undoing something right away leaves nothing behind.
 
 You only see what happened in projects that you are a member of. It's kept for a
 year, and goes away with tasks that are deleted for good. For tasks from before
@@ -185,7 +211,7 @@ and completed.
 
 ## Import and export
 
-Choose files under settings, *Your data*. You see what was found before anything
+Choose files under *Settings, Your data*. You see what was found before anything
 is added, and what couldn't be understood. These work:
 
 - **JSON**, an export of Wobbo, such as from another server
@@ -201,7 +227,7 @@ Dates have to be in English or in numbers. Others are kept in the description, j
 that aren't possible here. In dates such as `05/01/2027`, other dates in the file have to tell whether
 the day or month is first.
 
-What you imported before, or have already, isn't selected. Select it to add everything again.
+What you imported before, or already have, isn't selected. Select it to add everything again.
 
 The other way around, *Your data* also has a download of everything you have, as JSON. In another
 server that brings back your projects with their look and picture, sections, tasks, comments, completed tasks,
@@ -216,6 +242,19 @@ labels, templates and settings. These don't come along:
 Below the theme and color in the settings, **Advanced** opens a dialog with more to choose, next to a preview: colors for the background, sidebar, tasks, text and accent, the font, text size, spacing, corners and how tasks in lists are set apart. The fonts come with the app, under the [Open Font License](../web/public/fonts-license.txt). Start from a ready-made look, or paste one that someone shared as text.
 Dark mode follows the colors for light mode until you choose its own, and the other way around. Everything else, such as lines and dialogs, follows from your colors. Text that would be hard to read is shown in a clearer shade.
 
+## On a phone
+
+Choose *Install* or *Add to Home Screen* in the menu of your browser to use Wobbo like any other
+app. This needs HTTPS.
+
+- **Swipe** a task to the right to complete it, or to the left to pick a date.
+- **Hold** a task to drag it.
+- **Pull down** a dialog or an open task to close it. The back button closes what is on top too.
+- **Share** a page or text from another app to Wobbo to add it as a task, and hold the icon of the app
+  to add a task or search right away. Android has both, iPhones and iPads don't.
+
+There is no pulling to refresh, as changes show up by themselves.
+
 ## Keyboard and mouse
 
 Press `?` in the app for this list.
@@ -227,11 +266,22 @@ Press `?` in the app for this list.
 | `g` then `i`, `t`, `u`, `p` or `s` | Go to inbox, today, upcoming, plan my day or settings |
 | `m` | Show or hide the sidebar |
 | `↑` `↓` or `j` `k` | Go to a task, or on to the next one after completing it |
-| `Enter`, `e`, `d`, `1` to `4`, `Delete` | Open it, complete it, change its date, its priority, or delete it |
+| `Enter`, `e` or `x`, `d`, `1` to `4`, `Delete` | Open it, complete it, change its date, its priority, or delete it |
+| `j` `k`, `e`, `d`, `1` to `4` in an open task | Go to the next or previous one, or the same as in a list |
 | `Alt ↑` `Alt ↓` | Move it up or down |
-| `Ctrl` click | Select several tasks |
+| `s`, or `Ctrl` click | Select several tasks |
 | `Shift` click, `Shift ↑` `Shift ↓` | Select a range |
+| `Menu` or `Shift F10` | More actions for a task |
+| `z` or `Ctrl Z` | Undo what you just did, as long as *Undo* is on screen |
 | `Esc` | Close, or clear the selection |
 
 A right click opens the menu of a task. On a touch screen, choose *Select* in the
 ⋯ menu of a task to select several.
+
+Keys of a single letter, digit or sign can be turned off in the settings, under **Keyboard**. That helps when you use your voice
+to type. It counts for the device you are on, and all other keys keep working.
+
+Everything can be done without a mouse. In menus, use the arrow keys, `Home` and `End`. `Tab` right after
+opening a page offers to skip the sidebar. Screen readers are told which page opened, where a
+task moved to, and what can be undone. The colors that come with the app keep text easy to read, and the high contrast
+mode and reduced motion of your device are followed.

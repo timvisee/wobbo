@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ago } from '../../lib/activity'
-  import { ask, formatBytes, type Backup, type Job, type ShownOptions } from '../../lib/admin'
+  import { ask, formatBytes, type Backup, type Job, type Options, type ShownOptions } from '../../lib/admin'
   import { formatMoment } from '../../lib/dates'
   import { store } from '../../lib/store.svelte'
   import { synchronize } from '../../lib/sync.svelte'
@@ -11,10 +11,10 @@
   import Loading from '../Loading.svelte'
 
   const ABOUT: Record<Job['name'], { icon: IconName; title: string; text: string }> = {
-    'clean-up': { icon: 'trash', title: 'Clean up', text: 'Removes what is past its time: the trash, old activity, and expired sessions and invites.' },
+    'clean-up': { icon: 'trash', title: 'Clean up', text: 'Removes what isn’t kept any longer: old trash and activity, and expired sessions and invites.' },
     backup: { icon: 'archive', title: 'Back up', text: 'Saves a copy of the whole database on the server.' },
-    optimize: { icon: 'streak', title: 'Optimize the database', text: 'Frees space and makes it faster. Others have to wait while this runs, mostly a few seconds.' },
-    webhooks: { icon: 'link', title: 'Send waiting webhooks', text: 'Tries events again now that a service didn’t accept earlier.' },
+    optimize: { icon: 'streak', title: 'Optimize the database', text: 'Frees space and makes it faster. Others have to wait while this runs, usually a few seconds.' },
+    webhooks: { icon: 'link', title: 'Send waiting webhooks', text: 'Retries the events that a service didn’t accept earlier.' },
   }
   let shown = $state.raw<ShownOptions>()
   let failed = $state(false)
@@ -74,14 +74,25 @@
   const often = $derived({ 0: 'Never', 1: 'Every day', 7: 'Every week', 30: 'Every 30 days' } as Record<number, string>)
   const status = ({ running, last }: Job) => {
     if (running) return 'Running…'
-    if (!last) return 'Didn’t run yet'
+    if (!last) return 'Hasn’t run yet'
     const when = ago(last.started_at, Date.now(), store.today)
     if (!last.finished_at) return `Stopped halfway, ${when}`
     return `${last.failed ? 'Failed: ' : ''}${last.message}, ${when}`
   }
 </script>
 
-{#if options}
+{#snippet row(job: Job)}
+  <li>
+    <Icon name={ABOUT[job.name].icon} size={20} />
+    <div class="grow">
+      <strong>{ABOUT[job.name].title}</strong>{#if job.every_days}<span class="muted small often">{often[job.every_days] ?? `Every ${job.every_days} days`}</span>{/if}
+      <p class="muted small">{job.available ? ABOUT[job.name].text : 'This doesn’t work with a database in memory.'}</p>
+      {#if job.available}<p class={['small', { failed: job.last?.failed && !job.running }]} role="status">{status(job)}</p>{/if}
+    </div>
+    {#if job.available}<button type="button" class="btn" disabled={job.running} aria-label="Run {ABOUT[job.name].title}" onclick={() => start(job.name)}>Run now</button>{/if}
+  </li>
+{/snippet}
+{#snippet mode(options: Options)}
   <section class={['mode', { on: options.maintenance }]}>
     <div class="grow">
       <h2><Icon name="lock" />Maintenance mode</h2>
@@ -97,6 +108,10 @@
       </div>
     {:else}<button type="button" class="btn" onclick={edit}>Close the server…</button>{/if}
   </section>
+{/snippet}
+
+{#if options}
+  {#if options.maintenance}{@render mode(options)}{/if}
   {#if editing}
     <Modal title={options.maintenance ? 'Message during maintenance' : 'Close the server'} onclose={() => (editing = false)}>
       <form onsubmit={submit}>
@@ -105,34 +120,17 @@
           <textarea class="field" data-autofocus rows="3" maxlength="500" placeholder="This server is being worked on. It will be back soon." bind:value={message}></textarea></label>
         {#if !options.maintenance}<p class="muted small">Locked out? Run <code>wobbo maintenance off</code> on the server.</p>{/if}
         <div class="row buttons">
-          <button type="button" class="btn" onclick={() => (editing = false)}>Cancel</button>
           <button class="btn primary" disabled={busy}>{options.maintenance ? 'Save' : 'Close the server'}</button>
+          <button type="button" class="btn" onclick={() => (editing = false)}>Cancel</button>
         </div>
       </form>
     </Modal>
   {/if}
 
-  <section>
-    <h2><Icon name="repeat" />Jobs</h2>
-    <ul>
-      {#each data?.jobs ?? [] as job (job.name)}
-        <li>
-          <Icon name={ABOUT[job.name].icon} size={20} />
-          <div class="grow">
-            <strong>{ABOUT[job.name].title}</strong>{#if job.every_days}<span class="muted small often">{often[job.every_days] ?? `Every ${job.every_days} days`}</span>{/if}
-            <p class="muted small">{job.available ? ABOUT[job.name].text : 'PostgreSQL has its own tool for this, pg_dump.'}</p>
-            {#if job.available}<p class={['small', { failed: job.last?.failed && !job.running }]} role="status">{status(job)}</p>{/if}
-          </div>
-          {#if job.available}<button type="button" class="btn" disabled={job.running} aria-label="Run {ABOUT[job.name].title}" onclick={() => start(job.name)}>Run now</button>{/if}
-        </li>
-      {/each}
-    </ul>
-  </section>
-
   {#if data?.jobs.some(({ name, available }) => name === 'backup' && available)}
     <section>
       <h2><Icon name="archive" />Backups</h2>
-      <p class="muted small">They stay on this server, so also keep a copy somewhere else. A backup has everything of everyone in it, and downloads are noted in the log.</p>
+      <p class="muted small">They stay on this server, so also keep a copy somewhere else. A backup has everything of everyone in it, and downloads are noted in the audit log.</p>
       <div class="row settings">
         <label class="stack">Make one automatically
           <select class="field" value={options.backup_days} onchange={(event) => saveNumber('backup_days', event.currentTarget)}>
@@ -143,6 +141,7 @@
           <input class="field" type="number" min="1" max="365" required value={options.keep_backups} onchange={(event) => saveNumber('keep_backups', event.currentTarget)} /></label>
       </div>
       <ul>
+        {#each data.jobs.filter(({ name }) => name === 'backup') as job (job.name)}{@render row(job)}{/each}
         {#each data.backups as { name, bytes, at } (name)}
           <li><span class="grow">{formatMoment(at)}<br /><span class="muted small">{formatBytes(bytes)}</span></span>
             <a class="btn" href="/api/admin/backups/{name}" download={name} aria-label="Download the backup of {formatMoment(at)}"><Icon name="download" size={16} />Download</a></li>
@@ -151,6 +150,16 @@
     </section>
   {/if}
   <Email />
+
+  <section>
+    <h2><Icon name="repeat" />Jobs</h2>
+    <ul>
+      {#each data?.jobs ?? [] as job (job.name)}
+        {#if !(job.name === 'backup' && job.available)}{@render row(job)}{/if}
+      {/each}
+    </ul>
+  </section>
+  {#if !options.maintenance}{@render mode(options)}{/if}
 {:else}<Loading {failed} retry={() => { void loadOptions(); void load() }} />{/if}
 
 <style>
@@ -163,13 +172,12 @@
   .message { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
   form { display: grid; gap: 14px; padding: 6px 18px 18px; }
   .buttons { gap: 8px; }
-  form .buttons { justify-content: flex-end; }
   textarea { resize: vertical; }
   li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
   li > :global(svg) { flex: none; color: var(--muted); }
   .often { margin-left: 8px; }
   .failed { color: var(--danger); }
   .btn { flex: none; }
-  .settings { gap: 16px; margin: 14px 0 6px; align-items: end; }
-  .settings .field { width: 180px; }
+  .settings { flex-wrap: wrap; gap: 16px; margin: 14px 0 6px; align-items: end; }
+  .settings label { flex: 0 1 180px; min-width: 0; }
 </style>

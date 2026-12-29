@@ -28,12 +28,12 @@ HTTPS on that name. Wobbo doesn't do this for you, as it's hard to take back.
 **Accounts.** Passwords are hashed with Argon2, and easy ones are refused. After 10 wrong
 ones for an account from one address, or 50 from one address in total, you have to wait
 for five minutes. After 100 wrong ones for an account it's closed to everyone for that
-long, so someone who really wants to can keep you from signing in. Who is signed in
-already doesn't notice. There is no second factor: use
+long, so someone who really wants to can keep you from signing in. Anyone who is
+already signed in doesn't notice. There is no second factor: use
 [single sign-on](single-sign-on.md) with a provider that has one.
 
 **Sessions.** Cookies can't be read by scripts. You can see where you're signed in and end
-that under *Settings*. A new password signs out everywhere. It only ends access for API keys,
+that under *Settings*. A new password signs out all other devices. It only ends access for API keys,
 webhooks, displays and the calendar when you ask for that, so do so if someone else got in.
 
 **Projects.** Every request checks whether you're a member of the project. What you have
@@ -71,14 +71,19 @@ Anyone who has one of these links can use it, without an account:
 | Link | Gives | To end it |
 | --- | --- | --- |
 | Guest link | What you chose, in one project. Can have a password and an end date. | Turn it off, or delete it |
-| Wall display | What is due in the projects you chose, with names | Delete the display |
-| Calendar | All your tasks with a date | Turn it off, or make a new one |
+| Wall display | Tasks with a date in the projects you chose, with names | Delete the display |
+| Calendar | All your tasks with a date | Remove the link, or create a new one |
 | Invite | A place in a project, or an account if an administrator made it | Revoke it |
-| Password reset | The account. Works once, for a day. | Choose a new password |
+| Password reset | The account. Works once, for a day when an administrator made it, or for an hour by email. | Choose a new password, or change your email address |
 
 They are long and random, so nobody guesses them. They do end up in the history of a
 browser, and possibly in the logs of your proxy. Disabling an account also stops its links,
 API keys and webhooks.
+
+People can delete their own account under *Settings, Account*. That needs their password, or their
+email address when they only use single sign-on. Projects that they share go to the member with
+the oldest account, everything else that is theirs is deleted. It stays in backups until those are
+gone too. The only administrator can't do this.
 
 ## In the database
 

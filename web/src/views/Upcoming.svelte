@@ -3,12 +3,13 @@
   import { updateTask } from '../lib/actions'
   import { addDays, format, formatDate, weekday } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
-  import { byDate, isWaiting, openTasks, store, task } from '../lib/store.svelte'
+  import { isWaiting, openTasks, sorted, store, task } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
-  import { COMPARE, viewOf } from '../lib/view.svelte'
+  import { COMPARE, forPage, viewOf } from '../lib/view.svelte'
+  import FewTasks from '../ui/FewTasks.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Overdue from '../ui/Overdue.svelte'
   import TaskEditor from '../ui/TaskEditor.svelte'
-  import TaskList from '../ui/TaskList.svelte'
   import ViewMenu from '../ui/ViewMenu.svelte'
   import WaitingHint from '../ui/WaitingHint.svelte'
 
@@ -17,8 +18,8 @@
   let adding = $state<string>()
   const days = $derived(Array.from({ length: count }, (_, i) => addDays(store.today, i)))
   const view = $derived(viewOf('upcoming'))
-  const all = $derived(openTasks().filter((task) => task.due_date).sort(byDate))
-  const dated = $derived((view.waiting ? all : all.filter((task) => !isWaiting(task))).toSorted(COMPARE[view.sort]))
+  const all = $derived(forPage('upcoming', openTasks()).filter((task) => task.due_date))
+  const dated = $derived(sorted(view.waiting ? all : all.filter((task) => !isWaiting(task)), COMPARE[view.sort]))
   /** Flexible tasks move along with today until they're done. */
   const dayOf = (task: Task) => (isFlexible(task) && task.due_date! < store.today ? store.today : task.due_date!)
   const byDay = $derived.by(() => {
@@ -29,12 +30,37 @@
     return groups
   })
   const overdue = $derived(dated.filter((task) => isOverdue(task, store.today)))
-  const later = $derived(dated.filter((task) => task.due_date! > days.at(-1)!).length)
+  const later = $derived(dated.filter((task) => task.due_date! > days.at(-1)!))
 
   function move(id: string, due_date: string) {
     const moved = task(id)
     if (moved && !(moved.due_date && dayOf(moved) === due_date)) updateTask(moved, { due_date })
   }
+
+  // The strip shows which day is being looked at.
+  let current = $state('')
+  let strip: HTMLElement
+  /** Days that are just below the strip. */
+  const near = new Set<string>()
+  const inView = (section: HTMLElement) => {
+    const { id } = section
+    const update = (visible: boolean) => {
+      if (visible) near.add(id)
+      else near.delete(id)
+      current = [...near].sort()[0] ?? ''
+    }
+    const observer = new IntersectionObserver((entries) => update(entries.at(-1)!.isIntersecting), { root: section.closest('main'), rootMargin: '-84px 0px -80% 0px' })
+    observer.observe(section)
+    return () => {
+      observer.disconnect()
+      near.delete(id)
+    }
+  }
+  $effect(() => {
+    // On a phone the strip itself scrolls. Not `scrollIntoView`, which would move the page too.
+    const button = strip.querySelector<HTMLElement>(`[data-day="${current}"]`)
+    if (button) strip.scrollTo({ left: button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2 })
+  })
   const jump = (day: string) => document.getElementById(day)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   function stopAdding(day: string) {
     adding = undefined
@@ -44,23 +70,24 @@
 
 <div class="page">
   <header><h1>Upcoming</h1><ViewMenu page="upcoming" /></header>
-  <div class="strip" role="group" aria-label="Go to day">
+  <div class="strip" bind:this={strip} role="group" aria-label="Go to day">
     {#each days.slice(0, 14) as day (day)}
-      <button type="button" class={{ today: day === store.today, weekend: weekday(day) > 4 }} aria-label={format(day, { dateStyle: 'full' })} onclick={() => jump(day)}>
+      {const amount = $derived(byDay[day]?.length ?? 0)}
+      <button type="button" data-day={day} class={{ today: day === store.today, weekend: weekday(day) > 4, current: day === current }}
+        aria-label={format(day, { dateStyle: 'full' })} title={amount ? `${amount} ${amount === 1 ? 'task' : 'tasks'}` : 'Nothing yet'} onclick={() => jump(day)}>
         <span>{format(day, { weekday: 'short' })}</span>
         <strong>{Number(day.slice(8))}</strong>
-        <i class={{ busy: byDay[day] }}></i>
+        <span class="dots">{#each { length: amount > 5 ? 3 : amount > 2 ? 2 : Math.min(amount, 1) }}<i></i>{/each}</span>
       </button>
     {/each}
   </div>
   {#if overdue.length}
     <section>
-      <div class="day"><h2 class="late">Overdue</h2></div>
-      <TaskList tasks={overdue} showProject showWaiting={view.waiting} ondrop={() => {}} />
+      <Overdue tasks={overdue} showWaiting={view.waiting} ondrop={() => {}} />
     </section>
   {/if}
   {#each days as day, i (day)}
-    <section id={day} class={{ week: i > 0 && weekday(day) === settings().week_start, free: !byDay[day] && adding !== day }}>
+    <section id={day} {@attach inView} class={{ week: i > 0 && weekday(day) === settings().week_start, free: !byDay[day] && adding !== day }}>
       <div class="day">
         <h2>
           {i < 2 ? formatDate(day, store.today) : format(day, { weekday: 'long' })}
@@ -68,13 +95,17 @@
         </h2>
         <button type="button" class="icon-btn" title="Add task" aria-label="Add task on {format(day, { dateStyle: 'full' })}" onclick={() => (adding = day)}><Icon name="plus" /></button>
       </div>
-      <TaskList tasks={byDay[day] ?? []} showProject hideDate showWaiting={view.waiting} ondrop={(_, id) => move(id, day)} />
+      <FewTasks tasks={byDay[day] ?? []} most={10} showProject hideDate showWaiting={view.waiting} ondrop={(_, id) => move(id, day)} />
       {#if adding === day}<TaskEditor defaults={{ due_date: day }} onclose={() => stopAdding(day)} />{/if}
     </section>
   {/each}
-  <button type="button" class="btn" onclick={() => (count += 14)}>
-    Show two more weeks{later ? ` (${later} later)` : ''}
-  </button>
+  <button type="button" class="btn" onclick={() => (count += 14)}>Show two more weeks</button>
+  {#if later.length}
+    <section class="after">
+      <div class="day"><h2>Later <span class="muted">{later.length}</span></h2></div>
+      <FewTasks tasks={later} showProject showWaiting={view.waiting} ondrop={() => {}} />
+    </section>
+  {/if}
   <div><WaitingHint page="upcoming" count={all.length - dated.length} /></div>
 </div>
 
@@ -85,14 +116,16 @@
   .strip span, .strip .weekend { color: var(--muted); }
   .strip strong { font-size: 15px; }
   .strip .today strong { color: var(--accent); }
-  .strip i { width: 5px; height: 5px; margin-top: 2px; border-radius: 50%; }
-  .strip .busy { background: var(--accent); }
+  .strip .current { background: var(--accent-soft); }
+  .dots { display: flex; gap: 2px; height: 5px; margin-top: 2px; }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
   section { margin-bottom: 16px; scroll-margin-top: 78px; }
   .free { margin-bottom: 0; }
   .free h2 { font-weight: 500; color: var(--muted); }
   .day { display: flex; align-items: center; justify-content: space-between; padding: 3px 2px; border-bottom: 1px solid var(--line); }
   h2 span { font-weight: 400; margin-left: 4px; font-size: 13.5px; }
-  .late { padding: 4px 0; }
+  .after { margin-top: 26px; }
+  .after .day { padding: 7px 2px; }
   .week { border-top: 2px solid var(--line); padding-top: 10px; margin-top: 18px; }
   @media (max-width: 760px) {
     .strip { grid-template-columns: repeat(14, 46px); overflow-x: auto; margin: 0 -16px 14px; padding: 6px 10px; scrollbar-width: none; }

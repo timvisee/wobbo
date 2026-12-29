@@ -10,10 +10,12 @@
   import { completeTask, reopenTask, updateTask } from '../lib/actions'
   import { describeRipeness, isFlexible, nextTurn, ripeness } from '../lib/chores'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
+  import { blocksOf } from '../lib/prose'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
   import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
-  import { color, labelColor, priorityColor } from '../lib/theme.svelte'
+  import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
+  import { suggestSwiping, swipes, type Swipe } from '../lib/touch'
   import type { Task } from '../lib/types'
   import { formatWait } from '../lib/waiting'
   import Avatar from './Avatar.svelte'
@@ -36,6 +38,8 @@
   let { task, showProject = false, hideDate = false, card = false, showWaiting = false }: Props = $props()
 
   const done = $derived(task.completed_at !== null)
+  /** The circle only shows this as a color. Svelte doesn't know this attribute yet. */
+  const priorityNote = $derived(task.priority < 4 ? { 'aria-description': `Priority: ${PRIORITY_NAMES[task.priority]}` } : {})
   const children = $derived(subtasksOf(task.id))
   const waiting = $derived(!done && isWaiting(task))
   const held = $derived(done ? 0 : waitingFor(task.id).length)
@@ -64,12 +68,15 @@
   // Completing shows a short animation first. It's cut short when the task or
   // the page goes away, so that the task is always completed.
   let completing = $state(false)
+  /** Swiped off the screen, on the way to being completed. */
+  let away = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let target: Task | undefined
   function stop() {
     clearTimeout(timer)
     target = undefined
     completing = false
+    away = false
   }
   function finish() {
     const completed = target
@@ -92,6 +99,28 @@
     }
   }
   onDestroy(finish)
+  function tapped() {
+    if (!done && !completing && !card) suggestSwiping()
+    toggle()
+  }
+
+  // To the right completes it, to the left opens the calendar.
+  let swipe = $state.raw<Swipe | null>(null)
+  let scheduling = $state(false)
+  let scheduleAt = $state<{ x: number; y: number }>()
+  let row: HTMLElement
+  const canSwipe = () => !done && !card && !completing && !selectedTasks().length
+  function swiped(right: boolean) {
+    if (right) {
+      toggle()
+      away = completing
+      return
+    }
+    const { right: x, bottom: y } = row.getBoundingClientRect()
+    scheduleAt = { x, y }
+    // Or letting go would close it again.
+    setTimeout(() => (scheduling = true))
+  }
 
   // On a touch screen, tapping selects more tasks once there is a selection.
   const tapSelects = () => matchMedia('(hover: none)').matches && selectedTasks().length > 0
@@ -145,16 +174,21 @@
 <svelte:window onpagehide={finish} />
 
 <div class={['collapse', { completing }]}>
+  {#if swipe || away}
+    <div class={['behind', { left: swipe && swipe.x < 0, armed: away || swipe?.armed }]} aria-hidden="true">
+      {#if swipe && swipe.x < 0}Schedule<Icon name="calendar" size={20} />{:else}<Icon name="check" size={20} />Complete{/if}
+    </div>
+  {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class={['task', { card, done, completing, selected, waiting, fresh: isFresh(task.id) }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
+  <div class={['task', { card, done, completing, selected, waiting, swiping: swipe, away, fresh: isFresh(task.id) }]} style:translate={swipe ? `${swipe.x}px` : undefined} data-task={task.id} bind:this={row} {@attach swipes(canSwipe, (next) => (swipe = next), swiped)} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
     <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
-      aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={toggle}>
+      aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={tapped}>
       <Icon name="check" size={13} />
     </button>
-    <button type="button" class="main" data-open onclick={view}>
+    <button type="button" class="main" data-open {...priorityNote} onclick={view}>
       {#if selected}<span class="visually-hidden">Selected:</span>{/if}
       <span class="content">{task.content}</span>
-      {#if task.description}<span class="description truncate">{task.description.split('\n')[0]}</span>{/if}
+      {#if task.description}<span class="description truncate">{blocksOf(task.description.split('\n')[0])[0].text}</span>{/if}
       {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where || until || held}
         <span class="meta">
           {#if until}<span class="until"><Icon name="wait" size={13} /><span>Waiting {until}</span></span>{/if}
@@ -167,7 +201,7 @@
           {/if}
           {#if card && children.length}<span><Icon name="subtasks" size={13} />{progress}</span>{/if}
           {#if held}<span title="{held === 1 ? 'A task waits' : `${held} tasks wait`} for this to be done"><Icon name="wait" size={13} />{held} waiting for this</span>{/if}
-          {#if task.comment_count}<span><Icon name="comment" size={13} />{task.comment_count}</span>{/if}
+          {#if task.comment_count}<span><Icon name="comment" size={13} />{task.comment_count}<span class="visually-hidden"> {task.comment_count === 1 ? 'comment' : 'comments'}</span></span>{/if}
           {#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}
           {#if where}<span class="narrow"><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}
         </span>
@@ -175,7 +209,7 @@
     </button>
     {#if !done}
       <div class="actions">
-        <Popover label="Schedule">
+        <Popover label="Date" bind:open={scheduling} bind:at={scheduleAt}>
           {#snippet button()}<Icon name="calendar" />{/snippet}
           {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTask(task, change(schedule(task)))} {close} />{/snippet}
         </Popover>
@@ -192,7 +226,7 @@
       </button>
     {/if}
     {#if assignee}
-      {#if next}<span title="{assignee.name}’s turn, then {next.name}"><Avatar id={assignee.id} name={assignee.name} /></span>
+      {#if next}<span class="turn" title="{assignee.name}’s turn, then {next.name}"><Avatar id={assignee.id} name={assignee.name} /><span class="badge"><Icon name="repeat" size={10} /></span></span>
       {:else}<Avatar id={assignee.id} name={assignee.name} />{/if}
     {/if}
     {#if where}
@@ -214,6 +248,16 @@
   .collapse.completing { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.18s 0.2s ease-in, opacity 0.18s 0.18s; }
   .collapse.completing > .task { min-height: 0; overflow: hidden; padding-block: 0; transition: padding 0.18s 0.2s; }
   .task { display: flex; align-items: flex-start; gap: 10px; padding: 9px 8px; margin: 0 -6px; border-radius: 8px; position: relative; scroll-margin: 90px; cursor: pointer; }
+  .collapse > * { grid-area: 1 / 1; min-width: 0; }
+  .task:not(.card) { touch-action: pan-y pinch-zoom; }
+  .task:not(.card, .swiping) { transition: translate 0.15s ease-out; }
+  .task.swiping, .task.away { background: var(--bg); }
+  :global(dialog) .task.swiping { background: var(--bg-raised); }
+  .task.away { translate: 110%; transition: translate 0.2s ease-out; }
+  .behind { display: flex; align-items: center; gap: 8px; margin: 0 -6px; padding: 0 16px; border-radius: 8px; overflow: hidden; background: var(--bg-hover); color: var(--muted); font-size: 14px; font-weight: 600; }
+  .behind.left { justify-content: flex-end; }
+  .behind.armed { background: var(--accent); color: var(--on-accent); }
+  .behind.armed :global(svg) { animation: pop 0.2s ease-out; }
   .task:not(.card)::after { content: ''; position: absolute; inset: auto 8px 0; border-bottom: 1px solid var(--line-soft); }
   .card { margin: 0; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; box-shadow: 0 1px 2px rgb(20 40 32 / 0.05); }
   @media (hover: hover) {
@@ -230,7 +274,7 @@
     border: 1.5px solid var(--color); border-radius: 50%; color: transparent; position: relative; transition: background 0.12s, color 0.12s;
   }
   /* A larger target for fingers. */
-  .check::after { content: ''; position: absolute; inset: -10px; }
+  .check::after { content: ''; position: absolute; inset: -12px; }
   .check.important { border-width: 2px; background: color-mix(in srgb, var(--color) 14%, transparent); }
   @media (hover: hover) { .check:hover { color: var(--color); } }
   .done .check, .completing .check { background: var(--color); color: var(--bg); }
@@ -257,10 +301,18 @@
   .fold:hover { background: var(--bg-hover); color: var(--text); }
   .fold :global(svg:last-child) { transition: transform 0.12s; transform: rotate(-90deg); }
   .fold.unfold :global(svg:last-child) { transform: none; }
+  .turn { position: relative; display: grid; }
+  .badge { position: absolute; right: -5px; bottom: -4px; display: grid; padding: 2px; border-radius: 50%; background: var(--bg-raised); color: var(--muted); }
   .actions { display: flex; margin: -4px 0; opacity: 0; }
   .task:hover .actions, .actions:focus-within, .actions:has(:global([aria-expanded='true'])) { opacity: 1; }
-  .card .actions { position: absolute; top: 8px; right: 6px; background: var(--bg-raised); border-radius: 6px; }
-  @media (hover: none) { .actions { display: none; } }
+  /* On top of who it is for. */
+  .card .actions { position: absolute; z-index: 1; top: 8px; right: 6px; background: var(--bg-raised); border-radius: 6px; }
+  .card.selected .actions { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+  /* Swiping opens the calendar, which can't be shown when this is hidden. */
+  @media (hover: none) {
+    .actions { display: none; }
+    .task .actions:has(:global([aria-expanded='true'])) { display: flex; position: absolute; right: 8px; opacity: 0; }
+  }
   @media (max-width: 760px) {
     .children { padding-left: 20px; }
     .where { display: none; }

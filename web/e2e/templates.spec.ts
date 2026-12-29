@@ -69,7 +69,7 @@ test('changes, renames and deletes a template', async ({ app }) => {
 
   await app.open('/settings/templates', 'Settings')
   await page.getByRole('button', { name: 'Edit Closing' }).click()
-  const banner = page.getByText('You\'re changing the template “Closing”.')
+  const banner = page.getByText('You’re editing the template “Closing”.')
   await expect(banner).toBeVisible()
   // Leaving and starting again goes on with the same one, also from where it's used.
   await app.open('/inbox', 'Inbox')
@@ -94,9 +94,9 @@ test('changes, renames and deletes a template', async ({ app }) => {
   await dialog.getByLabel('Name').fill('Monthly closing')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await app.saved((state) => state.templates[0].name).toBe('Monthly closing')
-  page.once('dialog', (asked) => asked.accept())
   await page.getByLabel('Actions for Monthly closing').click()
   await page.getByRole('button', { name: 'Delete' }).click()
+  await app.sure('Delete template')
   await app.saved((state) => state.templates.length).toBe(0)
   await app.undo()
   await app.saved((state) => state.templates.length).toBe(1)
@@ -174,7 +174,7 @@ test('templates are quick to find and use', async ({ app }) => {
   await page.getByLabel('Search', { exact: true }).last().fill('template short')
   await page.getByRole('option', { name: /Short trip/ }).click()
   await dialog.getByRole('button', { name: 'Edit template' }).click()
-  await expect(page.getByText("You're changing the template")).toBeVisible()
+  await expect(page.getByText('You’re editing the template')).toBeVisible()
   await page.getByRole('button', { name: 'Add task' }).last().click()
   await page.getByLabel('Task name').fill('Pack snacks')
   await page.getByLabel('Task name').press('Enter')

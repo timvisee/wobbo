@@ -92,7 +92,7 @@ export function colorsFor(look: Look, mode: Mode): Colors {
 
 // The same as in app.css, for light and for dark.
 const ACCENT_COLORS: Record<string, { hue: number; tint: number; light: string; dark: string }> = {
-  green: { hue: 168, tint: 1, light: '#2c7a5f', dark: '#6cc3a3' },
+  green: { hue: 168, tint: 1, light: '#23704f', dark: '#6cc3a3' },
   blue: { hue: 254, tint: 1, light: '#2766b8', dark: '#7fb2f0' },
   violet: { hue: 298, tint: 1, light: '#6d4bb5', dark: '#b39bea' },
   rose: { hue: 357, tint: 1, light: '#b03468', dark: '#ef93b7' },
@@ -100,7 +100,7 @@ const ACCENT_COLORS: Record<string, { hue: number; tint: number; light: string; 
   slate: { hue: 250, tint: 0.6, light: '#4a5866', dark: '#aebccb' },
 }
 const SIGNALS = {
-  danger: { light: '#c23b3d', dark: '#f08482', least: 4.5 },
+  danger: { light: '#ad2c30', dark: '#f08482', least: 4.5 },
   soon: { light: '#8a5a00', dark: '#dfb45c', least: 4.5 },
   p1: { light: '#cf3e40', dark: '#f07b79', least: 3 },
   p2: { light: '#d2701f', dark: '#f0a05c', least: 3 },
@@ -120,24 +120,34 @@ function surface(background: string, text: string | undefined, accent: string) {
   const [l, c, h] = toLch(background)
   const ink = text ?? readable(fromLch([dark ? 0.93 : 0.256, Math.min(c, 0.02), h]), background, 4.5)
   const toward = (part: number) => mix(background, ink, part)
-  const raised = fromLch([Math.min(1, l + (dark ? 0.045 : 0.03)), c, h])
-  const least = contrast(ink, background) > 20 ? 7 : 4.5
+  // On black, small steps can't be seen.
+  const lift = dark ? Math.max(0, 0.2 - l) * 0.7 : 0
+  const raised = fromLch([Math.min(1, l + (dark ? 0.045 + lift : 0.03)), c, h])
+  const side = dark ? fromLch([Math.max(0, l - 0.022), c, h]) : toward(0.035)
+  const hover = toward(lift + (dark ? 0.12 : 0.08))
+  // Someone who chose black on white wants clear lines too.
+  const strong = contrast(ink, background) > 20
+  const least = strong ? 7 : 4.5
   let part = dark ? 0.68 : 0.62
-  while (part < 1 && Math.min(contrast(toward(part), background), contrast(toward(part), raised)) < least) part += 0.04
+  while (part < 1 && Math.min(...[background, side, raised, hover].map((under) => contrast(toward(part), under))) < least) part += 0.04
+  const muted = toward(Math.min(1, part))
+  // Has text in both of these on it.
+  let soft = 0.17 + lift
+  while (soft > 0.08 && Math.min(contrast(accent, mix(background, accent, soft)), contrast(muted, mix(background, accent, soft))) < 4.5) soft -= 0.01
   const signals = Object.entries(SIGNALS).map(([name, signal]) => [name, readable(signal[mode], background, signal.least)])
   return {
     bg: background,
-    'bg-side': dark ? fromLch([Math.max(0, l - 0.022), c, h]) : toward(0.035),
+    'bg-side': side,
     'bg-raised': raised,
-    'bg-hover': toward(dark ? 0.12 : 0.08),
-    'bg-row': toward(dark ? 0.04 : 0.03),
-    'bg-column': toward(0.038),
+    'bg-hover': hover,
+    'bg-row': toward(lift + (dark ? 0.04 : 0.03)),
+    'bg-column': toward(lift + 0.038),
     text: ink,
-    muted: toward(Math.min(1, part)),
-    line: toward(dark ? 0.16 : 0.115),
-    'line-soft': toward(dark ? 0.1 : 0.07),
+    muted,
+    line: toward(strong ? 0.4 : lift + (dark ? 0.16 : 0.115)),
+    'line-soft': toward(strong ? 0.28 : lift + (dark ? 0.1 : 0.07)),
     accent,
-    'accent-soft': mix(background, accent, 0.17),
+    'accent-soft': mix(background, accent, soft),
     'on-accent': onAccent(accent),
     today: readable(accent, background, 4.5),
     p4: toward(0.48),
@@ -183,7 +193,8 @@ export function applied(look: Look, mode: Mode, accentName: string): Applied {
     if (!color) continue
     // Text that can't be read here is only for the rest of the page.
     const usable = text && contrast(text, color) >= 4.5 ? text : undefined
-    set(`${prefix}-`, surface(color, usable, accentOn(color, 4.5)))
+    // Stands out a bit more than needed, as it is also used on a shade of itself.
+    set(`${prefix}-`, surface(color, usable, accentOn(color, 5.3)))
     data[key === 'sidebar' ? 'side' : 'tasks'] = modeOf(color)
   }
 

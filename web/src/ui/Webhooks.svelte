@@ -2,6 +2,7 @@
   // Addresses of other services, that are told when something changes.
   import { api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { activeProjects, project } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
@@ -122,16 +123,18 @@
     refresh()
   }
   async function renew() {
-    if (!form?.id || !confirm('Make a new secret? The current one stops working right away.')) return
-    const renewed = await request<{ secret: string }>('POST', `/me/webhooks/${form.id}/secret`)
+    const id = form?.id
+    if (!id || !(await askFirst({ title: `Make a new secret for ${quoted(form!.name)}?`, text: 'The current one stops working right away.', button: 'Make new secret', danger: true }))) return
+    const renewed = await request<{ secret: string }>('POST', `/me/webhooks/${id}/secret`)
     if (!renewed) return
     secret = renewed.secret
     form = undefined
   }
   async function remove(webhook: Webhook) {
-    if (!confirm(`Delete “${webhook.name}”? It isn't told about changes anymore.`)) return
+    if (!(await askFirst({ title: `Delete the webhook ${quoted(webhook.name)}?`, text: 'It won’t hear about changes anymore.', button: 'Delete webhook', danger: true }))) return
     if (open === webhook.id) open = ''
-    if (await request('DELETE', `/me/webhooks/${webhook.id}`)) load()
+    await request('DELETE', `/me/webhooks/${webhook.id}`)
+    load()
   }
   async function resend(webhook: Webhook, delivery: Delivery) {
     if (await request('POST', `/me/webhooks/${webhook.id}/deliveries/${delivery.id}/resend`)) refresh()
@@ -152,7 +155,7 @@
     <p class="muted">Tell other services right away when something changes. They get a request at an address of your choice.</p>
     {#if secret}
       <div class="new">
-        <strong>Copy the secret now, it's not shown again</strong>
+        <strong>Copy the secret now, it won’t be shown again</strong>
         <p class="small muted">Use it to check that requests really come from here.</p>
         <CopyLink link={secret} label="Webhook secret" />
       </div>
@@ -171,7 +174,7 @@
               <button type="button" class="icon-btn" aria-label="Delete {webhook.name}" title="Delete" onclick={() => remove(webhook)}><Icon name="trash" size={17} /></button>
             </div>
             {#if webhook.problem}
-              <p class="problem small" role="alert">{webhook.problem} Turn it on again once that's fixed.</p>
+              <p class="problem small" role="alert">{webhook.problem} Turn it on again once that’s fixed.</p>
             {/if}
             <div class="row controls small">
               <label class="row"><input type="checkbox" checked={webhook.enabled} onchange={() => toggle(webhook)} aria-label="{webhook.name} is on" />{webhook.enabled ? 'On' : 'Off'}</label>

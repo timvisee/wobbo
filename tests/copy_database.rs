@@ -80,3 +80,86 @@ async fn a_missing_database_is_not_created() {
     assert!(copy(&from, &to).await.is_err());
     assert!(!from_file.exists() && !to_file.exists());
 }
+
+#[tokio::test]
+async fn a_backup_can_be_put_back() {
+    let (from_file, from) = temporary();
+    let postgres = std::env::var("TEST_DATABASE_URL").is_ok();
+    let mut original = String::new();
+    let app = app_with(|config| {
+        if !postgres {
+            config.database_url = from;
+        }
+        original = config.database_url.clone();
+    })
+    .await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    let parent = anna.task(json!({ "content": "Pack" })).await;
+    anna.task(json!({ "content": "Socks", "parent_id": parent }))
+        .await;
+    // A name that means something in an address.
+    let backup = std::env::temp_dir().join(format!("wobbo 100% {}?.db", uuid::Uuid::new_v4()));
+    app.backup(&backup).await.unwrap();
+    // Never on top of something else.
+    assert!(app.backup(&backup).await.is_err());
+    app.db.close().await;
+    // One file is all of it.
+    for more in [".unfinished", "-wal", "-journal"] {
+        let mut path = backup.clone().into_os_string();
+        path.push(more);
+        assert!(!std::path::Path::new(&path).exists(), "{more}");
+    }
+
+    let (plain_file, plain) = temporary();
+    std::fs::rename(&backup, &plain_file).unwrap();
+    let before = std::fs::read(&plain_file).unwrap();
+    let mut back = String::new();
+    let (back_file, back_sqlite) = temporary();
+    let empty = app_with(|config| {
+        if !postgres {
+            config.database_url = back_sqlite;
+        }
+        back = config.database_url.clone();
+    })
+    .await;
+    empty.db.close().await;
+    copy(&plain, &back).await.unwrap();
+    assert_eq!(dump(&back).await.unwrap(), dump(&original).await.unwrap());
+    assert_eq!(std::fs::read(&plain_file).unwrap(), before);
+    for file in [from_file, plain_file, back_file] {
+        std::fs::remove_file(file).ok();
+    }
+}
+
+#[tokio::test]
+async fn an_older_backup_is_upgraded_on_the_way() {
+    let (old_file, old) = temporary();
+    let (new_file, new) = temporary();
+    let db = wobbo::db::open(&old).await.unwrap();
+    let some = wobbo::db::MIGRATOR.iter().take(8).cloned().collect();
+    sqlx::migrate::Migrator::with_migrations(some)
+        .run(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    let before = std::fs::read(&old_file).unwrap();
+    copy(&old, &new).await.unwrap();
+    assert_eq!(std::fs::read(&old_file).unwrap(), before);
+    assert!(new_file.exists());
+
+    // There is no way back from a newer one.
+    let db = wobbo::db::open(&new).await.unwrap();
+    sqlx::query("UPDATE _sqlx_migrations SET version = 9999 WHERE version = 1")
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    let (last_file, last) = temporary();
+    let error = copy(&new, &last).await.unwrap_err().to_string();
+    assert!(error.contains("newer version"), "{error}");
+    assert!(!last_file.exists());
+    for file in [old_file, new_file] {
+        std::fs::remove_file(file).ok();
+    }
+}

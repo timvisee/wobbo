@@ -80,6 +80,8 @@ export class App {
     await expect(this.page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
   }
 
+  /** Goes on with what the app asks about first. */
+  sure = (button: string) => this.dialog.last().getByRole('button', { name: button, exact: true }).click()
   get dialog() { return this.page.locator('dialog[open]') }
   row = (text: string) => this.page.locator('main [data-task]').filter({ hasText: text })
   nameOf = (text: string) => this.row(text).locator('[data-open]').first()

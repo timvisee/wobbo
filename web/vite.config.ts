@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
@@ -39,8 +42,24 @@ const parts: Plugin = {
   },
 }
 
+/** Adds small versions of the files, better than there is time for while someone waits. See src/assets.rs. */
+const compressed: Plugin = {
+  name: 'compressed',
+  apply: 'build',
+  closeBundle() {
+    for (const name of readdirSync('dist', { recursive: true, encoding: 'utf8' })) {
+      if (!/\.(js|css|html|svg|webmanifest)$/.test(name)) continue
+      const file = join('dist', name)
+      const content = readFileSync(file)
+      if (content.length < 1000) continue
+      writeFileSync(`${file}.br`, brotliCompressSync(content))
+      writeFileSync(`${file}.gz`, gzipSync(content, { level: 9 }))
+    }
+  },
+}
+
 export default defineConfig({
-  plugins: [svelte(), parts],
+  plugins: [svelte(), parts, compressed],
   css: { postcss: { plugins: [scalable] } },
   test: { include: ['src/**/*.test.ts'] },
   // People without an account get a page of their own, see src/shared

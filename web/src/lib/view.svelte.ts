@@ -2,10 +2,10 @@
 
 import { updateProject } from './actions'
 import { settings, updateSettings } from './settings.svelte'
-import { byAdded, byDate, byName, byPosition, byPriority, membersOf, store } from './store.svelte'
+import { byAdded, byDate, byName, byPosition, byPriority, membersOf, sorted, store } from './store.svelte'
 import { PRIORITY_NAMES } from './theme.svelte'
 import type { Project, Task } from './types'
-import { changesOf, complete, groupTasks, type Page, type View } from './views'
+import { changesOf, complete, groupTasks, isForOther, type Page, type View } from './views'
 
 export const COMPARE = {
   manual: byPosition, date: byDate, priority: byPriority, name: byName, added: byAdded,
@@ -22,7 +22,11 @@ export function changeView(page: Page, changes: Partial<View>, project?: Project
   else updateSettings({ views: { ...settings().views, [page]: view } })
 }
 
+/** Tasks for a page that can leave out those of others. */
+export const forPage = (page: 'today' | 'upcoming', tasks: readonly Task[]): readonly Task[] =>
+  viewOf(page).others ? tasks : tasks.filter((task) => !isForOther(task, store.user?.id))
+
 export const groupsOf = (tasks: Task[], { sort, group }: View, { project, all }: { project?: Project; all?: boolean } = {}) =>
-  groupTasks(tasks.toSorted(COMPARE[sort]), group, {
+  groupTasks(sorted(tasks, COMPARE[sort]), group, {
     today: store.today, people: project ? membersOf(project.id) : [], projects: store.projects, priorities: [...PRIORITY_NAMES.slice(0, 4), 'No priority'],
   }, all)

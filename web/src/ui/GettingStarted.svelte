@@ -15,15 +15,18 @@
 </script>
 
 <script lang="ts">
-  import { openTasks } from '../lib/store.svelte'
+  import { openTasks, person } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
 
   let { onadd }: { onadd: () => void } = $props()
 
   let creating = $state(false)
-  const hasTask = $derived(openTasks().length > 0)
-  const hasProject = $derived(store.projects.some((project) => !project.is_inbox))
+  // Not what others wrote down in a shared project.
+  const hasTask = $derived(openTasks().some((task) => task.created_by === store.user?.id))
+  const own = $derived(store.projects.filter((project) => !project.is_inbox && project.owner_id === store.user?.id))
+  /** What someone who was invited came for. */
+  const shared = $derived(store.projects.find((project) => !project.is_inbox && !project.archived && project.owner_id !== store.user?.id))
 </script>
 
 {#snippet about(done: boolean, title: string, text: string)}
@@ -37,8 +40,11 @@
     <button type="button" class="icon-btn" aria-label="Hide these steps" title="Hide" onclick={() => updateSettings({ started: true })}><Icon name="close" size={16} /></button>
   </header>
   <ul>
+    {#if shared}
+      <li><a href="/project/{shared.id}">{@render about(false, `Open ${shared.name}`, `${person(shared.id, shared.owner_id)?.name ?? 'Someone'} shares it with you, and changes show up for everyone in it`)}</a></li>
+    {/if}
     <li><button type="button" onclick={onadd}>{@render about(hasTask, 'Write down something to do', 'Dates work as you say them, like “call mom tomorrow 17:00”')}</button></li>
-    <li><button type="button" onclick={() => (creating = true)}>{@render about(hasProject, 'Give a bigger plan its own list', 'For your home, a trip or work, empty or from a template')}</button></li>
+    <li><button type="button" onclick={() => (creating = true)}>{@render about(own.length > 0, 'Give a bigger plan its own list', 'For your home, a trip or work, empty or from a template')}</button></li>
     <li><a href="/settings/data">{@render about(false, 'Bring your tasks along', 'Import them from another app')}</a></li>
     {#if store.user?.is_admin}
       <li><a href="/admin/people">{@render about(false, 'Invite your family or team', 'They get an account of their own, and you choose what to share')}</a></li>

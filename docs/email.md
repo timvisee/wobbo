@@ -2,9 +2,9 @@
 
 Email is optional. With an SMTP server in the configuration:
 
-- people can get a link when they forgot their password, on the sign-in page
-- invites can be mailed right when you create them
-- everyone can choose to get their [reminders](features.md#reminders-and-calendar) by email, and to hear when someone assigns them a task or comments
+- people who forgot their password can ask for a link on the sign-in page
+- invites can be mailed when you create them
+- everyone can choose to get their [reminders](features.md#reminders-and-calendar) by email, and an overview of the day, and to hear when someone assigns them a task or comments
 
 Everything works without it too. You can always copy links, and send them yourself.
 
@@ -56,14 +56,23 @@ what was in the email.
 If it was sent but doesn't arrive, look in the spam folder, and check that the mail server may send for
 the domain of the sender.
 
+## Problems with the server
+
+Administrators get an email when a backup fails or something else needs attention, see
+[Administration](administration.md#when-something-fails).
+
 ## Reminders by email
 
-These are off until someone turns them on under *Settings, General*. One person gets at most 30 in an hour, and what
-comes after that is combined. This also works with `WOBBO_WEBHOOKS=off`, which only turns off
+These are off until someone turns them on under *Settings, General*. Each has a link to turn them off again
+without signing in, and many mail programs show a button for that as well. With one click that
+needs HTTPS, and a mail server that signs what it sends (DKIM). The link in an email that you forward works for
+others too, but all they can do is turn these emails off.
+
+One person gets at most 30 in an hour, and what comes after that is combined. This also works with `WOBBO_WEBHOOKS=off`, which only turns off
 notifications in browsers and through ntfy.
 
 ## Forgotten passwords
 
 The link works once, for an hour. The page doesn't tell whether there is an account
 for an address. Someone can ask four times an hour for the same address, and 20 times from the same place.
-Who only uses single sign-on gets an email that says so, without a link to set a password.
+Someone who only uses single sign-on gets an email that says so, without a link to set a password.

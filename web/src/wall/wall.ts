@@ -134,6 +134,15 @@ export function columns(view: WallView, today: string, most = 6): Column[] {
   return [...first, fill({ key: 'rest', name: 'Other', color: color('gray'), sign: '', has: (task) => rest.some((group) => group.has(task)) && !first.some((group) => group.has(task)) })]
 }
 
+/** Shares of the screen, so that who has a lot gets more of the width. */
+export const width = ({ overdue, today, done }: Column) => Math.min(0.85 + 0.12 * (overdue.length + today.length) + 0.04 * done.length, 1.45)
+
+/** The time, with what comes after it in some countries. */
+export function splitTime(time: string): [string, string] {
+  const match = time.match(/^([\d:.]+)\s*(\D+)$/)
+  return match ? [match[1], match[2]] : [time, '']
+}
+
 /** Days after today that have something. */
 export function coming(view: WallView, today: string, days = 6) {
   return Array.from({ length: days }, (_, i) => addDays(today, i + 1))

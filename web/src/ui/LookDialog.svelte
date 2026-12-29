@@ -140,7 +140,7 @@
   .part input { flex: 1; min-width: 0; }
   .problem { margin-top: 8px; color: var(--danger); }
   .colors { display: flex; flex-wrap: wrap; gap: 8px 13px; }
-  .colors input { appearance: none; width: 24px; height: 24px; margin: 0; border-radius: 50%; background: var(--color); cursor: pointer; }
+  .colors input { appearance: none; width: 24px; height: 24px; margin: 0; border: 0; border-radius: 50%; background: var(--color); cursor: pointer; }
   .colors .plain { --color: var(--muted); background: light-dark(#fff, #1d2123); border: 1px solid var(--p4); }
   .colors input:checked { outline: 2px solid var(--color); outline-offset: 2px; }
   .emoji { display: flex; flex-wrap: wrap; gap: 3px; }

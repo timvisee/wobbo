@@ -1,5 +1,6 @@
 // Loads what a link gives access to, and sends what the guest does. Changes are
-// kept on the device until they are sent, for a shop without reception.
+// kept on the device until they are sent, and so is the list itself, for a shop
+// without reception.
 
 import { ApiError, api } from '../lib/api'
 import { toast } from '../lib/toasts.svelte'
@@ -9,26 +10,29 @@ import { type Change, type View, applyChanges, toRequest } from './changes'
 const token = location.pathname.split('/')[2] ?? ''
 const base = `/shared/${encodeURIComponent(token)}`
 const KEY = `guest-changes ${token.slice(0, 16)}`
+const VIEW_KEY = `guest-view ${token.slice(0, 16)}`
 
-function stored(): Change[] {
+function stored<T>(key: string, otherwise: T): T {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    return JSON.parse(localStorage.getItem(key) ?? 'null') ?? otherwise
   } catch {
-    return []
+    return otherwise
   }
 }
+/** What the list looked like the last time. */
+const before = stored<View | null>(VIEW_KEY, null)
 
 export const guest = $state({
-  status: 'loading' as 'loading' | 'locked' | 'gone' | 'ready',
+  status: (before ? 'ready' : 'loading') as 'loading' | 'locked' | 'gone' | 'ready',
   online: true,
   /** What to know while the server is closed for maintenance. */
   closed: '',
   /** Who is signed in to this browser. */
-  user: null as { id: string; name: string } | null,
+  user: (before?.user ?? null) as { id: string; name: string } | null,
   /** What the server sent last. */
-  server: null as View | null,
+  server: before as View | null,
   /** Not sent yet. */
-  waiting: stored(),
+  waiting: stored<Change[]>(KEY, []),
   /** Sent, but maybe not part of what we have from the server. */
   sent: [] as Change[],
 })
@@ -42,6 +46,16 @@ function keep() {
     else localStorage.removeItem(KEY)
   } catch {
     // They are still sent, as long as the page stays open.
+  }
+}
+
+/** Includes what was sent since, as there may be no connection to see that come back. */
+function keepView() {
+  try {
+    if (guest.server) localStorage.setItem(VIEW_KEY, JSON.stringify({ ...applyChanges(guest.server, guest.sent), user: guest.user }))
+    else localStorage.removeItem(VIEW_KEY)
+  } catch {
+    // Then it only opens with a connection.
   }
 }
 
@@ -62,6 +76,8 @@ function failed(error: unknown): boolean {
   const status = error instanceof ApiError ? error.status : 0
   if (status === 401 || status === 404) {
     guest.status = status === 401 ? 'locked' : 'gone'
+    guest.server = null
+    keepView()
     close()
     return false
   }
@@ -89,6 +105,7 @@ async function send() {
       try {
         await api(method, base + path, body, next.as)
         guest.sent.push(next)
+        keepView()
       } catch (error) {
         const status = (error as ApiError).status
         if (!status || status >= 500 || status === 408 || status === 429 || status === 401) return void failed(error)
@@ -111,6 +128,7 @@ function show(next: View, seen: number) {
   guest.status = 'ready'
   guest.closed = ''
   guest.online = true
+  keepView()
 }
 
 /** Get everything again. Returns whether the link works. */

@@ -26,7 +26,7 @@
   // The sun passes from 6 to 21, and the moon in between. It stays clear of the
   // greeting above and the form on the right.
   const progress = $derived(light === 'night' ? ((hour + 3) % 24) / 9 : (hour - 6) / 15)
-  const x = $derived(330 + progress * 520)
+  const x = $derived(330 + progress * 400)
   const y = $derived(570 - Math.sin(progress * Math.PI) * high)
   /** Trees on the front hill: where they stand, and their size. */
   const trees = [[150, 806, 1], [212, 800, 0.68], [668, 815, 0.95], [728, 818, 0.64], [1180, 806, 0.8]]
@@ -39,14 +39,15 @@
       <stop offset="0" stop-color={sky[0]} /><stop offset="0.45" stop-color={sky[1]} /><stop offset="0.8" stop-color={sky[2]} />
     </linearGradient>
   </defs>
-  <rect width="1600" height="900" fill="url(#sky)" />
+  <!-- Ends behind the front hill, or a line of it shows below that. -->
+  <rect width="1600" height="870" fill="url(#sky)" />
   {#if light === 'night'}{#each stars as [x, y, r]}<circle cx={x} cy={y} {r} fill="#fff" opacity="0.8" />{/each}{/if}
   <g class="sun">
     <circle cx={x} cy={y} r="104" fill={sun} opacity="0.14" />
     <circle cx={x} cy={y} r="74" fill={sun} opacity="0.18" />
     <circle cx={x} cy={y} r="47" fill={sun} />
   </g>
-  <path fill={hills[0]} d="M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V900H0Z" />
+  <path fill={hills[0]} d="M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V870H0Z" />
   <!-- The house stands on top of the hill, which is drawn over its foot. -->
   <g transform="translate(430 664)">
     <g class="smoke" fill={sky[2]}><circle cx="36" cy="-128" r="7" /><circle cx="45" cy="-148" r="10" /><circle cx="60" cy="-172" r="13" /></g>
@@ -55,7 +56,7 @@
     <path fill={roof} d="M-66 -54L0 -108L66 -54z" />
     <path fill={window} d="M-33 -40h11v11h-11zM-20 -40h11v11h-11zM-33 -27h11v11h-11zM-20 -27h11v11h-11zM12 -40h22V14H12z" />
   </g>
-  <path fill={hills[1]} d="M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V900H0Z" />
+  <path fill={hills[1]} d="M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z" />
   <path fill={sky[2]} opacity="0.3" d="M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z" />
   <path fill={hills[2]} d="M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z" />
   <g fill={hills[2]}>

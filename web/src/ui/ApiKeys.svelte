@@ -2,6 +2,7 @@
   // Keys for the public API, and an overview of what it can do.
   import { api } from '../lib/api'
   import { formatDate, localDate } from '../lib/dates'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { activeProjects, project, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -25,8 +26,8 @@
   }
 
   const ACCESS: Record<Access, [string, string]> = {
-    add: ['Only add tasks', "Can't see anything that exists"],
-    read: ['Read', "Can look, but can't change anything"],
+    add: ['Only add tasks', 'Can’t see any tasks'],
+    read: ['Read', 'Can look, but can’t change anything'],
     write: ['Read and write', 'Can also change and delete'],
   }
   const DAY_MS = 86_400_000
@@ -63,8 +64,9 @@
     load()
   }
   async function remove(key: Key) {
-    if (!confirm(`Delete “${key.name}”? Whatever uses it stops working.`)) return
-    if (await request('DELETE', `/me/keys/${key.id}`)) load()
+    if (!(await askFirst({ title: `Delete the key ${quoted(key.name)}?`, text: 'Whatever uses it stops working.', button: 'Delete key', danger: true }))) return
+    await request('DELETE', `/me/keys/${key.id}`)
+    load()
   }
 
   const day = (at: number) => formatDate(localDate(at), store.today)
@@ -88,10 +90,10 @@
 
 <section>
   <h2><Icon name="key" />API keys</h2>
-  <p class="muted">Let scripts and other apps work with your tasks. Give each its own key, that allows no more than it needs.</p>
+  <p class="muted">Let scripts and other apps work with your tasks. Give each its own key, with no more access than it needs.</p>
   {#if token}
     <div class="new">
-      <strong>Copy your new key now, it's not shown again</strong>
+      <strong>Copy your new key now, it won’t be shown again</strong>
       <CopyLink link={token} label="API key" />
     </div>
   {/if}
@@ -152,6 +154,8 @@
   <pre>{example}</pre>
   <p class="muted">Dates, times, repeats, priorities and labels in <code>content</code> are recognized, as when typing a task. Use <code>title</code> instead to keep the text exactly as it is.</p>
   {#if operations.length}
+    <details>
+      <summary>All {operations.length} requests</summary>
     <table>
       <thead><tr><th>Request</th><th>What it does</th><th>Access</th></tr></thead>
       <tbody>
@@ -160,6 +164,7 @@
         {/each}
       </tbody>
     </table>
+    </details>
   {/if}
   <p class="muted">All paths start with <code>/api/v1</code>. The <a href="/api/v1/openapi.json" target="_blank">OpenAPI specification</a> has every detail, and can be opened in most API tools.</p>
 </section>
@@ -182,8 +187,16 @@
   .buttons { gap: 8px; }
   .buttons .btn { margin: 0; }
   pre { margin: 10px 0 18px; padding: 12px 14px; border-radius: 9px; background: var(--bg-side); overflow-x: auto; font-size: 13px; }
-  table { width: 100%; margin-bottom: 14px; border-collapse: collapse; font-size: 14px; }
+  pre + p, details { margin-bottom: 14px; }
+  summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th { text-align: left; font-size: 13px; color: var(--muted); }
   th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
   code { font-size: 12.5px; overflow-wrap: anywhere; }
+  @media (max-width: 760px) {
+    thead { display: none; }
+    tr { display: grid; grid-template-columns: 1fr auto; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+    td { padding: 0; border: 0; }
+    td:first-child { grid-column: 1 / -1; }
+  }
 </style>

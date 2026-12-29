@@ -362,7 +362,7 @@ impl Limits {
         if entry.0 > max {
             return Err(Error::Client(
                 StatusCode::TOO_MANY_REQUESTS,
-                "That's a bit much, try again in a while".into(),
+                "Too many requests, try again in a while".into(),
             ));
         }
         Ok(())
@@ -375,7 +375,7 @@ impl Limits {
         if *count >= MAX_STREAMS {
             return Err(Error::Client(
                 StatusCode::TOO_MANY_REQUESTS,
-                "Too many people have this open".into(),
+                "Too many people have this open, try again later".into(),
             ));
         }
         *count += 1;

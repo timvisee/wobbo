@@ -6,9 +6,9 @@ PostgreSQL or SQLite.
 | | Good for |
 | --- | --- |
 | **PostgreSQL** | Any size. Use it from about a thousand accounts. |
-| **SQLite** | A household or small team. Nothing else to run, and backups are automatic. |
+| **SQLite** | A household or small team. Nothing else to run. |
 
-You can [change from one to the other](#change-to-another-database) later.
+Both get [daily backups](backups.md). You can [change from one to the other](#change-to-another-database) later.
 
 ## With containers and PostgreSQL
 
@@ -25,6 +25,9 @@ The common settings are in `compose.yaml`. Remove the `#` in front of one to use
 `docker compose logs wobbo` shows whether it started, and what is wrong otherwise.
 
 The password is only used when the database is created, so changing it later takes more than changing `.env`.
+
+Everything is in two volumes: `db` has the database, and `data` the [daily backups](backups.md).
+`docker compose down` keeps them, but `docker compose down -v` deletes them.
 
 ## With one container and SQLite
 
@@ -103,19 +106,19 @@ cd /var/lib/wobbo && sudo -u wobbo wobbo help
 ## The first account
 
 Open <http://localhost:8080> and **create your account right away, as the first one
-becomes administrator**. Others need an invite, which you find in the menu under your
-name. You can also allow everyone to sign up.
+becomes administrator**. Others need an invite, which you create under *Administration, People* in the menu under your
+name. You can also allow everyone to sign up, under *Administration, Settings*.
 
 To look around first, fill an empty database with examples:
 
 ```sh
 wobbo demo                                                # with SQLite, in this directory
-docker run --rm -v wobbo-demo:/data wobbo wobbo demo  # with a container
+docker compose exec wobbo wobbo demo                    # with compose
+docker exec wobbo wobbo demo                            # with a single container
 ```
 
-It prints three accounts to sign in with. Start the server with the same database
-to see them, and use another database for the real thing. The command
-does nothing when there are accounts already.
+It prints three accounts to sign in with, and does nothing when there are accounts already. Use
+another database for the real thing. With compose, `docker compose down -v` deletes everything to start over.
 
 ## HTTPS
 
@@ -158,6 +161,9 @@ Newer versions of nginx warn that `http2` has a line of its own now. Both work.
 With another proxy, make sure that it doesn't hold back responses of the type
 `text/event-stream`. Those are the live updates.
 
+When the proxy is a container too, put it in the same network as Wobbo and let it use
+`http://wobbo:8080`. The `ports` in `compose.yaml` aren't needed then.
+
 `X-Forwarded-For` limits guessing passwords by address. It's used when the proxy is
 on the same machine or a private network.
 
@@ -167,6 +173,9 @@ on the same machine or a private network.
 2. Get the new version. With compose that is `docker compose pull && docker compose up -d`.
 3. The database is changed when the server starts. An older version can't use
    it after that, so going back means putting back the backup.
+
+If your `compose.yaml` has no `data` volume yet, add it as in the [current one](../compose.yaml).
+Otherwise the daily backups are gone with every upgrade.
 
 Apps that are open update by themselves. To keep people out while you work on it, use
 [maintenance mode](administration.md#maintenance-mode).
@@ -187,7 +196,6 @@ database must be empty, and the old one stays as it is.
 4. Set `WOBBO_DATABASE_URL` to the new database, and start the server.
 
 It copies everything or nothing, and counts at the end. People stay signed in.
-Daily backups are only made of SQLite, so [arrange those](backups.md#postgresql) for PostgreSQL.
 
 From the single container with SQLite to compose, with a volume called `wobbo`:
 
@@ -198,6 +206,31 @@ docker compose run --rm -v wobbo:/old wobbo \
   sh -c 'wobbo copy-database sqlite:///old/wobbo.db "$WOBBO_DATABASE_URL"'
 docker rm wobbo   # the volume stays
 docker compose up -d
+```
+
+## Monitoring
+
+`/healthz` answers with status 200 when the server works, also during maintenance, and with 503 when it
+can't reach the database. It needs no account, so any monitor can check it.
+
+For Prometheus there is `/metrics`, with the size of the database, memory, and whether and when the last
+backup worked. It's off until you set `WOBBO_METRICS_TOKEN` to a secret of at least 16 characters, for example
+from `openssl rand -hex 24`:
+
+```yaml
+scrape_configs:
+  - job_name: wobbo
+    scheme: https
+    authorization:
+      credentials: the-token
+    static_configs:
+      - targets: [todo.example.com]
+```
+
+To hear about a failed backup, or one that is older than two days:
+
+```
+wobbo_job_failed{job="backup"} == 1 or time() - wobbo_job_finished_time_seconds{job="backup"} > 2 * 86400
 ```
 
 ## When it doesn't start
@@ -214,5 +247,6 @@ The last lines of the log say why. Some things that happen:
 ## Good to know
 
 - Run a single instance. Live updates don't reach users on another one.
-- `/healthz` tells whether the server works, also during maintenance.
+- When the database goes away the server keeps running, and continues once it's back. The log says so.
+- Stopping takes a moment, or up to 15 seconds when it is in the middle of something.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.

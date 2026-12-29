@@ -233,3 +233,27 @@ async fn jobs_that_were_cut_off_run_again() {
     app.run_due_jobs().await.unwrap();
     assert!(last().await.0 < ahead);
 }
+
+/// Something that was sent late can have added part of it again.
+#[tokio::test]
+async fn restoring_works_when_part_of_it_is_back_already() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let top = anna.task(json!({ "content": "Top" })).await;
+    let new =
+        json!({ "id": uuid::Uuid::now_v7().to_string(), "content": "Child", "parent_id": top });
+    let child = anna.task(new.clone()).await;
+    let comments = format!("/tasks/{child}/comments");
+    let comment = json!({ "id": uuid::Uuid::now_v7().to_string(), "content": "Hi" });
+    anna.ok("POST", &comments, comment.clone()).await;
+    anna.ok("DELETE", &format!("/tasks/{top}"), Value::Null)
+        .await;
+    let again = json!({ "id": child, "content": "Child" });
+    anna.ok("POST", "/tasks", again).await;
+    anna.ok("POST", &comments, comment).await;
+    anna.ok("POST", &format!("/tasks/{top}/restore"), Value::Null)
+        .await;
+    assert!(anna.find(&top).await.is_some());
+    let comments = anna.ok("GET", &comments, Value::Null).await;
+    assert_eq!(comments.as_array().unwrap().len(), 1);
+}

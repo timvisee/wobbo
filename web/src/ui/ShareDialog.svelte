@@ -1,6 +1,7 @@
 <script lang="ts">
   import { removeMember } from '../lib/actions'
   import { MANY, findPeople } from '../lib/people'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { membersOf, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -21,12 +22,28 @@
   const found = $derived(findPeople(members, query))
   const owner = $derived(project.owner_id === store.user?.id)
 
+  /** People from other projects, who are likely to be meant again. */
+  const known = $derived.by(() => {
+    const others = new Map(Object.values(store.members).flat().map((member) => [member.id, member]))
+    for (const { id } of members) others.delete(id)
+    return [...others.values()].slice(0, 6)
+  })
+  async function addKnown(member: { name: string; email: string }) {
+    if (await request('POST', `/projects/${project.id}/members`, { email: member.email })) toast(`Shared with ${member.name}`)
+  }
+
   async function add(event: SubmitEvent) {
     event.preventDefault()
     if (await request('POST', `/projects/${project.id}/members`, { email })) {
       toast(`Shared with ${email}`)
       email = ''
     }
+  }
+
+  async function remove({ id, name }: { id: string; name: string }) {
+    const from = project
+    const yes = await askFirst({ title: `Remove ${name} from ${quoted(from.name)}?`, text: 'Their tasks stay in the project, without them.', button: `Remove ${name}`, danger: true })
+    if (yes && store.members[from.id]?.some((member) => member.id === id)) removeMember(from, id)
   }
 </script>
 
@@ -44,6 +61,13 @@
         <input class="field" type="email" required data-autofocus placeholder="Email address of someone here" aria-label="Email address" bind:value={email} />
         <button class="btn primary">Add</button>
       </form>
+      {#if known.length}
+        <div class="known" role="group" aria-label="People from your other projects">
+          {#each known as member (member.id)}
+            <button type="button" title={member.email} aria-label="Add {member.name}" onclick={() => addKnown(member)}><Avatar id={member.id} name={member.name} size={22} /><span class="truncate">{member.name}</span><Icon name="plus" size={15} /></button>
+          {/each}
+        </div>
+      {/if}
       {#if !inviting}
         <button type="button" class="link row" onclick={() => (inviting = true)}><Icon name="link" size={16} />Create an invite link</button>
       {:else}
@@ -63,7 +87,7 @@
             <span class="small muted">Owner</span>
           {:else if owner}
             <button type="button" class="icon-btn" title="Remove" aria-label="Remove {member.name}"
-              onclick={() => confirm(`Remove ${member.name} from this project?`) && removeMember(project, member.id)}>
+              onclick={() => remove(member)}>
               <Icon name="close" />
             </button>
           {/if}
@@ -80,7 +104,11 @@
   .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 8px 18px 4px; padding: 3px; border-radius: 10px; background: var(--bg-hover); }
   .tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px; border-radius: 8px; font-weight: 600; font-size: 14px; color: var(--muted); }
   .tabs button:hover { color: var(--text); }
-  .tabs [aria-pressed='true'] { background: var(--bg-raised); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+  .tabs [aria-pressed='true'] { background: var(--bg-chosen); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
   .content { display: grid; gap: 12px; padding: 10px 18px 18px; }
+  .known { display: flex; flex-wrap: wrap; gap: 7px; }
+  .known button { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 4px 10px 4px 5px; border: 1px solid var(--line); border-radius: 99px; font-size: 14px; }
+  .known button:hover { background: var(--bg-hover); }
+  .known button > :global(svg) { color: var(--muted); }
   li { padding: 6px 0; line-height: 1.3; }
 </style>

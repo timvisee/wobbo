@@ -24,6 +24,8 @@ const MAX_TASKS: usize = 20_000;
 /// Projects and sections, which are few unless someone wants to cause trouble.
 const MAX_PLACES: usize = 10_000;
 const MAX_COMMENTS: usize = 50_000;
+/// Times that something was completed. Enough for years of daily tasks.
+const MAX_DONE: usize = 100_000;
 
 #[derive(Deserialize)]
 pub struct Import {
@@ -115,9 +117,10 @@ pub async fn import(
 ) -> Result<Json<Value>> {
     let count: usize = input.projects.iter().map(|p| p.tasks.len()).sum();
     let places: usize = input.projects.iter().map(|p| p.sections.len() + 1).sum();
-    let tasks = input.projects.iter().flat_map(|p| &p.tasks);
-    let comments: usize = tasks.map(|task| task.comments.len()).sum();
-    if count > MAX_TASKS || places > MAX_PLACES || comments > MAX_COMMENTS {
+    let tasks = || input.projects.iter().flat_map(|p| &p.tasks);
+    let comments: usize = tasks().map(|task| task.comments.len()).sum();
+    let done: usize = tasks().flat_map(|task| &task.done).map(Vec::len).sum();
+    if count > MAX_TASKS || places > MAX_PLACES || comments > MAX_COMMENTS || done > MAX_DONE {
         return Err(Error::bad("This is too much to import at once"));
     }
     let mut tx = app.write().await?;

@@ -4,11 +4,13 @@
   import { markFresh } from '../lib/fresh.svelte'
   import { newId } from '../lib/id'
   import { isDrawing, tintOf } from '../lib/looks'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { parse, type Ignored } from '../lib/quickadd'
   import { toRestore } from '../lib/reopened'
   import { remembered, store } from '../lib/store.svelte'
   import { color } from '../lib/theme.svelte'
   import { toast } from '../lib/toasts.svelte'
+  import AskDialog from '../ui/AskDialog.svelte'
   import Icon from '../ui/Icon.svelte'
   import LookHeader from '../ui/LookHeader.svelte'
   import { dialogs } from '../ui/Modal.svelte'
@@ -25,6 +27,22 @@
   const view = $derived(current())
   const can = $derived(view?.can ?? { view: false, add: false, change: false, complete: false })
   const name = remembered('guest-name', '')
+  /** Whether someone found out how this works, on this device. */
+  const knows = remembered<'' | 'yes'>('guest-knows', '')
+  /** Goes away the next time, as the list would otherwise move while someone is tapping. */
+  const explain = !knows.value
+  const hint = $derived.by(() => {
+    const ways = [can.add && 'add something below', can.complete && 'tap a circle to check it off', can.change && 'tap a name to change it'].filter(Boolean)
+    return ways.length ? `You can ${new Intl.ListFormat('en', { type: 'conjunction' }).format(ways as string[])}. Everyone with this list sees it right away.` : ''
+  })
+  $effect(() => { if (guest.waiting.length || guest.sent.length) knows.value = 'yes' })
+  /** Whether saving takes long enough to mention it. */
+  let slow = $state(false)
+  $effect(() => {
+    if (!guest.waiting.length) return void (slow = false)
+    const timer = setTimeout(() => (slow = true), 2500)
+    return () => clearTimeout(timer)
+  })
   /** Use all of a large screen, on this device. */
   const wide = remembered<'' | 'yes'>('guest-wide', '')
 
@@ -78,6 +96,15 @@
     const content = parsed.content || text.trim()
     const input: Input & { content: string } = { content, due_date, due_time, recurrence, priority, labels, description: note.trim() }
     if (section_id) input.section_id = section_id
+    const twin = can.view && !note.trim() && !due_date && open.find((task) => same(task.content, content) && !task.due_date)
+    if (twin) {
+      toast(`“${short(content)}” is on the list already`)
+      markFresh([twin.id])
+      reveal(twin.id)
+      text = ''
+      ignored = []
+      return field?.focus()
+    }
     const id = newId()
     change({ kind: 'add', id, at: Date.now(), guest_name: by(), input })
     added.unshift(content)
@@ -85,12 +112,17 @@
       const section = view!.sections.find(({ id }) => id === section_id)
       markFresh([id])
       toast(`Added “${short(content)}”${section ? ` to ${section.name}` : ''}`, { icon: 'plus' })
-      tick().then(() => document.querySelector(`[data-task="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      reveal(id)
     }
     text = note = ''
     ignored = []
     field?.focus()
   }
+
+  const reveal = (id: string) => tick().then(() => document.querySelector(`[data-task="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+
+  /** Two people often think of the same thing. */
+  const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0
 
   const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text)
 
@@ -107,9 +139,12 @@
     toast(`Checked off “${short(content)}”`, { icon: 'check', undo: () => change({ kind: 'reopen', id, due_date, by: by() }) })
   }
 
-  function remove(tasks: GuestTask[]) {
-    const what = tasks.length === 1 ? `“${short(tasks[0].content)}”` : `all ${tasks.length} tasks that are checked off`
-    if (!confirm(`Delete ${what}?`)) return
+  async function remove(tasks: GuestTask[]) {
+    const what = tasks.length === 1 ? quoted(tasks[0].content) : `all ${tasks.length} tasks that are checked off`
+    if (!(await askFirst({ title: `Delete ${what}?`, text: `${tasks.length === 1 ? 'It goes' : 'They go'} away for everyone with this list.`, button: tasks.length === 1 ? 'Delete task' : 'Delete tasks', danger: true }))) return
+    // Someone may have put one back on the list in the meantime.
+    tasks = done.filter(({ id }) => tasks.some((task) => task.id === id))
+    if (!tasks.length) return
     for (let at = 0; at < tasks.length; at += 500) change({ kind: 'clear', id: '', ids: tasks.slice(at, at + 500).map(({ id }) => id), by: by() })
     toast(tasks.length === 1 ? 'Task deleted' : `${tasks.length} tasks deleted`, { icon: 'check' })
   }
@@ -186,15 +221,16 @@
           {open.length ? `${open.length} to do` : 'All done'}{#if done.length}, {done.length} checked off{/if}
           {#if !can.add && !can.change && !can.complete && !can.clear} · <span class="tag">Look only</span>{/if}
         </p>
+        {#if hint && explain}<p class="hint small">{hint}</p>{/if}
       {:else}
         <p class="muted">Leave something here to get it on the list.</p>
       {/if}
-      {#if !guest.online || guest.waiting.length > 1}
-        <p class="offline small" role="status" transition:fly={{ y: -8, duration: 150 }}>
-          <Icon name="offline" size={15} />{guest.online ? 'Saving' : guest.closed ? 'Closed for maintenance' : 'No connection'}{#if guest.waiting.length}, {guest.waiting.length === 1 ? '1 change is' : `${guest.waiting.length} changes are`} waiting{/if}
-        </p>
-      {/if}
     </header>
+    {#if !guest.online || slow}
+      <p class="offline small" role="status" transition:fly={{ y: -8, duration: 150 }}>
+        <Icon name={guest.online ? 'upload' : 'offline'} size={15} />{guest.online ? 'Saving' : guest.closed ? 'Closed for maintenance' : 'No connection'}{#if guest.waiting.length}, {guest.waiting.length === 1 ? '1 change is' : `${guest.waiting.length} changes are`} waiting{/if}
+      </p>
+    {/if}
 
     {#if can.view}
       <main>
@@ -251,6 +287,7 @@
       {:else}<Details task={shown} {view} ontoggle={toggle} onopen={show} onclose={close} />{/if}
     {/key}
   {/if}
+  <AskDialog />
 {/if}
 {#if !dialogs.length}<Toasts raised={can.view && can.add} />{/if}
 
@@ -263,7 +300,9 @@
   h1 { font-size: 27px; overflow-wrap: anywhere; }
   header p { margin-top: 9px; }
   .tag { white-space: nowrap; }
-  .offline { display: flex; align-items: center; gap: 7px; width: fit-content; margin-top: 10px; padding: 5px 11px; border-radius: 99px; background: var(--bg-hover); }
+  .hint { padding: 10px 13px; border-radius: 10px; background: var(--bg-hover); text-wrap: pretty; }
+  /* Stays in view, as a shop is where you scroll. */
+  .offline { position: sticky; top: calc(10px + env(safe-area-inset-top)); z-index: 2; display: flex; align-items: center; gap: 7px; width: fit-content; margin-bottom: 12px; padding: 5px 11px; border-radius: 99px; background: var(--bg-hover); }
   main { flex: 1; padding-bottom: 20px; }
   section + section { margin-top: 24px; }
   h2 { padding: 4px 0 7px; border-bottom: 1px solid var(--line); }

@@ -78,6 +78,10 @@ pub async fn stream(
             Ok(Event::default().data("changed"))
         }
     });
+    // Firefox only sees that it is connected once something arrives. It loads what
+    // changed just before that.
+    let hello = futures_util::stream::iter([Ok(Event::default().comment("hello"))]);
+    let changes = futures_util::StreamExt::chain(hello, changes);
     // End streams on shutdown, they would otherwise keep the server alive.
     let changes = futures_util::StreamExt::take_until(changes, app.shutdown.cancelled_owned());
     Sse::new(changes).keep_alive(KeepAlive::default())

@@ -3434,6 +3434,7 @@ dependencies = [
  "http-body-util",
  "jsonschema",
  "lettre",
+ "libc",
  "mime_guess",
  "openidconnect",
  "p256",

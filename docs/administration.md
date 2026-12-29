@@ -2,22 +2,42 @@
 
 Administrators have their own pages, in the menu under their name:
 
-- **Overview**: how much there is and happens, and things worth a look, such as a
-  missing backup. It shows numbers, never what is in tasks.
+- **Overview**: whether the server is fine, and what to do when it isn't. It looks at
+  the last backup, HTTPS, whether `WOBBO_PUBLIC_URL` is the address you opened, room on
+  the disk (with SQLite) and whether the last email was sent. Below that is how much there is
+  and happens. It shows numbers, never what is in tasks.
 - **People**: invites and accounts. Sign someone out, disable an account, or delete
   one that is disabled. Shared projects then go to someone else in them. Undo is in
   the message after disabling someone or changing who is an administrator.
 - **Settings**: name, announcement, open sign-up, guest links, webhooks, default
   theme and color, limits, and how long history is kept. These are stored in the
   database. The environment variables are what they start out as.
-- **Maintenance**: close the server for everyone else, run jobs, and make backups.
+- **Maintenance**: backups, a test for email, jobs, and closing the server for everyone else.
 - **Audit log**: who signed in or failed to, who shared what with whom, access for
   apps, exports, and what administrators did, with addresses. Kept for a year.
+
+## When something fails
+
+Administrators get an email when something on the server needs attention, and another one when it's
+solved. While it lasts they hear about it again every three days. This is about:
+
+- a backup or clean-up that failed. These are tried again every hour,
+- a disk with less than 500 MB left, or less than twice the size of the database,
+- emails that can't be sent, after three failures in a row,
+- five or more errors of the server within an hour, of which the details are in its log,
+- webhooks that were turned off as they kept failing.
+
+This is on once [email is set up](email.md). Under *Administration, Settings* you can turn it off, or have it
+sent to another address. The same problems are shown at the top of the app to administrators, also
+without a mail server. Nothing is checked during maintenance.
+
+This can't tell you that the server itself is down. Have something else check `/healthz` for that.
+
+## Many people
 
 There is no special mode for many people. Lists come in parts, updates for everyone
 are spread out, and numbers that take long to count are kept for a while. Use
 PostgreSQL from about a thousand accounts, as SQLite does one thing at a time.
-
 
 ## Maintenance mode
 
@@ -35,7 +55,8 @@ people change on their device, and send it once the server is open.
 ## Locked out
 
 - **Someone forgot their password:** with [email](email.md) set up they can ask for a link on the
-  sign-in page. Otherwise create a link for them under *Administration, People*.
+  sign-in page. Otherwise create a link for them under *Administration, People*, which works once, for a day.
+  When it no longer works, the page says so right away.
 - **You did:** run `wobbo reset-password you@example.com` on the server, and open the
   link that it prints.
 - **There is no administrator left:** run `wobbo make-admin you@example.com`.
@@ -60,7 +81,14 @@ Commands:
   maintenance on [message], maintenance off
                           Close the server for everyone but administrators
   demo [password]         Fill an empty database with examples to try things out
-  backup <file>           Copy an SQLite database to a new file
+  backup <file>           Save a copy of everything in a new file, also while the
+                          server runs. This is an SQLite database
+  copy-database <from> <to>
+                          Copy everything to an empty database, to put back a
+                          backup or to change between SQLite and PostgreSQL.
+                          Takes addresses, such as sqlite://backup.db
+  version                 Show the version
+  help                    Show this
 
 Configuration is read from environment variables and .env, see .env.example.
 ```

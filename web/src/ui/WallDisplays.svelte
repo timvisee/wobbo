@@ -2,6 +2,7 @@
   // Screens that show who does what, for the settings.
   import { api } from '../lib/api'
   import { formatDate, localDate } from '../lib/dates'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { activeProjects, allLabels, project, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -65,8 +66,9 @@
     await load()
   }
   async function remove(display: Display) {
-    if (!confirm(`Remove “${display.name}”? Screens that show it stop working.`)) return
-    if (await request('DELETE', `/me/walls/${display.id}`)) await load()
+    if (!(await askFirst({ title: `Delete the display ${quoted(display.name)}?`, text: 'Screens that show it stop working.', button: 'Delete display', danger: true }))) return
+    await request('DELETE', `/me/walls/${display.id}`)
+    await load()
   }
   const address = ({ token }: Display) => `${location.origin}/wall/${token}`
   const details = (display: Display) => [scope(display), display.labels.map((label) => `@${label}`).join(' '), display.group_by === 'none' ? 'one list' : `by ${GROUPINGS[display.group_by].toLowerCase()}`].filter(Boolean).join(' · ')
@@ -103,13 +105,13 @@
         <select class="field" bind:value={clock}><option value="auto">Automatic</option><option value="24">24 hours</option><option value="12">12 hours</option></select>
       </label>
     </div>
-    <div class="row"><button class="btn primary">{editing === 'new' ? 'Create display' : 'Save display'}</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
+    <div class="row"><button class="btn primary">{editing === 'new' ? 'Create display' : 'Save'}</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
   </form>
 {/snippet}
 
 <section>
   <h2><Icon name="devices" />Wall display</h2>
-  <p class="muted">A page for a screen in the kitchen or hallway, that shows who does what today. Open the private link on it. Anyone who has the link can see these tasks.</p>
+  <p class="muted">A page for a screen in the kitchen or hallway, showing who does what today. Open its private link on that screen. Anyone who has the link can see these tasks.</p>
   {#if loading}<Loading small />{/if}
   {#if error}<p class="muted" role="alert">Your displays couldn’t be loaded: {error}</p>{/if}
   {#if displays.length}
@@ -125,10 +127,10 @@
                 <p class="small muted">{details(display)} · {display.last_used_at ? `Last used ${formatDate(localDate(display.last_used_at), store.today).toLowerCase()}` : 'Not used yet'}</p>
               </div>
               <a class="btn" href={address(display)} target="_blank">Preview</a>
-              <button type="button" class="icon-btn" title="Change" aria-label="Change {display.name}" onclick={() => edit(display)}><Icon name="edit" size={17} /></button>
-              <button type="button" class="icon-btn" title="Remove" aria-label="Remove {display.name}" onclick={() => remove(display)}><Icon name="trash" size={17} /></button>
+              <button type="button" class="icon-btn" title="Edit" aria-label="Edit {display.name}" onclick={() => edit(display)}><Icon name="edit" size={17} /></button>
+              <button type="button" class="icon-btn" title="Delete" aria-label="Delete {display.name}" onclick={() => remove(display)}><Icon name="trash" size={17} /></button>
             </div>
-            <CopyLink link={address(display)} label="Display link" />
+            <CopyLink link={address(display)} label="Display link" opens={display.name} />
           {/if}
         </li>
       {/each}

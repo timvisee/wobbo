@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use serde_json::{Value, json};
-use wobbo::db::now;
+use wobbo::{App, db::now};
 
 const NONE: Value = Value::Null;
 
@@ -448,25 +448,27 @@ async fn runs_jobs() {
     assert_eq!(left, 0);
     anna.err("POST", "/admin/jobs/nothing", NONE, 404).await;
 
-    if std::env::var("TEST_DATABASE_URL").is_ok() {
-        // PostgreSQL has its own tools.
-        anna.err("POST", "/admin/jobs/backup", NONE, 400).await;
-        std::fs::remove_dir_all(dir).unwrap();
-        return;
-    }
     // Files of others in the same place are left alone.
     let root = dir.clone();
     let dir = dir.join("backups");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("mine.db"), "").unwrap();
-    std::fs::write(dir.join("backup-a-20200101-000000.db"), "").unwrap();
+    let database = match std::env::var("TEST_DATABASE_URL") {
+        Ok(url) => url.rsplit('/').next().unwrap().to_owned(),
+        Err(_) => "a".to_owned(),
+    };
+    let old = format!("backup-{database}-20200101-000000.db");
+    std::fs::write(dir.join(&old), "").unwrap();
     app.run_due_jobs().await.unwrap();
     let shown = anna.ok("GET", "/admin/jobs", NONE).await;
     let backups = shown["backups"].clone();
     assert_eq!(backups.as_array().unwrap().len(), 1, "{backups}");
     assert!(dir.join("mine.db").exists());
     let name = backups[0]["name"].as_str().unwrap();
-    assert_ne!(name, "backup-a-20200101-000000.db");
+    assert_ne!(name, old);
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(dir.join(name)).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o600);
     let copy = sqlx::AnyPool::connect(&format!("sqlite://{}", dir.join(name).display()))
         .await
         .unwrap();
@@ -477,7 +479,7 @@ async fn runs_jobs() {
     assert_eq!(users, 2);
     anna.ok("GET", &format!("/admin/backups/{name}"), NONE)
         .await;
-    for bad in ["mine.db", "..%2Fmine.db", "backup-a-20200101-000000.db"] {
+    for bad in ["mine.db", "..%2Fmine.db", &old] {
         anna.err("GET", &format!("/admin/backups/{bad}"), NONE, 404)
             .await;
     }
@@ -487,6 +489,11 @@ async fn runs_jobs() {
         anna.ok("GET", "/admin/jobs", NONE).await["backups"],
         backups
     );
+    // Unless someone took it away.
+    std::fs::remove_file(dir.join(name)).unwrap();
+    app.run_due_jobs().await.unwrap();
+    let shown = anna.ok("GET", "/admin/jobs", NONE).await;
+    assert_eq!(shown["backups"].as_array().unwrap().len(), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -612,4 +619,86 @@ async fn finds_people_a_page_at_a_time() {
     assert_eq!(names("only=disabled&sort=name").await.0, 3);
     anna.err("GET", "/admin/users?sort=password", NONE, 400)
         .await;
+}
+
+#[tokio::test]
+async fn health_depends_on_the_database() {
+    let app = app_with(|_| {}).await;
+    let server = Server(app.clone().router());
+    let ask = async || {
+        use tower::ServiceExt;
+        let request = axum::http::Request::get("/healthz");
+        let request = request.body(axum::body::Body::empty()).unwrap();
+        server.0.clone().oneshot(request).await.unwrap().status()
+    };
+    assert_eq!(ask().await, 200);
+    app.db.close().await;
+    assert_eq!(ask().await, 503);
+}
+
+#[tokio::test]
+async fn tries_a_failed_backup_again() {
+    let dir = std::env::temp_dir().join(format!("wobbo-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let place = dir.join("backups");
+    // A file where the directory should go.
+    std::fs::write(&place, "").unwrap();
+    let app = app_with(|config| {
+        config.backup_dir = Some(place.clone());
+        if config.database_url.starts_with("sqlite:") {
+            config.database_url = format!("sqlite://{}/a.db?mode=rwc", dir.display());
+        }
+    })
+    .await;
+    let failed = async || {
+        sqlx::query_scalar::<_, i64>("SELECT failed FROM jobs WHERE name = 'backup'")
+            .fetch_one(&app.db)
+            .await
+            .unwrap()
+    };
+    app.run_due_jobs().await.unwrap();
+    assert_eq!(failed().await, 1);
+    std::fs::remove_file(&place).unwrap();
+    // Not right away, as it can also be something that stays.
+    app.run_due_jobs().await.unwrap();
+    assert_eq!(failed().await, 1);
+    sqlx::query("UPDATE jobs SET started_at = started_at - 2 * 60 * 60 * 1000")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.run_due_jobs().await.unwrap();
+    assert_eq!(failed().await, 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn metrics_need_a_token() {
+    use tower::ServiceExt;
+    let ask = async |app: App, token: Option<&str>| {
+        let mut request = axum::http::Request::get("/metrics");
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let request = request.body(axum::body::Body::empty()).unwrap();
+        let response = app.router().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 100_000).await;
+        (status, String::from_utf8(body.unwrap().to_vec()).unwrap())
+    };
+    let off = app_with(|_| {}).await;
+    assert_eq!(ask(off, Some("")).await.0, 404);
+
+    let token = "a long and secret one";
+    let app = app_with(|config| config.metrics_token = Some(token.into())).await;
+    assert_eq!(ask(app.clone(), None).await.0, 401);
+    assert_eq!(ask(app.clone(), Some("another")).await.0, 401);
+    app.run_due_jobs().await.unwrap();
+    let (status, text) = ask(app, Some(token)).await;
+    assert_eq!(status, 200);
+    for line in [
+        "wobbo_accounts 0\n",
+        "wobbo_job_failed{job=\"clean-up\"} 0\n",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
 }

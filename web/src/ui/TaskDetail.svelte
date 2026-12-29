@@ -1,18 +1,21 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import { ago } from '../lib/activity'
   import { describeRipeness, nextTurn, ripeness } from '../lib/chores'
-  import { describeRule, formatDate, formatMoment, formatSchedule } from '../lib/dates'
-  import { openTask } from '../lib/router.svelte'
-  import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, setTurns, skipTurn, updateTask, updateTasks, type TaskInput } from '../lib/actions'
+  import { describeRule, formatMoment, formatSchedule, inText } from '../lib/dates'
+  import { neighborsOf, onTaskOpened, onTasksClosed } from '../lib/neighbors'
+  import { onListEnter, toggleBox } from '../lib/prose'
+  import { askFirst, quoted } from '../lib/question.svelte'
+  import { openTask, route } from '../lib/router.svelte'
+  import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, setTurns, skipTurn, updateComment, updateTask, updateTasks, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule, type Ignored } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
   import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
-  import { loadComments, onSignedOut } from '../lib/sync.svelte'
+  import { connection, loadComments, onSignedOut } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
   import { templateDialog } from '../lib/template-actions.svelte'
-  import { toast } from '../lib/toasts.svelte'
+  import { announce, toast } from '../lib/toasts.svelte'
   import { MAX_LEVELS, type Task } from '../lib/types'
   import { formatWait } from '../lib/waiting'
   import AddTask from './AddTask.svelte'
@@ -21,7 +24,7 @@
   import Icon from './Icon.svelte'
   import LabelMenu from './LabelMenu.svelte'
   import Linkify from './Linkify.svelte'
-  import Modal from './Modal.svelte'
+  import Modal, { dialogs } from './Modal.svelte'
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
@@ -30,6 +33,7 @@
   import TaskList from './TaskList.svelte'
   import TaskText from './TaskText.svelte'
   import TurnsMenu from './TurnsMenu.svelte'
+  import { hint, isOff } from '../lib/shortcuts.svelte'
   import WaitMenu from './WaitMenu.svelte'
 
   let { task: given }: { task: Task } = $props()
@@ -93,7 +97,7 @@
     if (project_id && project_id !== task.project_id) Object.assign(input, { project_id, section_id: section_id ?? null })
     else if (section_id) input.section_id = section_id
     if (assignee_id) input.assignee_id = assignee_id
-    if (wait_until) updateTasks([task], () => ({ ...input, wait_until }), `hidden until ${formatDate(wait_until, store.today)}`)
+    if (wait_until) updateTasks([task], () => ({ ...input, wait_until }), `hidden until ${inText(wait_until, store.today)}`)
     else if (Object.keys(input).length) updateTask(task, input)
     showContent(next || task.content)
   }
@@ -102,7 +106,7 @@
     focused = null
     if (findTask(taskId) && description.trim() !== task.description) updateTask(task, { description: description.trim() })
   }
-  const editDescription = (element: HTMLTextAreaElement) => {
+  const moveToEnd = (element: HTMLTextAreaElement) => {
     element.focus()
     element.setSelectionRange(element.value.length, element.value.length)
   }
@@ -123,6 +127,7 @@
     // Closing with the keyboard doesn't blur what is being edited.
     if (focused === 'content') saveContent()
     if (focused === 'description') saveDescription()
+    saveComment()
     sendComment()
   }
   onSignedOut.add(saveAll)
@@ -130,7 +135,57 @@
   onDestroy(() => {
     onSignedOut.delete(saveAll)
     saveAll()
+    // Until it's gone, the route still says what it was.
+    tick().then(async () => {
+      if (route.task !== null) return
+      onTasksClosed()
+      if (!moved) return
+      // Continue in the list at the last task that was open, after what the dialog does itself.
+      await tick()
+      document.querySelector<HTMLElement>(`main [data-task="${CSS.escape(taskId)}"] [data-open]`)?.focus()
+    })
   })
+
+  // The tasks before and after this one. The page behind it may still have to be drawn.
+  const moved = onTaskOpened()
+  let neighbors = $state.raw<ReturnType<typeof neighborsOf>>({})
+  $effect(() => {
+    void store.tasks
+    tick().then(() => (neighbors = neighborsOf(taskId)))
+  })
+  /** One task after another shouldn't look like a window that closes and opens. */
+  const calm = (element: HTMLElement) => { if (moved) element.closest('dialog')?.classList.add('still') }
+
+  function complete() {
+    if (task.completed_at) return reopenTask(task)
+    completeTask(task)
+    if (!task.recurrence && !task.parent_id) openTask(null)
+  }
+
+  async function removeComment(id: string, content: string) {
+    const from = task
+    const yes = await askFirst({ title: 'Delete this comment?', text: quoted(content), button: 'Delete comment', danger: true })
+    if (yes && store.comments[from.id]?.some((comment) => comment.id === id)) deleteComment(from, id)
+  }
+
+  let dates: HTMLElement
+  let detail: HTMLElement
+  /** The same keys as in a list. */
+  function onkeydown(event: KeyboardEvent) {
+    const target = event.target as Element
+    if (isOff(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return
+    // Not when something else is on top of this.
+    if (target.closest('input, textarea, select, [popover]') || dialogs.length > 1 || !target.closest('dialog')?.contains(detail)) return
+    const { key } = event
+    if (key === 'j' || key === 'k') {
+      const id = key === 'j' ? neighbors.next : neighbors.previous
+      if (id) openTask(id)
+    } else if (key === 'e') complete()
+    else if (key === 'd') dates.querySelector('button')?.click()
+    else if (key >= '1' && key <= '4') updateTask(task, { priority: Number(key) })
+    else return
+    event.preventDefault()
+  }
   const select = () => {
     close()
     toggleSelected(taskId)
@@ -139,20 +194,36 @@
   const comments = $derived(store.comments[task.id] ?? [])
   let comment = $state('')
   $effect(() => {
+    // Others may change theirs too.
+    void connection.loads
     void task.comment_count
     untrack(() => loadComments(task.id))
   })
+  /** The comment that is being changed. */
+  let editing = $state<{ id: string; text: string } | null>(null)
+  function saveComment() {
+    if (!editing) return
+    const { id, text } = editing
+    editing = null
+    const before = comments.find((comment) => comment.id === id)
+    if (before && text.trim() && text.trim() !== before.content) updateComment(task, id, text.trim())
+  }
+  /** Whether Enter is for sending. A touch screen has no other way to start a new line. */
+  const sends = (event: KeyboardEvent) =>
+    event.key === 'Enter' && !event.isComposing && (event.ctrlKey || event.metaKey || (!event.shiftKey && !matchMedia('(hover: none)').matches))
   function sendComment(event?: SubmitEvent) {
     event?.preventDefault()
     const text = comment.trim()
     if (!text) return
     comment = ''
     addComment(task, text)
+    announce('Comment added')
   }
 </script>
 
+<svelte:window {onkeydown} />
 <Modal title={task.content} bare full width={820} onclose={close}>
-  <div class="detail">
+  <div class="detail" bind:this={detail} {@attach calm}>
     <div class="head">
       {#if above.length}
         <nav class="above small" aria-label="Part of">
@@ -161,12 +232,7 @@
       {/if}
       <div class="title">
         <button type="button" class={['check', { done: task.completed_at, waiting: isWaiting(task) }]} style:--color={priorityColor(task.priority)}
-          aria-label={task.completed_at ? 'Reopen task' : 'Complete task'}
-          onclick={() => {
-            if (task.completed_at) return reopenTask(task)
-            completeTask(task)
-            if (!task.recurrence && !task.parent_id) openTask(null)
-          }}><Icon name="check" size={15} /></button>
+          aria-label={task.completed_at ? 'Reopen task' : 'Complete task'} onclick={complete}><Icon name="check" size={15} /></button>
         <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id}
           onfocus={() => (focused = 'content')} onblur={saveContent} onsubmit={() => name.blur()} />
       </div>
@@ -178,7 +244,7 @@
               <span class="small muted">Waiting for</span>
               <button type="button" title="Open this task" onclick={() => openTask(blocker.id)}><span class="circle" style:--color={priorityColor(blocker.priority)}></span><strong>{blocker.content}</strong><Icon name="right" size={16} /></button>
             {/if}
-            {#if (task.wait_until ?? '') > store.today}<span>{blocker ? 'And until' : 'Waiting until'} <strong>{formatDate(task.wait_until!, store.today)}</strong></span>
+            {#if (task.wait_until ?? '') > store.today}<span>{blocker ? 'And until' : 'Waiting until'} <strong>{inText(task.wait_until!, store.today)}</strong></span>
             {:else if !blocker}<span>Waiting along with the task that this is part of</span>{/if}
           </div>
         </div>
@@ -186,13 +252,14 @@
       <div class="indent">
         {#if focused === 'description' || !description}
           <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description}
-            {@attach (element) => { if (untrack(() => focused) === 'description') editDescription(element) }}
-            onfocus={() => (focused = 'description')} onblur={saveDescription}></textarea>
+            {@attach (element) => { if (untrack(() => focused) === 'description') moveToEnd(element) }}
+            onfocus={() => (focused = 'description')} onblur={saveDescription}
+            onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) event.currentTarget.blur(); else if (!event.shiftKey) onListEnter(event) }}></textarea>
         {:else}
           <!-- Shown as text so that links work, turns into an editor on click. -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
           <div class="description prose" tabindex="0" onfocus={(event) => { if (event.target === event.currentTarget) focused = 'description' }}
-            onmousedown={(event) => { if ((event.target as Element).closest('a')) event.preventDefault() }}><Linkify text={description} /></div>
+            onmousedown={(event) => { if ((event.target as Element).closest('a')) event.preventDefault() }}><Linkify text={description} ontoggle={(line) => updateTask(task, { description: toggleBox(description, line) })} /></div>
         {/if}
 
       </div>
@@ -214,17 +281,27 @@
             <Avatar id={user_id ?? '0'} name={user_name ?? 'Former user'} size={28} />
             <div class="grow">
               <strong>{user_name ?? 'Former user'}</strong> <time class="small muted" datetime={new Date(created_at).toISOString()} title={formatMoment(created_at)}>{ago(created_at, Date.now(), store.today)}</time>
-              <div class="prose"><Linkify text={content} /></div>
+              {#if editing?.id === id}
+                <textarea class="field" rows="1" maxlength="20000" aria-label="Edit comment" bind:value={editing.text} {@attach moveToEnd}
+                  onkeydown={(event) => {
+                    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = null }
+                    else if (sends(event)) { event.preventDefault(); saveComment() } else onListEnter(event)
+                  }}></textarea>
+                <div class="save"><button type="button" class="btn primary" disabled={!editing.text.trim()} onclick={saveComment}>Save</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
+              {:else}<div class="prose"><Linkify text={content} /></div>{/if}
             </div>
-            {#if user_id === store.user?.id}
+            {#if user_id === store.user?.id && editing?.id !== id}
+              <button type="button" class="icon-btn" aria-label="Edit comment" onclick={() => { saveComment(); editing = { id, text: content } }}><Icon name="edit" size={16} /></button>
               <button type="button" class="icon-btn" aria-label="Delete comment"
-                onclick={() => confirm('Delete this comment?') && deleteComment(task, id)}><Icon name="trash" size={16} /></button>
+                onclick={() => removeComment(id, content)}><Icon name="trash" size={16} /></button>
             {/if}
           </div>
         {/each}
         <form class="new-comment" onsubmit={sendComment}>
           <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" bind:value={comment}
-            onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendComment() } }}></textarea>
+            onkeydown={(event) => {
+              if (sends(event)) { event.preventDefault(); sendComment() } else onListEnter(event)
+            }}></textarea>
           {#if comment.trim()}<button class="btn primary">Send</button>{/if}
         </form>
         <TaskActivity id={task.id} />
@@ -234,6 +311,12 @@
     <aside>
       {#snippet named(name: string)}<span class="visually-hidden">{name}: </span>{/snippet}
       <div class="corner">
+        {#if neighbors.previous || neighbors.next}
+          <div class="neighbors">
+            <button type="button" class="icon-btn up" aria-label="Previous task" title={hint('Previous task', 'k')} disabled={!neighbors.previous} onclick={() => openTask(neighbors.previous!)}><Icon name="down" /></button>
+            <button type="button" class="icon-btn" aria-label="Next task" title={hint('Next task', 'j')} disabled={!neighbors.next} onclick={() => openTask(neighbors.next!)}><Icon name="down" /></button>
+          </div>
+        {/if}
         <Popover label="Task actions">
           {#snippet button()}<Icon name="more" />{/snippet}
           {#snippet children(close)}
@@ -243,7 +326,7 @@
             <div class="menu" onclick={close}>
               <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
               <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
-              {#if task.recurrence && !task.completed_at}<button type="button" title="So that it won’t repeat another time" onclick={() => { completeForever(task); if (!task.parent_id) openTask(null) }}><Icon name="done" size={16} />Complete forever</button>{/if}
+              {#if task.recurrence && !task.completed_at}<button type="button" title="It won’t repeat after this" onclick={() => { completeForever(task); if (!task.parent_id) openTask(null) }}><Icon name="done" size={16} />Complete for good</button>{/if}
               {#if !task.completed_at}<button type="button" onclick={(event) => { event.stopPropagation(); choosingWait = true }}><Icon name="wait" size={16} />Wait until…</button>{/if}
               <button type="button" onclick={() => (templateDialog.open = { save: task })}><Icon name="template" size={16} />Save as template…</button>
               {#if !task.completed_at}<button type="button" onclick={select}><Icon name="check" size={16} />Select</button>{/if}
@@ -269,7 +352,7 @@
           {/snippet}
         </Popover>
       </div>
-      <div>
+      <div bind:this={dates}>
         <h3>Date</h3>
         <Popover class="value">
           {#snippet button()}{@render named('Date')}
@@ -307,7 +390,7 @@
           {#snippet children(close)}<PriorityMenu value={task.priority} onpick={(priority) => { updateTask(task, { priority }); close() }} />{/snippet}
         </Popover>
       </div>
-      <div>
+      <div class="tags">
         <h3>Labels</h3>
         <Popover class="value">
           {#snippet button()}{@render named('Labels')}<Icon name="label" size={16} />{#if task.labels.length}<span class="labels">{#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}</span>{:else}<span class="muted">Add labels</span>{/if}{/snippet}
@@ -328,7 +411,8 @@
 </Modal>
 
 <style>
-  .detail { display: grid; grid-template: 'head side' auto 'rest side' 1fr / 1fr 240px; min-height: 440px; }
+  .detail { display: grid; grid-template: 'head side' auto 'rest side' 1fr / 1fr 240px; min-height: 440px; background: linear-gradient(to left, var(--bg-side) 240px, transparent 240px); }
+  :global(dialog.still.still), :global(dialog.still.still)::backdrop { animation: none; }
   .head { grid-area: head; padding: 20px 18px 0; min-width: 0; }
   .rest { grid-area: rest; padding: 0 18px 20px; min-width: 0; }
   .title { display: flex; gap: 11px; margin-top: 4px; }
@@ -336,7 +420,7 @@
   .check { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-top: 2px; border: 2px solid var(--color); border-radius: 50%; color: transparent; }
   .check.waiting { border-style: dashed; }
   .check { position: relative; }
-  .check::after { content: ''; position: absolute; inset: -9px; }
+  .check::after { content: ''; position: absolute; inset: -11px; }
   .waits { display: flex; align-items: center; gap: 12px; margin: 12px 0 10px; padding: 9px 12px; border: 1px dashed color-mix(in srgb, var(--accent) 50%, var(--line)); border-radius: 10px; background: var(--accent-soft); }
   .waits > :global(svg) { flex: none; color: var(--accent); }
   .waits .grow { display: grid; justify-items: start; gap: 1px; min-width: 0; }
@@ -355,9 +439,16 @@
   h3 { font-size: 13px; color: var(--muted); }
   .indent h3 { margin: 20px 0 4px; }
   .comment { display: flex; gap: 10px; padding: 7px 0; }
+  .comment .field { margin-top: 3px; }
+  .save { display: flex; gap: 8px; margin-top: 6px; }
+  .comment .icon-btn + .icon-btn { margin-left: -8px; }
   .new-comment { display: flex; gap: 8px; align-items: flex-end; margin-top: 6px; }
-  aside { grid-area: side; position: relative; background: var(--bg-side); padding: 18px 14px; display: flex; flex-direction: column; gap: 13px; }
-  .corner { display: flex; gap: 2px; position: absolute; top: 10px; right: 10px; }
+  /* Stays in place next to a long task. */
+  aside { grid-area: side; align-self: start; position: sticky; top: 0; max-height: calc(90dvh - 18px); overflow: hidden auto; padding: 14px; display: flex; flex-direction: column; gap: 13px; }
+  .corner { display: flex; justify-content: flex-end; gap: 2px; margin: -4px -4px -6px; }
+  .neighbors { display: flex; gap: 2px; margin: 0 auto 0 -4px; }
+  .up { rotate: 180deg; }
+  .neighbors :disabled { opacity: 0.35; }
   .above { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; color: var(--muted); }
   .until { min-width: 0; overflow-wrap: anywhere; }
   .above .link { max-width: 200px; }
@@ -370,16 +461,16 @@
   .ripe { display: grid; gap: 4px; }
   .labels { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
   @media (max-width: 760px) {
-    .detail { grid-template: 'head' 'side' 'rest' / 1fr; align-content: start; }
-    .head { padding: 14px 16px; }
-    /* Leaves room for the buttons in the corner. */
-    .above, .title { padding-right: 80px; }
+    .detail { grid-template: 'head' 'side' 'rest' / 1fr; align-content: start; padding-top: 48px; background: none; }
+    .head { padding: 2px 16px 14px; }
     .rest { padding: 14px 16px 30px; }
     .rest .indent h3:first-child { margin-top: 0; }
     .rest .indent { padding-left: 0; }
-    aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; padding: 14px 16px; position: static; }
-    .added, .held, .waiting { grid-column: 1 / -1; }
-    .corner { position: fixed; z-index: 2; border-radius: 8px; background: var(--bg-raised); }
+    aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; max-height: none; overflow: visible; padding: 14px 16px; background: var(--bg-side); position: static; }
+    .added, .held, .waiting, .tags { grid-column: 1 / -1; }
+    /* A bar at the top. */
+    .corner { position: fixed; z-index: 1; inset: 0 0 auto; margin: 0; padding: 5px 8px; background: var(--bg-raised); }
+    .neighbors { margin-left: 0; }
     .corner :global(.icon-btn) { width: 38px; height: 38px; }
     .description { min-height: 24px; }
     aside :global(.value), .held button { padding-block: 9px; }

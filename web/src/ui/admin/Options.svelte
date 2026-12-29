@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ask, type Options, type ShownOptions } from '../../lib/admin'
   import { ACCENTS } from '../../lib/settings.svelte'
+  import { store } from '../../lib/store.svelte'
   import { toast } from '../../lib/toasts.svelte'
   import Icon from '../Icon.svelte'
   import Loading from '../Loading.svelte'
@@ -50,7 +51,7 @@
 {/snippet}
 
 {#if shown}
-  <p class="muted small intro">These apply to everyone right away. They start out as what the configuration of the server says.</p>
+  <p class="muted small intro">Changes are saved right away, and apply to everyone.</p>
   <section>
     <h2><Icon name="edit" />General</h2>
     <label class="setting">{@render about('name', 'Name', 'Shown on the sign-in page and in the title of the window.')}
@@ -66,6 +67,13 @@
     {@render toggle('guest_links', 'Guest links', 'Let people share a project with a link that works without an account. Turning this off stops all existing links.')}
     {@render choice('webhooks', 'Webhooks', 'Who can send changes to addresses on the network of this server. Public addresses are fine for everyone.', { off: 'Nobody, turn them off', public: 'Nobody, only public addresses', admins: 'Administrators', everyone: 'Everyone' })}
     {@render number('session_days', 'Days to stay signed in', 'For people who sign in from now on.', 1, 3650)}
+  </section>
+  <section>
+    <h2><Icon name="bell" />Problems</h2>
+    {#if !store.server.mail}<p class="muted small">Without a mail server in the configuration, administrators only see problems in the app.</p>{/if}
+    {@render toggle('problem_emails', 'Email about problems', 'When a backup fails, the disk is almost full or something else on the server needs attention, and when it’s solved.')}
+    <label class="setting">{@render about('problem_address', 'Send these to', 'Leave it empty to send them to all administrators.')}
+      <input class="field" type="email" maxlength="200" placeholder="All administrators" value={shown.options.problem_address} onchange={(event) => event.currentTarget.reportValidity() && save('problem_address', event.currentTarget.value, event.currentTarget)} /></label>
   </section>
   <section>
     <h2><Icon name="palette" />Appearance</h2>

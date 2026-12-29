@@ -34,3 +34,26 @@ export function streak(days: Set<string>, today: string): number {
   for (; days.has(day); day = addDays(day, -1)) length++
   return length
 }
+
+/** The most days in a row so far. */
+export function longestStreak(days: Set<string>): number {
+  let longest = 0
+  for (const day of days) {
+    if (days.has(addDays(day, -1))) continue
+    let length = 1
+    while (days.has(addDays(day, length))) length++
+    longest = Math.max(longest, length)
+  }
+  return longest
+}
+
+/** The day of the week with the most, from 0 for Monday. Null while that says little. */
+export function busiestWeekday(counts: Map<string, number>): number | null {
+  const sums = Array<number>(7).fill(0)
+  for (const [day, count] of counts) sums[weekday(day)] += count
+  const total = sums.reduce((sum, count) => sum + count, 0)
+  const most = Math.max(...sums)
+  // It has to stand out from an even spread.
+  if (total < 30 || most < (total / 7) * 1.2 || sums.filter((count) => count === most).length > 1) return null
+  return sums.indexOf(most)
+}

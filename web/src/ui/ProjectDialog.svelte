@@ -30,7 +30,7 @@
   }
 </script>
 
-<Modal title={project ? 'Edit project' : 'New project'} {onclose} width={400}>
+<Modal title={project ? 'Edit project' : 'New project'} {onclose} width={430}>
   <form onsubmit={submit}>
     <label class="stack">Name<input class="field" data-autofocus required maxlength="120" bind:value={input.name} /></label>
     <ColorPicker bind:value={input.color} />

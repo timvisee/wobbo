@@ -6,20 +6,20 @@ For everyone:
 - [Working offline](offline.md): what works without a connection, and what happens when changes clash
 - [Screenshots](screenshots.md)
 
-For who runs the server:
+For whoever runs the server:
 
 - [Set up a server](server.md): install, HTTPS, upgrades
 - [Configuration](configuration.md): all settings
 - [Single sign-on](single-sign-on.md): Authelia and other providers
 - [Email](email.md): reminders, invites and forgotten passwords by email
 - [Backups](backups.md): make them, and put one back
-- [Security](security.md): what protects what, what is up to you, and how to report a problem
+- [Security](security.md): what is protected, what is up to you, and how to report a problem
 - [Administration](administration.md): people, limits, maintenance, and what to do when locked out
 
 For connecting other things:
 
 - [API](api.md): keys, examples and conventions
-- [Webhooks](webhooks.md): tell other services what happens, with Home Assistant as example
+- [Webhooks](webhooks.md): tell other services what happens, with Home Assistant as an example
 
 For changing the code:
 

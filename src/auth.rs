@@ -12,7 +12,7 @@ use argon2::{
 };
 use axum::{
     Json,
-    extract::{ConnectInfo, FromRequestParts, State},
+    extract::{ConnectInfo, FromRequestParts, Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
@@ -84,6 +84,10 @@ impl Settings {
     /// Whether something is on, or nothing if the user didn't choose.
     pub fn flag(&self, name: &str) -> Option<bool> {
         self.0.get(name)?.as_bool()
+    }
+
+    pub fn number(&self, name: &str) -> Option<i64> {
+        self.0.get(name)?.as_i64()
     }
 
     pub fn text(&self, name: &str) -> Option<&str> {
@@ -306,7 +310,7 @@ impl Passwords {
 
     /// The same for someone who is signed in. Kept apart from signing in, so
     /// that others can't get in the way by guessing.
-    async fn verify_own(
+    pub async fn verify_own(
         &self,
         user: &User,
         password: String,
@@ -403,7 +407,7 @@ pub async fn create_user(conn: &mut Conn, user: NewUser) -> Result<String> {
         .await?;
     if taken > 0 {
         return Err(Error::conflict(
-            "There already is an account with this email address",
+            "There is already an account with this email address",
         ));
     }
     let id = new_id();
@@ -735,13 +739,18 @@ pub async fn change_email(
         .await?;
     if taken > 0 {
         return Err(Error::bad(
-            "There already is an account with this email address",
+            "There is already an account with this email address",
         ));
     }
     let action = format!("Changed their email address to {email}");
     audit::record(&mut tx, Area::Accounts, &user.id, &action).await?;
     sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
         .bind(email)
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
+    // Those went to the old address, which may be of someone else by now.
+    sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
         .bind(&user.id)
         .execute(&mut *tx)
         .await?;
@@ -865,7 +874,8 @@ pub async fn forgot_password(
         return Err(Error::bad("Email isn't set up on this server"));
     }
     let email = clean_email(&input.email)?;
-    app.guests.check(format!("forgot ip {ip}"), 20, HOUR_MS)?;
+    let from = network(&ip);
+    app.guests.check(format!("forgot ip {from}"), 20, HOUR_MS)?;
     app.guests.check(format!("forgot {email}"), 4, HOUR_MS)?;
     crate::changes::spawn_as_actor(async move {
         if let Err(error) = mail_reset(&app, &email).await {
@@ -934,22 +944,33 @@ pub struct Reset {
     password: String,
 }
 
+/// The ID, name and email address of who a link to choose a new password is for.
+async fn find_reset(app: &App, token: &str) -> Result<(String, String, String)> {
+    let user: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.name, u.email FROM password_resets r JOIN users u ON u.id = r.user_id
+         WHERE r.token_hash = $1 AND r.expires_at > $2 AND u.disabled = 0",
+    )
+    .bind(hash_token(token))
+    .bind(now())
+    .fetch_optional(&app.db)
+    .await?;
+    user.ok_or_else(|| Error::bad("This link is invalid or has expired"))
+}
+
+/// Who a link is for, which also tells whether it still works. That doesn't use it up.
+pub async fn show_reset(State(app): State<App>, Path(token): Path<String>) -> Result<Json<Value>> {
+    require_password_login(&app)?;
+    let (_, name, email) = find_reset(&app, &token).await?;
+    Ok(Json(json!({ "name": name, "email": email })))
+}
+
 pub async fn reset_password(
     State(app): State<App>,
     headers: HeaderMap,
     Json(input): Json<Reset>,
 ) -> Result<Response> {
     require_password_login(&app)?;
-    let user: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT u.id, u.name, u.email FROM password_resets r JOIN users u ON u.id = r.user_id
-         WHERE r.token_hash = $1 AND r.expires_at > $2 AND u.disabled = 0",
-    )
-    .bind(hash_token(&input.token))
-    .bind(now())
-    .fetch_optional(&app.db)
-    .await?;
-    let (user_id, name, email) =
-        user.ok_or_else(|| Error::bad("This link is invalid or has expired"))?;
+    let (user_id, name, email) = find_reset(&app, &input.token).await?;
     let hash = app
         .passwords
         .hash(&input.password, &[&name, &email])
@@ -967,5 +988,7 @@ pub async fn reset_password(
     let action = "Chose a new password with a reset link";
     audit::record(&mut tx, Area::Accounts, &user_id, action).await?;
     tx.commit().await?;
+    // Makes other devices notice right away that they are signed out.
+    app.hub.notify([user_id]);
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }

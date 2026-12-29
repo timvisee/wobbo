@@ -11,12 +11,28 @@ export function same(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => key in b && same((a as Item)[key], (b as Item)[key]))
 }
 
-/** A copy of data that came from JSON. Takes a fraction of the time that `$state.snapshot` does. */
-export function plain<T>(value: T): T {
+/**
+ * A copy of data that came from JSON. Takes a fraction of the time that `$state.snapshot` does, and even less
+ * when most of it is still like an earlier copy, `known`. It uses those parts again.
+ */
+export function plain<T>(value: T, known?: unknown): T {
   if (typeof value !== 'object' || !value) return value
-  if (Array.isArray(value)) return value.map(plain) as T
+  const before = typeof known === 'object' && known && Array.isArray(known) === Array.isArray(value) ? (known as Item) : undefined
+  // Every way to look at the state takes time, so not `Object.keys`, which looks at each key too.
+  const keys = Array.isArray(value) ? undefined : (Reflect.ownKeys(value) as string[])
+  const size = keys ? keys.length : (value as unknown[]).length
+  const values = new Array<unknown>(size)
+  let changed = !before || size !== (keys ? Object.keys(before) : (before as unknown as unknown[])).length
+  for (let i = 0; i < size; i++) {
+    const key = keys ? keys[i] : i
+    const earlier = before?.[key]
+    values[i] = plain((value as Item)[key], earlier)
+    if (values[i] !== earlier || (earlier === undefined && before && !(key in before))) changed = true
+  }
+  if (!changed) return known as T
+  if (!keys) return values as T
   const copy: Item = {}
-  for (const key of Object.keys(value)) copy[key] = plain((value as Item)[key])
+  for (let i = 0; i < size; i++) copy[keys[i]] = values[i]
   return copy as T
 }
 

@@ -39,6 +39,11 @@ export interface Settings {
   started?: boolean
   // What to send notifications about, see src/notify.rs.
   notify_due: boolean
+  /** How many minutes before a task is due. */
+  notify_before: number
+  /** What to do today, at a time of the day. */
+  notify_overview: boolean
+  notify_overview_at: string
   notify_assigned: boolean
   notify_comments: boolean
   /** The day that this was put off. */
@@ -51,7 +56,7 @@ export interface Settings {
   views?: Record<string, Partial<View>>
 }
 
-const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, completed_in: 'section', notify_due: true, notify_assigned: false, notify_comments: false }
+const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, completed_in: 'section', notify_due: true, notify_before: 0, notify_overview: false, notify_overview_at: '08:00', notify_assigned: false, notify_comments: false }
 
 /** The user's own, or else what is usual on this server. */
 export const settings = (): Settings => ({ ...DEFAULTS, accent: usual().accent, ...store.user?.settings })

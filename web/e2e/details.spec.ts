@@ -77,7 +77,7 @@ test('a time for several tasks keeps their dates, and dates can be removed', asy
   await app.open('/inbox', 'Inbox')
   const select = async () => { for (const name of ['A', 'B']) await app.nameOf(name).click({ modifiers: ['ControlOrMeta'] }) }
   await select()
-  await page.getByRole('toolbar').getByLabel('Schedule').click()
+  await page.getByRole('toolbar').getByRole('button', { name: 'Date', exact: true }).click()
   await page.getByLabel('Time').fill('09:00')
   await page.getByLabel('Time').blur()
   await app.saved((state) => state.tasks.map((task) => [task.due_date, task.due_time])).toEqual([[setDate(3), '09:00'], [setDate(6), '09:00']])
@@ -134,7 +134,7 @@ test('finds completed tasks', async ({ app }) => {
 test('odd addresses', async ({ app }) => {
   await app.open('/label/100%', '@100%')
   await app.page.goto(app.url + '/reset/abc')
-  await expect(app.page.getByLabel(/New password|Password/).first()).toBeVisible()
+  await expect(app.page.getByRole('heading', { name: 'This link no longer works' })).toBeVisible()
 })
 
 test('moves tasks and projects with the keyboard', async ({ app }) => {

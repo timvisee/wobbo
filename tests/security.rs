@@ -13,8 +13,9 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use common::{Client, Server, id, registration, server, server_with, token};
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use wobbo::config::OidcConfig;
+use wobbo::config::{OidcConfig, Security, SmtpConfig};
 use tower::ServiceExt;
 
 /// A request with headers of choice, from some address.
@@ -343,6 +344,28 @@ async fn a_single_request_does_not_keep_the_server_busy() {
     anna.err("POST", "/import", import(1, 200_000, 1), 400)
         .await;
     anna.ok("POST", "/import", import(1, 100, 1000)).await;
+
+    let task = anna.task(json!({ "content": "T" })).await;
+    let target = json!({ "task_id": task, "project_id": project, "section_id": null });
+    let order = json!({ "ids": vec![task; 40_000], "target": target });
+    let start = Instant::now();
+    anna.ok("POST", "/tasks/reorder", order).await;
+    assert!(start.elapsed() < Duration::from_secs(10));
+
+    let due = json!({ "content": "D", "due_date": "2026-01-01", "recurrence": "FREQ=DAILY" });
+    let daily = anna.task(due).await;
+    for name in ["A", "B", "C"] {
+        anna.task(json!({ "content": name, "parent_id": daily }))
+            .await;
+    }
+    let done = json!({ "today": "2026-01-01", "due_date": "2026-01-01" });
+    let path = format!("/tasks/{daily}");
+    anna.ok("POST", &format!("{path}/complete"), done).await;
+    let done = vec![json!({ "id": "a", "completed_at": 1 }); 60_000];
+    let start = Instant::now();
+    let reopen = format!("{path}/reopen?due_date=2026-01-01");
+    anna.ok("POST", &reopen, json!({ "done": done })).await;
+    assert!(start.elapsed() < Duration::from_secs(5));
 }
 
 #[tokio::test]
@@ -425,4 +448,57 @@ async fn the_log_has_changes_to_what_others_can_see() {
             "Created a wall display",
         ]
     );
+}
+
+#[tokio::test]
+async fn one_network_can_not_ask_for_links_endlessly() {
+    let server = server_with(|config| {
+        config.smtp = Some(SmtpConfig {
+            // Nothing listens there.
+            host: "127.0.0.1".into(),
+            port: 1,
+            security: Security::None,
+            login: None,
+            from: "todo@example.com".parse().unwrap(),
+            timeout: Duration::from_secs(1),
+        });
+    })
+    .await;
+    let ask = async |n: u32| {
+        let body = json!({ "email": format!("n{n}@example.com") });
+        let from = format!("[2001:db8:1:2::{n}]:1");
+        let (status, _) = request(&server, &from, "POST", "/auth/forgot", &[], body).await;
+        status.as_u16()
+    };
+    for n in 0..20 {
+        assert_eq!(ask(n).await, 204);
+    }
+    assert_eq!(ask(20).await, 429);
+}
+
+/// Someone who signed in with the old password is out, and gets to see that.
+#[tokio::test]
+async fn devices_notice_when_a_password_is_reset() {
+    let app = common::app_with(|_| {}).await;
+    let server = Server(app.clone().router());
+    let anna = server.register("anna", None).await;
+    let link = app.password_reset_link("anna@example.com").await.unwrap();
+    let request = Request::builder()
+        .uri("/api/events")
+        .header(header::COOKIE, &anna.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let events = server.0.clone().oneshot(request).await.unwrap();
+    let mut events = events.into_body();
+    // Something arrives right away, or some browsers don't notice that they are connected.
+    let hello = tokio::time::timeout(Duration::from_secs(5), events.frame()).await;
+    let hello = hello.unwrap().unwrap().unwrap().into_data().unwrap();
+    assert!(hello.starts_with(b":"));
+    let token = link.rsplit('/').next().unwrap();
+    let body = json!({ "token": token, "password": "a new password" });
+    let mut visitor = server.client();
+    visitor.ok("POST", "/auth/reset", body).await;
+    let event = tokio::time::timeout(Duration::from_secs(5), events.frame()).await;
+    let event = event.unwrap().unwrap().unwrap().into_data().unwrap();
+    assert!(event.starts_with(b"data"));
 }

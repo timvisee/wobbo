@@ -1,9 +1,13 @@
 // A small router on top of the history API. The open task is kept in the query
 // so it can be linked to, and closes with the back button.
 
+import { closeTop } from './touch'
+
 const read = () => ({
   path: location.pathname,
   task: new URLSearchParams(location.search).get('task'),
+  /** What to look for in the completed tasks. */
+  find: new URLSearchParams(location.search).get('find'),
 })
 
 export const route = $state(read())
@@ -15,8 +19,22 @@ addEventListener('popstate', () => {
   const next = afterBack
   afterBack = undefined
   if (next) next()
+  else if (closeTop(route.task !== null)) stay()
   else update()
 })
+
+/** Going back closed something on this page instead, so return to it. */
+function stay() {
+  const done = () => {}
+  afterBack = done
+  history.forward()
+  // It was the button for forward after all, with nothing after it.
+  setTimeout(() => {
+    if (afterBack !== done) return
+    afterBack = undefined
+    update()
+  }, 500)
+}
 
 export function go(path: string, replace = false, state: unknown = null) {
   if (afterBack) {

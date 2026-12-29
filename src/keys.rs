@@ -288,7 +288,7 @@ pub async fn create(
 ) -> Result<Json<Value>> {
     let name = clean_text(&input.name, "Name", 100)?;
     if input.expires_at.is_some_and(|at| at <= now()) {
-        return Err(Error::bad("The key would have expired already"));
+        return Err(Error::bad("Choose a time in the future"));
     }
     if input.project_ids.as_ref().is_some_and(BTreeSet::is_empty) {
         return Err(Error::bad("Choose at least one project"));

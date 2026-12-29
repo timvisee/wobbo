@@ -15,16 +15,18 @@ export interface View {
   /** Show tasks that wait too. */
   waiting: boolean
   completed: boolean
+  /** Show tasks that are assigned to someone else, on pages about what to do when. */
+  others: boolean
 }
 
 /** Without changes by the user. The first options are the usual ones. */
 export const PAGES = {
-  project: { view: { sort: 'manual', group: 'section', waiting: false, completed: false }, sorts: ['manual', 'date', 'priority', 'name', 'added'], groups: ['section', 'none', 'date', 'priority', 'person', 'label'] },
-  today: { view: { sort: 'date', group: 'date', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: ['date', 'none', 'priority', 'project', 'label'] },
-  upcoming: { view: { sort: 'date', group: 'date', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: [] },
-  assigned: { view: { sort: 'date', group: 'none', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
-  waiting: { view: { sort: 'wait', group: 'none', waiting: true, completed: false }, sorts: ['wait', 'date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
-  label: { view: { sort: 'date', group: 'none', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project'] },
+  project: { view: { sort: 'manual', group: 'section', waiting: false, completed: false, others: true }, sorts: ['manual', 'date', 'priority', 'name', 'added'], groups: ['section', 'none', 'date', 'priority', 'person', 'label'] },
+  today: { view: { sort: 'date', group: 'date', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: ['date', 'none', 'priority', 'project', 'label'] },
+  upcoming: { view: { sort: 'date', group: 'date', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: [] },
+  assigned: { view: { sort: 'date', group: 'none', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
+  waiting: { view: { sort: 'wait', group: 'none', waiting: true, completed: false, others: true }, sorts: ['wait', 'date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
+  label: { view: { sort: 'date', group: 'none', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project'] },
 } satisfies Record<string, { view: View; sorts: Sort[]; groups: Group[] }>
 export type Page = keyof typeof PAGES
 
@@ -36,8 +38,12 @@ export function complete(page: Page, changes: Partial<View> = {}): View {
     group: groups.includes(changes.group!) ? changes.group! : view.group,
     waiting: changes.waiting ?? view.waiting,
     completed: changes.completed ?? view.completed,
+    others: changes.others ?? view.others,
   }
 }
+
+/** Whether it's up to someone else. Without anyone assigned it's for everyone, so for this person too. */
+export const isForOther = ({ assignee_id }: Pick<Task, 'assignee_id'>, me?: string) => !!assignee_id && assignee_id !== me
 
 /** What differs from the default, which is all that is stored. */
 export function changesOf(page: Page, view: View): Partial<View> {
