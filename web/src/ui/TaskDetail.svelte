@@ -2,12 +2,14 @@
   import { untrack } from 'svelte'
   import { describeRule, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import { addComment, completeTask, deleteComment, deleteTask, reopenTask, reorderTasks, updateTask, type TaskInput } from '../lib/actions'
+  import { addComment, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, updateTask, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule } from '../lib/quickadd'
-  import { isShared, parseContext, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
+  import { ancestorsOf, isShared, parseContext, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
-  import type { Task } from '../lib/types'
+  import { copy } from '../lib/clipboard'
+  import { toast } from '../lib/toasts.svelte'
+  import { MAX_LEVELS, type Task } from '../lib/types'
   import AddTask from './AddTask.svelte'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
@@ -48,7 +50,7 @@
   const section = $derived(store.sections.find(({ id }) => id === task.section_id))
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)
   const author = $derived(task.created_by ? person(task.project_id, task.created_by) : undefined)
-  const parent = $derived(store.tasks.find(({ id }) => id === task.parent_id))
+  const above = $derived(ancestorsOf(task))
   const subtasks = $derived(subtasksOf(task.id))
 
   function showContent(text: string) {
@@ -80,6 +82,14 @@
     element.setSelectionRange(element.value.length, element.value.length)
   }
 
+  async function copyLink() {
+    toast((await copy(`${location.origin}/today?task=${task.id}`)) ? 'Link copied' : 'Your browser refused to copy the link')
+  }
+  function duplicate() {
+    const copy = duplicateTask(task)
+    toast('Task duplicated', { action: { label: 'Open', run: () => openTask(copy.id) } })
+  }
+
   function close() {
     // Closing with the keyboard doesn't blur what is being edited.
     if (focused === 'content') saveContent()
@@ -106,8 +116,10 @@
 <Modal title={task.content} bare full width={820} onclose={close}>
   <div class="detail">
     <div class="head">
-      {#if parent}
-        <button type="button" class="link small row" onclick={() => openTask(parent.id)}><Icon name="left" size={14} />{parent.content}</button>
+      {#if above.length}
+        <nav class="above small" aria-label="Part of">
+          {#each above as { id, content } (id)}<button type="button" class="link truncate" onclick={() => openTask(id)}>{content}</button><Icon name="right" size={12} />{/each}
+        </nav>
       {/if}
       <div class="title">
         <button type="button" class={['check', { done: task.completed_at }]} style:--color={priorityColor(task.priority)}
@@ -137,10 +149,12 @@
 
     <div class="rest">
       <div class="indent">
-        {#if !task.parent_id}
-          <h3>Subtasks {#if subtasks.length}<span class="muted">{subtasks.filter((child) => child.completed_at).length}/{subtasks.length}</span>{/if}</h3>
+        {#if subtasks.length}
+          <h3>Subtasks <span class="muted">{subtasks.filter((child) => child.completed_at).length}/{subtasks.length}</span></h3>
           <TaskList tasks={subtasks} ondrop={(ids) => reorderTasks(ids)} />
-          <AddTask label="Add subtask" defaults={{ parent_id: task.id, project_id: task.project_id }} />
+        {/if}
+        {#if above.length + 1 < MAX_LEVELS}
+          <AddTask label="Add subtask" small defaults={{ parent_id: task.id, project_id: task.project_id }} />
         {/if}
 
         <h3>Comments</h3>
@@ -166,7 +180,24 @@
     </div>
 
     <aside>
-      <button type="button" class="icon-btn close" aria-label="Close" onclick={close}><Icon name="close" /></button>
+      <div class="corner">
+        <Popover label="Task actions">
+          {#snippet button()}<Icon name="more" />{/snippet}
+          {#snippet children(close)}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div class="menu" onclick={close}>
+              <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
+              <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
+              {#if task.parent_id}
+                <button type="button" onclick={() => updateTask(task, { parent_id: null })}><Icon name="subtasks" size={16} />Make a task of its own</button>
+              {/if}
+              <hr />
+              <button type="button" class="danger" onclick={() => { deleteTask(task); openTask(null) }}><Icon name="trash" size={16} />Delete task</button>
+            </div>
+          {/snippet}
+        </Popover>
+        <button type="button" class="icon-btn" aria-label="Close" onclick={close}><Icon name="close" /></button>
+      </div>
       <div>
         <h3>Project</h3>
         <Popover class="value">
@@ -210,7 +241,6 @@
           {#snippet children()}<LabelMenu value={task.labels} onchange={(labels) => updateTask(task, { labels })} />{/snippet}
         </Popover>
       </div>
-      <button type="button" class="value danger" onclick={() => { deleteTask(task); openTask(null) }}><Icon name="trash" size={16} />Delete task</button>
       <p class="small muted">Added {formatMoment(task.created_at)}{author && isShared(task.project_id) ? ` by ${author.name}` : ''}</p>
     </aside>
   </div>
@@ -235,18 +265,20 @@
   .comment { display: flex; gap: 10px; padding: 7px 0; }
   .new-comment { display: flex; gap: 8px; align-items: flex-end; margin-top: 6px; }
   aside { grid-area: side; position: relative; background: var(--bg-side); padding: 18px 14px; display: flex; flex-direction: column; gap: 13px; }
-  aside .close { position: absolute; top: 10px; right: 10px; }
+  .corner { display: flex; gap: 2px; position: absolute; top: 10px; right: 10px; }
+  .above { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; color: var(--muted); }
+  .above .link { max-width: 200px; }
   aside :global(.value) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px; font-size: 14px; }
   aside :global(.value:hover) { background: var(--bg-hover); }
   .labels { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
-  .danger { color: var(--danger); }
   @media (max-width: 760px) {
     .detail { grid-template: 'head' 'side' 'rest' / 1fr; align-content: start; }
-    .head { padding: 14px 56px 14px 16px; }
+    .head { padding: 14px 96px 14px 16px; }
     .rest { padding: 0 16px 30px; }
     .rest .indent { padding-left: 0; }
     aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 14px 16px; position: static; }
-    .detail .close { position: fixed; top: 10px; right: 10px; z-index: 2; width: 38px; height: 38px; background: var(--bg-raised); }
+    .corner { position: fixed; z-index: 2; border-radius: 8px; background: var(--bg-raised); }
+    .corner :global(.icon-btn) { width: 38px; height: 38px; }
     .description { min-height: 24px; }
   }
 </style>

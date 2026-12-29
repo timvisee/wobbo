@@ -38,7 +38,7 @@ test('reads a project', async () => {
     comments: [{ content: 'First comment', at: Date.UTC(2026, 10, 1, 16, 8) }],
   })
   expect(child).toMatchObject({ parent: 1, task: { description: 'Date: jeden Tag', priority: 2 } })
-  expect(grandchild.parent).toBe(1)
+  expect(grandchild.parent).toBe(2)
   expect(last).toMatchObject({ section: 1 })
   expect(last.parent).toBeUndefined()
   expect((await read('Inbox [1].csv', CSV))[0].inbox).toBe(true)

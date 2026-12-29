@@ -151,3 +151,11 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
+
+/* Where something that is dragged will land. The library hides this element, and
+   gives its style to what is dragged, so this draws on top instead. */
+[data-is-dnd-shadow-item-internal] { position: relative; }
+[data-is-dnd-shadow-item-internal]::before {
+  content: ''; visibility: visible; position: absolute; inset: 0; border-radius: 9px; background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 2px dashed color-mix(in srgb, var(--accent) 65%, transparent); outline-offset: -2px;
+}

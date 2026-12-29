@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addTask, deleteTasks, updateTasks, type TaskInput } from '../lib/actions'
+  import { deleteTasks, duplicateTask, updateTasks, type TaskInput } from '../lib/actions'
   import { addDays, format, weekday } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
@@ -31,8 +31,7 @@
   const update = (input: TaskInput, done?: string) =>
     run((tasks) => updateTasks(tasks, () => input, tasks.length > 1 ? done : undefined))
   function duplicate() {
-    const { content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels } = $state.snapshot(task)
-    addTask({ content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels })
+    duplicateTask(task)
     toast('Task duplicated')
   }
 </script>

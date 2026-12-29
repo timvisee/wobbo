@@ -46,7 +46,7 @@
       '/': () => (subtask ? [] : sectionsOf(projectId).map(({ name }) => name)),
     }[word[0]]!()
     const query = word.slice(1).toLowerCase()
-    return names.filter((name) => name.toLowerCase().includes(query) && name.toLowerCase() !== query).slice(0, 7)
+    return names.filter((name) => name.toLowerCase().includes(query) && name.toLowerCase() !== query)
   })
   $effect(() => {
     void word
@@ -90,6 +90,34 @@
     }
   }
 
+  /** Show the suggestions below the text, or above it when there is more room. */
+  function show(list: HTMLElement) {
+    list.showPopover()
+    const place = () => {
+      const { top, bottom, left } = input.getBoundingClientRect()
+      const below = innerHeight - bottom - 14
+      const above = top - 14
+      const up = below < Math.min(list.scrollHeight + 2, 240) && above > below
+      list.style.maxHeight = `${Math.min(up ? above : below, 420)}px`
+      list.style.top = up ? 'auto' : `${bottom + 6}px`
+      list.style.bottom = up ? `${innerHeight - top + 6}px` : 'auto'
+      list.style.left = `${Math.max(8, Math.min(left - 4, innerWidth - list.offsetWidth - 8))}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(input)
+    observer.observe(list)
+    // Not when the list itself scrolls.
+    const onscroll = (event: Event) => event.target !== list && place()
+    addEventListener('scroll', onscroll, true)
+    addEventListener('resize', place)
+    return () => {
+      observer.disconnect()
+      removeEventListener('scroll', onscroll, true)
+      removeEventListener('resize', place)
+    }
+  }
+
   const track = () => (caret = input.selectionStart)
 
   // The text cut up in pieces, to draw recognized words as labels.
@@ -127,9 +155,10 @@
     {onkeydown} {onpaste} {onfocus} {onblur} {onclick} oninput={track} onkeyup={track}
     {@attach (element) => { if (autofocus) element.focus() }}></textarea>
   {#if suggestions.length}
-    <div class="menu suggestions" role="listbox">
+    <!-- On top of everything, as a dialog around this would cut it off. -->
+    <div class="menu suggestions" role="listbox" popover="manual" {@attach show}>
       {#each suggestions as name, i (name)}
-        <button type="button" role="option" aria-selected={i === active} class={{ active: i === active }}
+        <button type="button" role="option" aria-selected={i === active} class={{ active: i === active }} {@attach (element) => { if (i === active) element.scrollIntoView({ block: 'nearest' }) }}
           onmousedown={(event) => { event.preventDefault(); accept(name) }}>
           <span class="muted">{word[0]}</span>{name}
         </button>
@@ -141,6 +170,9 @@
 <style>
   .text { position: relative; display: grid; width: 100%; min-width: 0; }
   .shown, textarea { grid-area: 1 / 1; min-width: 0; font: inherit; white-space: pre-wrap; overflow-wrap: break-word; }
+  /* Makes room for the space around labels. Always, or text would jump. */
+  .text { word-spacing: 0.2em; }
+  textarea { word-spacing: inherit; }
   textarea {
     position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; outline: none; resize: none; overflow: hidden;
     field-sizing: content; font-size: inherit !important; color: transparent; caret-color: var(--text);
@@ -151,9 +183,9 @@
   mark {
     --color: var(--accent);
     --tint: color-mix(in srgb, var(--color) 17%, transparent);
-    color: var(--color); background: var(--tint); box-shadow: 0 0 0 1.5px var(--tint); border-radius: 3px;
+    color: var(--color); background: var(--tint); box-shadow: -3px 0 var(--tint), 3px 0 var(--tint); border-radius: 4px;
     box-decoration-break: clone; -webkit-box-decoration-break: clone;
   }
-  .suggestions { position: absolute; z-index: 5; top: calc(100% + 6px); left: -4px; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 1.45; }
+  .suggestions { position: fixed; inset: auto; margin: 0; max-width: min(340px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--text); word-spacing: normal; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 1.45; }
   .suggestions button { gap: 3px; }
 </style>

@@ -30,7 +30,7 @@
   let { task, showProject = false, hideDate = false, card = false }: Props = $props()
 
   const done = $derived(task.completed_at !== null)
-  const children = $derived(task.parent_id ? [] : subtasksOf(task.id))
+  const children = $derived(subtasksOf(task.id))
   const remaining = $derived(children.filter((child) => child.completed_at === null))
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)
   const where = $derived(showProject ? project(task.project_id) : undefined)
@@ -227,6 +227,7 @@
   .card .actions { position: absolute; top: 8px; right: 6px; background: var(--bg-raised); border-radius: 6px; }
   @media (hover: none) { .actions { display: none; } }
   @media (max-width: 760px) {
+    .children { padding-left: 20px; }
     .where { display: none; }
     .meta .narrow { display: inline-flex; }
     .task:not(.card) { padding-block: 11px; }

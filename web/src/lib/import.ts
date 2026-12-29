@@ -6,7 +6,7 @@
 
 import { addMonths, daysBetween } from './dates'
 import { parse } from './quickadd'
-import type { Data, Schedule, Task } from './types'
+import { MAX_LEVELS, type Data, type Schedule, type Task } from './types'
 
 interface ImportTask {
   task: Partial<Schedule> & { content: string; description?: string; priority?: number; labels?: string[]; at?: number }
@@ -77,7 +77,8 @@ function readProject(path: string, text: string, today: string, newId: () => str
     id: newId(), inbox: /^inbox$/i.test(name), name, color: 'gray', layout: 'list', archived: false, sections: [], tasks: [], unclear: [],
   }
 
-  let parent: number | undefined
+  /** The last task at every level. */
+  let nesting: number[] = []
   let current: ImportTask | undefined
   for (const row of rows) {
     const cell = (column: string) => row[columns.indexOf(column)]?.trim() ?? ''
@@ -86,7 +87,8 @@ function readProject(path: string, text: string, today: string, newId: () => str
     if (row.some((value) => value.trim() === 'view_style=board')) project.layout = 'board'
     if (type === 'section' && content) {
       project.sections.push(cut(content, 120))
-      parent = current = undefined
+      nesting = []
+      current = undefined
     } else if (type === 'note' && content && current) {
       const at = Date.parse(cell('DATE'))
       current.comments.push({ content: cut(content, 20_000), at: at || undefined })
@@ -115,13 +117,12 @@ function readProject(path: string, text: string, today: string, newId: () => str
         },
         comments: [],
       }
-      // There is one level of subtasks here, deeper ones join it.
-      if (Number(cell('INDENT')) > 1 && parent !== undefined) {
-        current.parent = parent
-      } else {
-        parent = project.tasks.length
-        if (project.sections.length) current.section = project.sections.length - 1
-      }
+      // Tasks that are nested too deep join the last level.
+      const above = Math.min(Math.max(Number(cell('INDENT')) || 1, 1), MAX_LEVELS) - 1
+      nesting = nesting.slice(0, above)
+      current.parent = nesting.at(-1)
+      if (!nesting.length && project.sections.length) current.section = project.sections.length - 1
+      nesting.push(project.tasks.length)
       project.tasks.push(current)
     }
   }
@@ -168,7 +169,10 @@ function readExport(text: string, newId: () => string): ImportProject[] {
     const sections = data.sections.filter(({ project_id }) => project_id === id)
     // Parents first.
     const all = data.tasks.filter(({ project_id }) => project_id === id)
-    const tasks = [...all.filter(({ parent_id }) => !parent_id), ...all.filter(({ parent_id }) => parent_id)]
+    const known = new Set(all.map((task) => task.id))
+    const below = Map.groupBy(all, ({ parent_id }) => (parent_id && known.has(parent_id) ? parent_id : null))
+    const tasks = [...(below.get(null) ?? [])]
+    for (const task of tasks) tasks.push(...(below.get(task.id) ?? []))
     const index = (items: { id: string }[], id: string | null) => {
       const found = items.findIndex((item) => item.id === id)
       return found < 0 ? undefined : found

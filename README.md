@@ -3,7 +3,7 @@
 A todo app for yourself, your household or your team, that you host yourself.
 
 - **Projects** shown as a list or board, with sections, colors, favorites and an archive
-- **Tasks** with dates, times, repeating schedules, priorities, labels, subtasks and comments
+- **Tasks** with dates, times, repeating schedules, priorities, labels, nested subtasks and comments
 - **Quick add** that understands what you type: `Pay rent every 1st 9:00 #Home @money p1`
 - **Sharing** of projects by email address or invite link (with a limit on time and uses), and assigning tasks to people
 - **Views** for today, the coming weeks, labels and what is assigned to you
@@ -110,8 +110,7 @@ is added. These work:
 - **JSON**, an export of Wobbo, such as from another server
 
 Dates have to be in English or like `2027-01-31`. Others are kept in the
-description. Subtasks of subtasks become normal subtasks, and people that tasks
-were assigned to are left out.
+description. People that tasks were assigned to are left out.
 
 ### Reminders and calendar
 

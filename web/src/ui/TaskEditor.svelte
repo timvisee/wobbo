@@ -151,7 +151,7 @@
         {#snippet children(close)}<PriorityMenu value={priority} onpick={(value) => { picked.priority = value; close() }} />{/snippet}
       </Popover>
       <Popover class="pill {labels.length ? 'set' : ''}">
-        {#snippet button()}<Icon name="label" size={15} /><span>{labels.length ? labels.join(', ') : 'Labels'}</span>{/snippet}
+        {#snippet button()}<Icon name="label" size={15} /><span class="truncate">{labels.length ? labels.join(', ') : 'Labels'}</span>{/snippet}
         {#snippet children()}<LabelMenu value={labels} onchange={(labels) => (picked.labels = labels)} />{/snippet}
       </Popover>
       {#if isShared(location.project_id)}
@@ -169,7 +169,7 @@
       <Popover class="pill set">
         {#snippet button()}
           <span class="dot" style:background={color(where?.color ?? 'gray')}></span>
-          <span>{where?.name}{section ? ` / ${section.name}` : ''}</span><Icon name="down" size={13} />
+          <span class="truncate">{where?.name}{section ? ` / ${section.name}` : ''}</span><Icon name="down" size={13} />
         {/snippet}
         {#snippet children(close)}
           <ProjectMenu projectId={location.project_id} sectionId={location.section_id}
@@ -177,9 +177,10 @@
         {/snippet}
       </Popover>
     {/if}
-    <span class="grow"></span>
-    <button type="button" class="btn" onclick={onclose}>Close</button>
-    <button class="btn primary" disabled={!parsed.content}>Add</button>
+    <div class="buttons">
+      <button type="button" class="btn" onclick={onclose}>Close</button>
+      <button class="btn primary" disabled={!parsed.content}>Add</button>
+    </div>
   </footer>
 </form>
 
@@ -193,5 +194,8 @@
   .description { font-size: 14px; margin-top: 3px; }
   .pasted { display: flex; gap: 14px; margin: 7px 0 4px; }
   .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  footer { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line); }
+  .editor :global(.pill) { max-width: 100%; min-width: 0; }
+  .buttons { display: flex; gap: 8px; margin-left: auto; }
+  /* The buttons go below when both don't fit, as on a board. */
+  footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line); }
 </style>

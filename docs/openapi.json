@@ -344,7 +344,7 @@
             "name": "parent_id",
             "in": "query",
             "required": false,
-            "description": "Only subtasks of this task.",
+            "description": "Only direct subtasks of this task.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -580,7 +580,7 @@
         "x-access": "write",
         "responses": {
           "204": {
-            "description": "It is gone, along with its subtasks and comments."
+            "description": "It is in the trash, along with its subtasks and comments."
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -612,7 +612,7 @@
           "Tasks"
         ],
         "summary": "Complete a task",
-        "description": "Completes its subtasks too. A repeating task moves on to its next occurrence instead, with its subtasks open again. Needs write access.",
+        "description": "Completes its subtasks at every level too. A repeating task moves on to its next occurrence instead, with its subtasks open again. Needs write access.",
         "x-access": "write",
         "requestBody": {
           "required": false,
@@ -668,7 +668,7 @@
           "Tasks"
         ],
         "summary": "Reopen a completed task",
-        "description": "Also reopens the subtasks that were completed along with it, and its parent. Needs write access.",
+        "description": "Also reopens the subtasks that were completed along with it, and the tasks that it is part of. Needs write access.",
         "x-access": "write",
         "responses": {
           "200": {
@@ -1137,7 +1137,7 @@
           "parent_id": {
             "type": "string",
             "format": "uuid",
-            "description": "Makes this a subtask. Subtasks can't have subtasks of their own."
+            "description": "Makes this a subtask of another task, at most five levels deep."
           },
           "labels": {
             "type": "array",

@@ -73,12 +73,76 @@ impl Task {
 const SELECT_TASK: &str = "SELECT t.*,
         (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id) AS comment_count
      FROM tasks t
-     JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
-     LEFT JOIN tasks parent ON parent.id = t.parent_id";
+     JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1";
 const SELECT_LABELS: &str = "SELECT l.task_id, l.name FROM task_labels l
      JOIN tasks t ON t.id = l.task_id
-     JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
-     LEFT JOIN tasks parent ON parent.id = t.parent_id";
+     JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1";
+
+/// How deep tasks can be nested, including the one at the top.
+const MAX_LEVELS: usize = 6;
+
+/// The IDs of a task and everything below it, to use after `IN`.
+fn tree(id: &str) -> String {
+    format!(
+        "(WITH RECURSIVE tree (id) AS (
+            SELECT id FROM tasks WHERE id = {id}
+            UNION SELECT child.id FROM tasks child JOIN tree ON child.parent_id = tree.id
+         ) SELECT id FROM tree)"
+    )
+}
+
+/// The IDs of a task and those that it is part of, to use after `IN`.
+fn path(id: &str) -> String {
+    format!(
+        "(WITH RECURSIVE path (id, parent_id) AS (
+            SELECT id, parent_id FROM tasks WHERE id = {id}
+            UNION SELECT up.id, up.parent_id FROM tasks up JOIN path ON up.id = path.parent_id
+         ) SELECT id FROM path)"
+    )
+}
+
+/// Check that a task can become part of another one.
+async fn check_nesting(conn: &mut Conn, id: &str, parent_id: &str) -> Result<()> {
+    let sql = format!("SELECT id FROM tasks WHERE id IN {}", path("$1"));
+    let above: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(parent_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    if above.iter().any(|above| above == id) {
+        return Err(Error::bad("A task can't be a subtask of itself"));
+    }
+    let below: i64 = sqlx::query_scalar(
+        "WITH RECURSIVE tree (id, level) AS (
+            SELECT id, CAST(1 AS BIGINT) FROM tasks WHERE id = $1
+            UNION ALL
+            SELECT child.id, tree.level + 1 FROM tasks child JOIN tree ON child.parent_id = tree.id
+         ) SELECT COALESCE(MAX(level), 1) FROM tree",
+    )
+    .bind(id)
+    .fetch_one(conn)
+    .await?;
+    if above.len() + below as usize > MAX_LEVELS {
+        return Err(Error::bad(format!(
+            "Subtasks can be at most {} levels deep",
+            MAX_LEVELS - 1
+        )));
+    }
+    Ok(())
+}
+
+/// Reopen everything that an open task is part of. It would be impossible to
+/// find otherwise.
+async fn reopen_above(conn: &mut Conn, id: &str) -> Result<()> {
+    let sql = format!(
+        "UPDATE tasks SET completed_at = NULL WHERE id IN {}",
+        path("$1")
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
 
 /// Load tasks matching a condition, which may use `$2`.
 async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Result<Vec<Task>> {
@@ -106,10 +170,14 @@ async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Res
     Ok(tasks)
 }
 
-/// Open tasks, plus completed subtasks of open tasks.
+/// Open tasks, plus everything below those.
 pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
-    let condition =
-        "t.completed_at IS NULL OR (parent.id IS NOT NULL AND parent.completed_at IS NULL)";
+    let condition = "t.id IN (WITH RECURSIVE shown (id) AS (
+            SELECT o.id FROM tasks o
+            JOIN project_members om ON om.project_id = o.project_id AND om.user_id = $1
+            WHERE o.completed_at IS NULL
+            UNION SELECT child.id FROM tasks child JOIN shown ON child.parent_id = shown.id
+         ) SELECT id FROM shown)";
     load(conn, user_id, condition, "").await
 }
 
@@ -271,18 +339,13 @@ impl TaskInput {
             task.section_id = section_id;
         }
         if let Some(parent_id) = self.parent_id {
+            if let Some(parent_id) = &parent_id {
+                check_nesting(conn, &task.id, parent_id).await?;
+            }
             task.parent_id = parent_id;
         }
         if let Some(parent_id) = &task.parent_id {
             let parent = find(conn, user_id, parent_id).await?;
-            let children: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE parent_id = $1")
-                    .bind(&task.id)
-                    .fetch_one(&mut *conn)
-                    .await?;
-            if parent.parent_id.is_some() || parent.id == task.id || children > 0 {
-                return Err(Error::bad("Subtasks can't have subtasks of their own"));
-            }
             task.project_id = parent.project_id;
             task.section_id = parent.section_id;
         }
@@ -339,20 +402,26 @@ async fn save(conn: &mut Conn, task: &Task) -> Result<()> {
     .bind(&task.id)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("UPDATE tasks SET project_id = $1, section_id = $2 WHERE parent_id = $3")
+    let sql = format!(
+        "UPDATE tasks SET project_id = $1, section_id = $2 WHERE id IN {}",
+        tree("$3")
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(&task.project_id)
         .bind(&task.section_id)
         .bind(&task.id)
         .execute(&mut *conn)
         .await?;
-    sqlx::query(
-        "UPDATE tasks SET assignee_id = NULL WHERE parent_id = $1 AND assignee_id NOT IN
-            (SELECT user_id FROM project_members WHERE project_id = $2)",
-    )
-    .bind(&task.id)
-    .bind(&task.project_id)
-    .execute(&mut *conn)
-    .await?;
+    let sql = format!(
+        "UPDATE tasks SET assignee_id = NULL WHERE assignee_id NOT IN
+            (SELECT user_id FROM project_members WHERE project_id = $1) AND id IN {}",
+        tree("$2")
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(&task.project_id)
+        .bind(&task.id)
+        .execute(&mut *conn)
+        .await?;
     save_labels(conn, task).await
 }
 
@@ -425,11 +494,7 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await?;
     insert(&mut tx, &task).await?;
-    // An open subtask of a completed task would be impossible to find.
-    sqlx::query("UPDATE tasks SET completed_at = NULL WHERE id = $1")
-        .bind(&task.parent_id)
-        .execute(&mut *tx)
-        .await?;
+    reopen_above(&mut tx, &task.id).await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(Json(task))
@@ -446,6 +511,9 @@ pub async fn update(
     let old_project = task.project_id.clone();
     input.apply(&mut tx, &user.id, &mut task).await?;
     save(&mut tx, &task).await?;
+    if task.completed_at.is_none() {
+        reopen_above(&mut tx, &task.id).await?;
+    }
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     if old_project != task.project_id {
@@ -462,7 +530,7 @@ pub fn clean_label(label: &str) -> Result<String> {
 /// What was deleted with a task, to be able to restore it.
 #[derive(Serialize, Deserialize)]
 pub struct Deleted {
-    /// The task itself, followed by its subtasks.
+    /// The task itself, followed by everything below it. Parents come first.
     pub tasks: Vec<Task>,
     comments: Vec<DeletedComment>,
     /// Links to statistics, by ID and the ID of the task.
@@ -508,8 +576,15 @@ async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result<()>
     let id = task.id.clone();
     let project_id = task.project_id.clone();
     let mut tasks = vec![task];
-    tasks.extend(load(conn, user_id, "t.parent_id = $2", &id).await?);
-    let within = "task_id IN (SELECT id FROM tasks WHERE id = $1 OR parent_id = $1)";
+    let mut left = load(conn, user_id, &format!("t.id IN {}", tree("$2")), &id).await?;
+    let mut index = 0;
+    while let Some(parent) = tasks.get(index) {
+        let is_child = |task: &mut Task| task.parent_id.as_ref() == Some(&parent.id);
+        let children: Vec<_> = left.extract_if(.., is_child).collect();
+        tasks.extend(children);
+        index += 1;
+    }
+    let within = format!("task_id IN {}", tree("$1"));
     let sql =
         format!("SELECT id, task_id, user_id, content, created_at FROM comments WHERE {within}");
     let comments = sqlx::query_as(sqlx::AssertSqlSafe(sql))
@@ -687,19 +762,24 @@ pub async fn complete(
             .bind(&id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("UPDATE tasks SET completed_at = NULL WHERE parent_id = $1")
+        let sql = format!(
+            "UPDATE tasks SET completed_at = NULL WHERE id IN {}",
+            tree("$1")
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&id)
             .execute(&mut *tx)
             .await?;
     } else {
-        sqlx::query(
-            "UPDATE tasks SET completed_at = $1
-             WHERE (id = $2 OR parent_id = $2) AND completed_at IS NULL",
-        )
-        .bind(at)
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
+        let sql = format!(
+            "UPDATE tasks SET completed_at = $1 WHERE id IN {} AND completed_at IS NULL",
+            tree("$2")
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(at)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
     }
     // Subtasks that were completed along with it don't count separately.
     insert_completion(&mut tx, &user.id, &task, at).await?;
@@ -740,25 +820,25 @@ pub async fn reopen(
         app.notify_project(&task.project_id).await?;
         return Ok(StatusCode::NO_CONTENT);
     }
-    // An open subtask of a completed task would be impossible to find.
-    let parent = task.parent_id.as_deref().unwrap_or("");
-    sqlx::query(
-        "DELETE FROM completions WHERE task_id IN ($1, $2) AND completed_at =
+    let sql = format!(
+        "DELETE FROM completions WHERE task_id IN {} AND completed_at =
             (SELECT t.completed_at FROM tasks t WHERE t.id = completions.task_id)",
-    )
-    .bind(&id)
-    .bind(parent)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "UPDATE tasks SET completed_at = NULL
-         WHERE id = $1 OR id = $2 OR (parent_id = $1 AND completed_at = $3)",
-    )
-    .bind(&id)
-    .bind(parent)
-    .bind(task.completed_at)
-    .execute(&mut *tx)
-    .await?;
+        path("$1")
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    reopen_above(&mut tx, &id).await?;
+    let sql = format!(
+        "UPDATE tasks SET completed_at = NULL WHERE completed_at = $1 AND id IN {}",
+        tree("$2")
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(task.completed_at)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(StatusCode::NO_CONTENT)

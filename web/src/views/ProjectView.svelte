@@ -1,7 +1,11 @@
 <script lang="ts">
+  import { flushSync, untrack } from 'svelte'
+  import { fromAction } from 'svelte/attachments'
+  import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
   import { go } from '../lib/router.svelte'
   import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject } from '../lib/actions'
   import { byDate, byPosition, byPriority, membersOf, remembered, sectionsOf, store } from '../lib/store.svelte'
+  import { setDragging } from '../lib/sync.svelte'
   import type { Project, Section } from '../lib/types'
   import AddTask from '../ui/AddTask.svelte'
   import Avatar from '../ui/Avatar.svelte'
@@ -36,13 +40,43 @@
     store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at).sort(compare),
   )
   const sections = $derived(sectionsOf(project.id))
-  // The first group holds tasks without a section.
-  const groups = $derived(
-    [null, ...sections].map((section) => ({
-      section,
-      list: tasks.filter((task) => task.section_id === (section?.id ?? null)),
-    })),
-  )
+  const tasksIn = (id: string | null) => tasks.filter((task) => task.section_id === id)
+
+  // Sections are dragged by their name. The library decides on the order until
+  // they are dropped.
+  let items = $state.raw<Section[]>(untrack(() => sections))
+  let grabbed = $state(false)
+  let dragging = $state(false)
+  $effect.pre(() => {
+    const next = sections
+    if (!untrack(() => dragging)) items = next
+  })
+  function grab(event: MouseEvent) {
+    if (event.button !== 0 || sections.length < 2 || !matchMedia('(hover: hover)').matches) return
+    grabbed = true
+    // Before the event reaches the section, which has to respond to it.
+    flushSync()
+    addEventListener('mouseup', () => (grabbed = false), { once: true })
+  }
+  const handle = (element: HTMLElement) => {
+    // Directly, as Svelte handles this event after the section did.
+    element.addEventListener('mousedown', grab)
+    return () => element.removeEventListener('mousedown', grab)
+  }
+  function onconsider(event: CustomEvent<DndEvent<Section>>) {
+    if (event.target !== event.currentTarget) return
+    if (event.detail.info.trigger === TRIGGERS.DRAG_STARTED) setDragging(true)
+    dragging = true
+    items = event.detail.items
+  }
+  function onfinalize(event: CustomEvent<DndEvent<Section>>) {
+    if (event.target !== event.currentTarget) return
+    dragging = grabbed = false
+    items = event.detail.items
+    setDragging(false)
+    const ids = items.map(({ id }) => id)
+    if (ids.some((id, i) => id !== sections[i]?.id)) reorderSections(project, ids)
+  }
 
   const update = (input: Partial<Project>) =>
     updateProject(project, input)
@@ -102,7 +136,9 @@
       {#if !board}
         <button type="button" class={['fold', { folded: isFolded(section.id) }]} aria-expanded={!isFolded(section.id)} aria-label="Show tasks in {section.name}" onclick={() => fold(section.id)}><Icon name="down" size={16} /></button>
       {/if}
-      <h2 class="truncate">{section.name}</h2><span class="muted small grow">{count || ''}</span>
+      <div class={['row grow name', { movable: sections.length > 1 }]} title={sections.length > 1 ? 'Drag to move' : undefined} {@attach handle}>
+        <h2 class="truncate">{section.name}</h2><span class="muted small">{count || ''}</span>
+      </div>
       <Popover label="Section actions">
         {#snippet button()}<Icon name="more" />{/snippet}
         {#snippet children(close)}
@@ -117,6 +153,14 @@
       </Popover>
     </div>
   {/if}
+{/snippet}
+
+{#snippet content(section_id: string | null)}
+  <div class="tasks">
+    <TaskList tasks={tasksIn(section_id)} card={board}
+      ondrop={sorting.value === 'manual' ? (ids, task_id) => reorderTasks(ids, { task_id, project_id: project.id, section_id }) : undefined} />
+    <AddTask defaults={{ project_id: project.id, section_id }} />
+  </div>
 {/snippet}
 
 <div class={['page', { board }]}>
@@ -163,20 +207,23 @@
   </header>
 
   <div class="groups">
-    {#each groups as { section, list }, i (section?.id ?? '')}
-      {#if section || !board || list.length || !sections.length}
-        <section>
-          {#if section}{@render heading(section, i - 1, list.length)}{:else if board}<div class="row section-title"><h2 class="muted">No section</h2></div>{/if}
-          {#if !section || !isFolded(section.id)}<div class="tasks">
-            <TaskList tasks={list} card={board}
-              ondrop={sorting.value === 'manual'
-                ? (ids, task_id) => reorderTasks(ids, { task_id, project_id: project.id, section_id: section?.id ?? null })
-                : undefined} />
-            <AddTask defaults={{ project_id: project.id, section_id: section?.id ?? null }} />
-          </div>{/if}
-        </section>
-      {/if}
-    {/each}
+    {#if !board || tasksIn(null).length || !sections.length}
+      <section>
+        {#if board}<div class="row section-title"><h2 class="muted">No section</h2></div>{/if}
+        {@render content(null)}
+      </section>
+    {/if}
+    {#if items.length}
+      <div class="sections" {onconsider} {onfinalize}
+        {@attach fromAction(dndzone, () => ({ items, type: 'section', flipDurationMs: 0, dragDisabled: !grabbed, useCursorForDetection: true, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {} }))}>
+        {#each items as section, i (section.id)}
+          <section>
+            {@render heading(section, i, tasksIn(section.id).length)}
+            {#if !isFolded(section.id)}{@render content(section.id)}{/if}
+          </section>
+        {/each}
+      </div>
+    {/if}
     {#if addingSection}
       <section>{@render sectionForm(null)}</section>
     {:else if board}
@@ -200,6 +247,10 @@
   section { margin-bottom: 26px; }
   .section-title { padding: 4px 2px; border-bottom: 1px solid var(--line); min-height: 39px; }
   .section-title h2 { overflow-wrap: anywhere; }
+  .name { min-width: 0; align-self: stretch; }
+  @media (hover: hover) { .movable { cursor: grab; } }
+  .sections section { background: var(--bg); }
+  .sections section:focus { outline: none; }
   .fold { display: grid; place-items: center; width: 24px; height: 24px; margin: 0 -4px 0 -3px; border-radius: 6px; color: var(--muted); }
   .fold:hover { background: var(--bg-hover); }
   .fold :global(svg) { transition: transform 0.12s; }
@@ -211,7 +262,10 @@
 
   .board { max-width: none; padding-right: 0; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
   .board header { padding-right: 28px; }
-  .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; padding-bottom: 14px; scroll-snap-type: x proximity; }
+  .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; padding-bottom: 14px; }
+  /* Only for swiping. While dragging it would follow a section that moves. */
+  @media (hover: none) { .board .groups { scroll-snap-type: x proximity; } }
+  .board .sections { display: flex; align-items: flex-start; gap: 14px; flex: none; }
   .board section { width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
   .board .section-title { border: 0; }
   .board .new { background: none; }

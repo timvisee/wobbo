@@ -103,3 +103,6 @@ export interface Data {
   /** By task. */
   comments: Record<string, Comment[]>
 }
+
+/** How deep tasks can be nested, including the one at the top. */
+export const MAX_LEVELS = 6

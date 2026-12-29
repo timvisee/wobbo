@@ -4,7 +4,7 @@
 
 import { formatDate } from './dates'
 import { nextOccurrence } from './recurrence'
-import { inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
+import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
 import { toast } from './toasts.svelte'
 import type { Label, Project, Section, Task } from './types'
@@ -60,11 +60,20 @@ export function addTask(input: TaskInput & { content: string }): Task {
   return task
 }
 
+/** Copy a task along with its open subtasks. */
+export function duplicateTask(task: Task, parent_id = task.parent_id): Task {
+  const { content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, labels } = task
+  const children = subtasksOf(task.id).filter((child) => child.completed_at === null)
+  const copy = addTask({ content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels: [...labels] })
+  for (const child of children) duplicateTask(child, copy.id)
+  return copy
+}
+
 function applyInput(task: Task, input: TaskInput) {
   Object.assign(task, input)
   if (!task.due_date) task.due_time = task.recurrence = null
   if (input.project_id || input.section_id !== undefined) {
-    for (const child of subtasksOf(task.id)) {
+    for (const child of descendantsOf(task.id)) {
       child.project_id = task.project_id
       child.section_id = task.section_id
     }
@@ -91,7 +100,7 @@ const count = (tasks: Task[]) => (tasks.length === 1 ? 'Task' : `${tasks.length}
 /** Subtasks go along with their task, so leave them out when that is included. */
 function withoutSubtasks(tasks: Task[]) {
   const ids = new Set(tasks.map(({ id }) => id))
-  return tasks.filter(({ parent_id }) => !parent_id || !ids.has(parent_id))
+  return tasks.filter((task) => !ancestorsOf(task).some(({ id }) => ids.has(id)))
 }
 
 /** Change several tasks. Can be undone when it says what was `done`. */
@@ -129,12 +138,13 @@ export const deleteTask = (task: Task) => deleteTasks([task])
 
 export function deleteTasks(tasks: Task[]) {
   const steps = withoutSubtasks(tasks).map(({ id }) => {
-    const deleted = [...store.tasks.filter((task) => task.id === id), ...subtasksOf(id)]
+    const deleted = [...store.tasks.filter((task) => task.id === id), ...descendantsOf(id)]
     const remove: Step = {
       method: 'DELETE',
       path: `/tasks/${id}`,
       apply: () => {
-        store.tasks = store.tasks.filter((task) => task.id !== id && task.parent_id !== id)
+        const gone = new Set([id, ...descendantsOf(id).map((task) => task.id)])
+        store.tasks = store.tasks.filter((task) => !gone.has(task.id))
       },
     }
     const restore = restoreStep(deleted, id)
@@ -165,9 +175,9 @@ export function completeTasks(tasks: Task[]) {
         const local = findTask(id)
         if (local && next) {
           local.due_date = next
-          for (const child of subtasksOf(id)) child.completed_at = null
+          for (const child of descendantsOf(id)) child.completed_at = null
         } else {
-          for (const item of [local, ...subtasksOf(id)]) if (item) item.completed_at ??= at
+          for (const item of [local, ...descendantsOf(id)]) if (item) item.completed_at ??= at
         }
       },
     })),
@@ -196,10 +206,8 @@ const reopenStep = (task: Task): Step => ({
   apply: () => {
     const { id, completed_at } = task
     if (!findTask(id)) store.tasks.push({ ...task })
-    for (const item of store.tasks) {
-      const along = item.parent_id === id && item.completed_at === completed_at
-      if (item.id === id || item.id === task.parent_id || along) item.completed_at = null
-    }
+    const along = descendantsOf(id).filter((item) => item.completed_at === completed_at)
+    for (const item of [findTask(id)!, ...ancestorsOf(task), ...along]) item.completed_at = null
   },
 })
 

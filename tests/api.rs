@@ -251,14 +251,6 @@ async fn completing_and_reopening() {
     let second = anna
         .task(json!({ "content": "Second", "parent_id": parent }))
         .await;
-    anna.err(
-        "POST",
-        "/tasks",
-        json!({ "content": "Too deep", "parent_id": first }),
-        400,
-    )
-    .await;
-
     // Completed subtasks stay visible under their open parent.
     anna.ok("POST", &format!("/tasks/{first}/complete"), today.clone())
         .await;
@@ -287,6 +279,87 @@ async fn completing_and_reopening() {
         (&json!("2026-01-06"), &Value::Null)
     );
     assert!(anna.find(&first).await.unwrap()["completed_at"].is_null());
+}
+
+#[tokio::test]
+async fn nested_subtasks() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("House").await;
+    let today = json!({ "today": "2026-01-05" });
+    let mut ids = vec![anna.task(json!({ "content": "0" })).await];
+    for level in 1..=5 {
+        let input = json!({ "content": level.to_string(), "parent_id": ids[level - 1] });
+        ids.push(anna.task(input).await);
+    }
+    let path = |level: usize| format!("/tasks/{}", ids[level]);
+
+    // Not too deep, also when moving, and never in circles.
+    let below = |id: &str| json!({ "content": "x", "parent_id": id });
+    anna.err("POST", "/tasks", below(&ids[5]), 400).await;
+    let loose = anna.task(json!({ "content": "Loose" })).await;
+    let child = anna.task(below(&loose)).await;
+    let loose_path = format!("/tasks/{loose}");
+    anna.err("PATCH", &loose_path, below(&ids[4]), 400).await;
+    anna.ok("PATCH", &loose_path, below(&ids[3])).await;
+    for inside in [&loose, &child] {
+        anna.err("PATCH", &loose_path, below(inside), 400).await;
+    }
+    anna.err("PATCH", &path(0), below(&ids[2]), 400).await;
+
+    // Everything moves along.
+    let input = json!({ "project_id": project });
+    anna.ok("PATCH", &path(0), input).await;
+    let tasks = anna.state().await["tasks"].as_array().unwrap().clone();
+    assert!(
+        tasks.len() == 8
+            && tasks
+                .iter()
+                .all(|task| task["project_id"] == json!(project))
+    );
+
+    // What is below a completed subtask stays available under an open task.
+    let complete = |level| format!("{}/complete", path(level));
+    let reopen = |level| format!("{}/reopen", path(level));
+    anna.ok("POST", &complete(2), today.clone()).await;
+    let done = async |anna: &mut common::Client<'_>| {
+        let state = anna.state().await;
+        let tasks = state["tasks"].as_array().unwrap().iter();
+        let done = tasks.filter(|task| task["completed_at"].is_i64()).count();
+        (state["tasks"].as_array().unwrap().len(), done)
+    };
+    assert_eq!(done(&mut anna).await, (8, 6));
+    // Reopening one at the bottom opens the path to it.
+    anna.ok("POST", &reopen(5), Value::Null).await;
+    assert_eq!(done(&mut anna).await, (8, 2));
+    anna.ok("POST", &complete(0), today.clone()).await;
+    assert_eq!(done(&mut anna).await, (0, 0));
+    anna.ok("POST", &reopen(0), Value::Null).await;
+    assert_eq!(done(&mut anna).await, (8, 2));
+
+    // The trash has all of it.
+    let comments = format!("{}/comments", path(5));
+    anna.ok("POST", &comments, json!({ "content": "Deep" }))
+        .await;
+    anna.ok("DELETE", &path(0), Value::Null).await;
+    assert_eq!(done(&mut anna).await, (0, 0));
+    let trash = anna.ok("GET", "/trash", Value::Null).await;
+    assert_eq!(trash[0]["tasks"].as_array().unwrap().len(), 8);
+    anna.ok("POST", &format!("{}/restore", path(0)), Value::Null)
+        .await;
+    assert_eq!(done(&mut anna).await, (8, 2));
+    for level in 1..=5 {
+        let task = anna.find(&ids[level]).await.unwrap();
+        assert_eq!(task["parent_id"], json!(ids[level - 1]));
+    }
+    let found = anna.ok("GET", &comments, Value::Null).await;
+    assert_eq!(found[0]["content"], "Deep");
+
+    // Repeating starts over at every level.
+    let rule = json!({ "due_date": "2026-01-05", "recurrence": "FREQ=DAILY" });
+    anna.ok("PATCH", &path(0), rule).await;
+    anna.ok("POST", &complete(0), today).await;
+    assert_eq!(done(&mut anna).await, (8, 0));
 }
 
 #[tokio::test]

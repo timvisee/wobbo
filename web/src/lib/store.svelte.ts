@@ -37,6 +37,14 @@ export const person = (projectId: string, id: string) => membersOf(projectId).fi
 const subtasks = $derived(Map.groupBy(store.tasks.filter((task) => task.parent_id).sort((a, b) => a.position - b.position), (task) => task.parent_id!))
 export const subtasksOf = (id: string): Task[] => subtasks.get(id) ?? []
 
+/** Everything below a task, parents first. */
+export const descendantsOf = (id: string): Task[] => subtasksOf(id).flatMap((child) => [child, ...descendantsOf(child.id)])
+/** What a task is part of, starting at the top. */
+export function ancestorsOf({ parent_id }: Task): Task[] {
+  const parent = task(parent_id)
+  return parent ? [...ancestorsOf(parent), parent] : []
+}
+
 /** Open tasks outside of archived projects. */
 export function openTasks(): Task[] {
   const archived = new Set(store.projects.filter((project) => project.archived).map(({ id }) => id))
