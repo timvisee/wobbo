@@ -135,6 +135,16 @@ is added. These work:
 Dates have to be in English or like `2027-01-31`. Others are kept in the
 description. People that tasks were assigned to are left out.
 
+### The look of a project
+
+The owner of a project can choose *Look…* in its menu, to give it a background,
+a drawing or picture at the top, and an emoji. Everyone in the project sees it.
+You can turn this off for yourself under settings.
+
+Pictures are made smaller in the browser, which also removes details such as
+where they were taken. They are stored in the database, so they are part of its
+backups. Templates and exports have the look without the picture.
+
 ### Templates
 
 Choose *Save as template* in the menu of a project or task to use it again later,

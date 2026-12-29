@@ -334,7 +334,7 @@ export function deleteComment(task: Task, id: string) {
 
 // Projects.
 
-export function addProject(input: Pick<Project, 'name' | 'color' | 'layout'>): string {
+export function addProject(input: Pick<Project, 'name' | 'color' | 'layout' | 'look'>): string {
   const id = newId()
   const { id: owner_id, name, email } = store.user!
   change('POST', '/projects', { ...input, id }, () => {

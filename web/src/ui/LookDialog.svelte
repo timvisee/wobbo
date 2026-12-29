@@ -1,0 +1,153 @@
+<script lang="ts">
+  // Choose how a project looks. The page behind shows it too, until this closes.
+  import { onDestroy, untrack } from 'svelte'
+  import { newId } from '../lib/actions'
+  import { EMOJI, HEADERS, findEmoji, tintOf, type Drawing, type Look } from '../lib/looks'
+  import { imageOf, loadImage, preview, setLook, showImage, shrink } from '../lib/looks.svelte'
+  import { isShared } from '../lib/store.svelte'
+  import { COLORS, color } from '../lib/theme.svelte'
+  import type { Project } from '../lib/types'
+  import HeaderArt from './HeaderArt.svelte'
+  import Icon from './Icon.svelte'
+  import LookHeader from './LookHeader.svelte'
+  import Modal from './Modal.svelte'
+
+  let { project, onclose }: { project: Project; onclose: () => void } = $props()
+
+  let look = $state<Look>(untrack(() => ({ tint: null, header: null, image: null, position: 50, emoji: null, ...$state.snapshot(project.look) })))
+  /** New pictures, by their ID. */
+  const added: Record<string, string> = {}
+  let problem = $state('')
+  let busy = $state(false)
+
+  $effect.pre(() => {
+    preview.project = project.id
+    preview.look = $state.snapshot(look)
+  })
+  onDestroy(() => (preview.project = undefined))
+  if (untrack(() => look.image)) void loadImage(untrack(() => project.id), untrack(() => look.image!))
+
+  const shade = $derived(color(look.tint ?? project.color))
+  const plain = $derived(!look.tint && !look.header && !look.emoji)
+
+  async function pick(event: Event & { currentTarget: HTMLInputElement }) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    problem = ''
+    busy = true
+    try {
+      const picture = await shrink(file)
+      const id = newId()
+      added[id] = picture
+      showImage(id, picture)
+      Object.assign(look, { header: 'image', image: id, position: 50 })
+    } catch (error) {
+      problem = (error as Error).message
+    } finally {
+      busy = false
+      input.value = ''
+    }
+  }
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault()
+    const { tint, header, image, position, emoji } = $state.snapshot(look)
+    const own = header === 'image' && image
+    const result: Look | null = plain ? null : { tint, header, image: own ? image : null, position: own ? position : 0, emoji }
+    if (JSON.stringify(result) !== JSON.stringify($state.snapshot(project.look) ?? null)) void setLook(project, result, own ? added[image] : undefined)
+    onclose()
+  }
+</script>
+
+<Modal title="Look of {project.name}" {onclose} width={480}>
+  <form onsubmit={submit}>
+    <div class="preview" aria-hidden="true" {...tintOf(look)}>
+      <div class="band"><LookHeader {look} color={shade} picture={imageOf(look)} /></div>
+      <div class="sample">
+        <strong>{#if look.emoji}{look.emoji}{' '}{/if}{project.name}</strong>
+        <span><i></i>Something to do</span><span><i></i>Something else <em>Tomorrow</em></span>
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Header</legend>
+      <div class="headers">
+        <label class="none"><input type="radio" name="header" class="visually-hidden" value={null} bind:group={look.header} /><span class="tile">None</span></label>
+        {#each Object.entries(HEADERS) as [name, title] (name)}
+          <label title={title}><input type="radio" name="header" class="visually-hidden" value={name} bind:group={look.header} aria-label={title} /><span class="tile"><HeaderArt name={name as Drawing} color={shade} /></span></label>
+        {/each}
+        {#if look.image}
+          <label title="Your picture"><input type="radio" name="header" class="visually-hidden" value="image" bind:group={look.header} aria-label="Your picture" /><span class="tile"><img src={imageOf(look)} alt="" /></span></label>
+        {/if}
+        <label class="upload"><input type="file" accept="image/*" class="visually-hidden" onchange={pick} disabled={busy} aria-label="Choose a picture" /><span class="tile"><Icon name="plus" size={16} />{busy ? 'One moment' : look.image ? 'Another' : 'Picture'}</span></label>
+      </div>
+      {#if look.header === 'image'}
+        <label class="part small">Which part to show<input type="range" min="0" max="100" bind:value={look.position} /></label>
+      {/if}
+      {#if problem}<p class="problem small" role="alert">{problem}</p>{/if}
+    </fieldset>
+
+    <fieldset>
+      <legend>Background</legend>
+      <div class="colors">
+        <input type="radio" name="tint" class="plain" value={null} bind:group={look.tint} aria-label="Plain" title="Plain" />
+        {#each Object.entries(COLORS) as [name, value] (name)}
+          <input type="radio" name="tint" value={name} bind:group={look.tint} aria-label={name} title={name} style:--color={value} />
+        {/each}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Emoji</legend>
+      <div class="emoji">
+        <button type="button" aria-pressed={!look.emoji} aria-label="No emoji" title="No emoji" onclick={() => (look.emoji = null)}><span class="dot" style:background={color(project.color)}></span></button>
+        {#each EMOJI as emoji (emoji)}<button type="button" aria-pressed={look.emoji === emoji} onclick={() => (look.emoji = emoji)}>{emoji}</button>{/each}
+        <input class="field" aria-label="Another emoji" placeholder="Other" autocomplete="off" value={look.emoji && !EMOJI.includes(look.emoji) ? look.emoji : ''}
+          oninput={(event) => { const found = findEmoji(event.currentTarget.value); if (found) look.emoji = found; event.currentTarget.value = found && !EMOJI.includes(found) ? found : '' }} />
+      </div>
+    </fieldset>
+
+    {#if isShared(project.id)}<p class="muted small">Everyone in this project sees this.</p>{/if}
+    <div class="row">
+      <button class="btn primary" disabled={busy}>Save</button>
+      <button type="button" class="btn" onclick={onclose}>Cancel</button>
+      {#if !plain}<button type="button" class="link small reset" onclick={() => { Object.assign(look, { tint: null, header: null, emoji: null }) }}>Back to plain</button>{/if}
+    </div>
+  </form>
+</Modal>
+
+<style>
+  form { display: grid; gap: 16px; padding: 8px 18px 18px; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  legend { font-weight: 600; font-size: 14px; padding-bottom: 6px; }
+  .preview { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+  .band { --header: 74px; }
+  .sample { display: grid; gap: 7px; padding: 11px 14px 13px; font-size: 13px; }
+  .sample strong { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sample span { display: flex; align-items: center; gap: 8px; }
+  .sample i { width: 14px; height: 14px; border: 1.500px solid var(--p4); border-radius: 50%; }
+  .sample em { font-style: normal; color: var(--muted); }
+  .headers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .headers label { position: relative; cursor: pointer; }
+  .tile { display: flex; align-items: center; justify-content: center; gap: 4px; height: 44px; overflow: hidden; border-radius: 8px; font-size: 13px; color: var(--muted); }
+  .none .tile, .upload .tile { border: 1px solid var(--line); }
+  .upload .tile { border-style: dashed; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; }
+  :checked + .tile { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :focus-visible + .tile { outline: 2px solid var(--text); outline-offset: 2px; }
+  .part { display: flex; align-items: center; gap: 12px; margin-top: 10px; color: var(--muted); }
+  .part input { flex: 1; min-width: 0; }
+  .problem { margin-top: 8px; color: var(--danger); }
+  .colors { display: flex; flex-wrap: wrap; gap: 8px 13px; }
+  .colors input { appearance: none; width: 24px; height: 24px; margin: 0; border-radius: 50%; background: var(--color); cursor: pointer; }
+  .colors .plain { --color: var(--muted); background: light-dark(#fff, #1d2123); border: 1px solid var(--p4); }
+  .colors input:checked { outline: 2px solid var(--color); outline-offset: 2px; }
+  .emoji { display: flex; flex-wrap: wrap; gap: 3px; }
+  .emoji button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; font-size: 19px; line-height: 1; }
+  .emoji button:hover { background: var(--bg-hover); }
+  .emoji [aria-pressed='true'] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+  .emoji .field { width: 68px; height: 34px; padding: 4px 8px; text-align: center; }
+  .reset { margin-left: auto; }
+  @media (max-width: 420px) { .headers { grid-template-columns: repeat(4, 1fr); } }
+</style>

@@ -32,7 +32,7 @@
   const chosen = $derived(tasks.filter((item) => withCompleted || isOpen(item)))
   const kind = task ? 'task' : (original?.data.kind ?? 'project')
   const day = $derived(picked || suggestDay(chosen, kind))
-  const data = $derived(snapshot({ kind, color: project.color, layout: project.layout, sections: task ? [] : sectionsOf(project.id), tasks: chosen }, day ?? store.today))
+  const data = $derived(snapshot({ kind, color: project.color, layout: project.layout, look: project.look, sections: task ? [] : sectionsOf(project.id), tasks: chosen }, day ?? store.today))
   const dated = $derived(chosen.filter(({ due_date }) => due_date).sort((a, b) => a.due_date!.localeCompare(b.due_date!) || byPosition(a, b)))
   const SHOWN = 6
 

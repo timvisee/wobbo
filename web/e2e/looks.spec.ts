@@ -1,0 +1,175 @@
+import { expect, newPerson, test, type App } from './app'
+
+const look = async (app: App, name: string) => (await app.state()).projects.find((project) => project.name === name)?.look ?? null
+const background = (app: App) => app.page.locator('main').evaluate((main) => getComputedStyle(main).backgroundColor)
+
+/** A picture with a red top and a blue bottom. */
+const picture = async (app: App, width = 2400, height = 1800) => {
+  const url = await app.page.evaluate(([width, height]) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width, height })
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#c22'
+    context.fillRect(0, 0, width, height / 2)
+    context.fillStyle = '#22c'
+    context.fillRect(0, height / 2, width, height / 2)
+    return canvas.toDataURL('image/png')
+  }, [width, height])
+  return { name: 'beach.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') }
+}
+
+test('gives a project a look that everyone sees', async ({ app, browser }) => {
+  const { page, dialog } = app
+  const { id } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
+  await app.addTask('Paint', { project_id: id })
+  const { token } = await app.api('POST', `/projects/${id}/invites`)
+  const bob = await newPerson(browser, app.url)
+  await bob.signUp('Bob', 'bob@example.com', `/invite/${token}`).catch(() => {})
+  await bob.api('POST', `/invites/${token}/accept`).catch(() => {})
+
+  await app.open(`/project/${id}`, 'House')
+  const plain = await background(app)
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Look…' }).click()
+  // The page shows it right away, and forgets it after canceling.
+  await dialog.getByRole('radio', { name: 'pink' }).check()
+  await expect.poll(() => background(app)).not.toBe(plain)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(() => background(app)).toBe(plain)
+  expect(await look(app, 'House')).toBe(null)
+
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Look…' }).click()
+  await dialog.getByRole('radio', { name: 'pink' }).check()
+  await dialog.getByRole('radio', { name: 'Hills' }).check({ force: true })
+  await dialog.getByRole('button', { name: '🏡' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await app.saved((state) => state.projects.find((project) => project.id === id)?.look).toMatchObject({ tint: 'pink', header: 'hills', emoji: '🏡' })
+  await expect(page.locator('main .header svg')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'House', level: 1 })).toBeVisible()
+
+  // Bob sees it, can't change it, and can turn it off for himself.
+  await bob.open(`/project/${id}`, 'House')
+  await expect(bob.page.locator('main .header svg')).toBeVisible()
+  await expect(bob.page.getByRole('link', { name: 'House' }).first()).toContainText('🏡')
+  await bob.page.getByLabel('Project actions').click()
+  await expect(bob.page.getByRole('button', { name: 'Look…' })).toHaveCount(0)
+  await bob.open('/settings', 'Settings')
+  await bob.page.getByLabel('Show the look of projects').uncheck()
+  await bob.open(`/project/${id}`, 'House')
+  await expect(bob.page.locator('main .header')).toHaveCount(0)
+  expect(await background(bob)).toBe(plain)
+
+  await app.undo()
+  await app.saved((state) => state.projects.find((project) => project.id === id)?.look).toBe(null)
+  await expect(page.locator('main .header')).toHaveCount(0)
+  await bob.page.context().close()
+})
+
+test('uses a picture, also without a connection', async ({ app, context, browserName }) => {
+  const { page, dialog } = app
+  const { id } = await app.api('POST', '/projects', { name: 'Trip', color: 'blue', layout: 'list' })
+  await app.open(`/project/${id}`, 'Trip')
+  const choose = async () => {
+    await page.getByLabel('Project actions').click()
+    await page.getByRole('button', { name: 'Look…' }).click()
+  }
+  await choose()
+  await dialog.getByLabel('Choose a picture').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+  await expect(dialog.getByRole('alert')).toContainText("can't be used")
+  await dialog.getByLabel('Choose a picture').setInputFiles(await picture(app))
+  await expect(dialog.getByRole('radio', { name: 'Your picture' })).toBeChecked()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await dialog.getByLabel('Which part to show').fill('10')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await app.saved((state) => state.projects.find((project) => project.id === id)?.look).toMatchObject({ header: 'image', position: 10 })
+  const first = (await look(app, 'Trip'))!.image!
+
+  // What is stored is smaller, and shows the part that was chosen.
+  const image = page.locator('main .header img')
+  const size = () => image.evaluate(async (image: HTMLImageElement) => { await image.decode(); return [image.naturalWidth, image.naturalHeight] })
+  await expect(image).toBeVisible()
+  expect(await size()).toEqual([1600, 1200])
+
+  // It is kept, so that it is there without a connection.
+  await page.reload()
+  await expect(image).toBeVisible()
+  if (browserName === 'chromium') {
+    await expect.poll(() => page.evaluate(async () => (await (await caches.open('app')).keys()).length)).toBeGreaterThanOrEqual(5)
+    // The app stores what it knows a moment after it changes.
+    await expect.poll(() => page.evaluate(() => new Promise((done) => {
+      const open = indexedDB.open('wobbo')
+      open.onsuccess = () => {
+        const data = open.result.transaction('values').objectStore('values').get('data')
+        data.onsuccess = () => { open.result.close(); done(data.result?.projects.some((project: { look?: unknown }) => project.look)) }
+      }
+    }))).toBe(true)
+    await context.setOffline(true)
+    await page.reload()
+    await expect(image).toBeVisible()
+    expect(await size()).toEqual([1600, 1200])
+    await context.setOffline(false)
+    await expect(page.getByText('Offline.')).toHaveCount(0, { timeout: 15_000 })
+  }
+
+  // Undoing brings the picture back, though the server no longer had it.
+  await choose()
+  await dialog.getByRole('radio', { name: 'Waves' }).check({ force: true })
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await app.saved((state) => state.projects.find((project) => project.id === id)?.look?.header).toBe('waves')
+  expect(await page.evaluate((path) => fetch(path).then(({ status }) => status), `/api/projects/${id}/images/${first}`)).toBe(404)
+  await app.undo()
+  await app.saved((state) => state.projects.find((project) => project.id === id)?.look?.image).toBe(first)
+  expect(await page.evaluate((path) => fetch(path).then(({ status }) => status), `/api/projects/${id}/images/${first}`)).toBe(200)
+
+  // Nothing of it stays behind after signing out.
+  const stored = () => page.evaluate(() => new Promise<string[]>((done) => {
+    const open = indexedDB.open('wobbo')
+    open.onsuccess = () => {
+      const keys = open.result.transaction('values').objectStore('values').getAllKeys()
+      keys.onsuccess = () => { open.result.close(); done(keys.result.map(String).filter((key) => key.startsWith('image:'))) }
+    }
+  }))
+  await expect.poll(stored).toEqual(['image:' + first])
+  await page.getByRole('button', { name: 'Anna' }).first().click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByLabel('Password')).toBeVisible()
+  expect(await stored()).toEqual([])
+})
+
+test('keeps text readable on every background', async ({ app }) => {
+  const { page } = app
+  const { id } = await app.api('POST', '/projects', { name: 'Colors', color: 'blue', layout: 'list' })
+  await app.open(`/project/${id}`, 'Colors')
+  for (const tint of ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'brown']) {
+    await app.api('PUT', `/projects/${id}/look`, { look: { tint } })
+    await expect(page.locator('main')).toHaveAttribute('data-tint', tint)
+    for (const theme of ['light', 'dark']) {
+      const low = await page.evaluate((theme) => {
+        const before = document.documentElement.dataset.theme
+        document.documentElement.dataset.theme = theme
+        const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!
+        const probe = document.querySelector('main')!.appendChild(document.createElement('i'))
+        const light = (name: string) => {
+          probe.style.color = `var(${name})`
+          context.fillStyle = getComputedStyle(probe).color
+          context.fillRect(0, 0, 1, 1)
+          const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4))
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        const contrast = (a: string, b: string) => { const [low, high] = [light(a), light(b)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05) }
+        const found = []
+        for (const behind of ['--bg', '--bg-row', '--bg-column']) {
+          for (const [text, least] of [['--text', 7], ['--muted', 4.5], ['--accent', 4.3], ['--danger', 4], ['--soon', 3]] as const) {
+            const ratio = contrast(text, behind)
+            if (ratio < least) found.push(`${text} on ${behind}: ${ratio.toFixed(2)}`)
+          }
+        }
+        probe.remove()
+        if (before) document.documentElement.dataset.theme = before
+        else delete document.documentElement.dataset.theme
+        return found
+      }, theme)
+      expect.soft(low, `${tint}, ${theme}`).toEqual([])
+    }
+  }
+})

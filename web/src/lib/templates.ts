@@ -2,6 +2,7 @@
 // day you leave for a packing list, which is picked when using the template.
 
 import { DAY_CODES, addDays, daysBetween, daysInMonth, format, weekday } from './dates'
+import { withoutImage, type Look } from './looks'
 import type { Task } from './types'
 
 /** What is copied from a task as is. Leaving something out means the default. */
@@ -26,11 +27,14 @@ export interface TemplateData {
   kind: 'project' | 'task'
   color: string
   layout: 'list' | 'board'
+  /** Without a picture. */
+  look?: Look
   sections: string[]
   tasks: TemplateTask[]
 }
 
 interface Source extends Pick<TemplateData, 'kind' | 'color' | 'layout'> {
+  look?: Look | null
   sections: { id: string; name: string }[]
   tasks: Task[]
 }
@@ -38,7 +42,7 @@ interface Source extends Pick<TemplateData, 'kind' | 'color' | 'layout'> {
 const isDefault = (value: unknown) => value == null || value === '' || (Array.isArray(value) && !value.length)
 
 /** Make a template, with dates relative to a day. */
-export function snapshot({ kind, color, layout, sections, tasks }: Source, day: string): TemplateData {
+export function snapshot({ kind, color, layout, look, sections, tasks }: Source, day: string): TemplateData {
   const included = new Set(tasks.map(({ id }) => id))
   const parentOf = ({ parent_id }: Task) => (parent_id && included.has(parent_id) ? parent_id : null)
   const children = Map.groupBy([...tasks].sort((a, b) => a.position - b.position), parentOf)
@@ -64,7 +68,8 @@ export function snapshot({ kind, color, layout, sections, tasks }: Source, day: 
     const after = indexes.get(waits_for ?? '')
     if (after !== undefined) result[indexes.get(id)!].after = after
   }
-  return { version: 1, kind, color, layout, sections: sections.map(({ name }) => name), tasks: result }
+  const plain = kind === 'project' ? withoutImage(look) : undefined
+  return { version: 1, kind, color, layout, ...(plain && { look: plain }), sections: sections.map(({ name }) => name), tasks: result }
 }
 
 /** The day that dates most likely count from: that of the task, or the last one. */

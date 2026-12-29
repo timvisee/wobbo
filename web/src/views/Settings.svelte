@@ -216,6 +216,10 @@
         </select>
       </label>
       <label class="setting">
+        <span><strong>Show the look of projects</strong><span class="muted small">Their backgrounds, headers and emoji. Turn it off for a calmer view, just for you.</span></span>
+        <input type="checkbox" checked={current.looks} onchange={(event) => updateSettings({ looks: event.currentTarget.checked })} />
+      </label>
+      <label class="setting">
         <span><strong>Daily goal</strong><span class="muted small">Tasks to complete on a day, 0 for no goal</span></span>
         <input class="field" type="number" min="0" max="99" required value={current.goal}
           onchange={(event) => { if (event.currentTarget.reportValidity()) updateSettings({ goal: event.currentTarget.valueAsNumber }) }} />

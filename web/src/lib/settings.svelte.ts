@@ -28,6 +28,8 @@ export interface Settings {
   timezone?: string
   /** Suggest to plan the day. */
   plan_hint: boolean
+  /** Show the looks of projects. */
+  looks: boolean
   /** The day that this was put off. */
   plan_later?: string
   /** The last day that was planned, and the order of its tasks. */
@@ -36,7 +38,7 @@ export interface Settings {
   views?: Record<string, Partial<View>>
 }
 
-const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true }
+const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true }
 
 export const settings = (): Settings => ({ ...DEFAULTS, ...store.user?.settings })
 

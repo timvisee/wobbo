@@ -5,6 +5,7 @@
 // - ZIP files with a CSV file for every project.
 
 import { addMonths, daysBetween } from './dates'
+import { withoutImage, type Look } from './looks'
 import { parse } from './quickadd'
 import { MAX_LEVELS, type Data, type Schedule, type Task } from './types'
 
@@ -26,6 +27,7 @@ export interface ImportProject {
   name: string
   color: string
   layout: 'list' | 'board'
+  look?: Look
   archived: boolean
   sections: string[]
   tasks: ImportTask[]
@@ -167,7 +169,7 @@ function readExport(text: string, newId: () => string): ImportProject[] {
     throw new ImportError("This JSON file isn't an export of Wobbo")
   }
   const comments = Map.groupBy(data.comments, ({ task_id }) => task_id)
-  return data.projects.map(({ id, name, color, layout, archived, is_inbox }) => {
+  return data.projects.map(({ id, name, color, layout, look, archived, is_inbox }) => {
     const sections = data.sections.filter(({ project_id }) => project_id === id)
     // Parents first.
     const all = data.tasks.filter(({ project_id }) => project_id === id)
@@ -194,7 +196,7 @@ function readExport(text: string, newId: () => string): ImportProject[] {
         at: created_at,
       })),
     })
-    return { id: newId(), inbox: is_inbox, name, color, layout, archived, sections: sections.map(({ name }) => name), tasks: tasks.map(read), unclear: [] }
+    return { id: newId(), inbox: is_inbox, name, color, layout, look: withoutImage(look), archived, sections: sections.map(({ name }) => name), tasks: tasks.map(read), unclear: [] }
   })
 }
 
