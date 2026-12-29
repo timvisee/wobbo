@@ -32,6 +32,8 @@ export interface Settings {
   plan_hint: boolean
   /** Show the looks of projects. */
   looks: boolean
+  /** Where projects show completed tasks, if they do: in their section or below everything. */
+  completed_in: 'section' | 'below'
   /** The day that this was put off. */
   plan_later?: string
   /** The last day that was planned, and the order of its tasks. */
@@ -42,7 +44,7 @@ export interface Settings {
   views?: Record<string, Partial<View>>
 }
 
-const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true }
+const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, completed_in: 'section' }
 
 export const settings = (): Settings => ({ ...DEFAULTS, ...store.user?.settings })
 

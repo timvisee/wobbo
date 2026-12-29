@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { settings } from '../lib/settings.svelte'
+  import { CompletedTasks } from '../lib/completed.svelte'
   import { flushSync, untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
@@ -15,6 +17,7 @@
   import type { TaskGroup } from '../lib/views'
   import AddTask from '../ui/AddTask.svelte'
   import Avatar from '../ui/Avatar.svelte'
+  import CompletedRows from '../ui/CompletedRows.svelte'
   import CompletedList from '../ui/CompletedList.svelte'
   import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -59,6 +62,15 @@
   const tasks = $derived((view.waiting ? all : all.filter((task) => !isWaiting(task))).toSorted(COMPARE[view.sort]))
   const sections = $derived(sectionsOf(project.id))
   const tasksIn = (id: string | null) => tasks.filter((task) => task.section_id === id)
+  /** Show completed tasks where they were, instead of below everything. Other groups say little about those. */
+  const inside = $derived(view.completed && view.group === 'section' && settings().completed_in === 'section')
+  const completed = new CompletedTasks(() => (inside ? { projectId: project.id } : null))
+  const completedBySection = $derived.by(() => {
+    const tasks = completed.tasks ?? []
+    const all = new Set(tasks.map(({ id }) => id))
+    // Subtasks are part of the task that was completed with them.
+    return Map.groupBy(tasks.filter(({ parent_id }) => !parent_id || !all.has(parent_id)), ({ section_id }) => section_id)
+  })
 
   // Sections are dragged by their name. The library decides on the order until
   // they are dropped.
@@ -187,6 +199,7 @@
   <div class="tasks">
     <TaskList tasks={tasksIn(section_id)} card={board} ordered={view.sort === 'manual'} showWaiting={view.waiting} ondrop={(ids, id) => drop(ids, id, section_id)} />
     <AddTask defaults={{ project_id: project.id, section_id }} />
+    {#if completedBySection.get(section_id)}<div class="inside" role="group" aria-label="Completed"><CompletedRows tasks={completedBySection.get(section_id)!} most={10} /></div>{/if}
   </div>
 {/snippet}
 
@@ -237,7 +250,7 @@
 
   {#if view.group === 'section'}
   <div class="groups">
-    {#if !board || tasksIn(null).length || !sections.length}
+    {#if !board || tasksIn(null).length || completedBySection.has(null) || !sections.length}
       <section>
         {#if board}<div class="row section-title"><h2 class="muted">No section</h2></div>{/if}
         {@render content(null)}
@@ -284,7 +297,10 @@
       <Empty icon="list" title="A fresh start" text="Add the first task, or paste a list to add several at once. Sections help to split up bigger projects." />
     {/if}
   {/if}
-  {#if view.completed}<div class="completed"><CompletedList projectId={project.id} /></div>{/if}
+  {#if inside}
+    {#if completed.missing}<p class="muted small">Completed tasks are not available right now.</p>
+    {:else if completed.hasMore}<div><button type="button" class="btn" onclick={completed.more}>Show older completed tasks</button></div>{/if}
+  {:else if view.completed}<div class="completed"><CompletedList projectId={project.id} /></div>{/if}
 </div>
 
 {#if dialog === 'edit'}<ProjectDialog {project} onclose={() => (dialog = null)} />{/if}
@@ -306,6 +322,7 @@
   .section-form { margin: 4px 0; }
   .members { display: flex; align-items: center; padding: 2px; }
   .members :global(.avatar) { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
+  .inside { margin-top: 6px; font-size: 14.5px; }
   .completed { max-width: 760px; }
 
   .banner { padding-top: 22px; }

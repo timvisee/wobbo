@@ -222,6 +222,12 @@
         <input type="checkbox" checked={current.looks} onchange={(event) => updateSettings({ looks: event.currentTarget.checked })} />
       </label>
       <label class="setting">
+        <span><strong>Completed tasks in projects</strong><span class="muted small">Where to show them, once turned on under <em>View</em></span></span>
+        <select class="field" value={current.completed_in} onchange={(event) => updateSettings({ completed_in: event.currentTarget.value as Settings['completed_in'] })}>
+          <option value="section">In their section</option><option value="below">Below everything</option>
+        </select>
+      </label>
+      <label class="setting">
         <span><strong>Daily goal</strong><span class="muted small">Tasks to complete on a day, 0 for no goal</span></span>
         <input class="field" type="number" min="0" max="99" required value={current.goal}
           onchange={(event) => { if (event.currentTarget.reportValidity()) updateSettings({ goal: event.currentTarget.valueAsNumber }) }} />

@@ -26,7 +26,12 @@
   let limit = $state(PORTION)
   const shown = $derived(tasks.length > limit ? tasks.slice(0, limit) : tasks)
   const showMore = (element: HTMLElement) => {
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && (limit += PORTION), { rootMargin: '1200px' })
+    // Takes up about as much space as what is left out, or everything below it
+    // would move away when getting there.
+    const list = element.previousElementSibling as HTMLElement
+    element.style.height = `${Math.round((list.offsetHeight / limit) * (tasks.length - limit))}px`
+    // The margin only counts for the element that scrolls.
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && (limit += PORTION), { root: element.closest('main, dialog'), rootMargin: '1200px' })
     observer.observe(element)
     return () => observer.disconnect()
   }

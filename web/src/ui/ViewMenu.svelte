@@ -1,6 +1,7 @@
 <script lang="ts">
   // How to show the tasks on a page. Everything about that is in here.
   import { updateProject } from '../lib/actions'
+  import { settings, updateSettings, type Settings } from '../lib/settings.svelte'
   import type { Project } from '../lib/types'
   import { changeView, viewOf } from '../lib/view.svelte'
   import { GROUPS, PAGES, SORTS, changesOf, type Group, type Page, type Sort } from '../lib/views'
@@ -49,6 +50,14 @@
         {#if page !== 'waiting'}<label class="check"><input type="checkbox" checked={view.waiting} onchange={(event) => changeView(page, { waiting: event.currentTarget.checked }, project)} />Show waiting tasks</label>{/if}
         {#if project}
           <label class="check"><input type="checkbox" checked={view.completed} onchange={(event) => changeView(page, { completed: event.currentTarget.checked }, project)} />Show completed tasks</label>
+          {#if view.completed}
+            <label class="where">Completed
+              <select class="field" value={settings().completed_in} onchange={(event) => updateSettings({ completed_in: event.currentTarget.value as Settings['completed_in'] })}>
+                <option value="section">In their section</option>
+                <option value="below">Below everything</option>
+              </select>
+            </label>
+          {/if}
         {/if}
         {#if changed}<button type="button" class="link reset" onclick={() => changeView(page, PAGES[page].view, project)}>Back to the usual view</button>{/if}
       </div>
@@ -65,7 +74,7 @@
   .layouts button { display: grid; justify-items: center; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; font-size: 13px; font-weight: 600; }
   .layouts button:hover { background: var(--bg-hover); }
   .layouts [aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
-  label { display: grid; grid-template-columns: 70px 1fr; align-items: center; }
+  label { display: grid; grid-template-columns: 78px 1fr; align-items: center; }
   .field { min-width: 0; padding: 6px 8px; }
   .check { display: flex; gap: 9px; cursor: pointer; }
   .reset { justify-self: start; font-size: 13px; }
