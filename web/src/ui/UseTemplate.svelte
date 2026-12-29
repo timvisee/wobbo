@@ -8,6 +8,7 @@
   import { EXAMPLES, dateOf, describe, firstDay, hasDates } from '../lib/templates'
   import { color } from '../lib/theme.svelte'
   import type { Template } from '../lib/types'
+  import Days from './Days.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
 
@@ -99,9 +100,11 @@
       </label>
       {#if !to}<label class="stack">Name<input class="field" data-autofocus required maxlength="120" bind:value={name} /></label>{/if}
       {#if hasDates(chosen.data)}
-        <label class="stack">The day it is for
-          <input class="field" type="date" required bind:value={day} />
-        </label>
+        <div class="when" role="group" aria-labelledby="when">
+          <strong id="when">When is it?</strong>
+          <Days compact value={day} onpick={(date) => (day = date)} />
+          <p class="small muted">The dates below are counted from this day.</p>
+        </div>
         {#if early}<p class="small warn" role="status">{early === 1 ? 'One task is' : `${early} tasks are`} due before today with this day.</p>{/if}
       {/if}
       <div class="preview small" role="group" aria-label="What is in it" tabindex="-1">
@@ -138,6 +141,8 @@
   form > * { min-width: 0; }
   .row .primary { flex: 1; justify-content: center; }
   .field { height: 40px; }
+  .when { display: grid; gap: 8px; }
+  .when strong { font-size: 14px; font-weight: 600; }
   .warn { color: var(--soon); }
   p.warn { margin-top: -10px; }
   .preview { max-height: 232px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
