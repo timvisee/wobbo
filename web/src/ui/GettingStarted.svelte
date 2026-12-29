@@ -17,6 +17,7 @@
 <script lang="ts">
   import { openTasks, person } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
+  import Mascot from './Mascot.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
 
   let { onadd }: { onadd: () => void } = $props()
@@ -36,6 +37,7 @@
 
 <section aria-labelledby="getting-started">
   <header class="row">
+    <Mascot mood="hello" size={52} />
     <h2 id="getting-started" class="grow">A good place to start</h2>
     <button type="button" class="icon-btn" aria-label="Hide these steps" title="Hide" onclick={() => updateSettings({ started: true })}><Icon name="close" size={16} /></button>
   </header>
@@ -58,7 +60,7 @@
 
 <style>
   section { max-width: 520px; margin: 36px auto 0; padding: 14px 10px 10px; border: 1px solid var(--line); border-radius: 14px; }
-  header { padding: 0 4px 6px 12px; }
+  header { gap: 12px; padding: 0 4px 6px 8px; }
   h2 { font-size: 17px; }
   ul { list-style: none; margin: 0; padding: 0; }
   li > :is(a, button) { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 9px; color: inherit; text-align: left; text-decoration: none; }

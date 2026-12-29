@@ -51,6 +51,14 @@ cd web && npm run screenshots
 
 Which pictures there are, and what is written with them, is in `web/screenshots/docs.spec.ts`.
 
+## Wobbo, the mascot
+
+The app is named after the face in its icon. As a figure, Wobbo is drawn in
+`web/src/ui/Mascot.svelte`, in a few moods. `design/mascot` has them as files, for use elsewhere.
+
+Show Wobbo for a greeting, when everything is done, or when something can't be found or reached.
+Not next to people's tasks, as those are what the app is about. An `Empty` with a `mood` does this.
+
 ## Publish a version
 
 1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and commit both.

@@ -14,6 +14,7 @@
   import Icon from '../ui/Icon.svelte'
   import LookHeader from '../ui/LookHeader.svelte'
   import { dialogs } from '../ui/Modal.svelte'
+  import Mascot from '../ui/Mascot.svelte'
   import TaskText from '../ui/TaskText.svelte'
   import Toasts from '../ui/Toasts.svelte'
   import Details from './Details.svelte'
@@ -184,7 +185,7 @@
 
 {#if guest.status === 'gone'}
   <main class="message">
-    <span class="badge"><Icon name="link" size={30} /></span>
+    <Mascot mood="puzzled" />
     <h1>This link doesn’t work anymore</h1>
     <p class="muted">It was turned off or has expired. Ask whoever shared it with you for a new one.</p>
   </main>
@@ -203,7 +204,7 @@
   <main class="message">
     {#if guest.online}<Loading />
     {:else}
-      <span class="badge"><Icon name="offline" size={30} /></span>
+      <Mascot mood="sleepy" />
       <h1>{guest.closed ? 'Taking a short break' : 'No connection'}</h1>
       <p class="muted">{guest.closed || 'This opens as soon as there is one.'}</p>
     {/if}
@@ -241,7 +242,7 @@
             <ul>{#each group.tasks as task (task.id)}<Row {task} tasks={view.tasks} {can} today={view.today} ontoggle={toggle} onopen={show} />{/each}</ul>
           </section>
         {:else}
-          <div class="empty"><span class="badge"><Icon name="check" size={30} /></span><p class="muted">{can.add ? 'Nothing on the list. Add something below.' : 'Nothing on the list right now.'}</p></div>
+          <div class="empty"><Mascot mood="calm" size={104} /><p class="muted">{can.add ? 'Nothing on the list. Add something below.' : 'Nothing on the list right now.'}</p></div>
         {/each}
         </div>
         {#if done.length}
@@ -308,7 +309,7 @@
   h2 { padding: 4px 0 7px; border-bottom: 1px solid var(--line); }
   .badge { display: grid; place-items: center; width: 68px; height: 68px; margin: 0 auto 8px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
   .empty { padding: 60px 0; text-align: center; }
-  .empty .badge { margin-bottom: 20px; }
+  .empty :global(.mascot) { margin-bottom: 14px; }
   details { margin-top: 28px; }
   summary button { margin-left: auto; padding: 4px; }
   summary { display: flex; align-items: center; gap: 5px; padding: 6px 0; cursor: pointer; list-style: none; }

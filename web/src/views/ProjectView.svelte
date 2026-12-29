@@ -364,9 +364,9 @@
   <div><WaitingHint page="project" {project} count={all.length - tasks.length} /></div>
   {#if bare}
     {#if project.is_inbox}
-      <Empty icon="inbox" title="Your inbox is empty" text="New tasks land here unless you pick a project. Sort them out whenever it suits you." />
+      <Empty mood="calm" title="Your inbox is empty" text="New tasks land here unless you pick a project. Sort them out whenever it suits you." />
     {:else}
-      <Empty icon="list" title="A fresh start" text="Add the first task, or paste a list to add several at once. Sections help to split up bigger projects." />
+      <Empty mood="hello" title="A fresh start" text="Add the first task, or paste a list to add several at once. Sections help to split up bigger projects." />
     {/if}
   {/if}
   {#if inside}

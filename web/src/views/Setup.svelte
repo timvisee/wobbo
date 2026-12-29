@@ -11,6 +11,7 @@
   import Icon from '../ui/Icon.svelte'
   import Invites from '../ui/Invites.svelte'
   import Loading from '../ui/Loading.svelte'
+  import Mascot from '../ui/Mascot.svelte'
   import Modal from '../ui/Modal.svelte'
 
   let options = $state.raw<Options>()
@@ -51,7 +52,10 @@
 
 <div class="page">
   <header><h1>Set up your server</h1></header>
-  <p class="intro">Welcome, {store.user?.name}! You’re the administrator. These are good to look at first, and all of them have a sensible start. Changes are saved right away.</p>
+  <div class="intro">
+    <Mascot mood="hello" size={92} />
+    <p><strong>Welcome, {store.user?.name}! I’m Wobbo.</strong> You’re the administrator here. These are good to look at first, and all of them have a sensible start. Changes are saved right away.</p>
+  </div>
   {#if options}
     <section>
       <h2><Icon name="edit" />Name and look</h2>
@@ -100,7 +104,7 @@
 {/if}
 
 <style>
-  .intro { max-width: 640px; margin-bottom: 26px; }
+  .intro { display: flex; align-items: center; gap: 18px; max-width: 680px; margin-bottom: 26px; }
   section, footer { max-width: 720px; margin-bottom: 34px; }
   h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; font-size: 17px; }
   h2 :global(svg) { color: var(--accent); }

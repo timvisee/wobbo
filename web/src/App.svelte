@@ -341,8 +341,8 @@
       {:else}
         <div class="page">
           <header><h1>Not found</h1></header>
-          {#if page === 'project'}<Empty icon="list" title="This project isn’t here" text="It may have been deleted, or is no longer shared with you." />
-          {:else}<Empty icon="search" title="This page doesn’t exist" text="Or it is only there for administrators." />{/if}
+          {#if page === 'project'}<Empty mood="puzzled" title="This project isn’t here" text="It may have been deleted, or is no longer shared with you." />
+          {:else}<Empty mood="puzzled" title="This page doesn’t exist" text="Or it is only there for administrators." />{/if}
           <a class="btn away" href="/today">Go to today</a>
         </div>
       {/if}

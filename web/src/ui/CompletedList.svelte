@@ -38,7 +38,7 @@
   <CompletedRows tasks={list ?? []} showProject={!projectId} />
 {:else}
   {#if completed.missing}<Empty icon="offline" title="Not available right now" text="Completed tasks can be seen offline once you have opened this page before." />
-  {:else if tasks && search.trim()}<Empty icon="search" title="Nothing found" />
+  {:else if tasks && search.trim()}<Empty mood="puzzled" title="Nothing found" />
   {:else if tasks}<Empty icon="done" title="Nothing completed yet" text="Tasks you complete show up here, and can be brought back." />
   {:else}<Loading />{/if}
 {/each}

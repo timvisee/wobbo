@@ -1,11 +1,14 @@
 <script lang="ts">
   import Icon, { type IconName } from './Icon.svelte'
+  import Mascot, { type Mood } from './Mascot.svelte'
 
-  let { icon, title, text }: { icon: IconName; title: string; text?: string } = $props()
+  /** With a mood it shows the mascot, for moments that deserve it. */
+  interface Props { icon?: IconName; mood?: Mood; title: string; text?: string }
+  let { icon, mood = icon === 'offline' ? 'sleepy' : undefined, title, text }: Props = $props()
 </script>
 
 <div>
-  <span><Icon name={icon} size={30} /></span>
+  {#if mood}<Mascot {mood} />{:else if icon}<span><Icon name={icon} size={30} /></span>{/if}
   <h2>{title}</h2>
   {#if text}<p class="muted">{text}</p>{/if}
 </div>

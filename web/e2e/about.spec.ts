@@ -9,3 +9,18 @@ test('tells what this is, and links to the source code', async ({ app }) => {
   await expect(link).toHaveAttribute('href', 'https://github.com/timvisee/wobbo')
   await expect(link).toHaveAttribute('target', '_blank')
 })
+
+test('shows the mascot in a mood that fits', async ({ app }) => {
+  const { page } = app
+  const mascot = (mood: string) => page.locator(`main .mascot.${mood}`)
+  await app.open('/settings/about', 'Settings')
+  await expect(page.getByRole('region', { name: 'Meet Wobbo' }).locator('.mascot')).toHaveCount(6)
+  await app.open('/nope', 'Not found')
+  await expect(mascot('puzzled')).toBeVisible()
+  await app.addTask('Milk', { due_date: await app.page.evaluate(() => new Date().toLocaleDateString('sv')) })
+  await app.open('/today', 'Today')
+  await expect(app.row('Milk')).toBeVisible()
+  await expect(page.locator('main .mascot')).toHaveCount(0)
+  await page.getByLabel('Complete Milk').click()
+  await expect(mascot('happy')).toBeVisible()
+})

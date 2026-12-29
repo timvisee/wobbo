@@ -31,11 +31,11 @@
       <Empty icon="offline" title={error.message} text="You need a connection to open an invite." />
       <button type="button" class="btn" onclick={load}>Try again</button>
     {:else}
-      <Empty icon="link" title={error.message} text="Did you use it yourself? Then you’re in, and find what is shared with you in the list of projects. Otherwise, ask whoever sent it for a new one." />
+      <Empty mood="puzzled" title={error.message} text="Did you use it yourself? Then you’re in, and find what is shared with you in the list of projects. Otherwise, ask whoever sent it for a new one." />
       <a class="btn" href="/">Go to your tasks</a>
     {/if}
   {:else if invite?.project}
-    <Empty icon="users" title="{invite.inviter} invited you to {invite.project}" text="Everyone in a project sees its tasks, and can add and change them." />
+    <Empty mood="hello" title="{invite.inviter} invited you to {invite.project}" text="Everyone in a project sees its tasks, and can add and change them." />
     <button type="button" class="btn primary" disabled={busy} onclick={join}>Join project</button>
   {:else if invite}
     <Empty icon="user" title="You already have an account" text="This invite is for creating one. Pass it on to someone else, it still works." />

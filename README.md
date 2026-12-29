@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="web/public/icon.svg" width="88" alt="">
+<img src="design/mascot/hello.svg" width="150" alt="Wobbo, a round figure who winks with a check mark and waves">
 
 # Wobbo
 

@@ -24,7 +24,7 @@
 </script>
 
 {#if finished}
-  <Empty icon="sun" title="You’re done for today" text={done ? `You completed ${done} ${done === 1 ? 'task' : 'tasks'}. Enjoy the rest of your day.` : 'Enjoy the rest of your day, or get ahead with something from Upcoming.'} />
+  <Empty mood={done ? 'happy' : 'calm'} title="You’re done for today" text={done ? `You completed ${done} ${done === 1 ? 'task' : 'tasks'}. Enjoy the rest of your day.` : 'Enjoy the rest of your day, or get ahead with something from Upcoming.'} />
   {#if next.length}
     <a class="next small muted" href="/upcoming">
       <span>{formatDate(next[0].due_date!, store.today)}</span>

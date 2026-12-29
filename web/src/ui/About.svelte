@@ -1,5 +1,6 @@
 <script lang="ts">
   import { serverName, store } from '../lib/store.svelte'
+  import Mascot, { MOODS, type Mood } from './Mascot.svelte'
   import Icon, { type IconName } from './Icon.svelte'
 
   const SOURCE = 'https://github.com/timvisee/wobbo'
@@ -13,7 +14,7 @@
 </script>
 
 <div class="intro">
-  <img src="/icon.svg" alt="" width="64" height="64" />
+  <Mascot mood="hello" size={104} />
   <div>
     <h2>Wobbo</h2>
     {#if store.server.version}<p class="muted">Version {store.server.version}</p>{/if}
@@ -25,8 +26,19 @@
     <li><a {href} target="_blank" rel="noreferrer"><Icon name={icon} /><span><strong>{title}</strong><span class="muted small">{text}</span></span></a></li>
   {/each}
 </ul>
+<section aria-labelledby="mascot">
+  <h3 id="mascot">Meet Wobbo</h3>
+  <p class="muted">The face of the app. Sometimes tips over, and always comes back up. You’ll run into each other here and there.</p>
+  <ul class="moods">
+    {#each Object.entries(MOODS) as [mood, name] (mood)}<li><Mascot mood={mood as Mood} size={84} /><span class="muted small">{name}</span></li>{/each}
+  </ul>
+</section>
 
 <style>
+  section { margin-top: 32px; }
+  h3 { font-size: 17px; }
+  .moods { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 8px; border: 0; }
+  .moods li { display: grid; justify-items: center; gap: 4px; }
   .intro { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
   h2 { font-size: 22px; }
   ul { margin-top: 18px; border-top: 1px solid var(--line-soft); }

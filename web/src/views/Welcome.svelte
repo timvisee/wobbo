@@ -12,6 +12,7 @@
   import Icon from '../ui/Icon.svelte'
   import Linkify from '../ui/Linkify.svelte'
   import Loading from '../ui/Loading.svelte'
+  import Mascot from '../ui/Mascot.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
   import Landscape, { groundOf, inkOf, lightAt } from '../ui/Landscape.svelte'
 
@@ -170,7 +171,7 @@
     </div>
   </div>
   <main>
-    <img src="/icon.svg" alt="" width="48" height="48" />
+    <Mascot mood={auth.maintenance ? 'working' : (isReset || isInvite) && expired ? 'puzzled' : 'hello'} size={84} />
     <h1>
       {#if opening}Opening your {isReset ? 'link' : 'invite'}{:else if isReset && expired}This link no longer works{:else if isReset}Choose a new password{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else}Sign in to {serverName()}{/if}
     </h1>
