@@ -31,6 +31,9 @@ To make it available to others, put a reverse proxy with HTTPS in front of port
 8080. HTTPS is also what browsers require for opening the app offline. Don't
 buffer responses for `/api/events`, which carries live updates.
 
+`X-Forwarded-For` is used when the proxy is on the same machine or a
+private network, to limit guessing passwords by address.
+
 For something small, the container also runs by itself with SQLite:
 
 ```sh
@@ -85,7 +88,8 @@ way. These settings decide who gets in, and how:
 
 Groups are checked when signing in, which people have to do again after
 `WOBBO_SESSION_DAYS`. To lock someone out right away, disable their account under
-*People and invites*. There are more options in [`.env.example`](.env.example).
+*People and invites*. That also stops their API keys and calendar link, which
+leaving a group doesn't. There are more options in [`.env.example`](.env.example).
 
 ### Offline use
 
@@ -96,6 +100,8 @@ you close the app, and are sent in order once the server can be reached.
 - If others changed the same thing, the change that reaches the server last wins.
   This goes by field, so new dates don't undo a new name.
 - New tasks for a project that is gone by then end up in your inbox.
+- Changes that can't be saved are never dropped silently. You are told which one
+  it was, and can copy what you wrote.
 - Inviting people, changes to your account and signing in or out need a connection.
 - Signing out removes everything from the device.
 
@@ -142,11 +148,18 @@ under `/api` are for the web interface, and can change at any time.
 
 ### Maintenance
 
-- **Backup**: use `pg_dump` for PostgreSQL. For SQLite, stop the server and copy the file.
+- **Backup**: run `wobbo backup backup.db` for SQLite, also while the server is
+  running. Use `pg_dump` for PostgreSQL.
 - **Export**: everyone can download their own data as JSON, under settings, and import it elsewhere.
-- **Upgrade**: the database is migrated when the server starts.
+- **Upgrade**: make a backup first. The database is migrated when the server
+  starts, and an older version can't use it after that.
 - **Forgotten password**: administrators can create a reset link. Locked out
   yourself? Run `wobbo reset-password you@example.com` on the server.
+- **No administrator left?** Run `wobbo make-admin you@example.com` on the server.
+- **Guessing passwords** is limited. Failed attempts are logged as `failed to sign in
+  as … from …`, for tools such as fail2ban.
+- Put a reverse proxy in front when it's open to the internet. It adds HTTPS, and
+  shields the server from connections that are slow on purpose.
 - Run a single instance. Live updates don't reach users on another one.
 
 ## Development
@@ -166,7 +179,16 @@ interface from `web/dist`, so run `npm run build` first.
 ```sh
 cargo test
 TEST_DATABASE_URL=postgres://user:password@localhost/db cargo test
-cd web && npm run check && npm test
+(cd web && npm run check && npm test)
+```
+
+The browser tests start a server of their own for each test, using what was built
+last:
+
+```sh
+(cd web && npm run build) && cargo build
+cd web && npx playwright install chromium firefox webkit
+npm run test:browser -- --project=chromium
 ```
 
 How it fits together:
@@ -182,5 +204,7 @@ How it fits together:
   `docs/openapi.json`, so change them together, and only in compatible ways.
 - Recurrence is calculated in `src/recurrence.rs`, and predicted while offline by
   `web/src/lib/recurrence.ts`. Both are tested with `tests/recurrence.json`. Typed text is understood by
-  `web/src/lib/quickadd.ts`.
+  `web/src/lib/quickadd.ts` and `src/quickadd.rs`, tested with `tests/quickadd.json`.
+- Handlers that write start with `app.write()`, which lets one change run at a time.
+  That keeps read, check and write together on PostgreSQL too.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.

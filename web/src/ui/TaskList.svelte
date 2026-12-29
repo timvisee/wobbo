@@ -78,6 +78,7 @@
   /* Some height, so that empty lists can be dropped on. */
   .list { min-height: 12px; }
   .list.card { display: grid; gap: 8px; align-content: start; min-height: 40px; }
-  .item { background: var(--bg); border-radius: 9px; }
+  .item { border-radius: 9px; }
+  :global(#dnd-action-dragged-el) { background: var(--bg-raised); }
   .item:focus { outline: none; }
 </style>

@@ -641,6 +641,7 @@ async fn invites_with_a_limit_and_expiry() {
     carl.err("POST", &accept, Value::Null, 404).await;
 
     // One that expires right away.
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
     let input = json!({ "max_uses": 5, "expires_at": now + 1_500 });
     let link = token(&anna.ok("POST", &path, input).await);
     tokio::time::sleep(std::time::Duration::from_millis(1_600)).await;

@@ -65,6 +65,7 @@ export function changeAll(steps: Step[]) {
     saving -= steps.length
     synchronize()
   })
+  announce = true
   saveSoon()
   // Ask the browser not to clean up, now that it holds something of value.
   if (!connection.online) navigator.storage?.persist?.()
@@ -74,6 +75,8 @@ export function changeAll(steps: Step[]) {
 // changes that follow each other quickly. The changes themselves don't wait.
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+/** Whether it has changes from this tab, which others don't have yet. */
+let announce = false
 function saveSoon() {
   saveTimer ??= setTimeout(saveNow, 250)
 }
@@ -81,8 +84,10 @@ function saveNow() {
   clearTimeout(saveTimer)
   saveTimer = undefined
   if (!store.user) return
+  const tell = announce
+  announce = false
   // Without storage, the app still works while it is open.
-  saveData(localData()).then(() => tabs.postMessage('changed'), () => {})
+  saveData(localData()).then(() => tell && tabs.postMessage('changed'), () => {})
 }
 addEventListener('pagehide', () => saveTimer && saveNow())
 

@@ -261,7 +261,7 @@
           {#snippet children()}<LabelMenu value={task.labels} onchange={(labels) => updateTask(task, { labels })} />{/snippet}
         </Popover>
       </div>
-      <p class="small muted">Added {formatMoment(task.created_at)}{author && isShared(task.project_id) ? ` by ${author.name}` : ''}</p>
+      <p class="small muted added">Added {formatMoment(task.created_at)}{author && isShared(task.project_id) ? ` by ${author.name}` : ''}</p>
     </aside>
   </div>
 </Modal>
@@ -297,6 +297,7 @@
     .rest { padding: 0 16px 30px; }
     .rest .indent { padding-left: 0; }
     aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 14px 16px; position: static; }
+    .added { grid-column: 1 / -1; }
     .corner { position: fixed; z-index: 2; border-radius: 8px; background: var(--bg-raised); }
     .corner :global(.icon-btn) { width: 38px; height: 38px; }
     .description { min-height: 24px; }

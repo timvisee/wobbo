@@ -149,7 +149,8 @@
   }
 </script>
 
-<div class="text">
+<!-- Already while adding a task, or text would jump at the first label. -->
+<div class={['text', { roomy: autofocus || parsed.matches.length }]}>
   <!-- Shows the text, as a text field can't style parts of it. -->
   <div class="shown" aria-hidden="true">{#each pieces as { text, match }}{#if match}<mark style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else}{text}{/if}{/each}&#8203;</div>
   <textarea rows="1" maxlength="2000" data-autofocus={autofocus || undefined} bind:this={input} bind:value {placeholder} aria-label="Task name"
@@ -172,8 +173,8 @@
 <style>
   .text { position: relative; display: grid; width: 100%; min-width: 0; }
   .shown, textarea { grid-area: 1 / 1; min-width: 0; font: inherit; white-space: pre-wrap; overflow-wrap: break-word; }
-  /* Makes room for the space around labels. Always, or text would jump. */
-  .text { word-spacing: 0.2em; }
+  /* Makes room for the space around labels. */
+  .roomy { word-spacing: 0.2em; }
   textarea { word-spacing: inherit; }
   textarea {
     position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; outline: none; resize: none; overflow: hidden;
