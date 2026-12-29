@@ -7,7 +7,11 @@ import { PRIORITY_NAMES } from './theme.svelte'
 import type { Project, Task } from './types'
 import { changesOf, complete, groupTasks, type Page, type View } from './views'
 
-export const COMPARE = { manual: byPosition, date: byDate, priority: byPriority, name: byName, added: byAdded }
+export const COMPARE = {
+  manual: byPosition, date: byDate, priority: byPriority, name: byName, added: byAdded,
+  /** What only waits for another task could be back any time, so that is last. */
+  wait: (a: Task, b: Task) => (a.wait_until ?? '9').localeCompare(b.wait_until ?? '9') || byDate(a, b),
+}
 
 export const viewOf = (page: Page, project?: Project): View =>
   complete(page, project ? project.view : settings().views?.[page])

@@ -16,7 +16,7 @@
     [
       view.sort !== PAGES[page].view.sort && `sorted by ${SORTS[view.sort].toLowerCase()}`,
       view.group !== PAGES[page].view.group && (view.group === 'none' ? 'not grouped' : `grouped by ${GROUPS[view.group].toLowerCase()}`),
-      view.waiting && 'with waiting tasks', view.completed && 'with completed tasks',
+      page !== 'waiting' && view.waiting && 'with waiting tasks', view.completed && 'with completed tasks',
     ].filter(Boolean).join(', '),
   )
   const layouts = [['list', 'List'], ['board', 'Board']] as const
@@ -46,7 +46,7 @@
             </select>
           </label>
         {/if}
-        <label class="check"><input type="checkbox" checked={view.waiting} onchange={(event) => changeView(page, { waiting: event.currentTarget.checked }, project)} />Show waiting tasks</label>
+        {#if page !== 'waiting'}<label class="check"><input type="checkbox" checked={view.waiting} onchange={(event) => changeView(page, { waiting: event.currentTarget.checked }, project)} />Show waiting tasks</label>{/if}
         {#if project}
           <label class="check"><input type="checkbox" checked={view.completed} onchange={(event) => changeView(page, { completed: event.currentTarget.checked }, project)} />Show completed tasks</label>
         {/if}

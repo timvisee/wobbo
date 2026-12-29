@@ -815,7 +815,7 @@ pub async fn delete_in_section(conn: &mut Conn, user_id: &str, section_id: &str)
     Ok(())
 }
 
-async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result<()> {
+pub async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result<()> {
     let id = task.id.clone();
     let project_id = task.project_id.clone();
     let mut tasks = vec![task];

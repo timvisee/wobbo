@@ -20,18 +20,18 @@
 
 <section>
   <h2><Icon name="template" />Templates</h2>
-  <p class="muted">Projects and tasks to use again, such as a packing list. Choose <em>Save as template</em> in the menu of a project or task to make one. They are just for you.</p>
+  <p class="muted">Projects and tasks to use again, such as a packing list. Choose <em>Save as template</em> in the menu of a project or task to make one. They are just for you. <em>Edit</em> opens one as a project, so you can change it like any other and save it again.</p>
   <ul>
     {#each store.templates as template (template.id)}
       <li class="row">
         <span class="dot" style:background={color(template.data.color)}></span>
         <div class="grow"><span class="name">{template.name}</span><span class="small muted">{describe(template.data)}</span></div>
+        <button type="button" class="btn" aria-label="Edit {template.name}" onclick={() => editTemplate(template, firstDay(template.data, store.today))}>Edit</button>
         <button type="button" class="btn" aria-label="Use {template.name}" onclick={() => (templateDialog.open = { use: true, template })}>Use</button>
         <Popover label="Actions for {template.name}">
           {#snippet button()}<Icon name="more" />{/snippet}
           {#snippet children(close)}
             <div class="menu">
-              <button type="button" onclick={() => { close(); editTemplate(template, firstDay(template.data, store.today)) }}><Icon name="edit" size={16} />Change what is in it</button>
               <button type="button" onclick={() => { close(); name = template.name; renaming = template }}><Icon name="template" size={16} />Rename</button>
               <hr />
               <button type="button" class="danger" onclick={() => { close(); deleteTemplate(template) }}><Icon name="trash" size={16} />Delete</button>

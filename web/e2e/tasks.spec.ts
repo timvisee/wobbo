@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { day, expect, test } from './app'
 
 test('adds tasks with details from their text', async ({ app }) => {
@@ -29,6 +30,37 @@ test('a click on a recognized word makes it plain text', async ({ app }) => {
   await expect(marks).toHaveText(['p1'])
   await page.keyboard.press('Enter')
   await app.savedTask('Prepare tomorrow').toMatchObject({ priority: 1, due_date: null })
+})
+
+test('the last word of a kind counts, and a click falls back to the one before', async ({ app }) => {
+  const { page } = app
+  await app.open('/inbox', 'Inbox')
+  await page.keyboard.press('q')
+  const field = app.dialog.getByLabel('Task name')
+  await field.fill('Prepare today friday tomorrow')
+  const marks = app.dialog.locator('mark')
+  await expect(marks).toHaveText(['tomorrow'])
+  // The edge of a word is part of it too.
+  const click = async (word: Locator, end = false) => {
+    const box = (await word.boundingBox())!
+    await page.mouse.click(end ? box.x + box.width - 1 : box.x + box.width / 2, box.y + box.height / 2)
+  }
+  await click(marks, true)
+  await expect(marks).toHaveText(['friday'])
+  await click(app.dialog.locator('.shown span', { hasText: 'tomorrow' }))
+  await expect(marks).toHaveText(['tomorrow'])
+  await click(marks)
+  await click(marks)
+  await expect(marks).toHaveText(['today'])
+  // Typing on doesn't bring those back, but the same word can be used again.
+  await field.press('Home')
+  await page.keyboard.type('Now ')
+  await expect(marks).toHaveText(['today'])
+  await field.press('End')
+  await page.keyboard.type(' tomorrow')
+  await expect(marks).toHaveText(['tomorrow'])
+  await field.press('Enter')
+  await app.savedTask('Now Prepare today friday tomorrow').toMatchObject({ due_date: await day(app, 1) })
 })
 
 test('words stay aligned with the text field', async ({ app }) => {
@@ -259,4 +291,28 @@ test('search finds tasks, and can add what it does not find', async ({ app }) =>
   await expect(app.dialog.locator('mark')).toHaveText(['tomorrow'])
   await page.keyboard.press('Enter')
   await app.savedTask('Buy stamps').toMatchObject({ due_date: await day(app, 1) })
+})
+
+test('completed tasks can be deleted', async ({ app }) => {
+  const { page } = app
+  const today = await day(app, 0)
+  for (const name of ['Alpha', 'Beta', 'Gamma']) {
+    const { id } = await app.addTask(name)
+    await app.api('POST', `/tasks/${id}/complete`, { today })
+  }
+  await app.open('/completed', 'Completed')
+  const rows = page.getByRole('button', { name: /^Reopen/ })
+  await expect(rows).toHaveCount(3)
+  await page.locator('li', { hasText: 'Beta' }).hover()
+  await page.getByRole('button', { name: 'Delete Beta' }).click()
+  await expect(rows).toHaveCount(2)
+  await app.undo()
+  await expect(rows).toHaveCount(3)
+  await page.getByRole('button', { name: 'Alpha', exact: true }).click()
+  await app.dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(rows).toHaveCount(2)
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: 'Delete all' }).click()
+  await expect(page.getByText('Nothing completed yet')).toBeVisible()
+  await expect.poll(async () => (await app.api('GET', '/trash')).length).toBe(3)
 })

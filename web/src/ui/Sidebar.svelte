@@ -6,7 +6,7 @@
   import { route } from '../lib/router.svelte'
   import { reorderProjects } from '../lib/actions'
   import { settings } from '../lib/settings.svelte'
-  import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store } from '../lib/store.svelte'
+  import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store, waitingTasks } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
   import { applyTheme, theme, labelColor } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
@@ -24,6 +24,7 @@
 
   const open = $derived(availableTasks())
   const mine = $derived(open.filter((task) => task.assignee_id === store.user?.id).length)
+  const waiting = $derived(waitingTasks().length)
   const counts = $derived.by(() => {
     const counts: Record<string, number> = {}
     for (const task of open) if (!task.parent_id) counts[task.project_id] = (counts[task.project_id] ?? 0) + 1
@@ -34,6 +35,7 @@
     ['Today', '/today', 'today', open.filter((task) => task.due_date && task.due_date <= store.today && !isFlexible(task)).length],
     ['Upcoming', '/upcoming', 'upcoming', 0],
     ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
+    ...(waiting || route.path === '/waiting' ? [['Waiting', '/waiting', 'wait', waiting] as [string, string, IconName, number]] : []),
     ['Completed', '/completed', 'done', 0],
     ['Statistics', '/statistics', 'chart', 0],
     ['Trash', '/trash', 'trash', 0],
@@ -111,6 +113,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="menu" onclick={close}>
           <a href="/activity"><Icon name="clock" size={16} />Activity</a>
+          <a href="/settings/templates"><Icon name="template" size={16} />Templates</a>
           <a href="/settings"><Icon name="settings" size={16} />Settings</a>
           {#if store.user!.is_admin}<a href="/admin"><Icon name="shield" size={16} />People and invites</a>{/if}
           <button type="button" onclick={onhelp}><Icon name="help" size={16} />Tips and shortcuts</button>

@@ -3,10 +3,10 @@
   import { describeRipeness, nextTurn, ripeness } from '../lib/chores'
   import { describeRule, formatDate, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import { addComment, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, updateTask, updateTasks, type TaskInput } from '../lib/actions'
-  import { parse, recognized, reschedule } from '../lib/quickadd'
+  import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, setTurns, skipTurn, updateTask, updateTasks, type TaskInput } from '../lib/actions'
+  import { parse, recognized, reschedule, type Ignored } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
-  import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
+  import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
@@ -21,7 +21,6 @@
   import LabelMenu from './LabelMenu.svelte'
   import Linkify from './Linkify.svelte'
   import Modal from './Modal.svelte'
-  import PersonMenu from './PersonMenu.svelte'
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
@@ -46,10 +45,9 @@
   const context = $derived(parseContext(task.project_id, !!task.parent_id))
   // Only what is typed from now on has a meaning, not what was there already.
   // Clicking such a word to edit the name shouldn't change that either.
-  let existing = $state(untrack(() => recognized(task.content, context)))
   let content = $state(untrack(() => task.content))
-  let ignored = $state<string[]>([])
-  const parsed = $derived(parse(content, { ...context, ignored: [...existing, ...ignored] }))
+  let ignored = $state.raw<Ignored[]>(untrack(() => recognized(task.content, context)))
+  const parsed = $derived(parse(content, { ...context, ignored }))
   let name: TaskText
   let description = $state(untrack(() => task.description))
   let focused = $state<'content' | 'description' | null>(null)
@@ -72,12 +70,13 @@
   const above = $derived(ancestorsOf(task))
   const subtasks = $derived(subtasksOf(task.id))
   const until = $derived(isWaiting(task) ? formatWait(task, store.today, (id) => { const other = findTask(id); return other && other.completed_at === null ? other.content : undefined }) : '')
+  const blocker = $derived(task.waits_for ? store.tasks.find(({ id, completed_at }) => id === task.waits_for && completed_at === null) : undefined)
+  const held = $derived(waitingFor(task.id))
   let choosingWait = $state(false)
 
   function showContent(text: string) {
     content = text
-    existing = recognized(text, context)
-    ignored = []
+    ignored = recognized(text, context)
   }
   function saveContent() {
     if (focused !== 'content') return
@@ -155,7 +154,7 @@
         </nav>
       {/if}
       <div class="title">
-        <button type="button" class={['check', { done: task.completed_at }]} style:--color={priorityColor(task.priority)}
+        <button type="button" class={['check', { done: task.completed_at, waiting: isWaiting(task) }]} style:--color={priorityColor(task.priority)}
           aria-label={task.completed_at ? 'Reopen task' : 'Complete task'}
           onclick={() => {
             if (task.completed_at) return reopenTask(task)
@@ -165,6 +164,19 @@
         <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id}
           onfocus={() => (focused = 'content')} onblur={saveContent} onsubmit={() => name.blur()} />
       </div>
+      {#if isWaiting(task)}
+        <div class="waits" role="note">
+          <Icon name="wait" size={20} />
+          <div class="grow">
+            {#if blocker}
+              <span class="small muted">Waiting for</span>
+              <button type="button" title="Open this task" onclick={() => openTask(blocker.id)}><span class="circle" style:--color={priorityColor(blocker.priority)}></span><strong>{blocker.content}</strong><Icon name="right" size={16} /></button>
+            {/if}
+            {#if (task.wait_until ?? '') > store.today}<span>{blocker ? 'And until' : 'Waiting until'} <strong>{formatDate(task.wait_until!, store.today)}</strong></span>
+            {:else if !blocker}<span>Waiting along with the task that this is part of</span>{/if}
+          </div>
+        </div>
+      {/if}
       <div class="indent">
         {#if focused === 'description' || !description}
           <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description}
@@ -224,6 +236,7 @@
             <div class="menu" onclick={close}>
               <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
               <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
+              {#if task.recurrence && !task.completed_at}<button type="button" title="So that it won’t repeat another time" onclick={() => { completeForever(task); if (!task.parent_id) openTask(null) }}><Icon name="done" size={16} />Complete forever</button>{/if}
               {#if !task.completed_at}<button type="button" onclick={(event) => { event.stopPropagation(); choosingWait = true }}><Icon name="wait" size={16} />Wait until…</button>{/if}
               <button type="button" onclick={() => (templateDialog.open = { save: task })}><Icon name="template" size={16} />Save as template…</button>
               {#if !task.completed_at}<button type="button" onclick={select}><Icon name="check" size={16} />Select</button>{/if}
@@ -275,7 +288,7 @@
           <Popover class="value">
             {#snippet button()}{#if assignee}<Avatar id={assignee.id} name={assignee.name} /><span class="truncate">{assignee.name}{#if next}<br /><span class="muted small">then {next.name}</span>{/if}</span>{:else}<Icon name="user" size={16} /><span class="muted">Assign</span>{/if}{/snippet}
             {#snippet children(close)}
-              {#if task.recurrence}<TurnsMenu {task} onpick={(id) => { assign(id); close() }} {close} />{:else}<PersonMenu projectId={task.project_id} value={task.assignee_id} onpick={(id) => { assign(id); close() }} />{/if}
+              <TurnsMenu {task} onpick={assign} onturns={(turns, repeat) => setTurns(task, turns, repeat)} onskip={() => skipTurn(task)} {close} />
             {/snippet}
           </Popover>
         </div>
@@ -294,6 +307,14 @@
           {#snippet children()}<LabelMenu value={task.labels} onchange={(labels) => updateTask(task, { labels })} />{/snippet}
         </Popover>
       </div>
+      {#if held.length}
+        <div class="held">
+          <h3 id="held-{task.id}">Waiting for this <span class="muted">{held.length}</span></h3>
+          <ul aria-labelledby="held-{task.id}">
+            {#each held as { id, content } (id)}<li><button type="button" class="small" title={content} onclick={() => openTask(id)}><Icon name="wait" size={14} /><span class="truncate">{content}</span></button></li>{/each}
+          </ul>
+        </div>
+      {/if}
       <p class="small muted added">Added {formatMoment(task.created_at)}{task.guest_name != null ? ` by ${task.guest_name ? `${task.guest_name} (guest)` : 'a guest'}` : author && isShared(task.project_id) ? ` by ${author.name}` : ''}</p>
     </aside>
   </div>
@@ -306,6 +327,15 @@
   .title { display: flex; gap: 11px; margin-top: 4px; }
   .indent { padding-left: 33px; }
   .check { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-top: 2px; border: 2px solid var(--color); border-radius: 50%; color: transparent; }
+  .check.waiting { border-style: dashed; }
+  .waits { display: flex; align-items: center; gap: 12px; margin: 12px 0 10px; padding: 9px 12px; border: 1px dashed color-mix(in srgb, var(--accent) 50%, var(--line)); border-radius: 10px; background: var(--accent-soft); }
+  .waits > :global(svg) { flex: none; color: var(--accent); }
+  .waits .grow { display: grid; justify-items: start; gap: 1px; min-width: 0; }
+  .waits button { display: flex; align-items: center; gap: 8px; max-width: 100%; margin-left: -6px; padding: 3px 6px; border-radius: 6px; text-align: left; }
+  .waits button:hover { background: var(--bg-hover); }
+  .waits button :global(svg) { flex: none; }
+  .waits strong { min-width: 0; overflow-wrap: anywhere; }
+  .circle { flex: none; width: 14px; height: 14px; border: 2px solid var(--color); border-radius: 50%; }
   .check:hover { color: var(--color); }
   .check.done { background: var(--color); color: var(--bg); }
   textarea { width: 100%; resize: none; field-sizing: content; }
@@ -324,6 +354,10 @@
   .above .link { max-width: 200px; }
   aside :global(.value) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px; font-size: 14px; }
   aside :global(.value:hover) { background: var(--bg-hover); }
+  .held { min-width: 0; }
+  .held ul { list-style: none; margin: 2px 0 0; padding: 0; max-height: 190px; overflow: auto; }
+  .held button { display: flex; align-items: center; gap: 7px; width: calc(100% + 8px); margin-left: -8px; padding: 4px 8px; border-radius: 6px; text-align: left; color: var(--muted); }
+  .held button:hover { background: var(--bg-hover); color: var(--text); }
   .ripe { display: grid; gap: 4px; }
   .labels { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
   @media (max-width: 760px) {
@@ -332,7 +366,7 @@
     .rest { padding: 0 16px 30px; }
     .rest .indent { padding-left: 0; }
     aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 14px 16px; position: static; }
-    .added { grid-column: 1 / -1; }
+    .added, .held { grid-column: 1 / -1; }
     .corner { position: fixed; z-index: 2; border-radius: 8px; background: var(--bg-raised); }
     .corner :global(.icon-btn) { width: 38px; height: 38px; }
     .description { min-height: 24px; }

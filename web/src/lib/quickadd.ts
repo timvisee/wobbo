@@ -10,6 +10,17 @@ interface Named {
   name: string
 }
 
+/** A piece of the text. */
+export interface Range {
+  start: number
+  end: number
+}
+
+export interface Ignored extends Range {
+  /** Was there before typing, so a click doesn't give it a meaning. */
+  fixed?: boolean
+}
+
 export interface Context {
   /** Whether tasks can be told to wait, on by default. */
   waiting?: boolean
@@ -22,16 +33,14 @@ export interface Context {
   people?: (projectId: string) => (Named & { email: string })[]
   /** Where the task goes unless the text says otherwise. */
   projectId?: string
-  /** Lowercase pieces of text to leave alone. */
-  ignored?: string[]
+  /** Pieces of the text to leave alone. */
+  ignored?: Range[]
 }
 
 export type Kind = 'wait' | 'repeat' | 'date' | 'time' | 'priority' | 'project' | 'section' | 'label' | 'person'
 
-export interface Match {
+export interface Match extends Range {
   kind: Kind
-  start: number
-  end: number
   text: string
 }
 
@@ -181,85 +190,89 @@ export function parse(text: string, context: Context): Parsed {
   const matches: Match[] = []
   const parsed: Parsed = { content: text, labels: [], matches }
   const { today, ignored = [] } = context
+  const overlaps = (start: number, end: number) => (other: Range) => start < other.end && end > other.start
+  /** Also not a part of it, so “friday” doesn't take over from “every friday”. */
+  const dismissed = (start: number, end: number) => ignored.some((range) => start >= range.start && end <= range.end)
 
   /** Claim a piece of text, unless it is taken or the user said to ignore it. */
   const claim = (kind: Kind, start: number, end: number): boolean => {
-    const piece = text.slice(start, end)
-    if (ignored.includes(piece.toLowerCase())) return false
-    if (matches.some((match) => start < match.end && end > match.start)) return false
-    matches.push({ kind, start, end, text: piece })
+    if (dismissed(start, end) || matches.some(overlaps(start, end))) return false
+    matches.push({ kind, start, end, text: text.slice(start, end) })
     return true
   }
 
-  /** Find whole words matching a pattern, stopping once `use` returns true. */
-  const scan = (pattern: string, use: (groups: string[], start: number, end: number) => boolean) => {
-    const regex = new RegExp(`(?<!\\S)${pattern.replaceAll(' ', '\\s+')}(?!\\S)`, 'gi')
-    for (const match of text.matchAll(regex)) {
-      if (use(match.slice(1), match.index, match.index + match[0].length)) return true
-    }
-    return false
+  /** Find whole words matching a pattern. */
+  const find = (pattern: string) => {
+    const regex = new RegExp(`(?<!\\S)(?:${pattern.replaceAll(' ', '\\s+')})(?!\\S)`, 'gi')
+    return [...text.matchAll(regex)].map((match) => ({ groups: match.slice(1), start: match.index, end: match.index + match[0].length }))
   }
+
+  /** What had a meaning but was followed by another of its kind. Parts of it have none. */
+  const passed: Range[] = []
+  /**
+   * Claim the last text that means something, as people correct themselves by
+   * typing on. Where patterns overlap, the first one is right.
+   */
+  const last = <T>(kind: Kind, patterns: [string, (groups: string[], text: string) => T | null][]): T | undefined => {
+    const found: (Range & { value: T })[] = []
+    for (const [pattern, read] of patterns) {
+      for (const { groups, start, end } of find(pattern)) {
+        if (dismissed(start, end) || [matches, passed, found].some((taken) => taken.some(overlaps(start, end)))) continue
+        const value = read(groups, text.slice(start, end))
+        if (value !== null) found.push({ start, end, value })
+      }
+    }
+    if (!found.length) return
+    const best = found.reduce((a, b) => (b.start > a.start ? b : a))
+    claim(kind, best.start, best.end)
+    passed.push(...found)
+    return best.value
+  }
+  const dates = (before: string, accept: (date: string) => boolean = () => true) =>
+    DATES.map(([pattern, resolve]): [string, (groups: string[]) => string | null] => [
+      `${before}${pattern}`,
+      (groups) => {
+        const date = resolve(groups, today)
+        return date && accept(date) ? date : null
+      },
+    ])
 
   // Before other dates, which it contains.
-  if (context.waiting !== false) DATES.some(([pattern, resolve]) =>
-    scan(`(?:wait|hide) (?:until|till) (?:on )?${pattern}`, (groups, from, to) => {
-      const date = resolve(groups, today)
-      if (!date || date <= today || !claim('wait', from, to)) return false
-      parsed.wait_until = date
-      return true
-    }),
+  if (context.waiting !== false) parsed.wait_until = last('wait', dates('(?:wait|hide) (?:until|till) (?:on )?', (date) => date > today))
+  const repeat = last(
+    'repeat',
+    REPEATS.map(([pattern, resolve]) => [
+      `(?:${ROUGHLY} )?every(!)? (?:~(?: )?|${ROUGHLY} )?${pattern}(?: or so)?`,
+      ([fromDone, ...groups], text) => {
+        const result = resolve(groups, today)
+        if (!result) return null
+        const rough = new RegExp(`^${ROUGHLY}|^\\S+\\s+(?:~|${ROUGHLY})|\\sso$`, 'i').test(text)
+        return { rule: (rough && flexibleRule(result.rule)) || result.rule + (fromDone ? ';FROM=DONE' : ''), start: result.start }
+      },
+    ]),
   )
-  let start: string | undefined
-  REPEATS.some(([pattern, resolve]) =>
-    scan(`(?:${ROUGHLY} )?every(!)? (?:~(?: )?|${ROUGHLY} )?${pattern}(?: or so)?`, ([fromDone, ...groups], from, to) => {
-      const result = resolve(groups, today)
-      if (!result || !claim('repeat', from, to)) return false
-      const rough = new RegExp(`^${ROUGHLY}|^\\S+\\s+(?:~|${ROUGHLY})|\\sso$`, 'i').test(text.slice(from, to))
-      parsed.recurrence = (rough && flexibleRule(result.rule)) || result.rule + (fromDone ? ';FROM=DONE' : '')
-      start = result.start
-      return true
-    }),
-  )
-  DATES.some(([pattern, resolve]) =>
-    scan(`(?:(?:on|by|from|starting) )?${pattern}`, (groups, from, to) => {
-      const date = resolve(groups, today)
-      if (!date || !claim('date', from, to)) return false
-      parsed.due_date = date
-      return true
-    }),
-  )
-  scan(
-    '(?:(?:at )?(\\d{1,2})(?::(\\d{2}))? ?(am|pm)|(?:at )?(\\d{1,2}):(\\d{2})|at (\\d{1,2}))'.replace(' ?(am', '\\s?(am'),
-    (groups, from, to) => {
-      const time = parseTime(groups)
-      if (!time || !claim('time', from, to)) return false
-      parsed.due_time = time
-      return true
-    },
-  )
-  parsed.due_date ??= start
+  parsed.recurrence = repeat?.rule
+  parsed.due_date = last('date', dates('(?:(?:on|by|from|starting) )?')) ?? repeat?.start
+  parsed.due_time = last('time', [
+    ['(?:at )?(\\d{1,2})(?::(\\d{2}))?\\s?(am|pm)|(?:at )?(\\d{1,2}):(\\d{2})|at (\\d{1,2})', parseTime],
+  ])
   if (parsed.due_time && !parsed.due_date) {
-    const passed = context.now !== undefined && parsed.due_time <= context.now
-    parsed.due_date = passed ? addDays(today, 1) : today
+    const over = context.now !== undefined && parsed.due_time <= context.now
+    parsed.due_date = over ? addDays(today, 1) : today
   }
 
-  scan('p([1-4])', ([priority], from, to) => {
-    if (!claim('priority', from, to)) return false
-    parsed.priority = Number(priority)
-    return true
-  })
-  scan('@([^\\s@]+)', ([label], from, to) => {
-    if ([...label].length <= 60 && claim('label', from, to) && !parsed.labels.includes(label)) parsed.labels.push(label)
-    return false
-  })
+  parsed.priority = last('priority', [['p([1-4])', ([priority]) => Number(priority)]])
+  for (const { groups: [label], start, end } of find('@([^\\s@]+)')) {
+    if ([...label].length <= 60 && claim('label', start, end) && !parsed.labels.includes(label)) parsed.labels.push(label)
+  }
 
-  /** Find a name after a symbol. Names may contain spaces, the longest wins. */
+  /** Find the last name after a symbol. Names may contain spaces, the longest wins. */
   const named = <T extends Named>(kind: Kind, symbol: string, options: T[], names: (option: T) => string[]) => {
     const candidates = options
       .flatMap((option) => names(option).map((name) => ({ option, name: name.toLowerCase() })))
       .filter(({ name }) => name)
       .sort((a, b) => b.name.length - a.name.length)
-    for (let at = text.indexOf(symbol); at >= 0; at = text.indexOf(symbol, at + 1)) {
+    for (let at = text.lastIndexOf(symbol); at >= 0; at = at ? text.lastIndexOf(symbol, at - 1) : -1) {
       if (at > 0 && !/\s/.test(text[at - 1])) continue
       const rest = text.slice(at + 1).toLowerCase()
       const found = candidates.find(({ name }) => rest.startsWith(name) && !/\S/.test(rest[name.length] ?? ''))
@@ -286,14 +299,38 @@ export function parse(text: string, context: Context): Parsed {
 }
 
 /** Everything in a text that would be recognized, to leave it alone. */
-export function recognized(text: string, context: Context): string[] {
-  const words: string[] = []
-  // Ignoring one can make way for the next.
+export function recognized(text: string, context: Context): Ignored[] {
+  const ignored: Ignored[] = []
+  // Ignoring one can make way for another.
   for (;;) {
-    const { matches } = parse(text, { ...context, ignored: words })
-    if (!matches.length) return words
-    words.push(...matches.map((match) => match.text.toLowerCase()))
+    const { matches } = parse(text, { ...context, ignored })
+    if (!matches.length) return ignored
+    ignored.push(...matches.map(({ start, end }) => ({ start, end, fixed: true })))
   }
+}
+
+/** Keep ignoring the same words after an edit, which left the cursor somewhere. */
+export function moveIgnored(ignored: Ignored[], before: string, after: string, caret: number): Ignored[] {
+  // What was replaced. The cursor tells which one of two equal words it was.
+  const most = Math.min(before.length, after.length - caret)
+  let same = 0
+  while (same < most && before.at(-1 - same) === after.at(-1 - same)) same++
+  const to = before.length - same
+  let from = 0
+  while (from < Math.min(to, after.length - same) && before[from] === after[from]) from++
+  const typed = after.slice(from, after.length - same)
+  const shift = after.length - before.length
+
+  return ignored.flatMap((range) => {
+    const { start, end } = range
+    // Typing on at the end of a word.
+    if (end === from && to === from) return [{ ...range, end: end + /^\S*/.exec(typed)![0].length }]
+    if (end <= from) return [range]
+    if (start >= to) return [{ ...range, start: start + shift, end: end + shift }]
+    // Changing a part of it, such as fixing a typo.
+    if (start <= from && to <= end && to - from < end - start) return [{ ...range, end: end + shift }]
+    return []
+  })
 }
 
 /** The schedule of an existing task after typing something. */

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
-  import { inbox, openTasks, project, remembered, store } from './lib/store.svelte'
+  import { inbox, openTasks, project, remembered, store, waitingTasks } from './lib/store.svelte'
   import { tintOf } from './lib/looks'
   import { keepImages, lookOf } from './lib/looks.svelte'
   import { onTaskKey } from './lib/keys'
@@ -115,7 +115,7 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'People', label: `@${param}`,
+      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', waiting: 'Waiting', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'People', label: `@${param}`,
     }
     const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
     document.title = name ? `${name} · Wobbo` : 'Wobbo'
@@ -209,6 +209,8 @@
         {#if editingLabel}<LabelDialog name={param} onclose={() => (editingLabel = false)} onsaved={(name) => go(`/label/${encodeURIComponent(name)}`, true)} />{/if}
       {:else if page === 'assigned'}
         <TaskQuery page="assigned" title="Assigned to me" tasks={openTasks().filter((task) => task.assignee_id === store.user?.id)} icon="user" empty="Tasks that others assign to you in shared projects show up here." />
+      {:else if page === 'waiting'}
+        <TaskQuery page="waiting" title="Waiting" tasks={waitingTasks()} icon="wait" empty="Choose “Wait until…” in the menu of a task to hide it until a day, or until another task is done. It’s listed here until then." />
       {:else if page === 'completed'}
         <div class="page"><header><h1>Completed</h1></header><CompletedList /></div>
       {:else if page === 'trash'}

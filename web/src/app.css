@@ -203,6 +203,15 @@ label.stack .field { font-weight: 400; font-size: 15px; }
   /* Keeps iOS from zooming in on focus. */
   input, select, textarea { font-size: max(16px, 16px * var(--text-size, 1)) !important; }
 }
+/* Something was checked off, or added. */
+@keyframes pop { 40% { transform: scale(1.35); } }
+@keyframes arrive {
+  from { background: color-mix(in srgb, var(--accent) 34%, transparent); opacity: 0; transform: translateY(-7px); }
+  14% { background: color-mix(in srgb, var(--accent) 26%, transparent); opacity: 1; transform: none; }
+  45% { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+}
+.fresh { animation: arrive 1.6s ease-out; border-radius: 8px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }

@@ -2,14 +2,14 @@
   // The name of a task, in which details can be typed too. Recognized words are
   // drawn as labels, and names of projects and such are suggested.
   import { flushSync } from 'svelte'
-  import type { Match, Parsed } from '../lib/quickadd'
+  import { moveIgnored, type Ignored, type Match, type Parsed } from '../lib/quickadd'
   import { activeProjects, allLabels, membersOf, sectionsOf } from '../lib/store.svelte'
   import { priorityColor } from '../lib/theme.svelte'
 
   interface Props {
     value: string
-    /** Words that the user doesn't want to be recognized. */
-    ignored: string[]
+    /** Pieces of the text that the user doesn't want to be recognized. */
+    ignored: Ignored[]
     /** What is recognized in the text. */
     parsed: Parsed
     /** Where to suggest sections and people from. */
@@ -31,6 +31,11 @@
   const listId = $props.id()
   export const focus = () => input.focus()
   export const blur = () => input.blur()
+
+  function edit(next: string, at: number) {
+    ignored = moveIgnored(ignored, value, next, at)
+    value = next
+  }
 
   // Suggestions for the word at the cursor.
 
@@ -56,7 +61,7 @@
 
   function accept(name: string) {
     const before = `${value.slice(0, caret - word.length)}${word[0]}${name} `
-    value = before + value.slice(caret)
+    edit(before + value.slice(caret), before.length)
     hidden = ''
     // Right away, or the caret would jump while typing on.
     flushSync()
@@ -123,37 +128,40 @@
 
   // The text cut up in pieces, to draw recognized words as labels.
   const pieces = $derived.by(() => {
-    const pieces: { text: string; match?: Match }[] = []
+    const pieces: { text: string; match?: Match; plain?: Ignored }[] = []
     let end = 0
-    for (const match of parsed.matches) {
-      pieces.push({ text: value.slice(end, match.start) }, { text: match.text, match })
-      end = match.end
+    const words = [...parsed.matches.map((match) => ({ ...match, match })), ...ignored.filter(({ fixed }) => !fixed).map((plain) => ({ ...plain, plain }))]
+    for (const { start, end: to, ...word } of words.sort((a, b) => a.start - b.start)) {
+      if (start < end) continue
+      pieces.push({ text: value.slice(end, start) }, { ...word, text: value.slice(start, to) })
+      end = to
     }
     return [...pieces, { text: value.slice(end) }]
   })
 
-  /** Clicking a recognized word makes it plain text, or the other way around. */
-  function onclick() {
+  let shown: HTMLElement
+  /**
+   * Clicking a recognized word makes it plain text, so that one before it can
+   * take over. Clicking that again takes it back.
+   */
+  function onclick({ clientX, clientY }: MouseEvent) {
     track()
     if (input.selectionEnd !== caret) return
-    const within = (start: number, length: number) => start < caret && caret < start + length
-    const match = parsed.matches.find(({ start, text }) => within(start, text.length))
-    if (match) {
-      ignored = [...ignored, match.text.toLowerCase()]
-      return
-    }
-    ignored = ignored.filter((word) => {
-      const near = value.toLowerCase().indexOf(word, Math.max(0, caret - word.length))
-      return near < 0 || !within(near, word.length)
-    })
+    // By where it is on screen, as a tap may put the cursor next to the word.
+    const hit = [...shown.querySelectorAll<HTMLElement>('[data-piece]')].find((element) =>
+      [...element.getClientRects()].some(({ left, right, top, bottom }) => left <= clientX && clientX <= right && top <= clientY && clientY <= bottom),
+    )
+    const { match, plain } = pieces[Number(hit?.dataset.piece ?? -1)] ?? {}
+    if (match) ignored = [...ignored.filter(({ start, end }) => start < match.start || end > match.end), { start: match.start, end: match.end }]
+    else if (plain) ignored = ignored.filter((range) => range !== plain)
   }
 </script>
 
 <!-- Already while adding a task, or text would jump at the first label. -->
 <div class={['text', { roomy: autofocus || parsed.matches.length }]}>
   <!-- Shows the text, as a text field can't style parts of it. -->
-  <div class="shown" aria-hidden="true">{#each pieces as { text, match }}{#if match}<mark style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else}{text}{/if}{/each}&#8203;</div>
-  <textarea rows="1" maxlength="2000" data-autofocus={autofocus || undefined} bind:this={input} bind:value {placeholder} aria-label="Task name"
+  <div class="shown" aria-hidden="true" bind:this={shown}>{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else}{text}{/if}{/each}&#8203;</div>
+  <textarea rows="1" maxlength="2000" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"
     aria-autocomplete="list" aria-controls={suggestions.length ? listId : undefined} aria-activedescendant={suggestions.length ? `${listId}-${active}` : undefined}
     {onkeydown} {onpaste} {onfocus} {onblur} {onclick} oninput={track} onkeyup={track}
     {@attach (element) => { if (autofocus) element.focus() }}></textarea>

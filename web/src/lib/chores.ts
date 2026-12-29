@@ -83,3 +83,14 @@ export function nextTurn(task: Pick<Task, 'turns' | 'recurrence' | 'assignee_id'
   const people = turnsOf(task, members)
   return people[(people.findIndex(({ id }) => id === task.assignee_id) + 1) % people.length]
 }
+
+/** How often to repeat a task that people start taking turns with. */
+export const REPEATS = { day: 'every day', week: 'every week', fortnight: 'every 2 weeks', month: 'every month' }
+export type Repeat = keyof typeof REPEATS
+
+/** Make a task repeat from its date, or from today. */
+export function repeating({ due_date, due_time }: Schedule, repeat: Repeat, today: string): Schedule {
+  const from = due_date ?? today
+  const rule = { day: 'FREQ=DAILY', week: 'FREQ=WEEKLY', fortnight: 'FREQ=WEEKLY;INTERVAL=2', month: `FREQ=MONTHLY;BYMONTHDAY=${Number(from.slice(8))}` }[repeat]
+  return { due_date: from, due_time, recurrence: rule }
+}

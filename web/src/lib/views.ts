@@ -4,7 +4,7 @@ import { isOverdue } from './chores'
 import { addDays } from './dates'
 import type { Member, Project, Task } from './types'
 
-export const SORTS = { manual: 'Manual', date: 'Date', priority: 'Priority', name: 'Name', added: 'Newest first' }
+export const SORTS = { manual: 'Manual', date: 'Date', priority: 'Priority', name: 'Name', added: 'Newest first', wait: 'Back first' }
 export const GROUPS = { section: 'Section', none: 'Nothing', date: 'Date', priority: 'Priority', person: 'Person', label: 'Label', project: 'Project' }
 export type Sort = keyof typeof SORTS
 export type Group = keyof typeof GROUPS
@@ -23,6 +23,7 @@ export const PAGES = {
   today: { view: { sort: 'date', group: 'date', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: ['date', 'none', 'priority', 'project', 'label'] },
   upcoming: { view: { sort: 'date', group: 'date', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: [] },
   assigned: { view: { sort: 'date', group: 'none', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
+  waiting: { view: { sort: 'wait', group: 'none', waiting: true, completed: false }, sorts: ['wait', 'date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
   label: { view: { sort: 'date', group: 'none', waiting: false, completed: false }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project'] },
 } satisfies Record<string, { view: View; sorts: Sort[]; groups: Group[] }>
 export type Page = keyof typeof PAGES

@@ -154,3 +154,35 @@ test('groups today and other pages', async ({ app }) => {
   }
   await app.saved((state) => state.user.settings.views).toEqual({ today: { group: 'label' }, label: { group: 'priority' } })
 })
+
+test('shows what is waiting, and for what', async ({ app }) => {
+  const { page } = app
+  const main = page.getByRole('navigation', { name: 'Main' })
+  const paint = await app.addTask('Buy paint')
+  await app.open('/inbox', 'Inbox')
+  await expect(app.row('Buy paint')).toBeVisible()
+  await expect(main.getByRole('link', { name: /^Waiting/ })).toHaveCount(0)
+  const wall = await app.addTask('Paint the wall', { waits_for: paint.id })
+  await app.addTask('Sand the wall', { parent_id: wall.id })
+  await app.addTask('Renew passport', { wait_until: await day(app, 3) })
+  await expect(app.row('Buy paint')).toContainText('1 waiting for this')
+
+  // Without the subtask, which only waits along.
+  await main.getByRole('link', { name: /^Waiting\s*2$/ }).click()
+  await expect(page.getByRole('heading', { name: 'Waiting', level: 1 })).toBeVisible()
+  await expect(page.locator('main [data-task] .content').filter({ hasNotText: 'Sand' })).toHaveText(['Renew passport', 'Paint the wall'])
+
+  // From one to the other and back.
+  await app.nameOf('Paint the wall').click()
+  await expect(app.dialog.getByRole('button', { name: 'Complete task' })).toHaveCSS('border-style', 'dashed')
+  await app.dialog.getByRole('note').getByRole('button', { name: 'Buy paint' }).click()
+  const held = app.dialog.getByRole('list', { name: /^Waiting for this/ })
+  await expect(held.getByRole('button')).toHaveText(['Paint the wall'])
+  await held.getByRole('button').click()
+  await expect(app.dialog.getByLabel('Task name').first()).toHaveValue('Paint the wall')
+  await page.keyboard.press('Escape')
+
+  await app.api('POST', `/tasks/${paint.id}/complete`, { today: await day(app, 0) })
+  await expect(app.row('Paint the wall')).toHaveCount(0)
+  await expect(main.getByRole('link', { name: /^Waiting\s*1$/ })).toBeVisible()
+})

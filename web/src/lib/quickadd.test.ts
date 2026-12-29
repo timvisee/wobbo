@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import cases from '../../../tests/quickadd.json'
 import { addMonths, describeRule, formatDate } from './dates'
-import { parse, recognized, reschedule, type Context } from './quickadd'
+import { moveIgnored, parse, recognized, reschedule, type Context } from './quickadd'
 
 const context: Context = {
   today: '2026-01-07', // A Wednesday.
@@ -142,8 +142,58 @@ test('leaves ordinary text alone', () => {
 })
 
 test('ignores what the user dismissed', () => {
-  const parsed = parse('Plan friday party tomorrow', { ...context, ignored: ['friday'] })
+  const parsed = parse('Plan friday party tomorrow', { ...context, ignored: [{ start: 5, end: 11 }] })
   expect(parsed).toMatchObject({ content: 'Plan friday party', due_date: '2026-01-08' })
+})
+
+test('dismissing a word falls back to the one before', () => {
+  const text = 'Call today every friday tomorrow at 9 today 17:00'
+  const ignored: { start: number; end: number }[] = []
+  const steps: string[] = []
+  for (;;) {
+    const { matches } = parse(text, { ...context, ignored })
+    if (!matches.length) break
+    steps.push(matches.map((match) => match.text).join(', '))
+    // The last one each time, as a click does.
+    ignored.push(matches.at(-1)!)
+  }
+  expect(steps).toEqual([
+    'every friday, today, 17:00', 'every friday, at 9, today', 'every friday, tomorrow, at 9', 'every friday, tomorrow',
+    'today, every friday', 'today',
+  ])
+})
+
+describe('ignored words while typing', () => {
+  /** The caret is at `|`, and the ignored words are between brackets. */
+  const read = (marked: string) => {
+    const ranges: { start: number; end: number }[] = []
+    let text = ''
+    let caret = 0
+    for (const char of marked) {
+      if (char === '[') ranges.push({ start: text.length, end: 0 })
+      else if (char === ']') ranges.at(-1)!.end = text.length
+      else if (char === '|') caret = text.length
+      else text += char
+    }
+    return { text, ranges, caret }
+  }
+  test.each([
+    ['Plan [friday] party', 'Plan the| [friday] party'],
+    ['Plan [friday] party', 'Plan [friday] party tomorrow|'],
+    ['Plan [friday] party', 'Plan| party'],
+    ['Plan [friday] party', 'Plan [fri|day] party'],
+    ['Plan [friay] party', 'Plan [frid|ay] party'],
+    ['Plan [frida]', 'Plan [friday|]'],
+    ['Plan [friday]', 'Plan [friday] |'],
+    ['Plan [friday] party', 'Call tomorrow|'],
+    // Which one of two equal words was added or removed.
+    ['[today]', '[today] today|'],
+    ['[today]', 'today| [today]'],
+    ['today [today]', '|[today]'],
+  ])('%s becomes %s', (from, to) => {
+    const [before, after] = [read(from), read(to)]
+    expect(moveIgnored(before.ranges, before.text, after.text, after.caret)).toEqual(after.ranges)
+  })
 })
 
 test('date helpers', () => {

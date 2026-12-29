@@ -1,14 +1,24 @@
 <script lang="ts">
-  // Assign a task, and take turns when it repeats.
-  import { setTurns, skipTurn } from '../lib/actions'
-  import { nextTurn, turnsOf } from '../lib/chores'
+  // Assign a task, or let people take turns. That needs a task that repeats, so
+  // it's offered to make it do so.
+  import { REPEATS, nextTurn, turnsOf, type Repeat } from '../lib/chores'
   import { membersOf, store } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import Icon from './Icon.svelte'
   import PersonMenu from './PersonMenu.svelte'
 
-  let { task, onpick, close }: { task: Task; onpick: (id: string | null) => void; close: () => void } = $props()
+  interface Props {
+    task: Pick<Task, 'project_id' | 'assignee_id' | 'turns' | 'recurrence'>
+    onpick: (id: string | null) => void
+    /** With how often to repeat from now on, if it doesn't yet. */
+    onturns: (turns: string[], repeat?: Repeat) => void
+    onskip?: () => void
+    close: () => void
+  }
+  let { task, onpick, onturns, onskip, close }: Props = $props()
+
+  let repeat = $state<Repeat>('week')
 
   const members = $derived(membersOf(task.project_id))
   const turns = $derived(turnsOf(task, members))
@@ -26,7 +36,7 @@
   const placeOf = (id: string) => chosen!.indexOf(id) + 1
   const toggle = (id: string) => (chosen = chosen!.includes(id) ? chosen!.filter((other) => other !== id) : [...chosen!, id])
   function save(ids: string[]) {
-    setTurns(task, ids)
+    onturns(ids, ids.length && !task.recurrence ? repeat : undefined)
     close()
   }
 </script>
@@ -43,15 +53,20 @@
         </button>
       {/each}
     </div>
+    {#if !task.recurrence}
+      <label class="small">Repeat it
+        <select class="field" bind:value={repeat}>{#each Object.entries(REPEATS) as [value, name]}<option {value}>{name}</option>{/each}</select>
+      </label>
+    {/if}
     <button type="button" class="btn primary" disabled={chosen.length < 2} onclick={() => save(chosen!)}>{chosen.length < 2 ? 'Pick at least two' : 'Take turns'}</button>
   </div>
 {:else}
-  <PersonMenu projectId={task.project_id} value={task.assignee_id} {onpick} />
+  <PersonMenu projectId={task.project_id} value={task.assignee_id} onpick={(id) => { onpick(id); close() }} />
   <div class="menu more">
     <hr />
     {#if turns.length && next}
-      {#if current && next.id !== current.id}
-        <button type="button" onclick={() => { skipTurn(task); close() }}><Icon name="right" size={16} /><span class="truncate">{mine ? 'Skip my turn' : `Skip ${current.name}’s turn`}</span><span class="end small muted truncate">then {next.name}</span></button>
+      {#if onskip && current && next.id !== current.id}
+        <button type="button" onclick={() => { onskip(); close() }}><Icon name="right" size={16} /><span class="truncate">{mine ? 'Skip my turn' : `Skip ${current.name}’s turn`}</span><span class="end small muted truncate">then {next.name}</span></button>
       {/if}
       <button type="button" onclick={setUp}><Icon name="edit" size={16} />Change turns…</button>
       <button type="button" onclick={() => save([])}><Icon name="close" size={16} />Stop taking turns</button>
@@ -64,6 +79,8 @@
 <style>
   .setup { width: 250px; }
   .setup p { padding: 11px 14px 0; }
+  .setup label { display: flex; align-items: center; gap: 9px; padding: 2px 14px 9px; white-space: nowrap; }
+  .setup .field { min-width: 0; padding: 5px 8px; }
   .setup .btn { width: calc(100% - 20px); justify-content: center; margin: 3px 10px 10px; }
   .more { padding-top: 0; }
   .more hr { margin-top: 0; }

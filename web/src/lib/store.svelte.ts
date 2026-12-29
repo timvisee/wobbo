@@ -69,6 +69,15 @@ const waiting = $derived.by(() => {
 })
 /** Whether a task, or one that it is part of, has to wait for a day or for another task. */
 export const isWaiting = ({ id }: Task) => waiting.has(id)
+/** With a reason of its own, so not because it's part of one. */
+export const waitingTasks = () => openTasks().filter((task) => isWaiting(task) && ((task.wait_until ?? '') > store.today || !!task.waits_for && store.tasks.some(({ id, completed_at }) => id === task.waits_for && completed_at === null)))
+const held = $derived.by(() => {
+  const held: Record<string, Task[]> = {}
+  for (const task of store.tasks) if (task.waits_for && task.completed_at === null) (held[task.waits_for] ??= []).push(task)
+  return held
+})
+/** Open tasks that can start once another is done. */
+export const waitingFor = (id: string): Task[] => held[id] ?? []
 /** What can be done now. */
 export const availableTasks = () => openTasks().filter((task) => !isWaiting(task))
 

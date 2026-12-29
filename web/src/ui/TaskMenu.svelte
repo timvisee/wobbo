@@ -1,23 +1,28 @@
 <script lang="ts">
-  import { deleteTasks, duplicateTask, skipTurn, updateTasks, type TaskInput } from '../lib/actions'
+  import { completeForever, deleteTasks, duplicateTask, setTurns, skipTurn, updateTasks, type TaskInput } from '../lib/actions'
   import { nextTurn } from '../lib/chores'
   import { addDays, format, weekday } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
-  import { membersOf, store } from '../lib/store.svelte'
+  import { isShared, membersOf, store } from '../lib/store.svelte'
   import { PRIORITY_NAMES, priorityColor } from '../lib/theme.svelte'
   import { toast } from '../lib/toasts.svelte'
   import type { Task } from '../lib/types'
   import Icon from './Icon.svelte'
+  import PersonMenu from './PersonMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
+  import TurnsMenu from './TurnsMenu.svelte'
   import WaitMenu from './WaitMenu.svelte'
 
   let { task, close }: { task: Task; close: () => void } = $props()
 
   let moving = $state(false)
   let waiting = $state(false)
+  let assigning = $state(false)
   const targets = $derived(targetsOf(task))
   const several = $derived(targets.length > 1)
+  /** People can only be chosen for one project at a time. */
+  const assignable = $derived(isShared(task.project_id) && targets.every(({ project_id }) => project_id === task.project_id))
   const next = $derived(nextTurn(task, membersOf(task.project_id)))
   const { today } = store
   const dates = [
@@ -43,6 +48,11 @@
 {#if moving}
   <ProjectMenu projectId={task.project_id} sectionId={task.section_id}
     onpick={(project_id, section_id) => update({ project_id, section_id })} />
+{:else if assigning}
+  {#if several}<PersonMenu projectId={task.project_id} value={null} onpick={(assignee_id) => update({ assignee_id }, 'assigned')} />
+  {:else}
+    <TurnsMenu {task} onpick={(assignee_id) => update({ assignee_id })} onturns={(turns, repeat) => run(() => setTurns(task, turns, repeat))} onskip={() => run(() => skipTurn(task))} {close} />
+  {/if}
 {:else if waiting}
   <WaitMenu tasks={targets} close={() => { close(); clearSelection() }} />
 {:else}
@@ -67,9 +77,11 @@
       {/each}
     </div>
     <hr />
+    {#if !several && task.recurrence}<button type="button" title="So that it won’t repeat another time" onclick={() => run(() => completeForever(task))}><Icon name="done" size={16} />Complete forever</button>{/if}
     {#if !several && next && task.assignee_id}
       <button type="button" onclick={() => run(() => skipTurn(task))}><Icon name="right" size={16} /><span class="truncate">{task.assignee_id === store.user?.id ? 'Skip my turn' : 'Skip this turn'}</span><span class="end small then truncate">then {next.name}</span></button>
     {/if}
+    {#if assignable}<button type="button" onclick={() => (assigning = true)}><Icon name="user" size={16} />{several ? 'Assign to…' : 'Assign or take turns…'}</button>{/if}
     <button type="button" onclick={() => (waiting = true)}><Icon name="wait" size={16} />Wait until…</button>
     <button type="button" onclick={() => (moving = true)}><Icon name="move" size={16} />Move to…</button>
     {#if !several}<button type="button" onclick={() => run(duplicate)}><Icon name="copy" size={16} />Duplicate</button>{/if}

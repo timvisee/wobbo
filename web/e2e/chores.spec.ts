@@ -68,12 +68,14 @@ test('takes turns, also offline', async ({ app, browser }) => {
   const [anna, bobs] = ['Anna', 'Bob'].map((name) => people.find((person) => person.name === name)!.id)
   await app.open(`/project/${project}`, 'House')
 
-  // Only offered when a task repeats.
+  // A task that doesn't repeat yet has to start doing so.
   await app.nameOf('Once').click()
   await app.dialog.getByRole('button', { name: 'Assign' }).click()
   await expect(app.dialog.getByRole('button', { name: 'Bob' })).toBeVisible()
-  await expect(app.dialog.getByRole('button', { name: 'Take turns' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await app.dialog.getByRole('button', { name: 'Take turns…' }).click()
+  await app.dialog.getByLabel('Repeat it').selectOption('every 2 weeks')
+  await app.dialog.getByRole('button', { name: 'Take turns', exact: true }).click()
+  await app.savedTask('Once').toMatchObject({ turns: [anna, bobs], assignee_id: anna, recurrence: 'FREQ=WEEKLY;INTERVAL=2', due_date: await day(app, 0) })
   await app.dialog.getByLabel('Close').click()
 
   await app.nameOf('Dishes').click()
@@ -110,4 +112,50 @@ test('takes turns, also offline', async ({ app, browser }) => {
   await app.undo()
   await app.savedTask('Dishes').toMatchObject({ assignee_id: bobs, due_date: await day(app, 1) })
   await bob.page.context().close()
+})
+
+test('takes turns from the start, and from the menu of a task', async ({ app, browser }) => {
+  const { page } = app
+  const { id: project } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
+  const bob = await join(app, browser, project)
+  await bob.page.context().close()
+  const people = (await app.state()).members[project]
+  const [anna, bobs] = ['Anna', 'Bob'].map((name) => people.find((person) => person.name === name)!.id)
+  await app.open(`/project/${project}`, 'House')
+
+  await page.keyboard.press('q')
+  await app.dialog.getByLabel('Task name').fill('Vacuum every friday')
+  await app.dialog.getByRole('button', { name: 'Assign' }).click()
+  await app.dialog.getByRole('button', { name: 'Take turns…' }).click()
+  await expect(app.dialog.getByLabel('Repeat it')).toHaveCount(0)
+  await app.dialog.getByRole('button', { name: 'Take turns', exact: true }).click()
+  await expect(app.dialog.getByRole('button', { name: /Anna, then Bob/ })).toBeVisible()
+  await app.dialog.getByRole('button', { name: 'Add', exact: true }).click()
+  await app.savedTask('Vacuum').toMatchObject({ turns: [anna, bobs], assignee_id: anna, recurrence: 'FREQ=WEEKLY;BYDAY=FR' })
+  await app.dialog.getByRole('button', { name: 'Close' }).click()
+
+  await app.addTask('Windows', { project_id: project })
+  await app.row('Windows').click({ button: 'right' })
+  await page.getByRole('button', { name: 'Assign or take turns…' }).click()
+  await page.getByRole('button', { name: 'Bob' }).click()
+  await app.savedTask('Windows').toMatchObject({ assignee_id: bobs, turns: [] })
+})
+
+test('completes a repeating task for good', async ({ app }) => {
+  const { page } = app
+  const today = await day(app, 0)
+  await app.addTask('Physio exercises', { due_date: today, recurrence: 'FREQ=DAILY' })
+  await app.open('/today', 'Today')
+  await app.row('Physio exercises').click({ button: 'right' })
+  await page.getByRole('button', { name: 'Complete forever' }).click()
+  await expect(page.getByText('Completed for good')).toBeVisible()
+  await expect(app.row('Physio exercises')).toHaveCount(0)
+  await app.undo()
+  await app.savedTask('Physio exercises').toMatchObject({ due_date: today, recurrence: 'FREQ=DAILY', completed_at: null })
+  await app.nameOf('Physio exercises').click()
+  await app.dialog.getByLabel('Task actions').click()
+  await app.dialog.getByRole('button', { name: 'Complete forever' }).click()
+  await expect(app.row('Physio exercises')).toHaveCount(0)
+  await page.goto(`${app.url}/completed`)
+  await expect(page.getByText('Physio exercises')).toBeVisible()
 })

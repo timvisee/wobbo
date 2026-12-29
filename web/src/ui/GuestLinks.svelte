@@ -8,8 +8,9 @@
   import type { Project } from '../lib/types'
   import CopyLink from './CopyLink.svelte'
   import Icon, { type IconName } from './Icon.svelte'
+  import Modal from './Modal.svelte'
 
-  interface Can { view: boolean; add: boolean; change: boolean; complete: boolean }
+  interface Can { view: boolean; add: boolean; change: boolean; complete: boolean; clear: boolean; done: boolean }
   interface GuestLink {
     id: string
     token: string
@@ -24,15 +25,15 @@
   let { project }: { project: Project } = $props()
 
   const PRESETS: { name: string; icon: IconName; text: string; can: Can }[] = [
-    { name: 'Look only', icon: 'list', text: 'See tasks', can: { view: true, add: false, change: false, complete: false } },
-    { name: 'Shopping list', icon: 'check', text: 'Add and check off', can: { view: true, add: true, change: false, complete: true } },
-    { name: 'Drop box', icon: 'inbox', text: 'Add without seeing', can: { view: false, add: true, change: false, complete: false } },
-    { name: 'Everything', icon: 'edit', text: 'Also change tasks', can: { view: true, add: true, change: true, complete: true } },
+    { name: 'Look only', icon: 'list', text: 'See tasks', can: { view: true, add: false, change: false, complete: false, clear: false, done: true } },
+    { name: 'Shopping list', icon: 'check', text: 'Add and check off', can: { view: true, add: true, change: false, complete: true, clear: false, done: true } },
+    { name: 'Drop box', icon: 'inbox', text: 'Add without seeing', can: { view: false, add: true, change: false, complete: false, clear: false, done: true } },
+    { name: 'Everything', icon: 'edit', text: 'Also change and clean up', can: { view: true, add: true, change: true, complete: true, clear: true, done: true } },
   ]
-  const PERMISSIONS: [keyof Can, string][] = [['view', 'See tasks'], ['add', 'Add tasks'], ['complete', 'Check off tasks'], ['change', 'Change tasks']]
+  const PERMISSIONS: [keyof Can, string][] = [['view', 'See tasks'], ['done', 'See checked off tasks'], ['add', 'Add tasks'], ['complete', 'Check off tasks'], ['change', 'Change tasks'], ['clear', 'Delete checked off tasks']]
   const DAY = 86_400_000
   const PERIODS: [number, string][] = [[DAY, 'In 1 day'], [7 * DAY, 'In 7 days'], [30 * DAY, 'In 30 days'], [365 * DAY, 'In a year'], [0, 'Never'], [-1, 'On a date…']]
-  const same = (a: Can, b: Can) => PERMISSIONS.every(([key]) => a[key] === b[key])
+  const same = (a: Can, b: Can) => PERMISSIONS.every(([key]) => a[key] === b[key] || (key === 'done' && !a.view))
   const local = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
   let links = $state<GuestLink[]>([])
@@ -72,8 +73,10 @@
   function permit(key: keyof Can, on: boolean) {
     can[key] = on
     // Those make no sense without seeing the tasks.
-    if (key === 'view' && !on) can.change = can.complete = false
-    if ((key === 'change' || key === 'complete') && on) can.view = true
+    if (key === 'view' && !on) can.change = can.complete = can.clear = false
+    if (key !== 'view' && key !== 'add' && on) can.view = true
+    if (key === 'done' && !on) can.clear = false
+    if ((key === 'clear' || key === 'view') && on) can.done = true
   }
 
   async function save(event: SubmitEvent) {
@@ -101,8 +104,8 @@
   }
 
   const allowed = (link: GuestLink) => {
-    const words = PERMISSIONS.filter(([key]) => link.can[key]).map(([key]) => ({ view: 'See', add: 'add', complete: 'check off', change: 'change' })[key])
-    return link.can.view ? `${words.join(', ')} tasks` : 'Only add tasks, without seeing any'
+    const words = PERMISSIONS.filter(([key]) => link.can[key] && key !== 'done').map(([key]) => ({ view: 'See', add: 'add', complete: 'check off', change: 'change', clear: 'delete checked off', done: '' })[key])
+    return link.can.view ? `${words.join(', ')} tasks${link.can.done ? '' : ', without those checked off'}` : 'Only add tasks, without seeing any'
   }
   const expired = ({ expires_at }: GuestLink) => expires_at !== null && expires_at < Date.now()
   const details = (link: GuestLink) => [
@@ -125,7 +128,7 @@
       <legend>People with the link can</legend>
       <div class="permissions">
         {#each PERMISSIONS as [key, title] (key)}
-          <label class="row"><input type="checkbox" checked={can[key]} onchange={(event) => permit(key, event.currentTarget.checked)} />{title}</label>
+          <label class="row"><input type="checkbox" checked={can[key] && (key !== 'done' || can.view)} onchange={(event) => permit(key, event.currentTarget.checked)} />{title}</label>
         {/each}
       </div>
     </fieldset>
@@ -151,16 +154,12 @@
 {/snippet}
 
 <section>
-  <h3>Guest links</h3>
   <p class="small muted">For people without an account. Whoever has the link can use this project within the limits you choose.</p>
   {#if error}<p class="muted" role="alert">The guest links couldn't be loaded: {error}</p>{/if}
   {#if links.length}
     <ul>
       {#each links as link (link.id)}
         <li>
-          {#if editing === link.id}
-            {@render form()}
-          {:else}
             <div class="row">
               <div class={['grow', { off: !link.enabled || expired(link) }]}>
                 <strong class="truncate">{link.name}</strong>
@@ -172,28 +171,25 @@
               <button type="button" class="icon-btn" title="Delete" aria-label="Delete {link.name}" onclick={() => remove(link)}><Icon name="trash" size={17} /></button>
             </div>
             {#if link.enabled && !expired(link)}<CopyLink link="{location.origin}/shared/{link.token}" label="Guest link" />{/if}
-          {/if}
         </li>
       {/each}
     </ul>
   {/if}
-  {#if editing === 'new'}
-    {@render form()}
-  {:else}
-    <button type="button" class="link row" onclick={() => edit()}><Icon name="plus" size={16} />New guest link</button>
-  {/if}
+  <button type="button" class="btn new" onclick={() => edit()}><Icon name="plus" size={16} />New guest link</button>
 </section>
+{#if editing}
+  <Modal title={current ? `Change “${current.name}”` : 'New guest link'} onclose={() => (editing = null)}>{@render form()}</Modal>
+{/if}
 
 <style>
-  section { display: grid; gap: 10px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
-  h3 { margin: 0; font-size: 15px; }
-  h3 + p { margin-top: -7px; }
+  section { display: grid; gap: 10px; }
+  .new { display: flex; align-items: center; gap: 7px; justify-self: start; }
   li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line-soft); line-height: 1.4; }
   li:first-child { border: 0; padding-top: 2px; }
   li strong { display: block; }
   .off { opacity: 0.6; }
   [type='checkbox'] { width: 18px; height: 18px; flex: none; margin: 0; }
-  form { display: grid; gap: 15px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+  form { display: grid; gap: 17px; padding: 10px 18px 18px; }
   .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .presets button { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; }
   .presets button > span { grid-column: 2; }

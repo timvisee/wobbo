@@ -85,6 +85,12 @@ async fn each_permission_is_enforced() {
             format!("/tasks/{task}/reopen"),
             json!({}),
         ),
+        (
+            "clear",
+            "POST",
+            "/tasks/clear".to_owned(),
+            json!({ "ids": [task] }),
+        ),
     ];
     for can in [
         vec!["view"],
@@ -92,7 +98,8 @@ async fn each_permission_is_enforced() {
         vec!["view", "add"],
         vec!["view", "change"],
         vec!["view", "complete"],
-        vec!["view", "add", "change", "complete"],
+        vec!["view", "clear"],
+        vec!["view", "add", "change", "complete", "clear"],
     ] {
         let (_, path) = home.link(&can, NONE).await;
         let mut guest = server.client();
@@ -121,6 +128,8 @@ async fn combinations_that_make_no_sense_are_refused() {
         json!({ "name": "" , "view": true }),
         json!({ "change": true }),
         json!({ "add": true, "complete": true }),
+        json!({ "add": true, "clear": true }),
+        json!({ "view": true, "clear": true, "done": false }),
         json!({ "view": true, "password": "abc" }),
         json!({ "view": true, "expires_at": 1000 }),
         json!({ "view": true, "delete": true }),
@@ -134,6 +143,65 @@ async fn combinations_that_make_no_sense_are_refused() {
     home.anna
         .err("PATCH", &path, json!({ "view": false }), 400)
         .await;
+}
+
+#[tokio::test]
+async fn only_what_is_checked_off_can_be_deleted() {
+    let server = server().await;
+    let mut home = setup(&server).await;
+    let milk = home.add("Milk", NONE).await;
+    let bread = home.add("Bread", NONE).await;
+    let other = (home.anna)
+        .task(json!({ "content": "In another project" }))
+        .await;
+    let today = json!({ "today": "2026-01-07" });
+    for id in [&milk, &other] {
+        let path = format!("/tasks/{id}/complete");
+        home.anna.ok("POST", &path, today.clone()).await;
+    }
+    let (_, path) = home.link(&["view", "clear"], NONE).await;
+    let mut guest = server.client();
+    let clear = format!("{path}/tasks/clear");
+    let body = json!({ "ids": [milk, bread, other, "nonsense"], "by": "Sam" });
+    for _ in 0..2 {
+        guest.ok("POST", &clear, body.clone()).await;
+        assert_eq!(names(&guest.ok("GET", &path, NONE).await), ["Bread"]);
+    }
+    let trash = home.anna.ok("GET", "/trash", NONE).await;
+    assert_eq!(trash.as_array().unwrap().len(), 1);
+    assert_eq!(trash[0]["tasks"][0]["content"], "Milk");
+    let path = format!("/tasks/{other}");
+    assert_eq!(home.anna.ok("GET", &path, NONE).await["id"], other);
+}
+
+#[tokio::test]
+async fn what_is_checked_off_can_be_left_out() {
+    let server = server().await;
+    let mut home = setup(&server).await;
+    let milk = home.add("Milk", NONE).await;
+    home.add("Bread", NONE).await;
+    let more = json!({ "done": false });
+    let (id, path) = home.link(&["view", "complete"], more).await;
+    let mut guest = server.client();
+    let task = format!("{path}/tasks/{milk}");
+    guest
+        .ok("POST", &format!("{task}/complete"), json!({}))
+        .await;
+    let view = guest.ok("GET", &path, NONE).await;
+    assert_eq!(names(&view), ["Bread"]);
+    assert_eq!(view["can"]["done"], false);
+    // A mistake can still be undone right away.
+    guest.ok("POST", &format!("{task}/reopen"), json!({})).await;
+    assert_eq!(
+        names(&guest.ok("GET", &path, NONE).await),
+        ["Milk", "Bread"]
+    );
+    guest
+        .ok("POST", &format!("{task}/complete"), json!({}))
+        .await;
+    let link = format!("/links/{id}");
+    home.anna.ok("PATCH", &link, json!({ "done": true })).await;
+    assert_eq!(names(&guest.ok("GET", &path, NONE).await).len(), 2);
 }
 
 #[tokio::test]

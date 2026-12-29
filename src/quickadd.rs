@@ -330,6 +330,10 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
     ]
 }
 
+fn regexes<T>(patterns: &[Pattern<T>]) -> impl Iterator<Item = &Regex> {
+    patterns.iter().map(|(regex, _)| regex)
+}
+
 static TIME: LazyLock<Regex> = LazyLock::new(|| {
     words(
         r"(?:at )?([0-9]{1,2})(?::([0-9]{2}))?\s?(am|pm)|(?:at )?([0-9]{1,2}):([0-9]{2})|at ([0-9]{1,2})",
@@ -359,6 +363,9 @@ struct Parser<'a> {
     text: &'a str,
     /// Pieces of the text that were recognized.
     claimed: Vec<(usize, usize)>,
+    /// What had a meaning but was followed by another of its kind. Parts of it
+    /// have none.
+    passed: Vec<(usize, usize)>,
 }
 
 impl Parser<'_> {
@@ -386,21 +393,36 @@ impl Parser<'_> {
         found
     }
 
-    /// The first of those.
-    fn first<T>(&mut self, regex: &Regex, read: impl Fn(&Groups) -> Option<T>) -> Option<T> {
-        for captures in regex.captures_iter(self.text).map_while(Result::ok) {
-            let Some(all) = captures.get(0) else { continue };
-            let (start, end) = (all.start(), all.end());
-            if let Some(value) = read(&Groups(captures))
-                && self.claim(start, end)
-            {
-                return Some(value);
+    /// The last text that means something to one of the patterns, as people
+    /// correct themselves by typing on. Where those overlap, the first is right.
+    fn last<'r, T>(
+        &mut self,
+        patterns: impl IntoIterator<Item = &'r Regex>,
+        read: impl Fn(usize, &Groups) -> Option<T>,
+    ) -> Option<T> {
+        let mut found: Vec<((usize, usize), T)> = Vec::new();
+        for (index, regex) in patterns.into_iter().enumerate() {
+            for captures in regex.captures_iter(self.text).map_while(Result::ok) {
+                let Some(all) = captures.get(0) else { continue };
+                let (start, end) = (all.start(), all.end());
+                let mut taken = (self.claimed.iter())
+                    .chain(&self.passed)
+                    .chain(found.iter().map(|(range, _)| range));
+                if taken.any(|(s, e)| start < *e && end > *s) {
+                    continue;
+                }
+                if let Some(value) = read(index, &Groups(captures)) {
+                    found.push(((start, end), value));
+                }
             }
         }
-        None
+        self.passed.extend(found.iter().map(|(range, _)| *range));
+        let (range, value) = found.into_iter().max_by_key(|(range, _)| *range)?;
+        self.claimed.push(range);
+        Some(value)
     }
 
-    /// Find a name after a symbol. Names may contain spaces, the longest wins.
+    /// Find the last name after a symbol. Names may contain spaces, the longest wins.
     fn named(&mut self, symbol: char, options: &[&Named]) -> Option<String> {
         let mut candidates: Vec<(&Named, String)> = options
             .iter()
@@ -409,7 +431,7 @@ impl Parser<'_> {
             .filter(|(_, name)| !name.is_empty())
             .collect();
         candidates.sort_by_key(|(_, name)| std::cmp::Reverse(name.chars().count()));
-        for (at, _) in self.text.match_indices(symbol) {
+        for (at, _) in self.text.rmatch_indices(symbol) {
             if self.text[..at].ends_with(|c: char| !c.is_whitespace()) {
                 continue;
             }
@@ -464,42 +486,37 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
     let mut parser = Parser {
         text,
         claimed: Vec::new(),
+        passed: Vec::new(),
     };
 
     // Before other dates, which it contains.
     if context.wait {
-        parsed.wait_until = WAITS.iter().find_map(|(regex, read)| {
-            parser.first(regex, |groups| {
-                read(groups, today).filter(|date| *date > today)
-            })
+        parsed.wait_until = parser.last(regexes(&WAITS), |i, groups| {
+            WAITS[i].1(groups, today).filter(|date| *date > today)
         });
     }
     if context.schedule {
-        let repeat = REPEATS.iter().find_map(|(regex, read)| {
-            parser.first(regex, |groups| {
-                let (rule, start) = read(groups, today)?;
-                let from_done = if groups.get(1).is_some() {
-                    ";FROM=DONE"
-                } else {
-                    ""
-                };
-                let all = groups.get(0)?.to_lowercase();
-                let rough = !all.starts_with("every")
-                    || all.contains('~')
-                    || all.ends_with("so")
-                    || ["about", "roughly", "around"]
-                        .iter()
-                        .any(|word| all.contains(word));
-                match flexible(&rule).filter(|_| rough) {
-                    Some(rule) => Some((rule, start)),
-                    None => Some((rule + from_done, start)),
-                }
-            })
+        let repeat = parser.last(regexes(&REPEATS), |i, groups| {
+            let (rule, start) = REPEATS[i].1(groups, today)?;
+            let from_done = if groups.get(1).is_some() {
+                ";FROM=DONE"
+            } else {
+                ""
+            };
+            let all = groups.get(0)?.to_lowercase();
+            let rough = !all.starts_with("every")
+                || all.contains('~')
+                || all.ends_with("so")
+                || ["about", "roughly", "around"]
+                    .iter()
+                    .any(|word| all.contains(word));
+            match flexible(&rule).filter(|_| rough) {
+                Some(rule) => Some((rule, start)),
+                None => Some((rule + from_done, start)),
+            }
         });
-        let date = DATES
-            .iter()
-            .find_map(|(regex, read)| parser.first(regex, |groups| read(groups, today)));
-        parsed.due_time = parser.first(&TIME, time);
+        let date = parser.last(regexes(&DATES), |i, groups| DATES[i].1(groups, today));
+        parsed.due_time = parser.last([&*TIME], |_, groups| time(groups));
         let (rule, start) = repeat.unzip();
         parsed.recurrence = rule;
         parsed.due_date = date.or(start);
@@ -513,7 +530,7 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
         }
     }
     if context.priority {
-        parsed.priority = parser.first(&PRIORITY, |groups| groups.number(1).map(i64::from));
+        parsed.priority = parser.last([&*PRIORITY], |_, groups| groups.number(1).map(i64::from));
     }
     for label in parser.scan(&LABEL, |groups| {
         groups

@@ -66,6 +66,12 @@ struct Link {
     can_change: Flag,
     #[sqlx(try_from = "i64")]
     can_complete: Flag,
+    /// Delete tasks that are checked off.
+    #[sqlx(try_from = "i64")]
+    can_clear: Flag,
+    /// Show tasks that are checked off.
+    #[sqlx(try_from = "i64")]
+    show_done: Flag,
     password_hash: Option<String>,
     #[sqlx(try_from = "i64")]
     enabled: Flag,
@@ -76,7 +82,7 @@ struct Link {
 
 impl Link {
     fn can(&self) -> Value {
-        json!({ "view": self.can_view, "add": self.can_add, "change": self.can_change, "complete": self.can_complete })
+        json!({ "view": self.can_view, "add": self.can_add, "change": self.can_change, "complete": self.can_complete, "clear": self.can_clear, "done": self.show_done })
     }
 
     /// For its owner.
@@ -97,6 +103,9 @@ pub struct LinkInput {
     add: Option<bool>,
     change: Option<bool>,
     complete: Option<bool>,
+    clear: Option<bool>,
+    /// Whether to show what is checked off, which is the default.
+    done: Option<bool>,
     enabled: Option<bool>,
     #[serde(deserialize_with = "nullable")]
     password: Option<Option<String>>,
@@ -115,13 +124,20 @@ impl LinkInput {
             (&mut link.can_add, self.add),
             (&mut link.can_change, self.change),
             (&mut link.can_complete, self.complete),
+            (&mut link.can_clear, self.clear),
+            (&mut link.show_done, self.done),
             (&mut link.enabled, self.enabled),
         ] {
             field.0 = value.unwrap_or(field.0);
         }
-        if !link.can_view.0 && (link.can_change.0 || link.can_complete.0) {
+        if !link.can_view.0 && (link.can_change.0 || link.can_complete.0 || link.can_clear.0) {
             return Err(Error::bad(
-                "Changing and checking off tasks requires seeing them",
+                "Changing, checking off and deleting tasks requires seeing them",
+            ));
+        }
+        if link.can_clear.0 && !link.show_done.0 {
+            return Err(Error::bad(
+                "Deleting tasks that are checked off requires seeing those",
             ));
         }
         if !link.can_view.0 && !link.can_add.0 {
@@ -155,12 +171,13 @@ impl LinkInput {
 async fn store(conn: &mut Conn, link: &Link) -> Result<()> {
     sqlx::query(
         "INSERT INTO guest_links (id, project_id, created_by, token, name, can_view, can_add, can_change,
-            can_complete, password_hash, enabled, expires_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            can_complete, password_hash, enabled, expires_at, created_at, can_clear, show_done)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, can_view = excluded.can_view,
             can_add = excluded.can_add, can_change = excluded.can_change,
             can_complete = excluded.can_complete, password_hash = excluded.password_hash,
-            enabled = excluded.enabled, expires_at = excluded.expires_at",
+            enabled = excluded.enabled, expires_at = excluded.expires_at,
+            can_clear = excluded.can_clear, show_done = excluded.show_done",
     )
     .bind(&link.id)
     .bind(&link.project_id)
@@ -175,6 +192,8 @@ async fn store(conn: &mut Conn, link: &Link) -> Result<()> {
     .bind(link.enabled.0 as i64)
     .bind(link.expires_at)
     .bind(link.created_at)
+    .bind(link.can_clear.0 as i64)
+    .bind(link.show_done.0 as i64)
     .execute(conn)
     .await?;
     Ok(())
@@ -226,6 +245,8 @@ pub async fn create(
         can_add: Flag(false),
         can_change: Flag(false),
         can_complete: Flag(false),
+        can_clear: Flag(false),
+        show_done: Flag(true),
         password_hash: None,
         enabled: Flag(true),
         expires_at: None,
@@ -369,6 +390,7 @@ pub fn router() -> Router<App> {
         .route("/password", post(enter_password))
         .route("/events", get(stream))
         .route("/tasks", post(add_task))
+        .route("/tasks/clear", post(clear_tasks))
         .route("/tasks/{id}", patch(change_task))
         .route("/tasks/{id}/complete", post(complete_task))
         .route("/tasks/{id}/reopen", post(reopen_task))
@@ -482,6 +504,7 @@ impl Guest {
         view["tasks"] = tasks
             .iter()
             .filter(|task| !hidden.contains(&task.id))
+            .filter(|task| self.link.show_done.0 || task.completed_at.is_none())
             .map(show_task)
             .collect();
         Ok(view)
@@ -933,6 +956,44 @@ async fn reopen_task(
             .bind(completion)
             .execute(&mut *tx)
             .await?;
+    }
+    tx.commit().await?;
+    app.notify_project(&guest.project.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct GuestClear {
+    ids: Vec<String>,
+    by: Option<String>,
+}
+
+/// Move tasks that are checked off to the trash. The owner can restore them.
+async fn clear_tasks(
+    State(app): State<App>,
+    ClientIp(ip): ClientIp,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    Json(input): Json<GuestClear>,
+) -> Result<StatusCode> {
+    if input.ids.len() > 500 {
+        return Err(Error::bad("That's too many tasks at once"));
+    }
+    let mut tx = write(&app, &ip).await?;
+    let guest = find(&mut tx, &token, &headers).await?;
+    guest.require(guest.link.can_clear, "deleting")?;
+    check_writing(&app, &guest.link.id, &ip)?;
+    changes::set_guest(&guest_name(input.by)?);
+    for id in &input.ids {
+        // Leaves out what is gone already, such as when this is sent twice or as
+        // part of another one, and what someone took back in the meantime.
+        match guest.task(&mut tx, id).await {
+            Ok(task) if task.completed_at.is_some() => {
+                tasks::move_to_trash(&mut tx, &guest.owner.id, task).await?;
+            }
+            Ok(_) | Err(Error::Client(..)) => {}
+            Err(error) => return Err(error),
+        }
     }
     tx.commit().await?;
     app.notify_project(&guest.project.id).await?;

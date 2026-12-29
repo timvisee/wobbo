@@ -19,7 +19,7 @@ export interface GuestTask extends Schedule {
 
 export interface View {
   title: string
-  can: { view: boolean; add: boolean; change: boolean; complete: boolean }
+  can: { view: boolean; add: boolean; change: boolean; complete: boolean; clear?: boolean; done?: boolean }
   /** For the owner, who may be in another time zone. */
   today: string
   accent: string | null
@@ -36,6 +36,8 @@ export type Change =
   | { kind: 'add'; id: string; at: number; guest_name: string; input: Details & { content: string } }
   | { kind: 'edit'; id: string; input: Details; by?: string }
   | { kind: 'complete'; id: string; at: number; due_date: string | null; by?: string }
+  /** Delete what is checked off. */
+  | { kind: 'clear'; id: ''; ids: string[]; by?: string }
   | { kind: 'reopen'; id: string; due_date: string | null; by?: string }
 
 /** How to tell the server. */
@@ -44,6 +46,7 @@ export function toRequest(change: Change): [method: string, path: string, body: 
   if (change.kind === 'add') return ['POST', '/tasks', { ...change.input, id: change.id, at: change.at, guest_name: change.guest_name }]
   if (change.kind === 'edit') return ['PATCH', task, { ...change.input, by: change.by }]
   if (change.kind === 'complete') return ['POST', `${task}/complete`, { due_date: change.due_date, at: change.at, by: change.by }]
+  if (change.kind === 'clear') return ['POST', '/tasks/clear', { ids: change.ids, by: change.by }]
   return ['POST', `${task}/reopen`, { due_date: change.due_date, by: change.by }]
 }
 
@@ -52,8 +55,14 @@ export function below(tasks: GuestTask[], id: string): GuestTask[] {
 }
 
 export function applyChanges(view: View, changes: Change[]): View {
-  const tasks = view.tasks.map((task) => ({ ...task }))
+  let tasks = view.tasks.map((task) => ({ ...task }))
   for (const change of changes) {
+    if (change.kind === 'clear') {
+      const gone = new Set(change.ids.filter((id) => tasks.some((task) => task.id === id && task.completed_at !== null)))
+      for (const id of [...gone]) for (const task of below(tasks, id)) gone.add(task.id)
+      tasks = tasks.filter(({ id }) => !gone.has(id))
+      continue
+    }
     const task = tasks.find(({ id }) => id === change.id)
     if (change.kind === 'add') {
       const { id, guest_name, input } = change
@@ -76,5 +85,7 @@ export function applyChanges(view: View, changes: Change[]): View {
       task.due_date = change.due_date
     }
   }
+  // Without what was just checked off, when that isn't meant to be shown.
+  if (view.can.done === false) tasks = tasks.filter(({ completed_at }) => completed_at === null)
   return { ...view, tasks }
 }

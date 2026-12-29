@@ -4,13 +4,14 @@
 </script>
 
 <script lang="ts">
+  import { isFresh } from '../lib/fresh.svelte'
   import { onDestroy } from 'svelte'
   import { completeTask, reopenTask, updateTask } from '../lib/actions'
   import { describeRipeness, isFlexible, nextTurn, ripeness } from '../lib/chores'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
-  import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
+  import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { color, labelColor, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
   import { formatWait } from '../lib/waiting'
@@ -36,6 +37,7 @@
   const done = $derived(task.completed_at !== null)
   const children = $derived(subtasksOf(task.id))
   const waiting = $derived(!done && isWaiting(task))
+  const held = $derived(done ? 0 : waitingFor(task.id).length)
   const until = $derived(waiting ? formatWait(task, store.today, (id) => { const other = findTask(id); return other && other.completed_at === null ? other.content : undefined }) : '')
   const open = $derived(children.filter((child) => child.completed_at === null))
   const remaining = $derived(showWaiting || waiting ? open : open.filter((child) => !isWaiting(child)))
@@ -138,7 +140,7 @@
 
 <div class={['collapse', { completing }]}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class={['task', { card, done, completing, selected, waiting }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
+  <div class={['task', { card, done, completing, selected, waiting, fresh: isFresh(task.id) }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
     <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
       aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={toggle}>
       <Icon name="check" size={13} />
@@ -147,7 +149,7 @@
       {#if selected}<span class="visually-hidden">Selected:</span>{/if}
       <span class="content">{task.content}</span>
       {#if task.description}<span class="description truncate">{task.description.split('\n')[0]}</span>{/if}
-      {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where || until}
+      {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where || until || held}
         <span class="meta">
           {#if until}<span class="until"><Icon name="wait" size={13} /><span>Waiting {until}</span></span>{/if}
           {#if ripe}
@@ -158,6 +160,7 @@
             </span>
           {/if}
           {#if card && children.length}<span><Icon name="subtasks" size={13} />{progress}</span>{/if}
+          {#if held}<span title="{held === 1 ? 'A task waits' : `${held} tasks wait`} for this to be done"><Icon name="wait" size={13} />{held} waiting for this</span>{/if}
           {#if task.comment_count}<span><Icon name="comment" size={13} />{task.comment_count}</span>{/if}
           {#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}
           {#if where}<span class="narrow"><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}
@@ -226,7 +229,6 @@
   @media (hover: hover) { .check:hover { color: var(--color); } }
   .done .check, .completing .check { background: var(--color); color: var(--bg); }
   .completing .check { animation: pop 0.25s ease-out; }
-  @keyframes pop { 40% { transform: scale(1.35); } }
   .done .content, .completing .content { text-decoration: line-through; color: var(--muted); }
   .main { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .content { overflow-wrap: anywhere; }

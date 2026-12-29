@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { fly } from 'svelte/transition'
+  import { markFresh } from '../lib/fresh.svelte'
   import { newId } from '../lib/id'
   import { isDrawing, tintOf } from '../lib/looks'
-  import { parse } from '../lib/quickadd'
+  import { parse, type Ignored } from '../lib/quickadd'
   import { remembered, store } from '../lib/store.svelte'
   import { color } from '../lib/theme.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -11,15 +13,18 @@
   import { dialogs } from '../ui/Modal.svelte'
   import TaskText from '../ui/TaskText.svelte'
   import Toasts from '../ui/Toasts.svelte'
+  import Details from './Details.svelte'
   import Edit from './Edit.svelte'
   import Row from './Row.svelte'
-  import type { Details, GuestTask } from './changes'
+  import type { Details as Input, GuestTask } from './changes'
   import { change, current, guest, unlock } from './guest.svelte'
 
   const PROJECT = 'shared'
   const view = $derived(current())
   const can = $derived(view?.can ?? { view: false, add: false, change: false, complete: false })
   const name = remembered('guest-name', '')
+  /** Use all of a large screen, on this device. */
+  const wide = remembered<'' | 'yes'>('guest-wide', '')
 
   $effect(() => {
     if (!view) return
@@ -37,14 +42,16 @@
     ...(view?.sections ?? []).map((section) => ({ ...section, tasks: open.filter((task) => task.section_id === section.id) })),
   ].filter(({ tasks }) => tasks.length))
 
-  let editing = $state<string>()
-  const edited = $derived(view?.tasks.find(({ id }) => id === editing))
+  let opened = $state<string>()
+  const shown = $derived(view?.tasks.find(({ id }) => id === opened))
+  const show = (task: GuestTask) => (opened = task.id)
+  const close = () => (opened = undefined)
 
   // Adding.
 
   let text = $state('')
   let note = $state('')
-  let ignored = $state<string[]>([])
+  let ignored = $state.raw<Ignored[]>([])
   let naming = $state(false)
   let field = $state<TaskText>()
   /** What was sent, for those who can't see it back in the list. */
@@ -60,20 +67,36 @@
     if (text.length > 500) return toast('That’s too long for a name, use the note instead', { error: true })
     const { due_date = null, due_time = null, recurrence = null, priority = 4, labels, section_id = null } = parsed
     const content = parsed.content || text.trim()
-    const input: Details & { content: string } = { content, due_date, due_time, recurrence, priority, labels, description: note.trim() }
+    const input: Input & { content: string } = { content, due_date, due_time, recurrence, priority, labels, description: note.trim() }
     if (section_id) input.section_id = section_id
-    change({ kind: 'add', id: newId(), at: Date.now(), guest_name: by(), input })
+    const id = newId()
+    change({ kind: 'add', id, at: Date.now(), guest_name: by(), input })
     added.unshift(content)
+    if (can.view) {
+      const section = view!.sections.find(({ id }) => id === section_id)
+      markFresh([id])
+      toast(`Added “${short(content)}”${section ? ` to ${section.name}` : ''}`, { icon: 'plus' })
+      tick().then(() => document.querySelector(`[data-task="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    }
     text = note = ''
     ignored = []
     field?.focus()
   }
 
+  const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text)
+
   function toggle(task: GuestTask) {
     const { id, due_date, content } = task
     if (task.completed_at !== null) return change({ kind: 'reopen', id, due_date: null, by: by() })
     change({ kind: 'complete', id, at: Date.now(), due_date, by: by() })
-    toast(`Checked off “${content.length > 40 ? `${content.slice(0, 40)}…` : content}”`, { undo: () => change({ kind: 'reopen', id, due_date, by: by() }) })
+    toast(`Checked off “${short(content)}”`, { icon: 'check', undo: () => change({ kind: 'reopen', id, due_date, by: by() }) })
+  }
+
+  function remove(tasks: GuestTask[]) {
+    const what = tasks.length === 1 ? `“${short(tasks[0].content)}”` : `all ${tasks.length} tasks that are checked off`
+    if (!confirm(`Delete ${what}?`)) return
+    for (let at = 0; at < tasks.length; at += 500) change({ kind: 'clear', id: '', ids: tasks.slice(at, at + 500).map(({ id }) => id), by: by() })
+    toast(tasks.length === 1 ? 'Task deleted' : `${tasks.length} tasks deleted`, { icon: 'check' })
   }
 
   // The password.
@@ -135,14 +158,17 @@
     {/if}
   </main>
 {:else}
-  <div class={['sheet', { box: !can.view }]} {...tintOf(view.look)}>
+  <div class={['sheet', { box: !can.view, wide: can.view && wide.value }]} {...tintOf(view.look)}>
     {#if isDrawing(view.look?.header)}<div class="banner"><LookHeader look={view.look!} color={color(view.look!.tint ?? 'gray')} /></div>{/if}
     <header>
+      {#if can.view}
+        <button type="button" class="icon-btn fill" aria-pressed={!!wide.value} aria-label="Fill the screen" title={wide.value ? 'Make it smaller' : 'Fill the screen'} onclick={() => (wide.value = wide.value ? '' : 'yes')}><Icon name={wide.value ? 'shrink' : 'expand'} /></button>
+      {/if}
       <h1>{#if view.look?.emoji}<span aria-hidden="true">{view.look.emoji}</span>{' '}{/if}{view.title}</h1>
       {#if can.view}
         <p class="muted small">
           {open.length ? `${open.length} to do` : 'All done'}{#if done.length}, {done.length} checked off{/if}
-          {#if !can.add && !can.change && !can.complete} · <span class="tag">Look only</span>{/if}
+          {#if !can.add && !can.change && !can.complete && !can.clear} · <span class="tag">Look only</span>{/if}
         </p>
       {:else}
         <p class="muted">Leave something here to get it on the list.</p>
@@ -156,18 +182,20 @@
 
     {#if can.view}
       <main>
+        <div class={['groups', { several: groups.length > 1 }]}>
         {#each groups as group (group.id)}
           <section>
             {#if group.name}<h2>{group.name}</h2>{/if}
-            <ul>{#each group.tasks as task (task.id)}<Row {task} tasks={view.tasks} {can} today={view.today} ontoggle={toggle} onedit={(task) => (editing = task.id)} />{/each}</ul>
+            <ul>{#each group.tasks as task (task.id)}<Row {task} tasks={view.tasks} {can} today={view.today} ontoggle={toggle} onopen={show} />{/each}</ul>
           </section>
         {:else}
           <div class="empty"><span class="badge"><Icon name="check" size={30} /></span><p class="muted">{can.add ? 'Nothing on the list. Add something below.' : 'Nothing on the list right now.'}</p></div>
         {/each}
+        </div>
         {#if done.length}
           <details open>
-            <summary class="muted small"><Icon name="right" size={15} />Checked off</summary>
-            <ul>{#each done as task (task.id)}<Row {task} tasks={view.tasks} {can} today={view.today} ontoggle={toggle} />{/each}</ul>
+            <summary class="muted small"><Icon name="right" size={15} />Checked off{#if can.clear && done.length > 1}<button type="button" class="link small" onclick={(event) => { event.preventDefault(); remove(done) }}>Delete all</button>{/if}</summary>
+            <ul>{#each done as task (task.id)}<Row {task} tasks={view.tasks} {can} today={view.today} ontoggle={toggle} onopen={show} ondelete={can.clear ? (task) => remove([task]) : undefined} />{/each}</ul>
           </details>
         {/if}
       </main>
@@ -200,17 +228,23 @@
     {/if}
     <p class="about muted small">Shared with Wobbo</p>
   </div>
-  {#if edited && can.change}<Edit task={edited} sections={view.sections} today={view.today} onclose={() => (editing = undefined)} onsave={(input) => change({ kind: 'edit', id: edited.id, input, by: by() })} />{/if}
+  {#if shown}
+    {#key shown.id}
+      {#if can.change && shown.completed_at === null}<Edit task={shown} sections={view.sections} today={view.today} onclose={close} onsave={(input) => change({ kind: 'edit', id: shown.id, input, by: by() })} />
+      {:else}<Details task={shown} {view} ontoggle={toggle} onopen={show} onclose={close} />{/if}
+    {/key}
+  {/if}
 {/if}
-{#if !dialogs.length}<Toasts />{/if}
+{#if !dialogs.length}<Toasts raised={can.view && can.add} />{/if}
 
 <style>
   :global(:root) { background: var(--bg-side); }
-  .sheet { display: flex; flex-direction: column; max-width: 620px; min-height: 100dvh; margin: 0 auto; padding: 0 20px; background: var(--bg); }
-  .banner { --header: 110px; margin: 0 -20px -12px; }
+  .sheet { --pad: 20px; display: flex; flex-direction: column; max-width: 620px; min-height: 100dvh; margin: 0 auto; padding: 0 var(--pad); background: var(--bg); }
+  .banner { --header: 110px; margin: 0 calc(-1 * var(--pad)) -12px; overflow: hidden; }
+  .fill { display: none; float: right; margin: 0 -8px 0 12px; }
   header { padding: 34px 0 16px; }
   h1 { font-size: 27px; overflow-wrap: anywhere; }
-  header p { margin-top: 3px; }
+  header p { margin-top: 9px; }
   .tag { white-space: nowrap; }
   .offline { display: flex; align-items: center; gap: 7px; width: fit-content; margin-top: 10px; padding: 5px 11px; border-radius: 99px; background: var(--bg-hover); }
   main { flex: 1; padding-bottom: 20px; }
@@ -218,7 +252,9 @@
   h2 { padding: 4px 0 7px; border-bottom: 1px solid var(--line); }
   .badge { display: grid; place-items: center; width: 68px; height: 68px; margin: 0 auto 8px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
   .empty { padding: 60px 0; text-align: center; }
+  .empty .badge { margin-bottom: 20px; }
   details { margin-top: 28px; }
+  summary button { margin-left: auto; padding: 4px; }
   summary { display: flex; align-items: center; gap: 5px; padding: 6px 0; cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
   summary :global(svg) { transition: transform 0.12s; }
@@ -255,8 +291,22 @@
   .about { padding: 22px 0 14px; text-align: center; }
   footer + .about { padding: 6px 0 10px; }
   @media (min-width: 700px) {
-    .sheet { min-height: calc(100dvh - 72px); margin: 36px auto; padding: 0 34px; border: 1px solid var(--line); border-radius: 18px; }
+    .sheet { min-height: calc(100dvh - 72px); --pad: 34px; margin: 36px auto; border: 1px solid var(--line); border-radius: 18px; }
     .sheet.box { min-height: 0; margin-top: 9dvh; }
+    .banner { border-radius: 17px 17px 0 0; }
     footer { margin: 0 -14px; }
+  }
+  @media (min-width: 900px) {
+    .fill { display: grid; }
+    .wide { --pad: clamp(40px, 5vw, 96px); max-width: none; min-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+    .wide .banner { --header: clamp(130px, 11vw, 230px); border-radius: 0; }
+    .wide h1 { font-size: 34px; }
+    /* Sections side by side, or one long list in columns. */
+    .wide .several { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 30px 52px; align-items: start; }
+    .wide section + section { margin-top: 0; }
+    .wide .groups:not(.several) ul, .wide details ul { columns: 360px; column-gap: 52px; }
+    .wide main :global(li) { break-inside: avoid; }
+    .wide main :global(li ul) { columns: auto; }
+    .wide footer { width: min(720px, 100%); margin: 0 auto; }
   }
 </style>

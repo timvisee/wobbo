@@ -119,7 +119,8 @@ Only your own tasks come up: those assigned to you, and unassigned ones in proje
 Hide a task until it matters: choose **Wait until…** in its menu, or type
 `wait until monday` in its name. It can wait for a day, for another task in the
 same project, or both, and comes back by itself. Each page mentions how many
-tasks are waiting, and search still finds them. A repeating task hides again
+tasks are waiting, and search still finds them. **Waiting** in the sidebar lists
+all of them, and a task shows which others wait for it. A repeating task hides again
 for as long before its next date. Anything that waits for a repeating task
 comes back when that is completed once.
 
@@ -165,13 +166,17 @@ the export but not of an import.
   it under "Good time for", with when it was last done. It's never overdue, and
   doing it starts over from that day. About time is from a quarter of the period
   before its date, so three or four days for two weeks.
-- **Taking turns:** open a repeating task in a shared project, click the assignee
-  and choose *Take turns*. Completing the task passes it on to the next person,
+- **Taking turns:** open a task in a shared project, click the assignee and
+  choose *Take turns*. If it doesn't repeat yet, you pick how often it should. Completing the task passes it on to the next person,
   whoever completed it. *Skip my turn* only passes it on.
+- **Done for good:** *Complete forever*, in the menu of a repeating task, completes it
+  without a next time.
 
 ### Guest links
 
-The owner of a project can create links under *Share* that work without an account. For each link you choose whether people can see, add, check off and change tasks. A link that only allows adding is a drop box, which reveals nothing that exists. Links can have a password and an expiry date, and can be turned off or changed later.
+The owner of a project can create links under *Share*, *Guest links* that work without an account. For each link you choose whether people can see, add, check off and change tasks, and delete those that are checked off, and whether those are shown at all. You find what they deleted in the trash. A link that only allows adding is a drop box, which reveals nothing that exists. Links can have a password and an expiry date, and can be turned off or changed later.
+
+On a large screen, a guest can let the page fill it, with sections side by side. Their browser remembers that.
 
 Guests never see who is in a project, comments, or anything in other projects. A link stops working when the project is archived or deleted, or when the account of its owner is disabled. Tasks that guests add say so, and what they check off doesn't count in anyone's statistics. Use HTTPS, as anyone who can read along would learn the link.
 

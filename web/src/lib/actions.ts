@@ -2,7 +2,9 @@
 // the server is going to do. The state is loaded again after, so a prediction
 // only has to be right enough until then.
 
-import { nextTurn, isFlexible } from './chores'
+import { SvelteSet } from 'svelte/reactivity'
+import { markFresh } from './fresh.svelte'
+import { nextTurn, isFlexible, repeating, type Repeat } from './chores'
 import { formatDate } from './dates'
 import { newId } from './id'
 import { nextOccurrence } from './recurrence'
@@ -34,6 +36,7 @@ export function addTasks(inputs: NewTask[]): Task[] {
     return { method: 'POST', path: '/tasks', body: { ...input, id: task.id, at: task.created_at }, name: input.content, apply: () => store.tasks.push(task) }
   })
   changeAll(steps)
+  markFresh(added.map(({ id }) => id))
   return added
 }
 
@@ -123,10 +126,10 @@ const updateStep = ({ id, content }: Task, input: TaskInput): Step => ({
 
 export const updateTask = (task: Task, input: TaskInput) => changeAll([updateStep(task, input)])
 
-/** Let people take turns with a repeating task, starting with who does it now. */
-export function setTurns(task: Task, turns: string[]) {
+/** Let people take turns with a task, starting with who does it now. */
+export function setTurns(task: Task, turns: string[], repeat?: Repeat) {
   const starts = !turns.length || turns.includes(task.assignee_id ?? '') ? task.assignee_id : turns[0]
-  updateTask(task, { turns, assignee_id: starts })
+  updateTask(task, { turns, assignee_id: starts, ...(repeat && repeating(task, repeat, store.today)) })
 }
 
 /** Pass a task on to who is next, without completing it. */
@@ -190,6 +193,7 @@ const restoreStep = (tasks: Task[], id: string, waiters: [string, string][] = []
   path: `/tasks/${id}/restore`,
   name: tasks.find((task) => task.id === id)?.content,
   apply: () => {
+    gone.delete(id)
     const exists = (table: { id: string }[], id: string | null) => (table.some((item) => item.id === id) ? id : null)
     for (const task of tasks) {
       if (findTask(task.id)) continue
@@ -202,6 +206,9 @@ const restoreStep = (tasks: Task[], id: string, waiters: [string, string][] = []
 /** Restore from the trash, given a task followed by its subtasks. */
 export const restoreTask = (tasks: Task[]) => changeAll([restoreStep(tasks, tasks[0].id)])
 
+/** Completed tasks that were deleted. Those are not part of the state, so lists leave these out. */
+export const gone = new SvelteSet<string>()
+
 export const deleteTask = (task: Task) => deleteTasks([task])
 
 export function deleteTasks(tasks: Task[]) {
@@ -212,8 +219,9 @@ export function deleteTasks(tasks: Task[]) {
       method: 'DELETE',
       path: `/tasks/${id}`,
       apply: () => {
-        const gone = new Set([id, ...descendantsOf(id).map((task) => task.id)])
-        store.tasks = store.tasks.filter((task) => !gone.has(task.id))
+        gone.add(id)
+        const all = new Set([id, ...descendantsOf(id).map((task) => task.id)])
+        store.tasks = store.tasks.filter((task) => !all.has(task.id))
         release(waiters)
       },
     }
@@ -227,8 +235,15 @@ export function deleteTasks(tasks: Task[]) {
 
 export const completeTask = (task: Task) => completeTasks([task])
 
+/** Complete a repeating task for good, instead of moving it to the next time. */
+export function completeForever(task: Task) {
+  const before = { ...task }
+  updateTask(task, { recurrence: null })
+  completeTasks([findTask(task.id)!], { text: 'Completed for good', undo: updateStep(before, { recurrence: before.recurrence }) })
+}
+
 /** Returns how to undo it, which is offered in a message too. */
-export function completeTasks(tasks: Task[]) {
+export function completeTasks(tasks: Task[], special?: { text: string; undo: Step }) {
   const { today } = store
   const at = Date.now()
   const included = withoutSubtasks(tasks).map((task) => {
@@ -239,7 +254,7 @@ export function completeTasks(tasks: Task[]) {
   })
   const ready = included.flatMap(({ waiters }) => waiters).map(([id]) => findTask(id)!).filter(({ wait_until }) => (wait_until ?? '') <= today)
   const follows = !ready.length ? '' : ready.length === 1 ? `, “${ready[0].content}” is up next` : `, ${ready.length} more tasks are up next`
-  const text = `${count(tasks)} completed${follows}`
+  const text = `${special?.text ?? `${count(tasks)} completed`}${follows}`
   changeAll(
     included.map(({ task: { id, content, due_date }, next, turn, waiters }) => ({
       method: 'POST',
@@ -263,8 +278,8 @@ export function completeTasks(tasks: Task[]) {
   )
   const [{ task: first, next, turn }] = included
   const again = next && `${isFlexible(first) ? 'again around' : 'next up'} ${turn ? `${turn.name}, ` : ''}${formatDate(next, today)}`
-  const undo = () => changeAll(included.map(({ task, done, next, waiters }) => (next ? undoOccurrence(task, done, waiters) : reopenStep({ ...task, completed_at: at }))))
-  toast(tasks.length === 1 && again ? `Done, ${again}${follows}` : text, { undo })
+  const undo = () => changeAll([...included.map(({ task, done, next, waiters }) => (next ? undoOccurrence(task, done, waiters) : reopenStep({ ...task, completed_at: at }))), ...(special ? [special.undo] : [])])
+  toast(tasks.length === 1 && again ? `Done, ${again}${follows}` : text, { undo, icon: 'check' })
   return undo
 }
 

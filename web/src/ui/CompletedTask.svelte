@@ -1,6 +1,6 @@
 <script lang="ts">
   // Shows a task that isn't part of the state, as it was completed before.
-  import { reopenTask } from '../lib/actions'
+  import { deleteTask, reopenTask } from '../lib/actions'
   import { formatMoment } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { project } from '../lib/store.svelte'
@@ -56,7 +56,10 @@
         </div>
       {/each}
       <TaskActivity {id} />
-      <button type="button" class="btn" onclick={reopen}><Icon name="repeat" size={16} />Reopen</button>
+      <div class="row">
+        <button type="button" class="btn" onclick={reopen}><Icon name="repeat" size={16} />Reopen</button>
+        <button type="button" class="btn" onclick={() => { deleteTask({ ...task! }); openTask(null) }}><Icon name="trash" size={16} />Delete</button>
+      </div>
     </div>
   </Modal>
 {/if}

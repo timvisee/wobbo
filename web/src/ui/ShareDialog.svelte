@@ -12,6 +12,7 @@
 
   let { project, onclose }: { project: Project; onclose: () => void } = $props()
 
+  let tab = $state<'people' | 'links'>('people')
   let email = $state('')
   let inviting = $state(false)
   const owner = $derived(project.owner_id === store.user?.id)
@@ -26,7 +27,14 @@
 </script>
 
 <Modal title="Share “{project.name}”" {onclose}>
+  {#if owner}
+    <div class="tabs" role="group" aria-label="Share with">
+      <button type="button" aria-pressed={tab === 'people'} onclick={() => (tab = 'people')}><Icon name="users" size={17} />People</button>
+      <button type="button" aria-pressed={tab === 'links'} onclick={() => (tab = 'links')}><Icon name="link" size={17} />Guest links</button>
+    </div>
+  {/if}
   <div class="content">
+    {#if owner && tab === 'links'}<GuestLinks {project} />{:else}
     {#if owner}
       <form class="row" onsubmit={add}>
         <input class="field" type="email" required data-autofocus placeholder="Email address of someone here" aria-label="Email address" bind:value={email} />
@@ -57,12 +65,16 @@
         </li>
       {/each}
     </ul>
-    {#if owner}<GuestLinks {project} />
-    {:else}<p class="small muted">Only {membersOf(project.id).find(({ id }) => id === project.owner_id)?.name ?? 'the owner'} can add people and create guest links, as the owner of this project.</p>{/if}
+    {#if !owner}<p class="small muted">Only {membersOf(project.id).find(({ id }) => id === project.owner_id)?.name ?? 'the owner'} can add people and create guest links, as the owner of this project.</p>{/if}
+    {/if}
   </div>
 </Modal>
 
 <style>
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 8px 18px 4px; padding: 3px; border-radius: 10px; background: var(--bg-hover); }
+  .tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px; border-radius: 8px; font-weight: 600; font-size: 14px; color: var(--muted); }
+  .tabs button:hover { color: var(--text); }
+  .tabs [aria-pressed='true'] { background: var(--bg-raised); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
   .content { display: grid; gap: 12px; padding: 10px 18px 18px; }
   li { padding: 6px 0; line-height: 1.3; }
 </style>

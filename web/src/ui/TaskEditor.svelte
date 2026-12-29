@@ -15,11 +15,12 @@
 <script lang="ts">
   // Add a task. Details can be typed as text or picked with the buttons.
   import { onDestroy, untrack } from 'svelte'
+  import { nextTurn, repeating, turnsOf, type Repeat } from '../lib/chores'
   import { describeRule, formatDate, formatSchedule } from '../lib/dates'
-  import { parse } from '../lib/quickadd'
+  import { parse, type Ignored } from '../lib/quickadd'
   import { addTask, addTasks } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
-  import { inbox, isShared, parseContext, person, project, store } from '../lib/store.svelte'
+  import { inbox, isShared, membersOf, parseContext, person, project, store } from '../lib/store.svelte'
   import { toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
   import type { Schedule } from '../lib/types'
@@ -27,11 +28,11 @@
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
   import LabelMenu from './LabelMenu.svelte'
-  import PersonMenu from './PersonMenu.svelte'
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
   import TaskText from './TaskText.svelte'
+  import TurnsMenu from './TurnsMenu.svelte'
 
   interface Props {
     defaults?: Defaults
@@ -45,7 +46,7 @@
 
   let text = $state(untrack(() => defaults.text ?? ''))
   let description = $state('')
-  let ignored = $state<string[]>([])
+  let ignored = $state.raw<Ignored[]>([])
   let field: TaskText
 
   // Choices made with the buttons, which win over what was typed.
@@ -54,6 +55,7 @@
     priority?: number
     location?: { project_id: string; section_id: string | null }
     assignee?: { id: string | null }
+    turns?: string[]
     labels?: string[]
   }>({})
 
@@ -79,6 +81,17 @@
     const id = picked.assignee ? picked.assignee.id : (parsed.assignee_id ?? defaults.assignee_id)
     return id ? person(location.project_id, id) : undefined
   })
+  /** Only while it repeats, and everyone has access to the project. */
+  const turns = $derived.by(() => {
+    const people = turnsOf({ turns: picked.turns ?? [], recurrence: when.recurrence }, membersOf(location.project_id)).map(({ id }) => id)
+    return people.length === picked.turns?.length ? people : []
+  })
+  const next = $derived(nextTurn({ turns, recurrence: when.recurrence, assignee_id: assignee?.id ?? null }, membersOf(location.project_id)))
+  function takeTurns(ids: string[], repeat?: Repeat) {
+    picked.turns = ids
+    if (ids.length && !ids.includes(assignee?.id ?? '')) picked.assignee = { id: ids[0] }
+    if (repeat) picked.schedule = repeating(when, repeat, store.today)
+  }
   const labels = $derived([...new Set([...(picked.labels ?? defaults.labels ?? []), ...parsed.labels])])
   const where = $derived(project(location.project_id))
   const section = $derived(store.sections.find(({ id }) => id === location.section_id))
@@ -96,6 +109,7 @@
       labels,
       wait_until: parsed.wait_until ?? null,
       assignee_id: assignee?.id ?? null,
+      ...(turns.length && { turns }),
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
   })
   function reset() {
@@ -109,11 +123,12 @@
   function submit() {
     if (!parsed.content) return
     const task = addTask(input())
+    // A subtask lights up right above this, which says enough.
     if (!defaults.parent_id) {
       // Say where it went when that isn't obvious.
       const place = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
       const message = task.wait_until ? `${place}, hidden until ${formatDate(task.wait_until, store.today)}` : place
-      toast(message, { action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
+      toast(message, { icon: 'plus', action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
     }
     reset()
   }
@@ -142,7 +157,7 @@
     })
     addTasks(inputs)
     reset()
-    toast(`${inputs.length} tasks added`)
+    toast(`${inputs.length} tasks added`, { icon: 'plus' })
   }
 </script>
 
@@ -186,9 +201,10 @@
       {#if isShared(location.project_id)}
         <Popover class="pill {assignee ? 'set' : ''}">
           {#snippet button()}
-            {#if assignee}<Avatar id={assignee.id} name={assignee.name} size={18} /><span>{assignee.name}</span>{:else}<Icon name="user" size={15} /><span>Assign</span>{/if}
+            {#if assignee}<Avatar id={assignee.id} name={assignee.name} size={18} /><span>{assignee.name}{#if next}, then {next.name}{/if}</span>{:else}<Icon name="user" size={15} /><span>Assign</span>{/if}
           {/snippet}
-          {#snippet children(close)}<PersonMenu projectId={location.project_id} value={assignee?.id ?? null} onpick={(id) => { picked.assignee = { id }; close() }} />{/snippet}
+          {#snippet children(close)}<TurnsMenu task={{ project_id: location.project_id, assignee_id: assignee?.id ?? null, turns, recurrence: when.recurrence }}
+              onpick={(id) => (picked.assignee = { id })} onturns={takeTurns} {close} />{/snippet}
         </Popover>
       {/if}
     </div>

@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { formatDate, formatTime } from '../lib/dates'
   import { activeProjects, inbox, store } from '../lib/store.svelte'
-  import { applyTemplate } from '../lib/template-actions.svelte'
+  import { applyTemplate, editTemplate, findTemplate } from '../lib/template-actions.svelte'
   import { EXAMPLES, dateOf, describe, firstDay, hasDates } from '../lib/templates'
   import { color } from '../lib/theme.svelte'
   import type { Template } from '../lib/types'
@@ -40,6 +40,8 @@
     return ['', ...sections].map((title, i) => ({ title, items: items.filter(({ section }) => section === i - 1) })).filter(({ title, items }) => title || items.length)
   })
 
+  const own = $derived(findTemplate(chosen?.id))
+
   function submit(event: SubmitEvent) {
     event.preventDefault()
     if (!chosen || (!to && !name.trim())) return
@@ -65,7 +67,7 @@
       {#if store.templates.length}{@render choices(store.templates)}{:else}<p class="muted">Save a project as a template from its menu, and it shows up here.</p>{/if}
       <h3 class="small muted">Examples</h3>
       {@render choices(EXAMPLES)}
-      {#if store.templates.length}<p class="small manage"><a href="/settings/templates" onclick={onclose}>Manage templates</a></p>{/if}
+      {#if store.templates.length}<p class="small manage"><a href="/settings/templates" onclick={onclose}>Edit and manage templates</a></p>{/if}
     </div>
   </Modal>
 {:else}
@@ -97,7 +99,10 @@
           </ul>
         {/each}
       </div>
+      <div class="row">
       <button class="btn primary">{to ? `Add ${chosen.data.tasks.length === 1 ? 'task' : `${chosen.data.tasks.length} tasks`}` : 'Create project'}</button>
+      {#if own}<button type="button" class="btn" onclick={() => { onclose(); editTemplate(own, day || firstDay(own.data, store.today)) }}>Edit template</button>{/if}
+      </div>
     </form>
   </Modal>
 {/if}
@@ -111,6 +116,7 @@
   .menu button { gap: 10px; }
   form { display: grid; gap: 16px; padding: 10px 18px 18px; }
   form > * { min-width: 0; }
+  .row .primary { flex: 1; justify-content: center; }
   .field { height: 40px; }
   .warn { color: var(--soon); }
   p.warn { margin-top: -10px; }

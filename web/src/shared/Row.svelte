@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
+  import { isFresh } from '../lib/fresh.svelte'
   import { isOverdue } from '../lib/chores'
   import { describeRule, formatSchedule } from '../lib/dates'
   import { priorityColor } from '../lib/theme.svelte'
@@ -14,34 +16,62 @@
     can: View['can']
     today: string
     ontoggle: (task: GuestTask) => void
-    onedit?: (task: GuestTask) => void
+    /** Shows more about it, or lets the guest change it. */
+    onopen: (task: GuestTask) => void
+    ondelete?: (task: GuestTask) => void
   }
-  let { task, tasks, can, today, ontoggle, onedit }: Props = $props()
+  let { task, tasks, can, today, ontoggle, onopen, ondelete }: Props = $props()
 
   const done = $derived(task.completed_at !== null)
   const children = $derived(tasks.filter(({ parent_id }) => parent_id === task.id))
   const urgency = $derived(done || !task.due_date || task.due_date > today ? '' : isOverdue(task, today) ? 'overdue' : task.due_date < today ? '' : 'today')
-  // The whole row does what someone most likely wants.
-  const action = $derived(can.change && onedit && !done ? 'edit' : can.complete ? 'toggle' : null)
+  // Checking off shows for a moment before the task moves away. It's never lost
+  // when the page closes in the meantime.
+  let checking = $state(false)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let target: GuestTask | undefined
+  function finish() {
+    clearTimeout(timer)
+    const checked = target
+    target = undefined
+    checking = false
+    if (checked) ontoggle(checked)
+  }
+  function toggle() {
+    if (done) return ontoggle(task)
+    if (checking) {
+      clearTimeout(timer)
+      target = undefined
+      checking = false
+      return
+    }
+    checking = true
+    target = { ...task }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
+    else timer = setTimeout(finish, 420)
+  }
+  onDestroy(finish)
+
+  // The whole row opens it. Only the circle checks it off, so that never happens
+  // by accident.
   function onclick(event: MouseEvent) {
     if ((event.target as Element).closest('a, button')) return
-    if (action === 'edit') onedit!(task)
-    else if (action === 'toggle') ontoggle(task)
+    onopen(task)
   }
 </script>
 
-{#snippet text()}<span class="content">{task.content}</span>{/snippet}
+<svelte:window onpagehide={finish} />
 
 <li>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class={['task', { done, action }]} data-task={task.id} {onclick}>
+  <div class={['task', { done, checking, fresh: isFresh(task.id) }]} data-task={task.id} {onclick}>
     {#if can.complete}
-      <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)} aria-label="{done ? 'Uncheck' : 'Check off'} {task.content}" onclick={() => ontoggle(task)}><Icon name="check" size={15} /></button>
+      <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)} aria-label="{done ? 'Uncheck' : 'Check off'} {task.content}" onclick={toggle}><Icon name="check" size={15} /></button>
     {:else}
       <span class="bullet" style:background={priorityColor(task.priority)}>{#if done}<Icon name="check" size={13} />{/if}</span>
     {/if}
     <div class="grow">
-      {#if action === 'edit'}<button type="button" class="name" aria-label="Change {task.content}" onclick={() => onedit!(task)}>{@render text()}</button>{:else}{@render text()}{/if}
+      <button type="button" class="name" aria-label="{can.change && !done ? 'Change' : 'Show'} {task.content}" onclick={() => onopen(task)}><span class="content">{task.content}</span></button>
       {#if task.description && !done}<p class="description muted small prose"><Linkify text={task.description} /></p>{/if}
       {#if !done && (task.due_date || task.labels.length || task.guest_name)}
         <p class="meta muted">
@@ -51,28 +81,33 @@
         </p>
       {/if}
     </div>
+    {#if done && ondelete}<button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {task.content}" onclick={() => ondelete(task)}><Icon name="trash" size={16} /></button>{/if}
   </div>
   {#if children.length && !done}
-    <ul>{#each children as child (child.id)}<Self task={child} {tasks} {can} {today} {ontoggle} {onedit} />{/each}</ul>
+    <ul>{#each children as child (child.id)}<Self task={child} {tasks} {can} {today} {ontoggle} {onopen} />{/each}</ul>
   {/if}
 </li>
 
 <style>
   ul { padding-left: 34px; }
-  .task { display: flex; align-items: flex-start; gap: 12px; margin: 0 -8px; padding: 12px 8px; border-bottom: 1px solid var(--line-soft); }
-  .action { cursor: pointer; }
-  @media (hover: hover) { .action:hover { background: var(--bg-row); } }
+  .task { display: flex; align-items: flex-start; gap: 12px; margin: 0 -8px; padding: 12px 8px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
+  @media (hover: hover) { .task:hover { background: var(--bg-row); } }
   .check { position: relative; display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1.5px solid var(--color); border-radius: 50%; color: transparent; }
   .check::after { content: ''; position: absolute; inset: -11px; }
   .check.important { border-width: 2px; background: color-mix(in srgb, var(--color) 14%, transparent); }
   @media (hover: hover) { .check:hover { color: var(--color); } }
+  .checking .check { background: var(--color); border-color: var(--color); color: var(--bg); animation: pop 0.25s ease-out; }
+  .checking .content { color: var(--muted); text-decoration: line-through; }
+  .checking { opacity: 0.55; transition: opacity 0.2s 0.2s; }
   .done .check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .bullet { display: grid; place-items: center; flex: none; width: 8px; height: 8px; margin: 8px 4px 0; border-radius: 50%; }
   .done .bullet { width: 18px; height: 18px; margin: 3px 0 0; color: var(--bg); }
   .content { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
   .done .content { color: var(--muted); text-decoration: line-through; }
+  .delete { margin: -4px -4px -4px 0; color: var(--muted); }
   .name { display: block; width: 100%; }
-  .description { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* The rest shows when opening it. */
+  .description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
   .meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; }
   .meta span { display: inline-flex; align-items: center; gap: 4px; }
   .meta .overdue { color: var(--danger); }

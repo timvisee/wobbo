@@ -149,6 +149,10 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
 }
 
 /** Make a project of a template, to change it and save it again. */
-export const editTemplate = (template: Template, day: string) =>
+export function editTemplate(template: Template, day: string) {
+  // Go on with it when that was started before.
+  const started = Object.keys(origins).find((id) => origins[id].editing && origins[id].template === template.id && findProject(id))
+  if (started) return go(`/project/${started}`)
   applyTemplate(template.data, { to: { name: `${template.name} (template)`.slice(0, 120) }, day, template: template.id, editing: true })
+}
 
