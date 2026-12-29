@@ -252,21 +252,33 @@ let loadingComments = false
 async function loadMissingComments() {
   if (loadingComments) return
   loadingComments = true
+  try {
+    await loadCommentsThatChanged()
+  } finally {
+    loadingComments = false
+  }
+}
+
+async function loadCommentsThatChanged() {
   const counts = new Map(store.tasks.map((task) => [task.id, task.comment_count]))
   for (const id of Object.keys(store.comments)) if (!counts.has(id)) delete store.comments[id]
   for (const [id, count] of counts) {
     if (!connection.online) break
     if (count !== (store.comments[id]?.length ?? 0)) await loadComments(id)
   }
-  loadingComments = false
 }
 
 // Connection.
 
 let retryTimer: ReturnType<typeof setTimeout> | undefined
+/** Check again in a while. */
 function retry() {
-  clearTimeout(retryTimer)
-  retryTimer = setTimeout(synchronize, RETRY_MS)
+  // Keep an earlier one. Browsers reconnect to events more often than this, and
+  // would postpone it forever.
+  retryTimer ??= setTimeout(() => {
+    retryTimer = undefined
+    synchronize()
+  }, RETRY_MS)
 }
 
 function disconnected() {
