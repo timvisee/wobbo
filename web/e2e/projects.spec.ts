@@ -61,6 +61,37 @@ test('sections move from their menu too', async ({ app }) => {
   await app.saved(order).toBe('Two,One,Three')
 })
 
+test('a board works on a phone, also with a long name and without dragging', async ({ app }) => {
+  const { page } = app
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { project, sections } = await board(app, 'board')
+  await app.api('PATCH', '/projects/' + project, { name: 'Renovating the bathroom and the bedroom next to it' })
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Renovating/)
+  const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!
+  const share = (await page.getByRole('button', { name: 'Share', exact: true }).boundingBox())!
+  expect(title.width).toBeGreaterThan(300)
+  expect(share.y).toBeGreaterThanOrEqual(title.y + title.height)
+  // Columns move to the very edge of the screen.
+  const groups = (await page.locator('.groups').boundingBox())!
+  expect([groups.x, groups.width]).toEqual([0, 390])
+  // The sections of this project come first.
+  await app.nameOf('First').click()
+  await app.dialog.getByRole('button', { name: /Home|Renovating/ }).last().click()
+  const options = page.locator('[popover] .options button')
+  await expect(options).toHaveText([/Renovating/, /One/, /Two/, /Three/, /Inbox/])
+  await options.nth(2).click()
+  await app.savedTask('First').toMatchObject({ section_id: sections[1] })
+})
+
+test('an empty board says what to do right below it', async ({ app }) => {
+  const { id } = await app.api('POST', '/projects', { name: 'Home', color: 'teal', layout: 'board' })
+  await app.open('/project/' + id, 'Home')
+  const column = (await app.page.locator('.groups').boundingBox())!
+  const hint = (await app.page.getByRole('heading', { name: 'A fresh start' }).boundingBox())!
+  expect(hint.y - column.y - column.height).toBeLessThan(200)
+})
+
 test('adding a task fits in a narrow section, and suggestions do not get cut off', async ({ app }) => {
   const { page } = app
   const { project } = await board(app, 'board')

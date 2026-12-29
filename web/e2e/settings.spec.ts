@@ -47,6 +47,9 @@ test('downloads an export, and imports it again', async ({ app }) => {
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download export' }).click()])
   expect(download.suggestedFilename()).toMatch(/\.json$/)
   await page.getByLabel('Files to import').setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: await buffer(await download.createReadStream()) })
+  // It is here already, so nothing happens unless you choose it.
+  await expect(page.getByText('You have this already').first()).toBeVisible()
+  await page.getByRole('checkbox', { name: /Inbox/ }).check()
   await page.getByRole('button', { name: 'Import 2 tasks' }).click()
   await expect(page.getByText('2 tasks imported')).toBeVisible()
   await app.saved((state) => state.tasks.filter((task) => task.content === 'Child' && task.parent_id).length).toBe(2)
@@ -98,7 +101,7 @@ test('has a calendar link and API keys', async ({ app }) => {
 test('reminds of tasks when it is time', async ({ app }) => {
   const { page } = app
   await app.open('/settings', 'Settings')
-  await page.getByLabel(/Remind me/).check()
+  await page.getByLabel('On this device').check()
   const [date, time] = await page.evaluate(() => { const at = new Date(Date.now() - 60_000); return [at.toLocaleDateString('sv'), at.toLocaleTimeString('sv').slice(0, 5)] })
   await app.addTask('Tea time', { due_date: date, due_time: time })
   await page.reload()

@@ -222,13 +222,61 @@ pub struct PageFilter {
     pub due_from: Option<String>,
     pub due_to: Option<String>,
     pub completed: bool,
-    /// The ID that the previous page ended with.
+    /// In the name or description.
+    pub search: Option<String>,
+    /// Nobody when empty.
+    pub assignee_id: Option<String>,
+    pub priority: Option<i64>,
+    pub order: Order,
+    /// Where the previous page ended, see `Order::place`.
     pub after: Option<String>,
     pub limit: usize,
 }
 
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Order {
+    #[default]
+    Created,
+    #[serde(rename = "-created")]
+    Newest,
+    Due,
+    Priority,
+}
+
+impl Order {
+    /// A text to sort by, different for every task. IDs start with the time.
+    fn sql(self) -> &'static str {
+        match self {
+            Self::Created | Self::Newest => "t.id",
+            // Without a date comes last, and without a time after those with one.
+            Self::Due => {
+                "(COALESCE(t.due_date, '9999-99-99') || ' ' || COALESCE(t.due_time, '99:99') || ' ' || t.id)"
+            }
+            Self::Priority => "(CAST(t.priority AS TEXT) || ' ' || t.id)",
+        }
+    }
+
+    /// The same for a task that was loaded.
+    pub fn place(self, task: &Task) -> String {
+        let or = |value: &Option<String>, last: &str| value.as_deref().unwrap_or(last).to_owned();
+        match self {
+            Self::Created | Self::Newest => task.id.clone(),
+            Self::Due => {
+                let (date, time) = (
+                    or(&task.due_date, "9999-99-99"),
+                    or(&task.due_time, "99:99"),
+                );
+                format!("{date} {time} {}", task.id)
+            }
+            Self::Priority => format!("{} {}", task.priority, task.id),
+        }
+    }
+}
+
 /// Load tasks by ID, which never change, so that nothing is skipped or repeated
-/// when tasks are moved between loading pages.
+/// when tasks are moved between loading pages. In another order, only those that
+/// change in the meantime can be.
 pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Result<Vec<Task>> {
     let mut args = vec![];
     let mut arg = |value: String| {
@@ -249,12 +297,18 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
         };
         conditions.push(format!("t.project_id IN ({ids})"));
     }
+    let order = filter.order.sql();
+    let (compare, direction) = match filter.order {
+        Order::Newest => ("<", " DESC"),
+        _ => (">", ""),
+    };
+    let after = format!("{order} {compare} ");
     for (value, condition) in [
         (filter.section_id, "t.section_id = "),
         (filter.parent_id, "t.parent_id = "),
         (filter.due_from, "t.due_date >= "),
         (filter.due_to, "t.due_date <= "),
-        (filter.after, "t.id > "),
+        (filter.after, after.as_str()),
     ] {
         if let Some(value) = value {
             conditions.push(format!("{condition}{}", arg(value)));
@@ -266,8 +320,29 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
             "t.id IN (SELECT task_id FROM task_labels WHERE name = {label})"
         ));
     }
+    if let Some(search) = filter.search {
+        let text = arg(format!("%{}%", like_escape(&search.to_lowercase())));
+        // SQLite only knows the lowercase of plain letters.
+        let exact = arg(format!("%{}%", like_escape(&search)));
+        let matches = |field: &str| {
+            format!("LOWER({field}) LIKE {text} ESCAPE '!' OR {field} LIKE {exact} ESCAPE '!'")
+        };
+        conditions.push(format!(
+            "({} OR {})",
+            matches("t.content"),
+            matches("t.description")
+        ));
+    }
+    match filter.assignee_id {
+        Some(nobody) if nobody.is_empty() => conditions.push("t.assignee_id IS NULL".into()),
+        Some(id) => conditions.push(format!("t.assignee_id = {}", arg(id))),
+        None => {}
+    }
+    if let Some(priority) = filter.priority {
+        conditions.push(format!("t.priority = {priority}"));
+    }
     let sql = format!(
-        "{SELECT_TASK} WHERE {} ORDER BY t.id LIMIT {}",
+        "{SELECT_TASK} WHERE {} ORDER BY {order}{direction} LIMIT {}",
         conditions.join(" AND "),
         filter.limit
     );
@@ -431,7 +506,8 @@ pub fn parse_date(date: &str) -> Result<NaiveDate> {
     // Chrono accepts missing zeros, but we compare dates as text.
     NaiveDate::parse_from_str(date, "%Y-%m-%d")
         .ok()
-        .filter(|parsed| parsed.format("%Y-%m-%d").to_string() == date)
+        // Which goes wrong with more or less than four digits for the year too.
+        .filter(|parsed| date.len() == 10 && parsed.format("%Y-%m-%d").to_string() == date)
         .ok_or_else(|| Error::bad("Invalid date"))
 }
 
@@ -503,6 +579,7 @@ impl TaskInput {
         }
 
         // Location. Subtasks always live with their parent.
+        let old_project = task.project_id.clone();
         let moved = self
             .project_id
             .as_ref()
@@ -523,6 +600,8 @@ impl TaskInput {
         }
         if let Some(parent_id) = self.parent_id {
             if let Some(parent_id) = &parent_id {
+                // First, as the rest would tell about tasks of others.
+                find(conn, user_id, parent_id).await?;
                 check_nesting(conn, &task.id, parent_id).await?;
             }
             task.parent_id = parent_id;
@@ -567,7 +646,7 @@ impl TaskInput {
             if !task.turns.0.is_empty() && !task.assignee_id.as_ref().is_some_and(taking_part) {
                 task.assignee_id = task.turns.0.first().cloned();
             }
-        } else if moved && !task.turns.0.is_empty() {
+        } else if task.project_id != old_project && !task.turns.0.is_empty() {
             let members = projects::member_ids(conn, &task.project_id).await?;
             task.turns.retain(&members);
         }
@@ -642,6 +721,7 @@ pub async fn save(conn: &mut Conn, task: &Task) -> Result<()> {
         .bind(&task.id)
         .execute(&mut *conn)
         .await?;
+    turns::after_move(conn, &task.id, &task.project_id).await?;
     waiting::after_move(conn, &task.id).await?;
     save_labels(conn, task).await
 }
@@ -1040,10 +1120,16 @@ pub async fn finish(
     today: NaiveDate,
     at: i64,
 ) -> Result<Option<String>> {
-    let next = match (&task.recurrence, &task.due_date) {
-        (Some(rule), Some(due)) => {
-            Rule::parse(rule).and_then(|rule| rule.next(parse_date(due).ok()?, today))
-        }
+    let mut recurrence = task.recurrence.clone();
+    let next = match (&mut recurrence, &task.due_date) {
+        (Some(text), Some(due)) => Rule::parse(text).and_then(|rule| {
+            let due = parse_date(due).ok()?;
+            let next = rule.next(due, today)?;
+            if let Some(day) = rule.day_to_keep(due, next) {
+                *text += &format!(";BYMONTHDAY={day}");
+            }
+            Some(next)
+        }),
         _ => None,
     };
     let next = next.map(|date| date.format("%Y-%m-%d").to_string());
@@ -1054,11 +1140,13 @@ pub async fn finish(
         let due = task.due_date.as_deref().unwrap_or_default();
         let wait_until = waiting::moved_along(task.wait_until.as_deref(), due, next);
         sqlx::query(
-            "UPDATE tasks SET due_date = $1, assignee_id = $2, wait_until = $3 WHERE id = $4",
+            "UPDATE tasks SET due_date = $1, assignee_id = $2, wait_until = $3, recurrence = $4
+             WHERE id = $5",
         )
         .bind(next)
         .bind(assignee.or(task.assignee_id.as_ref()))
         .bind(wait_until)
+        .bind(recurrence)
         .bind(&task.id)
         .execute(&mut *conn)
         .await?;
@@ -1292,13 +1380,21 @@ pub async fn reorder(
 ) -> Result<StatusCode> {
     let mut tx = app.write().await?;
     // Which of these exist, as the order may be outdated.
-    let known: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT t.id, t.project_id, t.position FROM tasks t
-         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1",
-    )
-    .bind(&user.id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let mut known: Vec<(String, String, i64)> = vec![];
+    for ids in input.ids.chunks(500) {
+        let args: Vec<_> = (2..ids.len() + 2).map(|n| format!("${n}")).collect();
+        let sql = format!(
+            "SELECT t.id, t.project_id, t.position FROM tasks t
+             JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+             WHERE t.id IN ({})",
+            args.join(", ")
+        );
+        let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(&user.id);
+        for id in ids {
+            query = query.bind(id);
+        }
+        known.extend(query.fetch_all(&mut *tx).await?);
+    }
     let known: HashMap<&str, (&str, i64)> = known
         .iter()
         .map(|(id, project_id, position)| (id.as_str(), (project_id.as_str(), *position)))
@@ -1357,32 +1453,39 @@ pub async fn completed(
     user: User,
     Query(query): Query<Completed>,
 ) -> Result<Json<Vec<Task>>> {
+    let limit = query.limit.unwrap_or(200).clamp(1, 10_000);
+    let search = query.search.unwrap_or_default().to_lowercase();
+    let search = search.trim().to_owned();
     let sql = format!(
         "{SELECT_TASK} WHERE t.completed_at IS NOT NULL AND ($2 = '' OR t.project_id = $2)
          AND ($3 = '' OR LOWER(t.content) LIKE $3 ESCAPE '!')
          ORDER BY t.completed_at DESC, t.id LIMIT {}",
-        query.limit.unwrap_or(200).clamp(1, 10_000)
+        if search.is_ascii() { limit } else { 10_000 }
     );
-    let search = query.search.unwrap_or_default().to_lowercase();
-    let search = match search.trim() {
+    let pattern = match search.as_str() {
         "" => String::new(),
         text => format!("%{}%", like_escape(text)),
     };
-    Ok(Json(
-        sqlx::query_as(sqlx::AssertSqlSafe(sql))
-            .bind(user.id)
-            .bind(query.project_id.unwrap_or_default())
-            .bind(search)
-            .fetch_all(&app.db)
-            .await?,
-    ))
+    let mut tasks: Vec<Task> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(user.id)
+        .bind(query.project_id.unwrap_or_default())
+        .bind(pattern)
+        .fetch_all(&app.db)
+        .await?;
+    if !search.is_ascii() {
+        tasks.retain(|task| task.content.to_lowercase().contains(&search));
+        tasks.truncate(limit as usize);
+    }
+    Ok(Json(tasks))
 }
 
 /// Text to find literally in a `LIKE` pattern, with `!` as the escape character.
 fn like_escape(text: &str) -> String {
-    text.replace('!', "!!")
-        .replace('%', "!%")
-        .replace('_', "!_")
+    let text = text.replace('!', "!!").replace('%', "!%");
+    // Databases may only know the upper case of plain letters. The other ones
+    // match anything here, and are compared after.
+    text.replace('_', "!_")
+        .replace(|letter: char| !letter.is_ascii(), "_")
 }
 
 /// A single task, which may be completed.
@@ -1481,6 +1584,29 @@ pub async fn create_comment(
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(Json(json!({ "id": id })))
+}
+
+/// Change one of your own comments.
+pub async fn update_comment(app: &App, user_id: &str, id: &str, content: &str) -> Result<()> {
+    let content = clean_text(content, "Comment", 20_000)?;
+    let mut tx = app.write().await?;
+    let project_id: Option<String> = sqlx::query_scalar(
+        "SELECT t.project_id FROM comments c JOIN tasks t ON t.id = c.task_id
+         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+         WHERE c.id = $2 AND c.user_id = $1",
+    )
+    .bind(user_id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let project_id = project_id.ok_or_else(Error::not_found)?;
+    sqlx::query("UPDATE comments SET content = $1 WHERE id = $2")
+        .bind(content)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    app.notify_project(&project_id).await
 }
 
 /// Delete one of your own comments.

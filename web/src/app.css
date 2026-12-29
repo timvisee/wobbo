@@ -205,8 +205,17 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 
 @media (max-width: 760px) {
   .page { padding: 18px 16px 40px; }
+  /* A shade where there is more to scroll to. The covers move along with the links. */
+  nav.tabs { background: linear-gradient(to right, var(--bg) 40%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--bg) 40%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, var(--line), transparent) left / 14px 100% no-repeat scroll, linear-gradient(to left, var(--line), transparent) right / 14px 100% no-repeat scroll; }
   /* Keeps iOS from zooming in on focus. */
   input, select, textarea { font-size: max(16px, 16px * var(--text-size, 1)) !important; }
+}
+/* Larger targets for fingers. The buttons with only an icon look the same. */
+@media (hover: none) {
+  .icon-btn { position: relative; }
+  .icon-btn::after { content: ''; position: absolute; inset: -5px; }
+  .pill { height: 34px; padding-inline: 11px; }
+  .menu button, .menu a { padding-block: 10px; }
 }
 /* Something was checked off, or added. */
 @keyframes pop { 40% { transform: scale(1.35); } }

@@ -83,6 +83,7 @@ impl<'a> Api<'a> {
         // Find the path in the spec, where IDs are replaced by a parameter.
         let parts: Vec<_> = path.split('?').next().unwrap().split('/').collect();
         let template = match parts[..] {
+            ["", "labels", _] => "/labels/{name}".to_owned(),
             ["", kind, _] => format!("/{kind}/{{id}}"),
             ["", kind, _, action] => format!("/{kind}/{{id}}/{action}"),
             _ => parts.join("/"),
@@ -187,10 +188,11 @@ async fn everything_in_the_spec() {
     assert!(changed["due_time"].is_null() && changed["due_date"] == "2026-01-05");
 
     // A repeating task moves on, just once.
-    for _ in 0..2 {
+    for outcome in ["repeated", "unchanged"] {
         let input = json!({ "today": "2026-01-05", "due_date": "2026-01-05" });
         let task = api.ok("POST", &format!("{path}/complete"), input).await;
         assert_eq!(task["due_date"], "2026-01-06");
+        assert_eq!(task["outcome"], outcome);
     }
     let child = format!("/tasks/{}", id(&child));
     let done = api.ok("POST", &format!("{child}/complete"), NONE).await;
@@ -207,6 +209,47 @@ async fn everything_in_the_spec() {
         .await;
     let listed = api.ok("GET", &comments, NONE).await;
     assert_eq!(listed["items"], json!([comment]));
+
+    let own = format!("/comments/{}", id(&comment));
+    let changed = api.ok("PATCH", &own, json!({ "content": "Bye" })).await;
+    assert_eq!(changed["content"], "Bye");
+    api.ok("DELETE", &own, NONE).await;
+    api.fails(404, "DELETE", &own, NONE).await;
+
+    // Changing the rest.
+    let labels = api.ok("GET", "/labels", NONE).await;
+    assert_eq!(labels["items"][0]["name"], "garden");
+    let changes = json!({ "name": "yard", "color": "green" });
+    let label = api.ok("PATCH", "/labels/garden", changes).await;
+    assert_eq!(
+        label,
+        json!({ "name": "yard", "color": "green", "favorite": false })
+    );
+    let task = api.ok("GET", &path, NONE).await;
+    assert_eq!(task["labels"], json!(["yard"]));
+    api.ok("DELETE", "/labels/yard", NONE).await;
+    api.fails(404, "DELETE", "/labels/yard", NONE).await;
+    let extra = api
+        .ok("POST", "/projects", json!({ "name": "Extra" }))
+        .await;
+    let extra_path = format!("/projects/{}", id(&extra));
+    let changes = json!({ "name": "More", "archived": true, "favorite": true });
+    let changed = api.ok("PATCH", &extra_path, changes).await;
+    assert!(changed["name"] == "More" && changed["archived"] == true);
+    let input = json!({ "project_id": extra["id"], "name": "Old" });
+    let old = api.ok("POST", "/sections", input).await;
+    let old = format!("/sections/{}", id(&old));
+    let changed = api.ok("PATCH", &old, json!({ "name": "New" })).await;
+    assert_eq!(api.ok("GET", &old, NONE).await, changed);
+    api.ok("DELETE", &old, NONE).await;
+    api.fails(404, "GET", &old, NONE).await;
+    api.ok("PATCH", &extra_path, json!({ "archived": false }))
+        .await;
+    api.fails(409, "DELETE", &extra_path, NONE).await;
+    api.ok("PATCH", &extra_path, json!({ "archived": true }))
+        .await;
+    api.ok("DELETE", &extra_path, NONE).await;
+    api.fails(404, "GET", &extra_path, NONE).await;
 
     // Mistakes.
     for bad in [
@@ -337,6 +380,25 @@ async fn filters_and_pages() {
     let rest = names(&format!("limit=4&cursor={}", cursor.unwrap())).await;
     assert_eq!(rest, ("5 someday".to_owned(), None));
     assert_eq!(names("limit=6").await.1, None);
+    for (order, expected) in [
+        ("-created", ["someday 5 4 3", "2 1"]),
+        ("due", ["1 2 3 4", "5 someday"]),
+        ("priority", ["1 2 3 4", "5 someday"]),
+    ] {
+        let (first, cursor) = names(&format!("limit=4&order={order}")).await;
+        let cursor = cursor.unwrap().replace(' ', "%20");
+        let rest = names(&format!("limit=4&order={order}&cursor={cursor}")).await;
+        assert_eq!([first, rest.0], expected, "{order}");
+    }
+    assert_eq!(names("search=SOME").await.0, "someday");
+    assert_eq!(names("search=%25").await.0, "");
+    assert_eq!(names("assignee_id=me").await.0, "");
+    assert_eq!(
+        names("assignee_id=none&priority=4&due_to=2026-01-01")
+            .await
+            .0,
+        "1"
+    );
     for bad in ["limit=0", "limit=201", "due_to=tomorrow", "colour=red"] {
         api.fails(400, "GET", &format!("/tasks?{bad}"), NONE).await;
     }
@@ -350,6 +412,12 @@ async fn keys_are_limited() {
     let secret = anna
         .task(json!({ "content": "Secret", "project_id": work }))
         .await;
+    let path = format!("/projects/{work}/sections");
+    let section = anna.ok("POST", &path, json!({ "name": "x" })).await;
+    let section = id(&section);
+    let path = format!("/tasks/{secret}/comments");
+    let comment = anna.ok("POST", &path, json!({ "content": "x" })).await;
+    let comment = id(&comment);
     let secret = format!("/tasks/{secret}");
     let add = json!({ "content": "New" });
 
@@ -432,6 +500,14 @@ async fn keys_are_limited() {
         ("PATCH", &own, json!({ "project_id": work })),
         ("PATCH", &own, json!({ "parent_id": id_of_secret })),
         ("PATCH", &secret, json!({ "content": "x" })),
+        (
+            "PATCH",
+            &format!("/projects/{work}"),
+            json!({ "name": "x" }),
+        ),
+        ("DELETE", &format!("/projects/{work}"), NONE),
+        ("DELETE", &format!("/comments/{comment}"), NONE),
+        ("DELETE", &format!("/sections/{section}"), NONE),
         ("DELETE", &secret, NONE),
         ("POST", &format!("{secret}/complete"), NONE),
         ("POST", &format!("{secret}/reopen"), NONE),
@@ -585,4 +661,37 @@ async fn tasks_that_wait() {
     let add = Api::new(&mut anna, add).await;
     let new = json!({ "content": "Third", "waits_for": first["id"] });
     add.fails(403, "POST", "/tasks", new).await;
+}
+
+/// Sending a request again gives the same answer, without doing it twice.
+#[tokio::test]
+async fn sending_again() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let api = Api::new(&mut anna, json!({ "name": "x", "access": "write" })).await;
+    let send = async |name: &str, body: &str| {
+        let request = Request::post("/api/v1/tasks")
+            .header(header::AUTHORIZATION, format!("Bearer {}", api.token))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("idempotency-key", name)
+            .body(Body::from(body.to_owned()))
+            .unwrap();
+        let response = server.0.clone().oneshot(request).await.unwrap();
+        let headers = response.headers().clone();
+        let status = response.status().as_u16();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, bytes)
+    };
+    let first = send("a", r#"{"title": "One"}"#).await;
+    let again = send("a", r#"{"title": "One"}"#).await;
+    assert_eq!((first.0, &first.2), (201, &again.2));
+    assert_eq!(again.0, 201);
+    assert_eq!(again.1["idempotency-replayed"], "true");
+    assert_eq!(again.1["ratelimit-remaining"], "998");
+    assert_eq!(send("a", r#"{"title": "Two"}"#).await.0, 409);
+    // A mistake can be corrected.
+    assert_eq!(send("b", "{}").await.0, 400);
+    assert_eq!(send("b", r#"{"title": "Two"}"#).await.0, 201);
+    let tasks = api.ok("GET", "/tasks", NONE).await;
+    assert_eq!(tasks["items"].as_array().unwrap().len(), 2);
 }

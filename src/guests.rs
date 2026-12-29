@@ -29,7 +29,7 @@ use tokio_stream::Stream;
 use crate::{
     App,
     audit::{self, Area},
-    auth::{ClientIp, User, clean_text, cookie, hash_token, random_token},
+    auth::{ClientIp, User, clean_text, cookie, hash_token, network, random_token},
     changes::{self, Write},
     db::{Conn, DAY_MS, Flag, client_id, happened, happened_ever, id_taken, new_id, now},
     error::{Error, Result},
@@ -564,11 +564,13 @@ fn show_task(task: &Task) -> Value {
 
 /// Limits for looking at something. Enough for a family behind one address.
 fn check_reading(app: &App, link: &str, ip: &str) -> Result<()> {
+    let ip = network(ip);
     app.guests.check(format!("{link} {ip}"), 300, MINUTE_MS)?;
     app.guests.check(format!("{link} all"), 2000, MINUTE_MS)
 }
 
 fn check_writing(app: &App, link: &str, ip: &str) -> Result<()> {
+    let ip = network(ip);
     app.guests.check(format!("{link} {ip} w"), 120, MINUTE_MS)?;
     app.guests.check(format!("{link} all w"), 400, MINUTE_MS)
 }
@@ -614,9 +616,10 @@ async fn enter_password(
     let Some(hash) = &link.password_hash else {
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
+    let from = network(&ip);
     let keys = [
-        (format!("link {} {ip}", link.id), 10),
-        (format!("links {ip}"), 50),
+        (format!("link {} {from}", link.id), 10),
+        (format!("links {from}"), 50),
         (format!("link {}", link.id), 200),
     ];
     let password = input.password.trim().to_owned();
@@ -645,7 +648,8 @@ async fn enter_password(
 /// Start changing something, for guests. Checks how much comes from an address
 /// first, as only one change happens at a time.
 async fn write(app: &App, ip: &str) -> Result<Write> {
-    app.guests.check(format!("ip {ip}"), 600, MINUTE_MS)?;
+    app.guests
+        .check(format!("ip {}", network(ip)), 600, MINUTE_MS)?;
     app.write().await
 }
 

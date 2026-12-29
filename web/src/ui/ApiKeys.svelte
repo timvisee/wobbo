@@ -4,7 +4,7 @@
   import { formatDate, localDate } from '../lib/dates'
   import { activeProjects, project, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
-  import { showError, toast } from '../lib/toasts.svelte'
+  import { toast } from '../lib/toasts.svelte'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
   import Webhooks from './Webhooks.svelte'
@@ -33,7 +33,8 @@
 
   let keys = $state<Key[]>()
   let loading = $state(true)
-  const load = () => api<Key[]>('GET', '/me/keys').then((result) => (keys = result)).catch(showError).finally(() => (loading = false))
+  let error = $state('')
+  const load = () => api<Key[]>('GET', '/me/keys').then((result) => { keys = result; error = '' }).catch((failure) => (error = failure.message)).finally(() => (loading = false))
   load()
 
   let adding = $state(false)
@@ -111,6 +112,7 @@
       {/each}
     </ul>
   {:else if loading}<Loading small />{/if}
+  {#if error}<p class="muted" role="alert">Your keys couldn’t be loaded: {error}</p>{/if}
   {#if adding}
     <form onsubmit={create}>
       <label class="stack">Name<input class="field" required maxlength="100" placeholder="What is it for?" bind:value={name} {@attach (element) => element.focus()} /></label>

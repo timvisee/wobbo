@@ -10,13 +10,13 @@
   import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection } from './lib/selection.svelte'
   import { connection, start } from './lib/sync.svelte'
+  import { templateDialog } from './lib/template-actions.svelte'
   import { toast } from './lib/toasts.svelte'
-  import Activity from './views/Activity.svelte'
   import CompletedTask from './ui/CompletedTask.svelte'
   import CompletedList from './ui/CompletedList.svelte'
   import ConnectionStatus from './ui/ConnectionStatus.svelte'
-  import Help from './ui/Help.svelte'
   import Icon from './ui/Icon.svelte'
+  import Lazy from './ui/Lazy.svelte'
   import LabelDialog from './ui/LabelDialog.svelte'
   import TabBar from './ui/TabBar.svelte'
   import Modal, { dialogs } from './ui/Modal.svelte'
@@ -25,21 +25,25 @@
   import Sidebar from './ui/Sidebar.svelte'
   import TaskDetail from './ui/TaskDetail.svelte'
   import TaskEditor, { type Defaults } from './ui/TaskEditor.svelte'
-  import TemplateDialogs from './ui/TemplateDialogs.svelte'
   import Toasts from './ui/Toasts.svelte'
-  import AcceptInvite from './views/AcceptInvite.svelte'
   import Maintenance from './ui/Maintenance.svelte'
-  import Admin from './views/Admin.svelte'
-  import Plan from './views/Plan.svelte'
   import ProjectView from './views/ProjectView.svelte'
-  import Settings from './views/Settings.svelte'
-  import Statistics from './views/Statistics.svelte'
   import TaskQuery from './views/TaskQuery.svelte'
   import Today from './views/Today.svelte'
-  import Trash from './views/Trash.svelte'
   import Upcoming from './views/Upcoming.svelte'
   import Welcome from './views/Welcome.svelte'
   import Loading from './ui/Loading.svelte'
+
+  // Not needed to start.
+  const Activity = () => import('./views/Activity.svelte')
+  const AcceptInvite = () => import('./views/AcceptInvite.svelte')
+  const Admin = () => import('./views/Admin.svelte')
+  const Help = () => import('./ui/Help.svelte')
+  const Plan = () => import('./views/Plan.svelte')
+  const Settings = () => import('./views/Settings.svelte')
+  const Statistics = () => import('./views/Statistics.svelte')
+  const TemplateDialogs = () => import('./ui/TemplateDialogs.svelte')
+  const Trash = () => import('./views/Trash.svelte')
 
   startReminders()
 
@@ -131,11 +135,16 @@
     return {}
   })
 
+  function closeMenu() {
+    menuOpen = false
+    document.querySelector<HTMLElement>('nav [aria-label="Open menu"]')?.focus()
+  }
+
   let chord = 0
   function onkeydown(event: KeyboardEvent) {
     if (!store.user || event.defaultPrevented) return
     if (event.key === 'Escape' && menuOpen && !document.querySelector('dialog[open], [popover]:popover-open:not([role=status])')) {
-      menuOpen = false
+      closeMenu()
       return
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -167,8 +176,23 @@
     overlay = null
     typed = ''
   }
-  const onunfinished = (text: string) =>
+  /** What someone was typing when the session ended. */
+  let interrupted: { user?: string; text: string } | undefined
+  let latest: string | undefined
+  $effect(() => {
+    const id = store.user?.id
+    if (!id) return
+    latest = id
+    if (!interrupted) return
+    const { user, text } = interrupted
+    interrupted = undefined
+    typed = user === id ? text : ''
+    overlay = user === id ? 'add' : null
+  })
+  const onunfinished = (text: string) => {
+    if (!store.user) return void (interrupted = { user: latest, text })
     toast('That task wasn’t added', { action: { label: 'Continue', run: () => { typed = text; overlay = 'add' } } })
+  }
 </script>
 
 <svelte:window {onkeydown} />
@@ -185,18 +209,18 @@
     <aside class={{ open: menuOpen }} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
       <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} />
     </aside>
-    {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>{/if}
+    {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={closeMenu}></button>{/if}
     <main {...tintOf(look)}>
       {#if sidebar.value === 'hidden'}
         <button type="button" class="icon-btn show" aria-label="Show sidebar" title="Show sidebar (m)" onclick={toggleSidebar}><Icon name="sidebar" /></button>
       {/if}
       <ConnectionStatus />
       {#if page === 'today'}
-        <Today />
+        <Today onadd={() => (overlay = 'add')} />
       {:else if page === 'inbox'}
         <ProjectView project={inbox()} />
       {:else if page === 'plan'}
-        <Plan />
+        <Lazy load={Plan} />
       {:else if page === 'upcoming'}
         <Upcoming />
       {:else if current}
@@ -216,17 +240,17 @@
       {:else if page === 'completed'}
         <div class="page"><header><h1>Completed</h1></header><CompletedList /></div>
       {:else if page === 'trash'}
-        <Trash />
+        <Lazy load={Trash} />
       {:else if page === 'activity'}
-        {#key param}<Activity projectId={param} />{/key}
+        {#key param}<Lazy load={Activity} projectId={param} />{/key}
       {:else if page === 'settings'}
-        <Settings tab={param} />
+        <Lazy load={Settings} tab={param} />
       {:else if page === 'statistics'}
-        <Statistics />
+        <Lazy load={Statistics} />
       {:else if page === 'admin' && store.user.is_admin}
-        <Admin tab={param} />
+        <Lazy load={Admin} tab={param} />
       {:else if page === 'invite'}
-        <AcceptInvite token={param} />
+        <Lazy load={AcceptInvite} token={param} />
       {:else}
         <div class="page"><header><h1>Not found</h1></header><p>This page doesn't exist, or you have no access to it. <a href="/today">Go to today</a></p></div>
       {/if}
@@ -237,13 +261,13 @@
 
   {#if task}{#key task.id}<TaskDetail {task} />{/key}{/if}
   {#if elsewhere}{#key elsewhere}<CompletedTask id={elsewhere} />{/key}{/if}
-  <TemplateDialogs />
+  {#if templateDialog.open}<Lazy load={TemplateDialogs} dialog onclose={() => (templateDialog.open = null)} />{/if}
   {#if overlay === 'add'}
     <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} {onunfinished} plain /></Modal>
   {:else if overlay === 'search'}
     <Search onclose={close} onadd={(text) => { typed = text; overlay = 'add' }} />
   {:else if overlay === 'help'}
-    <Help onclose={close} />
+    <Lazy load={Help} dialog onclose={close} />
   {/if}
 {:else if !store.ready}
   <div class="start"><Loading /></div>

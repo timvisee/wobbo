@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use crate::{
     App,
     audit::{self, Area},
-    auth::{self, NewUser, User, hash_token},
+    auth::{self, ClientIp, NewUser, User, hash_token},
     config::OidcConfig,
     db::now,
     error::{Error, Result},
@@ -27,6 +27,8 @@ use crate::{
 
 const FLOW_COOKIE: &str = "sso_state";
 const FLOW_MINUTES: i64 = 10;
+/// How often someone can start signing in per minute.
+const MAX_STARTS: u32 = 30;
 
 fn http_client() -> Result<reqwest::Client> {
     // Redirects are disabled as following them could be used to reach
@@ -73,9 +75,15 @@ pub struct Start {
 
 pub async fn start(
     State(app): State<App>,
+    ClientIp(ip): ClientIp,
     Query(query): Query<Start>,
     user: Result<User>,
 ) -> Response {
+    // Each of these makes a request to the provider.
+    let key = format!("sso {}", auth::network(&ip));
+    if let Err(error) = app.guests.check(key, MAX_STARTS, 60_000) {
+        return fail(error);
+    }
     let link_user = match (query.link, user) {
         (true, Ok(user)) => Some(user.id),
         (true, Err(error)) => return fail(error),

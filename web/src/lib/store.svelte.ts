@@ -33,7 +33,7 @@ document.addEventListener('visibilitychange', updateToday)
 export const serverName = () => (store.user ? store.server.name : store.auth?.name) ?? 'Wobbo'
 
 export const project = (id: string) => store.projects.find((project) => project.id === id)
-export const task = (id: string | null) => store.tasks.find((task) => task.id === id)
+export const task = (id: string | null) => (id ? store.tasks.find((task) => task.id === id) : undefined)
 export const inbox = () => store.projects.find((project) => project.is_inbox)!
 export const activeProjects = () => store.projects.filter((project) => !project.archived)
 export const sectionsOf = (projectId: string) =>
@@ -57,10 +57,11 @@ export function ancestorsOf({ parent_id }: Task): Task[] {
 export const drafts = $state<{ projects: string[] }>({ projects: [] })
 
 /** Open tasks outside of archived projects, and those of a template that is being changed. */
-export function openTasks(): Task[] {
+const open = $derived.by(() => {
   const archived = new Set([...drafts.projects, ...store.projects.filter((project) => project.archived).map(({ id }) => id)])
   return store.tasks.filter((task) => task.completed_at === null && !archived.has(task.project_id))
-}
+})
+export const openTasks = (): readonly Task[] => open
 
 // The same for all lists on screen.
 const waiting = $derived.by(() => {
@@ -86,7 +87,8 @@ const held = $derived.by(() => {
 /** Open tasks that can start once another is done. */
 export const waitingFor = (id: string): Task[] => held[id] ?? []
 /** What can be done now. */
-export const availableTasks = () => openTasks().filter((task) => !isWaiting(task))
+const available = $derived(waiting.size ? open.filter((task) => !isWaiting(task)) : open)
+export const availableTasks = (): readonly Task[] => available
 
 const labels = $derived([...new Set([...store.labels.map(({ name }) => name), ...openTasks().flatMap((task) => task.labels)])].sort((a, b) => a.localeCompare(b)))
 export const allLabels = () => labels
@@ -99,7 +101,8 @@ export const byPriority = (a: Task, b: Task) => a.priority - b.priority || byDat
 /** By date and time, tasks without either go last. */
 export function byDate(a: Task, b: Task): number {
   const key = (task: Task) => `${task.due_date ?? '9999'} ${task.due_time ?? '99'}`
-  return key(a).localeCompare(key(b)) || a.priority - b.priority || byPosition(a, b)
+  const [first, second] = [key(a), key(b)]
+  return (first < second ? -1 : first > second ? 1 : 0) || a.priority - b.priority || byPosition(a, b)
 }
 
 export const byName = (a: Task, b: Task) => a.content.localeCompare(b.content, undefined, { numeric: true }) || byPosition(a, b)

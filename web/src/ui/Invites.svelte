@@ -3,7 +3,9 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
+  import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
+  import { toast } from '../lib/toasts.svelte'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
   import Loading from './Loading.svelte'
@@ -35,6 +37,7 @@
   /** For a time of choice. */
   let moment = $state('')
   let uses = $state(1)
+  let email = $state('')
   let busy = $state(false)
 
   /** What a `datetime-local` field understands. */
@@ -56,7 +59,11 @@
     event.preventDefault()
     busy = true
     const expires_at = period ? Date.now() + period : new Date(moment).getTime()
-    if (await request('POST', path, { expires_at, max_uses: uses })) {
+    const made = await request<{ mail_error?: string }>('POST', path, { expires_at, max_uses: uses, email: email || undefined })
+    if (made) {
+      if (made.mail_error) toast(`The link is ready, but the email wasn’t sent. ${made.mail_error}`, { error: true })
+      else if (email) toast(`Sent to ${email}`)
+      email = ''
       adding = false
       period = 7 * DAY
       uses = 1
@@ -65,6 +72,7 @@
     busy = false
   }
   async function revoke(token: string) {
+    if (!confirm('Revoke this link? Whoever still has it can’t use it anymore.')) return
     if (await request('DELETE', `/invites/${token}`)) await load()
   }
 </script>
@@ -84,8 +92,13 @@
         <input class="field" type="datetime-local" required min={local(Date.now() + 60_000)} max={local(Date.now() + YEAR)} bind:value={moment} />
       </label>
     {/if}
+    {#if store.server.mail}
+      <label class="stack wide">Send it by email
+        <input class="field" type="email" placeholder="Optional, you can also copy the link" bind:value={email} />
+      </label>
+    {/if}
     <div class="row wide">
-      <button class="btn primary" disabled={busy}>Create link</button>
+      <button class="btn primary" disabled={busy}>{email ? 'Create and send link' : 'Create link'}</button>
       <button type="button" class="btn" onclick={() => (oncancel ? oncancel() : (adding = false))}>Cancel</button>
     </div>
   </form>

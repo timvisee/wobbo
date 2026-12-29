@@ -176,7 +176,10 @@ impl App {
             // A bit less, or it would be a little later every time.
             let before = now() - days * DAY_MS + 15 * 60_000;
             let last = runs.iter().find(|run| run.name == job.name());
-            let is_due = last.is_none_or(|run| run.started_at < before);
+            let is_due = last.is_none_or(|run| {
+                // Also when the server stopped halfway, or its clock was ahead.
+                run.finished_at.is_none() || run.started_at < before || run.started_at > now()
+            });
             if days > 0 && is_due && self.is_available(job) {
                 self.run_job(job).await?;
             }
@@ -295,6 +298,15 @@ impl App {
             (
                 "DELETE FROM webhook_deliveries WHERE created_at < $1",
                 now - webhooks::KEEP_DELIVERIES_MS,
+            ),
+            (
+                "DELETE FROM api_requests WHERE created_at < $1",
+                now - DAY_MS,
+            ),
+            // By then nothing asks about them anymore.
+            (
+                "DELETE FROM notify_reminded WHERE at < $1",
+                now - 3 * DAY_MS,
             ),
             ("DELETE FROM sessions WHERE expires_at < $1", now),
             ("DELETE FROM password_resets WHERE expires_at < $1", now),

@@ -4,7 +4,7 @@
   import { formatDate, localDate } from '../lib/dates'
   import { activeProjects, allLabels, project, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
-  import { showError, toast } from '../lib/toasts.svelte'
+  import { toast } from '../lib/toasts.svelte'
   import { GROUPINGS, type Grouping } from '../wall/wall'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
@@ -25,7 +25,8 @@
 
   let displays = $state<Display[]>([])
   let loading = $state(true)
-  const load = () => api<Display[]>('GET', '/me/walls').then((result) => (displays = result)).catch(showError).finally(() => (loading = false))
+  let error = $state('')
+  const load = () => api<Display[]>('GET', '/me/walls').then((result) => { displays = result; error = '' }).catch((failure) => (error = failure.message)).finally(() => (loading = false))
   load()
 
   /** The one that is being changed, or `new`. */
@@ -110,6 +111,7 @@
   <h2><Icon name="devices" />Wall display</h2>
   <p class="muted">A page for a screen in the kitchen or hallway, that shows who does what today. Open the private link on it. Anyone who has the link can see these tasks.</p>
   {#if loading}<Loading small />{/if}
+  {#if error}<p class="muted" role="alert">Your displays couldn’t be loaded: {error}</p>{/if}
   {#if displays.length}
     <ul>
       {#each displays as display (display.id)}

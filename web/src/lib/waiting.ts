@@ -22,17 +22,22 @@ export const movedAlong = (wait_until: string | null | undefined, due: string, n
 /** The tasks that a task can wait for, so without going in circles. */
 export function candidates(tasks: Task[], task: Task): Task[] {
   const byId = new Map(tasks.map((each) => [each.id, each]))
-  /** Whether following a reference leads to a task. */
-  const leads = (from: Task | undefined, key: 'parent_id' | 'waits_for', to: string) => {
-    for (const seen = new Set<string>(); from && !seen.has(from.id); from = byId.get(from[key] ?? '')) {
+  /** Whether a task is part of another one. */
+  const within = (from: Task | undefined, to: string) => {
+    for (const seen = new Set<string>(); from && !seen.has(from.id); from = byId.get(from.parent_id ?? '')) {
       if (from.id === to) return true
       seen.add(from.id)
     }
     return false
   }
+  /** Everything that waits for a task. That includes subtasks of what waits, which are left out along with it. */
+  const later = new Set([task.id])
+  const next = new Map<string, string[]>()
+  for (const { id, parent_id, waits_for } of tasks) for (const on of [parent_id, waits_for]) if (on) next.set(on, [...(next.get(on) ?? []), id])
+  for (const id of later) for (const other of next.get(id) ?? []) later.add(other)
   return tasks.filter(
     (other) =>
       other.project_id === task.project_id && other.completed_at === null &&
-      !leads(other, 'waits_for', task.id) && !leads(other, 'parent_id', task.id) && !leads(task, 'parent_id', other.id),
+      !later.has(other.id) && !within(task, other.id),
   )
 }

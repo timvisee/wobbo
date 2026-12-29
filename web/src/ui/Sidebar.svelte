@@ -82,6 +82,8 @@
   const favoriteLabels = $derived(allLabels().filter((label) => labelSettings(label)?.favorite))
   const labels = $derived(allLabels().filter((label) => !labelSettings(label)?.favorite))
   let creatingLabel = $state(false)
+  /** For links to the page that is open. */
+  const here = (active: boolean) => ({ class: active ? 'active' : undefined, 'aria-current': active ? ('page' as const) : undefined })
   const labelPath = (label: string) => `/label/${encodeURIComponent(label)}`
 
   const logout = () => {
@@ -92,7 +94,7 @@
 </script>
 
 {#snippet projectLink(project: Project)}
-  <a href="/project/{project.id}" class={{ active: route.path === `/project/${project.id}` }} draggable="false">
+  <a href="/project/{project.id}" {...here(route.path === `/project/${project.id}`)} draggable="false">
     <ProjectMark {project} />
     <span class="grow truncate">{project.name}</span>
     {#if isShared(project.id)}<span class="muted"><Icon name="users" size={14} /></span>{/if}
@@ -101,7 +103,7 @@
 {/snippet}
 
 {#snippet labelLink(label: string)}
-  <a href={labelPath(label)} class={{ active: route.path === labelPath(label) }}>
+  <a href={labelPath(label)} {...here(route.path === labelPath(label))}>
     <span class="label" style:color={labelColor(label)}><Icon name="label" size={16} /></span><span class="truncate">{label}</span>
   </a>
 {/snippet}
@@ -137,7 +139,7 @@
   </div>
 
   {#each pages as [name, path, icon, count] (path)}
-    <a href={path} class={{ active: route.path === path || (route.path === '/' && path === `/${settings().home}`) }}>
+    <a href={path} {...here(route.path === path || (route.path === '/' && path === `/${settings().home}`))}>
       <Icon name={icon} /><span class="grow">{name}</span><span class="count">{count || ''}</span>
     </a>
   {/each}

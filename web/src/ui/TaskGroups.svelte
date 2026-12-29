@@ -9,15 +9,14 @@
 </script>
 
 {#each groupsOf(tasks, view) as { key, title, tasks: inside } (key)}
-  <section>
-    {#if title}<h2 class={{ overdue: key === 'overdue' }}>{title} <span class="muted small">{inside.length}</span></h2>{/if}
+  <section class={{ titled: title }}>
+    {#if title}<h2>{title} <span class="muted small">{inside.length}</span></h2>{/if}
     <TaskList tasks={inside} showProject={view.group !== 'project'} hideDate={key === 'today'} showWaiting={view.waiting} />
   </section>
 {/each}
 
 <style>
-  section { margin-bottom: 22px; }
+  .titled { margin-bottom: 22px; }
   h2 { padding: 6px 2px; border-bottom: 1px solid var(--line); }
   h2 .small { font-weight: 400; margin-left: 3px; }
-  .overdue { color: var(--danger); }
 </style>

@@ -21,6 +21,7 @@ use crate::{
     auth::ClientIp,
     db::{Conn, Db, now},
     error::Result,
+    notify,
     tasks::{self, Task},
     turns::Turns,
     webhooks,
@@ -139,6 +140,17 @@ pub async fn with_actor(ClientIp(ip): ClientIp, request: Request, next: Next) ->
     ACTOR.scope(RefCell::new(actor), next.run(request)).await
 }
 
+/// Remember who makes the current request in a task of its own as well.
+pub fn keep_actor<F: Future>(work: F) -> impl Future<Output = F::Output> {
+    let actor = ACTOR.try_with(|actor| actor.borrow().clone());
+    ACTOR.scope(RefCell::new(actor.unwrap_or_default()), work)
+}
+
+/// Go on with something after answering the current request, as the same person.
+pub fn spawn_as_actor(work: impl Future<Output = ()> + Send + 'static) {
+    tokio::spawn(keep_actor(work));
+}
+
 /// Where the current request comes from, or nothing outside of requests.
 pub fn client_ip() -> String {
     ACTOR
@@ -213,11 +225,19 @@ impl Write {
             }
         }
         let mut nested = self.tx.begin().await?;
-        match queue(&self.app, &mut nested, actor.user_id, &changes).await {
+        match queue(&self.app, &mut nested, actor.user_id.clone(), &changes).await {
             Ok(()) => nested.commit().await?,
             Err(error) => {
                 nested.rollback().await?;
                 tracing::error!("failed to queue events for webhooks: {error:?}");
+            }
+        }
+        let mut nested = self.tx.begin().await?;
+        match notify::queue(&self.app, &mut nested, &actor, &changes).await {
+            Ok(()) => nested.commit().await?,
+            Err(error) => {
+                nested.rollback().await?;
+                tracing::error!("failed to queue notifications: {error:?}");
             }
         }
         sqlx::query("DELETE FROM task_changes")
@@ -225,6 +245,7 @@ impl Write {
             .await?;
         self.tx.commit().await?;
         self.app.webhooks.wake();
+        self.app.notifications.wake();
         Ok(())
     }
 }

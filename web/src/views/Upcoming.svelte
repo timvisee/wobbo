@@ -35,7 +35,11 @@
     const moved = task(id)
     if (moved && !(moved.due_date && dayOf(moved) === due_date)) updateTask(moved, { due_date })
   }
-  const jump = (day: string) => document.getElementById(day)?.scrollIntoView({ behavior: 'smooth' })
+  const jump = (day: string) => document.getElementById(day)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  function stopAdding(day: string) {
+    adding = undefined
+    document.getElementById(day)?.querySelector<HTMLElement>('.day button')?.focus({ preventScroll: true })
+  }
 </script>
 
 <div class="page">
@@ -51,7 +55,7 @@
   </div>
   {#if overdue.length}
     <section>
-      <div class="day"><h2 class="overdue">Overdue</h2></div>
+      <div class="day"><h2 class="late">Overdue</h2></div>
       <TaskList tasks={overdue} showProject showWaiting={view.waiting} ondrop={() => {}} />
     </section>
   {/if}
@@ -65,7 +69,7 @@
         <button type="button" class="icon-btn" title="Add task" aria-label="Add task on {format(day, { dateStyle: 'full' })}" onclick={() => (adding = day)}><Icon name="plus" /></button>
       </div>
       <TaskList tasks={byDay[day] ?? []} showProject hideDate showWaiting={view.waiting} ondrop={(_, id) => move(id, day)} />
-      {#if adding === day}<TaskEditor defaults={{ due_date: day }} onclose={() => (adding = undefined)} />{/if}
+      {#if adding === day}<TaskEditor defaults={{ due_date: day }} onclose={() => stopAdding(day)} />{/if}
     </section>
   {/each}
   <button type="button" class="btn" onclick={() => (count += 14)}>
@@ -88,7 +92,7 @@
   .free h2 { font-weight: 500; color: var(--muted); }
   .day { display: flex; align-items: center; justify-content: space-between; padding: 3px 2px; border-bottom: 1px solid var(--line); }
   h2 span { font-weight: 400; margin-left: 4px; font-size: 13.5px; }
-  .overdue { color: var(--danger); padding: 4px 0; }
+  .late { padding: 4px 0; }
   .week { border-top: 2px solid var(--line); padding-top: 10px; margin-top: 18px; }
   @media (max-width: 760px) {
     .strip { grid-template-columns: repeat(14, 46px); overflow-x: auto; margin: 0 -16px 14px; padding: 6px 10px; scrollbar-width: none; }

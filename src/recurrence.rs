@@ -121,7 +121,22 @@ impl Rule {
     ///
     /// Flexible schedules start over, which can also be before `due`. It is never
     /// the same day, as that is how we know which occurrence got completed.
+    ///
+    /// There is none after the year 9999, as dates are compared as text.
     pub fn next(&self, due: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
+        self.find_next(due, today)
+            .filter(|date| date.year() <= 9999)
+    }
+
+    /// The day of the month to remember when the next occurrence is in a month
+    /// that is too short for it. It would stay on that earlier day otherwise.
+    pub fn day_to_keep(&self, due: NaiveDate, next: NaiveDate) -> Option<u32> {
+        let by_month = matches!(self.freq, Freq::Monthly | Freq::Yearly);
+        let fixed = by_month && self.month_day.is_none() && !self.from_done;
+        (fixed && next.day() < due.day()).then(|| due.day())
+    }
+
+    fn find_next(&self, due: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
         if self.flex {
             let count = self.interval;
             let next = match self.freq {
@@ -204,13 +219,14 @@ mod tests {
     /// dates while offline. Rule, due, today, expected. 2026-01-05 is a Monday.
     #[test]
     fn next_occurrence() {
-        let cases: Vec<[String; 4]> =
+        let cases: Vec<(String, String, String, Option<String>)> =
             serde_json::from_str(include_str!("../tests/recurrence.json")).unwrap();
-        for [rule, due, today, expected] in cases {
+        for (rule, due, today, expected) in cases {
             let next = Rule::parse(&rule)
                 .expect("valid rule")
                 .next(due.parse().unwrap(), today.parse().unwrap());
-            assert_eq!(next, expected.parse().ok(), "{rule} from {due} on {today}");
+            let next = next.map(|date| date.to_string());
+            assert_eq!(next, expected, "{rule} from {due} on {today}");
         }
     }
 

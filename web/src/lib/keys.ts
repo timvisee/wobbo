@@ -5,6 +5,17 @@ import { completeTasks, deleteTasks, reorderTasks, updateTasks } from './actions
 import { clearSelection, selectRange, selectedTasks, taskRows } from './selection.svelte'
 import { subtasksOf, task as findTask } from './store.svelte'
 
+/** The last task that had the focus, to continue there when it goes away. */
+let last: { id: string; index: number; path: string } | undefined
+if (typeof document !== 'undefined')
+  document.addEventListener('focusin', ({ target }) => {
+    const element = target as Element
+    const row = element.closest<HTMLElement>('main [data-task]')
+    if (row) last = { id: row.dataset.task!, index: taskRows().indexOf(row), path: location.pathname }
+    // Dialogs and the selection bar are about the same task.
+    else if (element.closest('main') && !element.closest('[role=toolbar]')) last = undefined
+  })
+
 const focus = (row?: HTMLElement) => {
   row?.querySelector<HTMLElement>('[data-open]')?.focus()
   row?.scrollIntoView({ block: 'nearest' })
@@ -50,7 +61,14 @@ export function onTaskKey(event: KeyboardEvent): boolean {
   const down = key === 'j' || key === 'ArrowDown'
   if (down || key === 'k' || key === 'ArrowUp') {
     if (!all.length) return false
-    const next = all[down ? Math.min(index + 1, all.length - 1) : Math.max(index - 1, 0)]
+    let to = index + (down ? 1 : -1)
+    if (!row && last?.path === location.pathname) {
+      const same = all.findIndex((row) => row.dataset.task === last!.id)
+      // The next one took its place.
+      if (same < 0) to = down ? last.index : last.index - 1
+      else to = same + (down ? 1 : -1)
+    }
+    const next = all[Math.max(0, Math.min(to, all.length - 1))]
     if (event.shiftKey) selectRange(next.dataset.task!, { from: row?.dataset.task })
     focus(next)
   } else if (key === 'Escape') {

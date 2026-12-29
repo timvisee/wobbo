@@ -47,4 +47,13 @@ cd web && npm run screenshots
 
 Which pictures there are, and what is written with them, is in `web/screenshots/docs.spec.ts`.
 
+## Publish a version
+
+1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and commit both.
+2. Push a tag with the same version: `git tag v1.2.3 && git push origin v1.2.3`.
+
+GitHub then runs the tests, publishes an image for amd64 and arm64 to
+`ghcr.io/<owner>/<repository>`, and adds the program for Linux to a release. A new image is private
+until you change that in its settings on GitHub. Versions like `1.2.3-rc.1` don't become `latest`.
+
 See [How it works](how-it-works.md) for where to find things.

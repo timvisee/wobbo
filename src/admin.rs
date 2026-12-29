@@ -356,6 +356,14 @@ pub async fn delete_user(
     .bind(&id)
     .fetch_all(&mut *tx)
     .await?;
+    let projects: Vec<String> =
+        sqlx::query_scalar("SELECT project_id FROM project_members WHERE user_id = $1")
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for project in &projects {
+        crate::turns::leave(&mut tx, project, &id).await?;
+    }
     // The member with the oldest account, as IDs are in order of creation.
     const NEXT: &str = "(SELECT MIN(m.user_id) FROM project_members m
          JOIN users u ON u.id = m.user_id AND u.disabled = 0

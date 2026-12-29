@@ -24,6 +24,10 @@ under `/api` are for the web interface, and can change at any time.
   it's null.
 - Errors have a `code` for programs, and a `message` for people. What a key has no
   access to gives a 404, as if it doesn't exist.
+- A key can make 1000 requests per minute. `RateLimit-Remaining` says how many are left. After
+  that you get a 429, with the seconds to wait in `Retry-After`.
+- Not sure whether a `POST` arrived? Give it an `Idempotency-Key` with something unique. Sending it
+  again within a day gives the same answer, instead of adding things twice.
 
 ## What you can do
 
@@ -33,10 +37,18 @@ under `/api` are for the web interface, and can change at any time.
 | `GET /projects` | List projects |
 | `POST /projects` | Add a project |
 | `GET /projects/{id}` | Show a project |
+| `PATCH /projects/{id}` | Change a project |
+| `DELETE /projects/{id}` | Delete an archived project, with its tasks |
 | `GET /projects/{id}/members` | List people in a project |
 | `GET /activity` | List activity |
 | `GET /sections` | List sections of a project |
 | `POST /sections` | Add a section |
+| `GET /sections/{id}` | Show a section |
+| `PATCH /sections/{id}` | Rename a section |
+| `DELETE /sections/{id}` | Delete a section, its tasks go to the trash |
+| `GET /labels` | List labels |
+| `PATCH /labels/{name}` | Change a label, everywhere |
+| `DELETE /labels/{name}` | Take a label off all tasks |
 | `GET /tasks` | List tasks |
 | `POST /tasks` | Add a task |
 | `GET /tasks/{id}` | Show a task |
@@ -46,8 +58,14 @@ under `/api` are for the web interface, and can change at any time.
 | `POST /tasks/{id}/reopen` | Reopen a completed task |
 | `GET /tasks/{id}/comments` | List comments on a task |
 | `POST /tasks/{id}/comments` | Add a comment to a task |
+| `PATCH /comments/{id}` | Change your own comment |
+| `DELETE /comments/{id}` | Delete your own comment |
 
-Renaming and deleting projects and sections is not part of it.
+`GET /tasks` can filter by project, section, label, person, priority, dates and text, and
+sort with `order`. Completing a task says in `outcome` whether it is `completed`, or
+`repeated` and moved on to its next date.
+
+Labels exist across projects, so a key for certain projects can't change them.
 
 ## Examples
 
@@ -60,6 +78,12 @@ curl -H "$AUTH" "$API/tasks?due_to=2027-01-31"
 
 # Add a task to a project, exactly as written
 curl -H "$AUTH" "$API/tasks" --json '{"title": "Read p1 of the manual", "project_id": "…"}'
+
+# My most urgent tasks about the garden
+curl -H "$AUTH" "$API/tasks?search=garden&assignee_id=me&order=due"
+
+# Add a task just once, however often this is sent
+curl -H "$AUTH" -H "Idempotency-Key: backup-2027-01-31" "$API/tasks" --json '{"title": "Check the backup"}'
 
 # Complete a task
 curl -H "$AUTH" -X POST "$API/tasks/$ID/complete"

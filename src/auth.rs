@@ -29,7 +29,10 @@ use crate::{
     invites, password,
 };
 
+const HOUR_MS: i64 = 60 * 60 * 1000;
 const MAX_FAILED_LOGINS: u32 = 10;
+/// Accounts that someone can create in an hour when that is open to everyone.
+const MAX_SIGNUPS: u32 = 20;
 const FAILED_LOGIN_WINDOW_MS: i64 = 5 * 60 * 1000;
 
 /// The signed in user. Use as a handler argument to require authentication.
@@ -47,6 +50,8 @@ pub struct User {
     /// Whether there is a calendar feed.
     #[sqlx(try_from = "i64")]
     pub has_calendar: Flag,
+    /// Tells the app who is new, to help them get started.
+    pub created_at: i64,
     #[sqlx(try_from = "String")]
     pub settings: Settings,
 }
@@ -65,10 +70,20 @@ impl From<String> for Settings {
 impl Settings {
     /// The current time for the user, as far as the app told us their timezone.
     pub fn now(&self) -> chrono::NaiveDateTime {
+        self.local(chrono::Utc::now())
+    }
+
+    /// What the clock of the user says at some moment.
+    pub fn local(&self, at: chrono::DateTime<chrono::Utc>) -> chrono::NaiveDateTime {
         let name = self.0.get("timezone").and_then(|name| name.as_str());
         let zone = name.and_then(|name| name.parse().ok());
         let zone: chrono_tz::Tz = zone.unwrap_or(chrono_tz::UTC);
-        chrono::Utc::now().with_timezone(&zone).naive_local()
+        at.with_timezone(&zone).naive_local()
+    }
+
+    /// Whether something is on, or nothing if the user didn't choose.
+    pub fn flag(&self, name: &str) -> Option<bool> {
+        self.0.get(name)?.as_bool()
     }
 
     pub fn text(&self, name: &str) -> Option<&str> {
@@ -76,7 +91,7 @@ impl Settings {
     }
 }
 
-const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings,
+const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings, u.created_at,
         CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
         CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,
         CASE WHEN u.calendar_token_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_calendar
@@ -328,6 +343,18 @@ impl<S: Sync> FromRequestParts<S> for ClientIp {
     }
 }
 
+/// What to count attempts by. With IPv6 everyone has a whole network of
+/// addresses to choose from, so that counts as one.
+pub fn network(ip: &str) -> String {
+    match ip.parse() {
+        Ok(IpAddr::V6(ip)) => {
+            let [a, b, c, d, ..] = ip.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+        _ => ip.to_owned(),
+    }
+}
+
 pub fn clean_email(email: &str) -> Result<String> {
     let email = email.trim().to_lowercase();
     let valid = email.len() <= 254
@@ -472,6 +499,7 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
         "needs_setup": !by_group && needs_setup(&mut conn).await?,
         "open_signup": app.options().open_signup,
         "password_login": app.config.password_login,
+        "forgot_password": app.config.password_login && app.mail.enabled(),
         "name": options.name,
         "text": options.sign_in_text,
         "theme": options.theme,
@@ -513,6 +541,7 @@ async fn may_register(
 
 pub async fn register(
     State(app): State<App>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Json(input): Json<Register>,
 ) -> Result<Response> {
@@ -522,8 +551,12 @@ pub async fn register(
 
     // Check permission first, hashing is expensive.
     let mut conn = app.db.acquire().await?;
-    may_register(&app, &mut conn, input.invite.as_deref()).await?;
+    let (setup, invite) = may_register(&app, &mut conn, input.invite.as_deref()).await?;
     drop(conn);
+    if !setup && !invite.is_some_and(|invite| invite.allow_signup.0) {
+        let key = format!("register {}", network(&ip));
+        app.guests.check(key, MAX_SIGNUPS, 60 * 60 * 1000)?;
+    }
     let password_hash = app
         .passwords
         .hash(&input.password, &[&input.name, &email])
@@ -581,9 +614,10 @@ pub async fn login(
             .await?;
     let (id, hash) = user.unzip();
     // Guesses from elsewhere don't lock someone out, until there are a lot.
+    let from = network(&ip);
     let keys = [
-        (format!("{email} {ip}"), MAX_FAILED_LOGINS),
-        (format!("ip {ip}"), MAX_FAILED_LOGINS * 5),
+        (format!("{email} {from}"), MAX_FAILED_LOGINS),
+        (format!("ip {from}"), MAX_FAILED_LOGINS * 5),
         (format!("email {email}"), MAX_FAILED_LOGINS * 10),
     ];
     if !app
@@ -798,16 +832,100 @@ async fn set_password(conn: &mut Conn, user_id: &str, hash: &str) -> Result<()> 
 
 /// Create a one-time token that lets someone choose a new password.
 pub async fn create_reset(conn: &mut Conn, user_id: &str) -> Result<String> {
+    create_reset_for(conn, user_id, DAY_MS).await
+}
+
+async fn create_reset_for(conn: &mut Conn, user_id: &str, period: i64) -> Result<String> {
     let token = random_token();
     sqlx::query(
         "INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
     )
     .bind(hash_token(&token))
     .bind(user_id)
-    .bind(now() + DAY_MS)
+    .bind(now() + period)
     .execute(conn)
     .await?;
     Ok(token)
+}
+
+#[derive(Deserialize)]
+pub struct Forgot {
+    email: String,
+}
+
+/// Mail someone a link to choose a new password. The answer doesn't tell
+/// whether there is an account, and neither does how long it takes.
+pub async fn forgot_password(
+    State(app): State<App>,
+    ClientIp(ip): ClientIp,
+    Json(input): Json<Forgot>,
+) -> Result<StatusCode> {
+    require_password_login(&app)?;
+    if !app.mail.enabled() {
+        return Err(Error::bad("Email isn't set up on this server"));
+    }
+    let email = clean_email(&input.email)?;
+    app.guests.check(format!("forgot ip {ip}"), 20, HOUR_MS)?;
+    app.guests.check(format!("forgot {email}"), 4, HOUR_MS)?;
+    crate::changes::spawn_as_actor(async move {
+        if let Err(error) = mail_reset(&app, &email).await {
+            tracing::warn!("failed to send a password reset link: {error:?}");
+        }
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mail_reset(app: &App, email: &str) -> Result<()> {
+    let mut tx = app.write().await?;
+    let user: Option<(String, i64)> = sqlx::query_as(
+        "SELECT id, CASE WHEN password_hash IS NULL AND oidc_subject IS NOT NULL
+             THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END
+         FROM users WHERE email = $1 AND disabled = 0",
+    )
+    .bind(email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let action = "Asked for a link to choose a new password";
+    let Some((id, only_sso)) = user else {
+        audit::record_other(&mut tx, Area::Accounts, "", email, action).await?;
+        tx.commit().await?;
+        return Ok(());
+    };
+    audit::record(&mut tx, Area::Accounts, &id, action).await?;
+    // The provider decides who gets in, so a password can't be a way around it.
+    let token = match only_sso {
+        0 => Some(create_reset_for(&mut tx, &id, HOUR_MS).await?),
+        _ => None,
+    };
+    tx.commit().await?;
+    let name = app.options().name.clone();
+    let url = &app.config.public_url;
+    let (text, link) = match token {
+        Some(token) => (
+            format!(
+                "Someone asked for a new password for your account on {name}. Open this link to choose one. \
+                 It works once, for an hour.\n\nIf this wasn't you, you don't have to do anything."
+            ),
+            format!("{url}/reset/{token}"),
+        ),
+        None => {
+            let sso = app
+                .config
+                .oidc
+                .as_ref()
+                .map_or("single sign-on", |oidc| &oidc.name);
+            (
+                format!(
+                    "Someone asked for a new password for your account on {name}. \
+                     It doesn't have one, as you sign in with {sso}."
+                ),
+                url.clone(),
+            )
+        }
+    };
+    let subject = format!("Your password for {name}");
+    app.mail.send(email, &subject, &text, Some(&link)).await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]

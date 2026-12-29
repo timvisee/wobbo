@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import { ago } from '../lib/activity'
   import { describeRipeness, nextTurn, ripeness } from '../lib/chores'
   import { describeRule, formatDate, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
@@ -7,7 +8,7 @@
   import { parse, recognized, reschedule, type Ignored } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
   import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
-  import { loadComments } from '../lib/sync.svelte'
+  import { loadComments, onSignedOut } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
   import { templateDialog } from '../lib/template-actions.svelte'
@@ -117,13 +118,18 @@
   }
 
   const close = () => openTask(null)
-  // However it closes, also with the back button or because the task is gone.
-  onDestroy(() => {
+  function saveAll() {
     if (!store.user) return
     // Closing with the keyboard doesn't blur what is being edited.
     if (focused === 'content') saveContent()
     if (focused === 'description') saveDescription()
     sendComment()
+  }
+  onSignedOut.add(saveAll)
+  // However it closes, also with the back button or because the task is gone.
+  onDestroy(() => {
+    onSignedOut.delete(saveAll)
+    saveAll()
   })
   const select = () => {
     close()
@@ -207,7 +213,7 @@
           <div class="comment">
             <Avatar id={user_id ?? '0'} name={user_name ?? 'Former user'} size={28} />
             <div class="grow">
-              <strong>{user_name ?? 'Former user'}</strong> <span class="small muted">{formatMoment(created_at)}</span>
+              <strong>{user_name ?? 'Former user'}</strong> <time class="small muted" datetime={new Date(created_at).toISOString()} title={formatMoment(created_at)}>{ago(created_at, Date.now(), store.today)}</time>
               <div class="prose"><Linkify text={content} /></div>
             </div>
             {#if user_id === store.user?.id}
@@ -226,6 +232,7 @@
     </div>
 
     <aside>
+      {#snippet named(name: string)}<span class="visually-hidden">{name}: </span>{/snippet}
       <div class="corner">
         <Popover label="Task actions">
           {#snippet button()}<Icon name="more" />{/snippet}
@@ -255,7 +262,7 @@
       <div>
         <h3>Project</h3>
         <Popover class="value">
-          {#snippet button()}<span class="dot" style:background={color(where?.color ?? 'gray')}></span><span class="truncate">{where?.name}{section ? ` / ${section.name}` : ''}</span>{/snippet}
+          {#snippet button()}{@render named('Project')}<span class="dot" style:background={color(where?.color ?? 'gray')}></span><span class="truncate">{where?.name}{section ? ` / ${section.name}` : ''}</span>{/snippet}
           {#snippet children(close)}
             <ProjectMenu projectId={task.project_id} sectionId={task.section_id}
               onpick={(project_id, section_id) => { updateTask(task, { project_id, section_id }); close() }} />
@@ -265,7 +272,7 @@
       <div>
         <h3>Date</h3>
         <Popover class="value">
-          {#snippet button()}
+          {#snippet button()}{@render named('Date')}
             <Icon name="calendar" size={16} />
             {#if ripe}<span class="ripe"><span>{describeRipeness(task, store.today)}</span><Ripeness {...ripe} /><span class="muted small">{describeRule(task.recurrence!)}, around {formatSchedule(task, store.today)}</span></span>
             {:else if task.due_date}<span>{formatSchedule(task, store.today)}{#if task.recurrence}<br /><span class="muted small">{describeRule(task.recurrence)}</span>{/if}</span>{:else}<span class="muted">Add date</span>{/if}
@@ -274,10 +281,10 @@
         </Popover>
       </div>
       {#if until}
-        <div>
+        <div class="waiting">
           <h3>Waiting</h3>
           <Popover class="value">
-            {#snippet button()}<Icon name="wait" size={16} /><span class="until">{until[0].toUpperCase() + until.slice(1)}</span>{/snippet}
+            {#snippet button()}{@render named('Waiting')}<Icon name="wait" size={16} /><span class="until">{until[0].toUpperCase() + until.slice(1)}</span>{/snippet}
             {#snippet children(close)}<WaitMenu tasks={[task]} {close} />{/snippet}
           </Popover>
         </div>
@@ -286,7 +293,7 @@
         <div>
           <h3>{next ? 'Turn' : 'Assignee'}</h3>
           <Popover class="value">
-            {#snippet button()}{#if assignee}<Avatar id={assignee.id} name={assignee.name} /><span class="truncate">{assignee.name}{#if next}<br /><span class="muted small">then {next.name}</span>{/if}</span>{:else}<Icon name="user" size={16} /><span class="muted">Assign</span>{/if}{/snippet}
+            {#snippet button()}{@render named(next ? 'Turn' : 'Assignee')}{#if assignee}<Avatar id={assignee.id} name={assignee.name} /><span class="truncate">{assignee.name}{#if next}<br /><span class="muted small">then {next.name}</span>{/if}</span>{:else}<Icon name="user" size={16} /><span class="muted">Assign</span>{/if}{/snippet}
             {#snippet children(close)}
               <TurnsMenu {task} onpick={assign} onturns={(turns, repeat) => setTurns(task, turns, repeat)} onskip={() => skipTurn(task)} {close} />
             {/snippet}
@@ -296,14 +303,14 @@
       <div>
         <h3>Priority</h3>
         <Popover class="value">
-          {#snippet button()}<span style:color={priorityColor(task.priority)}><Icon name="flag" size={16} fill={task.priority < 4} /></span>{PRIORITY_NAMES[task.priority]}{/snippet}
+          {#snippet button()}{@render named('Priority')}<span style:color={priorityColor(task.priority)}><Icon name="flag" size={16} fill={task.priority < 4} /></span>{PRIORITY_NAMES[task.priority]}{/snippet}
           {#snippet children(close)}<PriorityMenu value={task.priority} onpick={(priority) => { updateTask(task, { priority }); close() }} />{/snippet}
         </Popover>
       </div>
       <div>
         <h3>Labels</h3>
         <Popover class="value">
-          {#snippet button()}<Icon name="label" size={16} />{#if task.labels.length}<span class="labels">{#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}</span>{:else}<span class="muted">Add labels</span>{/if}{/snippet}
+          {#snippet button()}{@render named('Labels')}<Icon name="label" size={16} />{#if task.labels.length}<span class="labels">{#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}</span>{:else}<span class="muted">Add labels</span>{/if}{/snippet}
           {#snippet children()}<LabelMenu value={task.labels} onchange={(labels) => updateTask(task, { labels })} />{/snippet}
         </Popover>
       </div>
@@ -328,6 +335,8 @@
   .indent { padding-left: 33px; }
   .check { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-top: 2px; border: 2px solid var(--color); border-radius: 50%; color: transparent; }
   .check.waiting { border-style: dashed; }
+  .check { position: relative; }
+  .check::after { content: ''; position: absolute; inset: -9px; }
   .waits { display: flex; align-items: center; gap: 12px; margin: 12px 0 10px; padding: 9px 12px; border: 1px dashed color-mix(in srgb, var(--accent) 50%, var(--line)); border-radius: 10px; background: var(--accent-soft); }
   .waits > :global(svg) { flex: none; color: var(--accent); }
   .waits .grow { display: grid; justify-items: start; gap: 1px; min-width: 0; }
@@ -336,7 +345,7 @@
   .waits button :global(svg) { flex: none; }
   .waits strong { min-width: 0; overflow-wrap: anywhere; }
   .circle { flex: none; width: 14px; height: 14px; border: 2px solid var(--color); border-radius: 50%; }
-  .check:hover { color: var(--color); }
+  @media (hover: hover) { .check:hover { color: var(--color); } }
   .check.done { background: var(--color); color: var(--bg); }
   textarea { width: 100%; resize: none; field-sizing: content; }
   .description { border: 0; background: none; padding: 0; outline: none; }
@@ -368,10 +377,11 @@
     .rest { padding: 14px 16px 30px; }
     .rest .indent h3:first-child { margin-top: 0; }
     .rest .indent { padding-left: 0; }
-    aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 14px 16px; position: static; }
-    .added, .held { grid-column: 1 / -1; }
+    aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; padding: 14px 16px; position: static; }
+    .added, .held, .waiting { grid-column: 1 / -1; }
     .corner { position: fixed; z-index: 2; border-radius: 8px; background: var(--bg-raised); }
     .corner :global(.icon-btn) { width: 38px; height: 38px; }
     .description { min-height: 24px; }
+    aside :global(.value), .held button { padding-block: 9px; }
   }
 </style>

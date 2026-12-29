@@ -28,6 +28,10 @@ loaded when you look at them.
 Changes can arrive late, or twice when an answer got lost. IDs are therefore made on
 the device, and completing a repeating task mentions which date it was for.
 
+Pages that few people need to start, such as the settings, are separate files. The
+service worker stores all of them, and keeps those of the previous version for when
+that is still open during an upgrade.
+
 ## The parts
 
 - `src/` is the server, using Axum and sqlx. Queries and `migrations/` stick to
@@ -46,6 +50,8 @@ the device, and completing a repeating task mentions which date it was for.
   That keeps read, check and write together on PostgreSQL too.
 - Triggers notice every change to a task, for webhooks. `src/changes.rs` turns those into events when
   the transaction of `app.write()` commits, so code that changes tasks doesn't have to do anything.
+- `src/transfer.rs` copies everything to another database. It finds the tables by itself, but
+  only knows `TEXT` and `BIGINT`, so use those in migrations.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.
 
 ## Security

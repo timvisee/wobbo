@@ -34,10 +34,12 @@ pub async fn problem(
             return Ok(Some("A subtask can't wait for the task it is part of"));
         }
     }
+    // A subtask is left out for as long as what it is part of waits.
     let chain: Vec<String> = sqlx::query_scalar(
-        "WITH RECURSIVE chain (id, waits_for) AS (
-            SELECT id, waits_for FROM tasks WHERE id = $1
-            UNION SELECT next.id, next.waits_for FROM tasks next JOIN chain ON next.id = chain.waits_for
+        "WITH RECURSIVE chain (id, waits_for, parent_id) AS (
+            SELECT id, waits_for, parent_id FROM tasks WHERE id = $1
+            UNION SELECT next.id, next.waits_for, next.parent_id FROM tasks next
+            JOIN chain ON next.id = chain.waits_for OR next.id = chain.parent_id
          ) SELECT id FROM chain",
     )
     .bind(waits_for)

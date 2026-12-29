@@ -7,6 +7,7 @@
   import { toast } from '../../lib/toasts.svelte'
   import Modal from '../Modal.svelte'
   import Icon, { type IconName } from '../Icon.svelte'
+  import Email from './Email.svelte'
   import Loading from '../Loading.svelte'
 
   const ABOUT: Record<Job['name'], { icon: IconName; title: string; text: string }> = {
@@ -24,10 +25,11 @@
   let editing = $state(false)
   let busy = $state(false)
 
-  void ask<ShownOptions>('GET', '/admin/options').then((result) => {
+  const loadOptions = () => ask<ShownOptions>('GET', '/admin/options').then((result) => {
     shown = result
     failed = !result
   })
+  void loadOptions()
   function edit() {
     message = shown!.options.maintenance_message
     editing = true
@@ -148,7 +150,8 @@
       </ul>
     </section>
   {/if}
-{:else}<Loading {failed} />{/if}
+  <Email />
+{:else}<Loading {failed} retry={() => { void loadOptions(); void load() }} />{/if}
 
 <style>
   section { max-width: 720px; margin-bottom: 36px; }

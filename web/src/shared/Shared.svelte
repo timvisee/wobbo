@@ -282,6 +282,7 @@
   .who { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 3px 10px; color: var(--muted); }
   .who .mine { flex: none; }
   form.who { flex-wrap: wrap; padding: 3px 0 7px; }
+  form.who .field { flex: 1; width: 0; min-width: 130px; }
   .who b { color: var(--text); font-weight: 600; }
   .add { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border: 1px solid var(--line); border-radius: 26px; background: var(--bg-raised); box-shadow: 0 3px 16px rgb(20 40 32 / 0.1); }
   .add:focus-within { border-color: var(--accent); }

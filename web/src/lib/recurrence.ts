@@ -3,7 +3,23 @@
 
 import { DAY_CODES, addDays, addMonths, daysBetween, daysInMonth, weekday } from './dates'
 
+/** Dates are compared as text, so there is none after the year 9999. */
 export function nextOccurrence(rule: string, due: string, today: string): string | null {
+  const next = findNext(rule, due, today)
+  // Years with more digits start with a plus.
+  return next?.startsWith('+') ? null : next
+}
+
+/**
+ * The rule to go on with. It remembers the day when the next month is too short
+ * for it, as it would stay on that earlier day otherwise.
+ */
+export function ruleAfter(rule: string, due: string, next: string): string {
+  const fixed = /FREQ=(MONTHLY|YEARLY)/.test(rule) && !/BYMONTHDAY|FROM=DONE|FLEX/.test(rule)
+  return fixed && next.slice(8) < due.slice(8) ? `${rule};BYMONTHDAY=${Number(due.slice(8))}` : rule
+}
+
+function findNext(rule: string, due: string, today: string): string | null {
   const parts = Object.fromEntries(rule.split(';').map((part) => part.split('='))) as Record<string, string>
   const interval = Number(parts.INTERVAL ?? 1)
   if (parts.FLEX) {
@@ -24,6 +40,7 @@ export function nextOccurrence(rule: string, due: string, today: string): string
     const monday = addDays(base, -weekday(base))
     for (let n = 1; n <= (interval + 1) * 7; n++) {
       const date = addDays(after, n)
+      if (date.startsWith('+')) return null
       const week = Math.floor(daysBetween(monday, date) / 7)
       if (days.includes(weekday(date)) && week % interval === 0) return date
     }
@@ -34,6 +51,7 @@ export function nextOccurrence(rule: string, due: string, today: string): string
   const day = Number(parts.BYMONTHDAY ?? base.slice(8))
   for (let month = `${base.slice(0, 8)}01`; ; month = addMonths(month, step)) {
     const last = daysInMonth(month)
+    if (month.startsWith('+')) return null
     const date = `${month.slice(0, 8)}${String(day === -1 ? last : Math.min(day, last)).padStart(2, '0')}`
     if (date > after) return date
   }

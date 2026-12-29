@@ -2,7 +2,7 @@
 // server knows about them too. Applying one twice does no harm.
 
 import type { Look } from '../lib/looks'
-import { nextOccurrence } from '../lib/recurrence'
+import { nextOccurrence, ruleAfter } from '../lib/recurrence'
 import type { Schedule } from '../lib/types'
 
 export interface GuestTask extends Schedule {
@@ -81,7 +81,7 @@ export function applyChanges(view: View, changes: Change[]): View {
     } else if (change.kind === 'complete') {
       if (task.completed_at !== null || task.due_date !== change.due_date) continue
       const next = !change.again && task.recurrence && task.due_date ? nextOccurrence(task.recurrence, task.due_date, view.today) : null
-      if (next) task.due_date = next
+      if (next) Object.assign(task, { due_date: next, recurrence: ruleAfter(task.recurrence!, task.due_date!, next) })
       else for (const item of [task, ...below(tasks, task.id)]) item.completed_at ??= change.at
     } else if (task.completed_at !== null) {
       const at = task.completed_at

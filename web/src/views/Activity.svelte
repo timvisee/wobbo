@@ -34,6 +34,7 @@
   $effect(() => {
     // Load again whenever anything changes.
     void store.tasks
+    void connection.loads
     void connection.online
     const wanted = query
     load<Page>(`/activity?${wanted}`)

@@ -23,7 +23,7 @@ use tokio_stream::Stream;
 use crate::{
     App, assets,
     audit::{self, Area},
-    auth::{ClientIp, User, clean_text, random_token},
+    auth::{ClientIp, User, clean_text, network, random_token},
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
     guests::{hide_response, watch},
@@ -255,6 +255,7 @@ pub async fn update(
             .ok_or_else(Error::not_found)?;
     save(&mut tx, &mut display, input).await?;
     let result = display.describe(&mut tx).await?;
+    audit::record(&mut tx, Area::Apps, &user.id, "Changed a wall display").await?;
     tx.commit().await?;
     // Also reaches the display.
     app.hub.notify([user.id]);
@@ -400,8 +401,8 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
 }
 
 fn check(app: &App, display: &Display, ip: &str) -> Result<()> {
-    app.guests
-        .check(format!("wall {} {ip}", display.id), 120, MINUTE_MS)
+    let key = format!("wall {} {}", display.id, network(ip));
+    app.guests.check(key, 120, MINUTE_MS)
 }
 
 async fn show(

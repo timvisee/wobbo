@@ -31,8 +31,9 @@ name of a task.
 
 | Type | For |
 | --- | --- |
-| `today`, `tomorrow 17:00`, `next friday`, `5 jan`, `in 2 weeks` | Date and time |
-| `every day`, `every 2 weeks on mon`, `every last day`, `every 15th apr` | Repeat |
+| `today`, `tomorrow 17:00`, `next friday`, `5 jan`, `5-1-2027`, `in 2 weeks` | Date and time. In numbers, the day comes first. |
+| `tonight`, `tomorrow noon`, `in an hour`, `next weekend`, `end of month` | Also a date, some with a time |
+| `every day`, `every 2 weeks on mon`, `every workday`, `every last day`, `every 15th apr` | Repeat |
 | `every 5th day` | The 5th of every month. For every five days, type `every 5 days`. |
 | `every! 3 days` | Repeat, counting from when you complete it |
 | `every ~2 weeks`, `about every month` | Repeat roughly, see [Chores](#chores) |
@@ -60,7 +61,8 @@ Paste several lines to add a task for each. If you close the window by accident,
 ## Projects
 
 Show a project as a **list** or **board**. Sections divide it, and are the columns
-of the board. Drag tasks and sections to move them. Projects can be a favorite,
+of the board. Drag tasks and sections to move them. *Move to* on a task
+and the menu of a section do that without dragging. Projects can be a favorite,
 and be archived when you're done with them.
 
 ### The look of a project
@@ -71,7 +73,7 @@ You can turn this off for yourself under settings.
 
 Pictures are made smaller in the browser, which also removes details such as
 where they were taken. They are stored in the database, so they are part of its
-backups. Templates and exports have the look without the picture.
+backups. Exports have them too, templates have the look without the picture.
 
 ## Sharing
 
@@ -87,6 +89,7 @@ an account there are [guest links](#guest-links).
 
 - **Inbox**: tasks without a project. Only you see it.
 - **Today**: what is overdue, what is for today, and chores that it's a good time for.
+  During the first week it suggests how to start, until there is something for today or you hide that.
 - **Upcoming**: the days ahead.
 - **Assigned to me**, **Waiting**, **Completed** and **Trash**
 - **Statistics**: completed tasks by day, week, month and project, with a daily goal
@@ -144,15 +147,25 @@ Guests never see who is in a project, comments, or anything in other projects. A
 
 ## Wall display
 
-Turn a tablet in the kitchen into an overview of who does what today. Create a display under *Settings → Your data* and open its link on the screen. It shows what is overdue, what is for today and the days ahead, for the projects you choose. Columns can stand for people, projects, labels or priorities, or everything can be in one list. A display can also be limited to tasks with one of the labels you choose. The screen then gets nothing about other tasks. It can't change anything, follows along live, and recovers by itself when the server or wifi was gone. Anyone who has the link can see these tasks.
+Turn a tablet in the kitchen into an overview of who does what today. Create a display under *Settings → Your data* and open its link on the screen. It shows what is overdue, what is for today and the days ahead, for the projects you choose. Columns can stand for people, projects, labels or priorities, or everything can be in one list. A display can also be limited to tasks with one of the labels you choose. The screen then gets nothing about other tasks. The text gets smaller when there is a lot, before it leaves anything out. It can't change anything, follows along live, and recovers by itself when the server or wifi was gone. Anyone who has the link can see these tasks.
 
 Browsers only let the page keep the screen on with HTTPS. Otherwise, change that in the settings of the tablet.
 
 ## Reminders and calendar
 
-Turn on reminders in the settings of every device that should give them. They
-are for tasks with a time, and only work while Wobbo is open. Browsers need
-HTTPS to show them as notifications, otherwise they show up inside the app.
+Get a reminder when a task with a time is due, also while Wobbo is closed. You choose
+where under *Settings → Reminders*, and can use more than one:
+
+- **On this device** gives notifications in the browser, or in the app if you installed it. Turn it on for every device that should have them. This needs HTTPS. On an iPhone or iPad, add Wobbo to the home screen first and turn it on there. Without HTTPS, or in a browser that doesn't support this, reminders only show up while Wobbo is open. Signing out stops them.
+- **[ntfy](https://ntfy.sh)** is a free app for phones and computers, and works without HTTPS. Enter the address of a topic on your own ntfy server or a public one, and subscribe to the same topic in the app. Anyone who knows the name of a topic can read along, and so can the server that it is on, so pick a name that can't be guessed or use an access token.
+- **By email** goes to the address of your account. This is available when the server can [send email](email.md). What isn't urgent waits a minute, so that you get fewer of them.
+
+You're reminded of tasks that are assigned to you, and of those without a person in your own
+and shared projects. Not of tasks that are waiting. You can also be told when someone else assigns a task to
+you, and when someone comments on a task that is assigned to you or that you added. When a lot happens at once you get one
+notification for all of it. A reminder that can't be delivered within an hour is skipped.
+
+Notifications in browsers go through a service of the browser's maker, which can't read them.
 
 The calendar feed is a link for apps that can subscribe to a calendar. Anyone
 with the link can see your tasks with a date, so create a new one if it leaks.
@@ -173,17 +186,30 @@ and completed.
 ## Import and export
 
 Choose files under settings, *Your data*. You see what was found before anything
-is added. These work:
+is added, and what couldn't be understood. These work:
 
-- **ZIP**, a backup with a CSV file for every project
-- **CSV**, a project with `TYPE`, `CONTENT`, `DESCRIPTION`, `PRIORITY`, `INDENT`,
-  `DATE` and `DATE_LANG` columns
 - **JSON**, an export of Wobbo, such as from another server
+- **ZIP**, a backup of another app, with a file for every project
+- **CSV**, a project with `TYPE`, `CONTENT`, `DESCRIPTION`, `PRIORITY`, `INDENT`,
+  `DATE` and `DATE_LANG` columns, or any table with a header. Columns with common names are
+  recognized, such as Title, Notes, Due date, Priority, Tags, Project, Section, Parent and Completed.
+- **ICS**, a calendar file with tasks (`VTODO`), with subtasks, repeats and categories
+- **Markdown or text**, a checklist with `- [ ] task` and `- [x] done`. Indent for subtasks, headings
+  become sections. Without a list, every line is a task.
 
-Dates have to be in English or like `2027-01-31`. Others are kept in the
-description. People that tasks were assigned to are left out.
+Dates have to be in English or in numbers. Others are kept in the description, just like ways to repeat
+that aren't possible here. In dates such as `05/01/2027`, other dates in the file have to tell whether
+the day or month is first.
 
-The other way around, *Your data* also has a download of everything you have, as JSON.
+What you imported before, or have already, isn't selected. Select it to add everything again.
+
+The other way around, *Your data* also has a download of everything you have, as JSON. In another
+server that brings back your projects with their look and picture, sections, tasks, comments, completed tasks,
+labels, templates and settings. These don't come along:
+
+- People. Who had to do a task or takes turns is in its description, and comments of others start with their name.
+- What is in the trash, the activity, and statistics of tasks that were deleted.
+- Links for guests, walls and calendars, webhooks and API keys.
 
 ## Your own look
 
@@ -200,7 +226,7 @@ Press `?` in the app for this list.
 | `/` or `Ctrl K` | Search |
 | `g` then `i`, `t`, `u`, `p` or `s` | Go to inbox, today, upcoming, plan my day or settings |
 | `m` | Show or hide the sidebar |
-| `↑` `↓` or `j` `k` | Go to a task |
+| `↑` `↓` or `j` `k` | Go to a task, or on to the next one after completing it |
 | `Enter`, `e`, `d`, `1` to `4`, `Delete` | Open it, complete it, change its date, its priority, or delete it |
 | `Alt ↑` `Alt ↓` | Move it up or down |
 | `Ctrl` click | Select several tasks |

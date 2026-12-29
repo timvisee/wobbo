@@ -1,6 +1,8 @@
 //! The look of a project: a tint, a header and an emoji. It is optional, and
 //! the same for everyone in the project.
 
+use std::collections::HashMap;
+
 use axum::{
     Json,
     extract::{Path, State},
@@ -13,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     App,
     auth::User,
-    db::{Conn, client_id, now},
+    db::{Conn, client_id, new_id, now},
     error::{Error, Result},
     projects::{clean_color, require_member, require_owner},
 };
@@ -107,6 +109,44 @@ pub async fn copy(conn: &mut Conn, project_id: &str, look: Option<Look>) -> Resu
     let Some(mut look) = look else { return Ok(()) };
     look.image = None;
     save(conn, project_id, look.clean()?.as_ref()).await
+}
+
+/// Give a new project the look that it had elsewhere, with its picture.
+pub async fn restore(
+    conn: &mut Conn,
+    project_id: &str,
+    look: Option<Look>,
+    data: Option<String>,
+) -> Result<()> {
+    let Some(data) = data else {
+        return copy(conn, project_id, look).await;
+    };
+    let Some(mut look) = look else { return Ok(()) };
+    check_image(&data)?;
+    let image = new_id();
+    sqlx::query(
+        "INSERT INTO project_images (id, project_id, data, created_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&image)
+    .bind(project_id)
+    .bind(data)
+    .bind(now())
+    .execute(&mut *conn)
+    .await?;
+    look.image = Some(image);
+    save(conn, project_id, look.clean()?.as_ref()).await
+}
+
+/// The pictures in use by projects of a user, by project.
+pub async fn images(conn: &mut Conn, user_id: &str) -> Result<HashMap<String, String>> {
+    let images: Vec<(String, String)> = sqlx::query_as(
+        "SELECT i.project_id, i.data FROM project_images i
+         JOIN project_members m ON m.project_id = i.project_id AND m.user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(images.into_iter().collect())
 }
 
 #[derive(Deserialize)]

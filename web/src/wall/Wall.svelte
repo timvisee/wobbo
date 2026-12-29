@@ -99,27 +99,35 @@
     if (view?.accent) root.dataset.accent = view.accent
   })
 
-  /** Hide what doesn't fit, and say how much that is. */
-  function fit(list: HTMLElement) {
+  /** Makes the text smaller when the lists don't fit. Hides what still doesn't, and
+   *  says how much that is. They all get the same size, as they are next to each other. */
+  function fit(area: HTMLElement) {
     const measure = async () => {
       await tick()
-      const items = [...list.querySelectorAll<HTMLElement>('[data-item]')]
-      const more = list.querySelector<HTMLElement>('[data-more]')!
-      for (const item of items) item.hidden = false
-      more.hidden = true
-      const fits = () => list.scrollHeight <= list.clientHeight + 1
-      if (getComputedStyle(list).overflowY !== 'hidden' || fits()) return
-      more.hidden = false
-      let left = items.length
-      while (left > 0 && !fits()) items[--left].hidden = true
-      more.textContent = `${items.length - left} more`
+      const lists = [...area.querySelectorAll('ul')]
+      for (const item of area.querySelectorAll<HTMLElement>('[data-item]')) item.hidden = false
+      for (const more of area.querySelectorAll<HTMLElement>('[data-more]')) more.hidden = true
+      const fits = (list: HTMLElement) => getComputedStyle(list).overflowY !== 'hidden' || list.scrollHeight <= list.clientHeight + 1
+      for (const size of [1, 0.88, 0.76, 0.68]) {
+        area.style.setProperty('--size', `${size}`)
+        if (lists.every(fits)) return
+      }
+      for (const list of lists) {
+        if (fits(list)) continue
+        const items = [...list.querySelectorAll<HTMLElement>('[data-item]')]
+        const more = list.querySelector<HTMLElement>('[data-more]')!
+        more.hidden = false
+        let left = items.length
+        while (left > 0 && !fits(list)) items[--left].hidden = true
+        more.textContent = `${items.length - left} more`
+      }
     }
     const resized = new ResizeObserver(() => void measure())
-    resized.observe(list)
+    resized.observe(area)
     const changed = new MutationObserver((changes) => {
       if (changes.some(({ target }) => !(target as Element).closest?.('[data-more]'))) void measure()
     })
-    changed.observe(list, { childList: true, subtree: true, characterData: true })
+    changed.observe(area, { childList: true, subtree: true, characterData: true })
     void measure()
     void document.fonts?.ready.then(measure)
     return () => {
@@ -157,12 +165,12 @@
       {#if view.only.length && view.group_by !== 'label'}<p class="only muted">{view.only.map((label) => `@${label}`).join(' ')}</p>{/if}
       {#if !online}<p class="offline" role="status"><Icon name="offline" size={18} />{closed ? 'Paused for maintenance' : 'No connection'}</p>{/if}
     </header>
-    <main class="people" style:--count={people.length}>
+    <main class="people" style:--count={people.length} {@attach fit}>
       {#each people as { key, name, color, sign, overdue, today, done } (key)}
         <section style:--person={color}>
           <h2>{#if sign}<span class="avatar" aria-hidden="true">{sign}</span>{/if}<span class="truncate">{name}</span>
             {#if overdue.length + today.length}<span class="count">{overdue.length + today.length}</span>{/if}</h2>
-          <ul {@attach fit}>
+          <ul>
             {#each overdue as task (task.id)}{@render item(task, 'overdue')}{/each}
             {#each today as task (task.id)}{@render item(task, 'today')}{/each}
             {#if !overdue.length && !today.length}<li class="free"><Icon name={done.length ? 'done' : 'sun'} size={22} />{done.length ? 'All done' : 'Nothing today'}</li>{/if}
@@ -173,11 +181,11 @@
       {/each}
     </main>
     {#if days.length}
-      <footer>
+      <footer {@attach fit}>
         {#each days.slice(0, 5) as { date, tasks } (date)}
           <section>
             <h3>{format(date, { weekday: 'long' })}<span class="muted">{format(date, { day: 'numeric' })}</span></h3>
-            <ul {@attach fit}>
+            <ul>
               {#each tasks as task (task.id)}<li data-item><span class="dot" style:background={colorOf(task)}></span><span class="truncate">{task.content}</span></li>{/each}
               <li class="more" data-more hidden></li>
             </ul>
@@ -209,13 +217,13 @@
   .people ul { flex: 1; min-height: 0; overflow: hidden; }
   /* Uses the width when there is a single list. */
   .people section:only-child ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); align-content: start; column-gap: 1.6rem; }
-  .people li { display: flex; align-items: flex-start; gap: 0.65rem; padding: 0.42rem 0; font-size: 1.3rem; line-height: 1.3; }
+  .people li { display: flex; align-items: flex-start; gap: 0.65rem; padding: calc(0.42rem * var(--size, 1)) 0; font-size: calc(1.3rem * var(--size, 1)); line-height: 1.3; }
   li[hidden] { display: none !important; }
-  .mark { display: grid; place-items: center; flex: none; width: 1.15rem; height: 1.15rem; margin-top: 0.27rem; border: 0.13rem solid var(--color); border-radius: 50%; }
+  .mark { display: grid; place-items: center; flex: none; width: 1.15rem; height: 1.15rem; margin-top: calc(0.845rem * var(--size, 1) - 0.575rem); border: 0.13rem solid var(--color); border-radius: 50%; }
   .what { min-width: 0; overflow-wrap: anywhere; }
-  .content { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  .when { font-size: 1rem; color: var(--muted); }
-  .who { font-size: 1rem; color: var(--muted); }
+  .content { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .when { font-size: calc(1rem * var(--size, 1)); color: var(--muted); }
+  .who { font-size: calc(1rem * var(--size, 1)); color: var(--muted); }
   .when + .who::before { content: '· '; }
   .today .when { color: var(--accent); font-weight: 600; }
   .overdue .when { color: var(--danger); }
@@ -231,7 +239,7 @@
   footer ul { height: 4.6rem; overflow: hidden; }
   h3 { display: flex; gap: 0.5rem; margin: 0 0 0.25rem; padding: 0 0 0.2rem; border-bottom: 1px solid var(--line); font-size: 1.05rem; }
   h3 .muted { font-weight: 400; }
-  footer li { display: flex; align-items: center; gap: 0.5rem; font-size: 1.05rem; line-height: 1.45; }
+  footer li { display: flex; align-items: center; gap: 0.5rem; font-size: calc(1.05rem * var(--size, 1)); line-height: 1.45; }
   .dot { width: 0.6rem; height: 0.6rem; }
   footer .more { line-height: 1.3; }
 

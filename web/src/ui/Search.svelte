@@ -4,7 +4,7 @@
   import { ADMIN_TABS, TABS } from '../lib/tabs'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { EXAMPLES } from '../lib/templates'
-  import { color } from '../lib/theme.svelte'
+  import { color, priorityColor } from '../lib/theme.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Modal from './Modal.svelte'
 
@@ -16,6 +16,8 @@
     name: string
     hint?: string
     color?: string
+    /** Of a task, which looks like it does elsewhere. */
+    priority?: number
     /** Other words to find it by, for those that aren't found by name. */
     words?: string
     run: () => void
@@ -50,13 +52,13 @@
     const tasks = openTasks()
       .filter((task) => matches(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`))
       .sort(byDate)
-      .map((task) => ({ key: task.id, icon: 'done' as const, name: task.content, hint: `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}`, run: () => openTask(task.id) }))
+      .map((task) => ({ key: task.id, icon: 'done' as const, priority: task.priority, name: task.content, hint: `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}`, run: () => openTask(task.id) }))
     const text = query.trim()
-    return [
-      ...places.filter(({ name }) => matches(name)),
-      ...places.filter(({ name, hint = '', words = '' }) => !matches(name) && matches(`${hint} ${name} ${words}`)),
-    ].slice(0, 8).concat(
-      tasks.slice(0, 40),
+    // Those with another word for it come after the tasks, or typing a common
+    // word would show settings first.
+    return places.filter(({ name }) => matches(name)).slice(0, 8).concat(
+      tasks.filter(({ name }) => matches(name)).concat(tasks.filter(({ name }) => !matches(name))).slice(0, 40),
+      places.filter(({ name, hint = '', words = '' }) => !matches(name) && matches(`${hint} ${name} ${words}`)).slice(0, 8),
       { key: 'add', icon: 'plus', name: `Add task “${text}”`, run: () => onadd(text) },
     )
   })
@@ -90,7 +92,7 @@
   <div class="menu results" id="results" role="listbox" aria-label="Results">
     {#each results as result, i (result.key)}
       <button type="button" role="option" aria-selected={i === active} tabindex="-1" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
-        {#if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
+        {#if result.priority}<span class="circle" style:--color={priorityColor(result.priority)}></span>{:else if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
         <span class="grow truncate">{result.name}</span><span class="small muted">{result.hint}</span>
       </button>
     {/each}
@@ -102,4 +104,5 @@
   input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; }
   .results { max-height: 50vh; overflow: auto; }
   .results .dot { margin: 3px; }
+  .circle { flex: none; width: 14px; height: 14px; margin: 1px; border: 1.5px solid var(--color); border-radius: 50%; }
 </style>

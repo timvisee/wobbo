@@ -69,8 +69,14 @@
     background: var(--bg-raised); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); animation: arrive 0.14s ease-out;
   }
   :global(.wide) .bar { left: 50%; }
-  @media (max-width: 760px) { .bar { left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); } }
   strong { margin-right: 8px; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .line { width: 1px; height: 20px; margin: 0 3px; background: var(--line); }
+  @media (max-width: 760px) {
+    .bar { left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); gap: 0; padding: 5px 5px 5px 13px; }
+    /* As large as fits, for fingers. */
+    .bar :global(.icon-btn) { flex: 0 1 auto; width: 40px; min-width: 0; height: 40px; }
+    strong { margin-right: 4px; }
+    .line { margin: 0 1px; }
+  }
   @keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
 </style>

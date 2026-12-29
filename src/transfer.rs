@@ -1,0 +1,308 @@
+//! Copies everything to another database, such as from SQLite to PostgreSQL.
+//!
+//! The tables, columns and references are read from a new database with all
+//! migrations, so this doesn't need changes when those are added.
+
+use anyhow::{Context, Result, bail, ensure};
+use futures_util::TryStreamExt;
+use sqlx::{AssertSqlSafe, Column as _, Row, any::AnyRow};
+
+use crate::db::{self, Conn};
+
+/// Triggers write here. It's only used within a transaction, so always empty.
+const TRANSIENT: &str = "task_changes";
+/// How many rows to add at once. Databases limit the values in a query.
+const ROWS: usize = 100;
+
+struct Table {
+    name: String,
+    columns: Vec<Column>,
+    /// Tables that must be there first.
+    needs: Vec<String>,
+}
+
+struct Column {
+    name: String,
+    number: bool,
+    required: bool,
+    key: bool,
+    /// Refers to a row in the same table, which may come later.
+    own: bool,
+}
+
+/// Copy everything into an empty database, and return how many rows each table
+/// has. The database that it comes from doesn't change.
+pub async fn copy(from: &str, to: &str) -> Result<Vec<(String, i64)>> {
+    let source = db::open(&with_mode(from, "ro", true))
+        .await
+        .context("can't open the database to copy from")?;
+    let mut source = source.begin().await?;
+    if from.starts_with("postgres") {
+        // See the same data all the time, also when a server is still running.
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *source)
+            .await?;
+    }
+    check_version(&mut source).await?;
+    let tables = tables().await?;
+
+    let target = db::open(&with_mode(to, "rwc", false))
+        .await
+        .context("can't open the database to copy to")?;
+    db::migrate(&target).await?;
+    let mut target = target.begin().await?;
+    let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+        .fetch_one(&mut *target)
+        .await?;
+    ensure!(
+        accounts == 0,
+        "the database to copy to has accounts already, use an empty one"
+    );
+    // Migrations and a server without accounts leave some options behind.
+    for table in tables.iter().rev() {
+        run(&mut target, format!("DELETE FROM {}", table.name)).await?;
+    }
+    let mut copied = vec![];
+    for table in &tables {
+        let count = copy_table(&mut source, &mut target, table)
+            .await
+            .with_context(|| format!("failed to copy {}", table.name))?;
+        copied.push((table.name.clone(), count));
+    }
+    // Copying is no reason to send webhooks.
+    run(&mut target, format!("DELETE FROM {TRANSIENT}")).await?;
+    for (name, count) in &copied {
+        for (place, conn) in [("source", &mut source), ("copy", &mut target)] {
+            let sql = AssertSqlSafe(format!("SELECT COUNT(*) FROM {name}"));
+            let found: i64 = sqlx::query_scalar(sql).fetch_one(&mut **conn).await?;
+            ensure!(
+                found == *count,
+                "copied {count} rows of {name}, but the {place} has {found}"
+            );
+        }
+    }
+    target.commit().await?;
+    Ok(copied)
+}
+
+/// The same address with a mode for SQLite.
+fn with_mode(url: &str, mode: &str, replace: bool) -> String {
+    if !url.starts_with("sqlite:") || url.contains(":memory:") {
+        return url.to_owned();
+    }
+    let (path, options) = url.split_once('?').unwrap_or((url, ""));
+    let (modes, mut options): (Vec<&str>, Vec<&str>) = options
+        .split('&')
+        .filter(|option| !option.is_empty())
+        .partition(|option| option.starts_with("mode="));
+    let mode = format!("mode={mode}");
+    match modes.first() {
+        Some(chosen) if !replace => options.push(chosen),
+        _ => options.push(&mode),
+    }
+    format!("{path}?{}", options.join("&"))
+}
+
+async fn run(conn: &mut Conn, sql: String) -> Result<()> {
+    sqlx::query(AssertSqlSafe(sql)).execute(conn).await?;
+    Ok(())
+}
+
+/// Migrating it here would change the source.
+async fn check_version(source: &mut Conn) -> Result<()> {
+    let versions: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(source)
+            .await
+            .context("the database to copy from is not one of Wobbo")?;
+    let expected: Vec<i64> = db::MIGRATOR.iter().map(|one| one.version).collect();
+    ensure!(
+        versions == expected,
+        "the database to copy from belongs to another version, start the server with it once to upgrade it"
+    );
+    Ok(())
+}
+
+/// All tables, with those that others refer to first.
+async fn tables() -> Result<Vec<Table>> {
+    let new = db::open("sqlite::memory:").await?;
+    db::migrate(&new).await?;
+    let mut conn = new.acquire().await?;
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'table'
+         AND name NOT LIKE 'sqlite%' AND name NOT IN ('_sqlx_migrations', $1) ORDER BY name",
+    )
+    .bind(TRANSIENT)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut waiting = vec![];
+    for name in names {
+        let references: Vec<(String, String)> =
+            sqlx::query_as("SELECT \"table\", \"from\" FROM pragma_foreign_key_list($1)")
+                .bind(&name)
+                .fetch_all(&mut *conn)
+                .await?;
+        let columns: Vec<(String, String, i64, i64)> =
+            sqlx::query_as("SELECT name, type, \"notnull\", pk FROM pragma_table_info($1)")
+                .bind(&name)
+                .fetch_all(&mut *conn)
+                .await?;
+        let mut table = Table {
+            columns: vec![],
+            needs: vec![],
+            name,
+        };
+        for (column, kind, required, key) in columns {
+            table.columns.push(Column {
+                number: match kind.as_str() {
+                    "BIGINT" => true,
+                    "TEXT" => false,
+                    _ => bail!("can't copy {}.{column}, which is {kind}", table.name),
+                },
+                required: required != 0,
+                key: key != 0,
+                own: (references.iter()).any(|(to, from)| *to == table.name && *from == column),
+                name: column,
+            });
+        }
+        let others = references.into_iter().map(|(to, _)| to);
+        table.needs = others.filter(|to| *to != table.name).collect();
+        waiting.push(table);
+    }
+    let mut ordered: Vec<Table> = vec![];
+    while !waiting.is_empty() {
+        let is_ready = |table: &Table| {
+            let mut needs = table.needs.iter();
+            needs.all(|name| ordered.iter().any(|table| table.name == *name))
+        };
+        let (ready, rest): (Vec<_>, Vec<_>) = waiting.into_iter().partition(is_ready);
+        ensure!(!ready.is_empty(), "tables refer to each other");
+        ordered.extend(ready);
+        waiting = rest;
+    }
+    Ok(ordered)
+}
+
+async fn copy_table(source: &mut Conn, target: &mut Conn, table: &Table) -> Result<i64> {
+    let names = table.columns.iter().map(|column| quoted(&column.name));
+    let names = names.collect::<Vec<_>>().join(", ");
+    let sql = format!("SELECT {names} FROM {}", table.name);
+    let insert = format!("INSERT INTO {} ({names})", table.name);
+    let mut rows = sqlx::query(AssertSqlSafe(sql))
+        .fetch(&mut *source)
+        .try_chunks(ROWS);
+    let mut count = 0;
+    while let Some(rows) = rows.try_next().await? {
+        count += rows.len() as i64;
+        // Numbered here, as sqlx doesn't know which database it's for.
+        let mut at = 0;
+        let values = rows.iter().map(|_| {
+            let values = table.columns.iter().map(|column| {
+                if column.own && !column.required {
+                    return "NULL".to_owned();
+                }
+                at += 1;
+                format!("${at}")
+            });
+            format!("({})", values.collect::<Vec<_>>().join(", "))
+        });
+        let values = values.collect::<Vec<_>>().join(", ");
+        let mut query = sqlx::query(AssertSqlSafe(format!("{insert} VALUES {values}")));
+        for row in &rows {
+            for (i, column) in table.columns.iter().enumerate() {
+                query = if column.own && !column.required {
+                    query
+                } else if column.number {
+                    query.bind(row.get::<Option<i64>, _>(i))
+                } else {
+                    query.bind(row.get::<Option<String>, _>(i))
+                };
+            }
+        }
+        query.execute(&mut *target).await?;
+    }
+    drop(rows);
+    for column in table.columns.iter().filter(|c| c.own && !c.required) {
+        connect_rows(source, target, table, column).await?;
+    }
+    Ok(count)
+}
+
+/// Fill in a column that refers to the same table, once all rows are there.
+async fn connect_rows(
+    source: &mut Conn,
+    target: &mut Conn,
+    table: &Table,
+    column: &Column,
+) -> Result<()> {
+    let keys: Vec<_> = table.columns.iter().filter(|column| column.key).collect();
+    ensure!(!keys.is_empty(), "it has no primary key");
+    let (name, own) = (&table.name, quoted(&column.name));
+    let selected = keys.iter().map(|key| quoted(&key.name));
+    let selected = selected.collect::<Vec<_>>().join(", ");
+    let sql = format!("SELECT {own}, {selected} FROM {name} WHERE {own} IS NOT NULL");
+    let conditions = keys.iter().enumerate();
+    let conditions = conditions.map(|(i, key)| format!("{} = ${}", quoted(&key.name), i + 2));
+    let conditions = conditions.collect::<Vec<_>>().join(" AND ");
+    let update = format!("UPDATE {name} SET {own} = $1 WHERE {conditions}");
+    let mut rows = sqlx::query(AssertSqlSafe(sql)).fetch(source);
+    while let Some(row) = rows.try_next().await? {
+        let mut query = sqlx::query(AssertSqlSafe(update.clone()));
+        for (i, column) in [column].iter().chain(&keys).enumerate() {
+            query = if column.number {
+                query.bind(row.get::<Option<i64>, _>(i))
+            } else {
+                query.bind(row.get::<Option<String>, _>(i))
+            };
+        }
+        query.execute(&mut *target).await?;
+    }
+    Ok(())
+}
+
+fn quoted(name: &str) -> String {
+    format!("\"{name}\"")
+}
+
+/// Every row of every table as text, to compare databases with in tests.
+pub async fn dump(url: &str) -> Result<Vec<(String, Vec<String>)>> {
+    let db = db::open(&with_mode(url, "ro", true)).await?;
+    let mut all = vec![];
+    for table in tables().await? {
+        let names = table.columns.iter().map(|column| quoted(&column.name));
+        let names = names.collect::<Vec<_>>().join(", ");
+        let sql = format!("SELECT {names} FROM {}", table.name);
+        let show = |row: AnyRow| {
+            let values = table.columns.iter().enumerate().map(|(i, column)| {
+                let value = if column.number {
+                    format!("{:?}", row.get::<Option<i64>, _>(i))
+                } else {
+                    format!("{:?}", row.get::<Option<String>, _>(i))
+                };
+                format!("{}={value}", row.column(i).name())
+            });
+            values.collect::<Vec<_>>().join(" ")
+        };
+        let rows = sqlx::query(AssertSqlSafe(sql)).fetch_all(&db).await?;
+        let mut rows: Vec<_> = rows.into_iter().map(show).collect();
+        rows.sort();
+        all.push((table.name.clone(), rows));
+    }
+    Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sets_the_mode() {
+        let source = |url| with_mode(url, "ro", true);
+        assert_eq!(source("sqlite://a.db?mode=rwc"), "sqlite://a.db?mode=ro");
+        assert_eq!(source("sqlite://a.db"), "sqlite://a.db?mode=ro");
+        assert_eq!(source("postgres://a/b?c=d"), "postgres://a/b?c=d");
+        let target = |url| with_mode(url, "rwc", false);
+        assert_eq!(target("sqlite://a.db"), "sqlite://a.db?mode=rwc");
+        assert_eq!(target("sqlite://a.db?mode=rw"), "sqlite://a.db?mode=rw");
+    }
+}

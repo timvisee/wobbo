@@ -21,7 +21,7 @@ pub struct Label {
     pub name: String,
     pub color: String,
     #[sqlx(try_from = "i64")]
-    favorite: Flag,
+    pub favorite: Flag,
 }
 
 pub async fn load(conn: &mut Conn, user_id: &str) -> Result<Vec<Label>> {
@@ -69,12 +69,12 @@ async fn notify(app: &App, user_id: &str) -> Result<()> {
 
 #[derive(Deserialize)]
 pub struct SaveLabel {
-    name: String,
+    pub name: String,
     /// What it is called now, to rename it. Joins labels when the new name
     /// exists already.
-    previous: Option<String>,
-    color: String,
-    favorite: bool,
+    pub previous: Option<String>,
+    pub color: String,
+    pub favorite: bool,
 }
 
 pub async fn save(
@@ -116,7 +116,7 @@ pub async fn save(
 
 #[derive(Deserialize)]
 pub struct DeleteLabel {
-    name: String,
+    pub name: String,
 }
 
 pub async fn delete(

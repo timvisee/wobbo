@@ -549,6 +549,10 @@ pub async fn update(
         let action = format!("Changed a webhook to {}", host_of(url));
         audit::record(&mut tx, Area::Apps, &user.id, &action).await?;
     }
+    if input.project_ids.is_some() {
+        let action = "Changed which projects a webhook is for";
+        audit::record(&mut tx, Area::Apps, &user.id, action).await?;
+    }
     apply(&app, &mut tx, &user, &id, input).await?;
     tx.commit().await?;
     app.webhooks.wake();
@@ -587,6 +591,8 @@ pub async fn renew_secret(
         .bind(&id)
         .execute(&mut *tx)
         .await?;
+    let action = "Renewed the secret of a webhook";
+    audit::record(&mut tx, Area::Apps, &user.id, action).await?;
     tx.commit().await?;
     Ok(Json(json!({ "secret": secret })))
 }
@@ -614,7 +620,10 @@ pub async fn test(
         .await?;
     let error = match outcome {
         Outcome::Delivered => None,
-        Outcome::Refused(error) | Outcome::Failed(error) | Outcome::Gone(error) => Some(error),
+        Outcome::Refused(error)
+        | Outcome::Missing(error)
+        | Outcome::Failed(error)
+        | Outcome::Gone(error) => Some(error),
     };
     // Nothing happens when the webhook is gone by now.
     sqlx::query(

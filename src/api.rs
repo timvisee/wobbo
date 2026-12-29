@@ -11,11 +11,11 @@ use std::collections::BTreeSet;
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{Path, Query, State},
-    http::{HeaderValue, StatusCode, header},
-    middleware::{from_fn_with_state, map_response},
+    extract::{FromRequestParts, Path, Query, Request, State},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{Next, from_fn, from_fn_with_state, map_response},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
@@ -23,11 +23,12 @@ use serde_json::{Value, json};
 
 use crate::{
     App, activity,
-    auth::clean_text,
-    db::{client_id, id_taken},
+    auth::{clean_text, hash_token},
+    changes,
+    db::{DAY_MS, client_id, id_taken, now},
     error::{Error, Result},
-    keys::{Access, Key},
-    options,
+    keys::{self, Access, Key},
+    labels, options,
     projects::{self, Project},
     quickadd::{self, Named, Parsed},
     tasks::{self, Complete, PageFilter, Reopen, Task, TaskInput, nullable},
@@ -41,10 +42,23 @@ pub fn router(app: &App) -> Router<App> {
         .route("/openapi.json", get(spec))
         .route("/key", get(key))
         .route("/projects", get(list_projects).post(create_project))
-        .route("/projects/{id}", get(show_project))
+        .route(
+            "/projects/{id}",
+            get(show_project)
+                .patch(update_project)
+                .delete(delete_project),
+        )
         .route("/projects/{id}/members", get(list_members))
         .route("/activity", get(list_activity))
         .route("/sections", get(list_sections).post(create_section))
+        .route(
+            "/sections/{id}",
+            get(show_section)
+                .patch(update_section)
+                .delete(delete_section),
+        )
+        .route("/labels", get(list_labels))
+        .route("/labels/{name}", patch(update_label).delete(delete_label))
         .route("/tasks", get(list_tasks).post(create_task))
         .route(
             "/tasks/{id}",
@@ -56,12 +70,121 @@ pub fn router(app: &App) -> Router<App> {
             "/tasks/{id}/comments",
             get(list_comments).post(create_comment),
         )
+        .route(
+            "/comments/{id}",
+            patch(update_comment).delete(delete_comment),
+        )
         .fallback(async || Error::not_found())
+        .layer(from_fn_with_state(app.clone(), just_once))
         .layer(from_fn_with_state(
             app.clone(),
             options::during_maintenance_api,
         ))
         .layer(map_response(format_error))
+        .layer(from_fn(keys::show_quota))
+}
+
+/// How long to wait for a request that is still being handled, before assuming
+/// that it never finished.
+const HANDLING_MS: i64 = 60_000;
+/// The same as for requests without a key.
+const MAX_BODY: usize = 2 * 1024 * 1024;
+
+/// Handle a request with an `Idempotency-Key` once, and give the same answer when
+/// it's sent again. Failures don't count, so those can be tried again.
+async fn just_once(State(app): State<App>, request: Request, next: Next) -> Result<Response> {
+    const HEADER: &str = "idempotency-key";
+    if request.method() != Method::POST || !request.headers().contains_key(HEADER) {
+        return Ok(next.run(request).await);
+    }
+    let (mut parts, body) = request.into_parts();
+    let name = parts.headers[HEADER].to_str().unwrap_or_default().trim();
+    if name.is_empty() || name.len() > 255 {
+        return Err(Error::bad(
+            "An Idempotency-Key has 1 to 255 plain characters",
+        ));
+    }
+    let name = hash_token(name);
+    let key = Key::from_request_parts(&mut parts, &app).await?;
+    let body = to_bytes(body, MAX_BODY).await.map_err(|_| {
+        let status = StatusCode::PAYLOAD_TOO_LARGE;
+        Error::Client(status, "This request is too large".into())
+    })?;
+    let mut all = format!("{}\n", parts.uri).into_bytes();
+    all.extend_from_slice(&body);
+    let hash = hash_token(&String::from_utf8_lossy(&all));
+
+    let started = now();
+    let mut tx = app.write().await?;
+    let known: Option<(String, Option<i64>, Option<String>, i64)> = sqlx::query_as(
+        "SELECT request, status, response, created_at FROM api_requests
+         WHERE key_id = $1 AND name = $2 AND created_at > $3",
+    )
+    .bind(&key.id)
+    .bind(&name)
+    .bind(started - DAY_MS)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((request, status, response, at)) = known {
+        if request != hash {
+            return Err(Error::conflict(
+                "This Idempotency-Key was used for a different request",
+            ));
+        }
+        if let (Some(status), Some(response)) = (status, response) {
+            let status = StatusCode::from_u16(status as u16)?;
+            let headers = [
+                (header::CONTENT_TYPE.as_str(), "application/json"),
+                ("idempotency-replayed", "true"),
+            ];
+            return Ok((status, headers, response).into_response());
+        }
+        if at > started - HANDLING_MS {
+            return Err(Error::conflict("This request is still being handled"));
+        }
+    }
+    sqlx::query(
+        "INSERT INTO api_requests (key_id, name, request, created_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (key_id, name) DO UPDATE SET
+             request = $3, status = NULL, response = NULL, created_at = $4",
+    )
+    .bind(&key.id)
+    .bind(&name)
+    .bind(&hash)
+    .bind(started)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    // On its own, as it would stop halfway when the client disconnects. That's
+    // just when the answer is needed.
+    let handle = async move {
+        let response = next.run(Request::from_parts(parts, Body::from(body))).await;
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, usize::MAX).await?;
+        if parts.status.is_success() {
+            sqlx::query(
+                "UPDATE api_requests SET status = $1, response = $2
+                 WHERE key_id = $3 AND name = $4 AND created_at = $5",
+            )
+            .bind(i64::from(parts.status.as_u16()))
+            .bind(String::from_utf8_lossy(&body).into_owned())
+        } else {
+            sqlx::query(
+                "DELETE FROM api_requests WHERE CAST($1 AS BIGINT) > 0 AND CAST($2 AS TEXT) = ''
+                 AND key_id = $3 AND name = $4 AND created_at = $5",
+            )
+            .bind(1_i64)
+            .bind(String::new())
+        }
+        .bind(&key.id)
+        .bind(&name)
+        .bind(started)
+        .execute(&app.db)
+        .await?;
+        Ok(Response::from_parts(parts, Body::from(body)))
+    };
+    tokio::spawn(changes::keep_actor(handle)).await?
 }
 
 async fn spec() -> impl IntoResponse {
@@ -85,6 +208,7 @@ async fn format_error(response: Response) -> Response {
         StatusCode::CONFLICT => "conflict",
         StatusCode::PAYLOAD_TOO_LARGE => "too_large",
         StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+        StatusCode::TOO_MANY_REQUESTS => "too_many_requests",
         StatusCode::SERVICE_UNAVAILABLE => "unavailable",
         _ => "internal_error",
     };
@@ -200,6 +324,17 @@ async fn show_project(
     Ok(Json(find_project(&app, &key, &id).await?.into()))
 }
 
+const COLORS: [&str; 10] = [
+    "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown",
+];
+
+fn check_color(color: &str) -> Result<()> {
+    if !COLORS.contains(&color) {
+        return Err(Error::bad("Unknown color"));
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewProject {
@@ -217,13 +352,8 @@ async fn create_project(
     if key.projects.is_some() {
         return Err(Error::forbidden("This key is limited to certain projects"));
     }
-    const COLORS: [&str; 10] = [
-        "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown",
-    ];
     let color = input.color.unwrap_or_else(|| "gray".into());
-    if !COLORS.contains(&color.as_str()) {
-        return Err(Error::bad("Unknown color"));
-    }
+    check_color(&color)?;
     let project = projects::CreateProject {
         id: None,
         name: input.name,
@@ -236,6 +366,53 @@ async fn create_project(
     let id = created["id"].as_str().unwrap_or_default();
     let project: ProjectOut = find_project(&app, &key, id).await?.into();
     Ok((StatusCode::CREATED, Json(project)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectChanges {
+    name: Option<String>,
+    color: Option<String>,
+    archived: Option<bool>,
+    favorite: Option<bool>,
+    layout: Option<String>,
+}
+
+async fn update_project(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+    Json(input): Json<ProjectChanges>,
+) -> Result<Json<ProjectOut>> {
+    key.require_write()?;
+    find_project(&app, &key, &id).await?;
+    if let Some(color) = &input.color {
+        check_color(color)?;
+    }
+    let input = projects::UpdateProject {
+        name: input.name,
+        color: input.color,
+        archived: input.archived,
+        favorite: input.favorite,
+        layout: input.layout,
+        view: None,
+    };
+    let (user, path) = (key.user.clone(), Path(id.clone()));
+    projects::update(State(app.clone()), user, path, Json(input)).await?;
+    Ok(Json(find_project(&app, &key, &id).await?.into()))
+}
+
+async fn delete_project(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    key.require_write()?;
+    // There is no way back, so a script can't do this by a single mistake.
+    if !find_project(&app, &key, &id).await?.archived.0 {
+        return Err(Error::conflict("Archive the project before you delete it"));
+    }
+    projects::delete(State(app), key.user, Path(id)).await
 }
 
 #[derive(Serialize)]
@@ -322,6 +499,159 @@ async fn create_section(
     Ok((StatusCode::CREATED, Json(section)))
 }
 
+/// Load a section that the key has access to.
+async fn find_section(app: &App, key: &Key, id: &str) -> Result<SectionOut> {
+    let section: Option<SectionOut> = sqlx::query_as(
+        "SELECT s.id, s.project_id, s.name FROM sections s
+         JOIN project_members m ON m.project_id = s.project_id AND m.user_id = $1
+         WHERE s.id = $2",
+    )
+    .bind(&key.user.id)
+    .bind(id)
+    .fetch_optional(&app.db)
+    .await?;
+    let section = section.ok_or_else(Error::not_found)?;
+    key.require_project(&section.project_id)?;
+    Ok(section)
+}
+
+async fn show_section(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<Json<SectionOut>> {
+    key.require_read()?;
+    Ok(Json(find_section(&app, &key, &id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SectionChanges {
+    name: Option<String>,
+}
+
+async fn update_section(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+    Json(input): Json<SectionChanges>,
+) -> Result<Json<SectionOut>> {
+    key.require_write()?;
+    let section = find_section(&app, &key, &id).await?;
+    let Some(name) = input.name else {
+        return Ok(Json(section));
+    };
+    let input = projects::SectionInput { id: None, name };
+    let (user, path) = (key.user.clone(), Path(id.clone()));
+    projects::update_section(State(app.clone()), user, path, Json(input)).await?;
+    Ok(Json(find_section(&app, &key, &id).await?))
+}
+
+async fn delete_section(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    key.require_write()?;
+    find_section(&app, &key, &id).await?;
+    projects::delete_section(State(app), key.user, Path(id)).await
+}
+
+// Labels.
+
+#[derive(Serialize)]
+struct LabelOut {
+    name: String,
+    color: String,
+    favorite: bool,
+}
+
+/// Labels on tasks that the key has access to. With access to everything, those
+/// that aren't used but have a color as well.
+async fn load_labels(app: &App, key: &Key) -> Result<Vec<LabelOut>> {
+    let mut tx = app.db.begin().await?;
+    let settings = labels::load(&mut tx, &key.user.id).await?;
+    let used: Vec<(String, String)> = sqlx::query_as(
+        "SELECT DISTINCT l.name, t.project_id FROM task_labels l
+         JOIN tasks t ON t.id = l.task_id
+         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1",
+    )
+    .bind(&key.user.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let used = used.into_iter().filter(|(_, project)| key.allows(project));
+    let mut names: BTreeSet<String> = used.map(|(name, _)| name).collect();
+    if key.projects.is_none() {
+        names.extend(settings.iter().map(|label| label.name.clone()));
+    }
+    let labels = names.into_iter().map(|name| {
+        let known = settings.iter().find(|label| label.name == name);
+        LabelOut {
+            color: known.map_or_else(|| "gray".into(), |label| label.color.clone()),
+            favorite: known.is_some_and(|label| label.favorite.0),
+            name,
+        }
+    });
+    Ok(labels.collect())
+}
+
+async fn list_labels(State(app): State<App>, key: Key) -> Items<LabelOut> {
+    key.require_read()?;
+    Ok(Json(load_labels(&app, &key).await?.into()))
+}
+
+/// Find a label to change. That is for all projects at once.
+async fn find_label(app: &App, key: &Key, name: &str) -> Result<LabelOut> {
+    key.require_write()?;
+    if key.projects.is_some() {
+        return Err(Error::forbidden("This key is limited to certain projects"));
+    }
+    let labels = load_labels(app, key).await?;
+    let found = labels.into_iter().find(|label| label.name == name);
+    found.ok_or_else(Error::not_found)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LabelChanges {
+    name: Option<String>,
+    color: Option<String>,
+    favorite: Option<bool>,
+}
+
+async fn update_label(
+    State(app): State<App>,
+    key: Key,
+    Path(name): Path<String>,
+    Json(input): Json<LabelChanges>,
+) -> Result<Json<LabelOut>> {
+    let label = find_label(&app, &key, &name).await?;
+    if let Some(color) = &input.color {
+        check_color(color)?;
+    }
+    let new_name = match &input.name {
+        Some(name) => tasks::clean_label(name)?,
+        None => name.clone(),
+    };
+    let input = labels::SaveLabel {
+        name: new_name.clone(),
+        previous: Some(name),
+        color: input.color.unwrap_or(label.color),
+        favorite: input.favorite.unwrap_or(label.favorite),
+    };
+    labels::save(State(app.clone()), key.user.clone(), Json(input)).await?;
+    Ok(Json(find_label(&app, &key, &new_name).await?))
+}
+
+async fn delete_label(
+    State(app): State<App>,
+    key: Key,
+    Path(name): Path<String>,
+) -> Result<StatusCode> {
+    find_label(&app, &key, &name).await?;
+    labels::delete(State(app), key.user, Json(labels::DeleteLabel { name })).await
+}
+
 // Tasks.
 
 #[derive(Serialize)]
@@ -401,6 +731,11 @@ struct TaskFilter {
     due_from: Option<String>,
     due_to: Option<String>,
     completed: bool,
+    search: Option<String>,
+    /// Can also be `me` or `none`.
+    assignee_id: Option<String>,
+    priority: Option<i64>,
+    order: tasks::Order,
     limit: Option<usize>,
     cursor: Option<String>,
 }
@@ -414,6 +749,9 @@ async fn list_tasks(
     let limit = filter.limit.unwrap_or(50);
     if !(1..=MAX_PAGE).contains(&limit) {
         return Err(Error::bad(format!("limit must be from 1 to {MAX_PAGE}")));
+    }
+    if filter.priority.is_some_and(|p| !(1..=4).contains(&p)) {
+        return Err(Error::bad("priority must be from 1 to 4"));
     }
     for date in [&filter.due_from, &filter.due_to].into_iter().flatten() {
         tasks::parse_date(date)?;
@@ -433,6 +771,16 @@ async fn list_tasks(
         due_from: filter.due_from,
         due_to: filter.due_to,
         completed: filter.completed,
+        search: (filter.search)
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty()),
+        assignee_id: filter.assignee_id.map(|id| match id.as_str() {
+            "me" => key.user.id.clone(),
+            "none" => String::new(),
+            _ => id,
+        }),
+        priority: filter.priority,
+        order: filter.order,
         after: filter.cursor,
         // One more, to know whether there is a next page.
         limit: limit + 1,
@@ -442,7 +790,8 @@ async fn list_tasks(
     tx.commit().await?;
     let more = tasks.len() > limit;
     tasks.truncate(limit);
-    let next_cursor = tasks.last().filter(|_| more).map(|task| task.id.clone());
+    let last = tasks.last().filter(|_| more);
+    let next_cursor = last.map(|task| filter.order.place(task));
     let items = tasks.into_iter().map(|task| TaskOut::new(&app, task));
     Ok(Json(Page {
         items: items.collect(),
@@ -811,15 +1160,27 @@ struct Completion {
     due_date: Option<String>,
 }
 
+/// The task, with what completing it did.
+#[derive(Serialize)]
+struct CompletedOut {
+    #[serde(flatten)]
+    task: TaskOut,
+    outcome: &'static str,
+    /// The date that was completed, when the task has another one by now.
+    completed_due_date: Option<String>,
+}
+
 async fn complete_task(
     State(app): State<App>,
     key: Key,
     Path(id): Path<String>,
     input: Option<Json<Completion>>,
-) -> Result<Json<TaskOut>> {
+) -> Result<Json<CompletedOut>> {
     key.require_write()?;
-    find_task(&app, &key, &id).await?;
+    let before = find_task(&app, &key, &id).await?;
     let Json(input) = input.unwrap_or_default();
+    let other_date = input.due_date.is_some() && input.due_date != before.due_date;
+    let unchanged = before.completed_at.is_some() || before.recurrence.is_some() && other_date;
     let today = || key.user.settings.now().format("%Y-%m-%d").to_string();
     let input = Complete {
         today: input.today.unwrap_or_else(today),
@@ -829,7 +1190,17 @@ async fn complete_task(
     };
     let user = key.user.clone();
     tasks::complete(State(app.clone()), user, Path(id.clone()), Json(input)).await?;
-    respond(&app, &key, &id).await
+    let task = find_task(&app, &key, &id).await?;
+    let outcome = match task.completed_at {
+        _ if unchanged => "unchanged",
+        Some(_) => "completed",
+        None => "repeated",
+    };
+    Ok(Json(CompletedOut {
+        task: TaskOut::new(&app, task),
+        outcome,
+        completed_due_date: before.due_date.filter(|_| outcome == "repeated"),
+    }))
 }
 
 async fn reopen_task(
@@ -914,4 +1285,46 @@ async fn create_comment(
         StatusCode::CREATED,
         Json(comment.ok_or_else(Error::not_found)?),
     ))
+}
+
+/// Check that a comment is on a task that the key has access to, and by its user.
+async fn find_own_comment(app: &App, key: &Key, id: &str) -> Result<String> {
+    key.require_write()?;
+    let comment: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT t.id, t.project_id, c.user_id FROM comments c JOIN tasks t ON t.id = c.task_id
+         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+         WHERE c.id = $2",
+    )
+    .bind(&key.user.id)
+    .bind(id)
+    .fetch_optional(&app.db)
+    .await?;
+    let (task_id, project_id, author) = comment.ok_or_else(Error::not_found)?;
+    key.require_project(&project_id)?;
+    if author.as_ref() != Some(&key.user.id) {
+        return Err(Error::forbidden("This comment is by someone else"));
+    }
+    Ok(task_id)
+}
+
+async fn update_comment(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+    Json(input): Json<NewComment>,
+) -> Result<Json<CommentOut>> {
+    let task_id = find_own_comment(&app, &key, &id).await?;
+    tasks::update_comment(&app, &key.user.id, &id, &input.content).await?;
+    let comments = load_comments(&app, &key, &task_id).await?;
+    let comment = comments.into_iter().find(|comment| comment.id == id);
+    Ok(Json(comment.ok_or_else(Error::not_found)?))
+}
+
+async fn delete_comment(
+    State(app): State<App>,
+    key: Key,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    find_own_comment(&app, &key, &id).await?;
+    tasks::delete_comment(State(app), key.user, Path(id)).await
 }

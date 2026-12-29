@@ -9,6 +9,10 @@ you close the app, and are sent in order once the server can be reached.
 - New tasks for a project that is gone by then end up in your inbox.
 - Changes that can't be saved are never dropped silently. You are told which one
   it was, and can copy what you wrote.
+- If something between you and the server, such as a proxy with a size limit, keeps
+  refusing one change, you can skip it to send the rest.
+- When the browser can't store changes, for example because the disk is full, the
+  app says so and asks before it closes.
 - Inviting people, changes to your account and signing in or out need a connection.
 - Signing out removes everything from the device.
 

@@ -10,6 +10,7 @@ use crate::{
     db::Conn,
     error::{Error, Result},
     projects::member_ids,
+    tasks::tree,
 };
 
 /// User IDs in the order that they take turns. Either empty or at least two.
@@ -56,6 +57,35 @@ pub async fn check(conn: &mut Conn, project_id: &str, ids: Vec<String>) -> Resul
     }
     turns.retain(&members);
     Ok(turns)
+}
+
+/// Tasks that went to another project, only keep the turns of who is there too.
+pub async fn after_move(conn: &mut Conn, id: &str, project_id: &str) -> Result<()> {
+    let sql = format!(
+        "SELECT id, turns FROM tasks WHERE turns IS NOT NULL AND id IN {}",
+        tree("$1")
+    );
+    let tasks: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+    if tasks.is_empty() {
+        return Ok(());
+    }
+    let members = member_ids(conn, project_id).await?;
+    for (id, text) in tasks {
+        let before = Turns::from(text);
+        let mut turns = before.clone();
+        turns.retain(&members);
+        if turns != before {
+            sqlx::query("UPDATE tasks SET turns = $1 WHERE id = $2")
+                .bind(turns.text())
+                .bind(id)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 /// Someone is about to leave a project. Whoever is next takes over their turns.

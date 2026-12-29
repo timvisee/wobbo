@@ -8,7 +8,7 @@ import { markFresh } from './fresh.svelte'
 import { nextTurn, isFlexible, repeating, type Repeat } from './chores'
 import { formatDate } from './dates'
 import { newId } from './id'
-import { nextOccurrence } from './recurrence'
+import { nextOccurrence, ruleAfter } from './recurrence'
 import { formatWait, movedAlong } from './waiting'
 import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
@@ -267,6 +267,7 @@ export function completeTasks(tasks: Task[], special?: { text: string; undo: Ste
         if (local) local.last_done_at = at
         if (local && next) {
           local.wait_until = movedAlong(local.wait_until, local.due_date!, next)
+          local.recurrence = ruleAfter(local.recurrence!, local.due_date!, next)
           local.due_date = next
           if (turn) local.assignee_id = turn.id
           release(waiters)

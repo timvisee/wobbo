@@ -1,11 +1,13 @@
 import { expect, test } from 'vitest'
 import { deflateRawSync } from 'node:zlib'
-import { readCsv, readImport, readSchedule, readZip } from './import'
+import { decode, readCsv, readImport, readSchedule, readZip } from './import'
+import { readRule } from './importing'
 
 const today = '2026-12-28' // A Monday.
 let ids = 0
-const read = (name: string, text: string | Uint8Array<ArrayBuffer>) =>
+const readAll = (name: string, text: string | Uint8Array<ArrayBuffer>) =>
   readImport(name, typeof text === 'string' ? new TextEncoder().encode(text) : text, today, () => String(++ids))
+const read = async (name: string, text: string | Uint8Array<ArrayBuffer>) => (await readAll(name, text)).projects
 
 const CSV = `\uFEFFTYPE,CONTENT,DESCRIPTION,IS_COLLAPSED,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE,DURATION,DURATION_UNIT,DEADLINE,DEADLINE_LANG
 meta,view_style=board,,,,,,,,,,,,,
@@ -28,7 +30,7 @@ test('splits CSV', () => {
 
 test('reads a project', async () => {
   const [project] = await read('Home [2203306141].csv', CSV)
-  expect(project).toMatchObject({ name: 'Home', inbox: false, layout: 'board', sections: ['Chores, daily', 'Later'], unclear: ['jeden Tag'] })
+  expect(project).toMatchObject({ name: 'Home', inbox: false, layout: 'board', sections: ['Chores, daily', 'Later'], problems: ['“Child”: the date “jeden Tag” wasn\'t understood, so it\'s in the description'] })
   const [loose, hi, child, grandchild, last] = project.tasks
   expect(project.tasks).toHaveLength(5)
   expect(loose.section).toBeUndefined()
@@ -42,7 +44,7 @@ test('reads a project', async () => {
   expect(last).toMatchObject({ section: 1 })
   expect(last.parent).toBeUndefined()
   expect((await read('Inbox [1].csv', CSV))[0].inbox).toBe(true)
-  await expect(read('x.csv', 'a,b\n1,2')).rejects.toThrow('columns are missing')
+  await expect(read('x.csv', 'a,b\n1,2')).rejects.toThrow('no column with the names of tasks')
 })
 
 test.each([
@@ -91,7 +93,7 @@ function zip(files: [string, string][]) {
 }
 
 test('reads ZIP files', async () => {
-  expect(await readZip(zip([['é.csv', 'x'], ['b', 'y'.repeat(9000)]]))).toEqual([['é.csv', 'x'], ['b', 'y'.repeat(9000)]])
+  expect((await readZip(zip([['é.csv', 'x'], ['b', 'y'.repeat(9000)]]))).map(([name, bytes]) => [name, decode(bytes)])).toEqual([['é.csv', 'x'], ['b', 'y'.repeat(9000)]])
   const projects = await read('backup.zip', zip([['Home [1].csv', CSV], ['Work [2].csv', CSV], ['notes.txt', '']]))
   expect(projects.map(({ name }) => name)).toEqual(['Home', 'Work'])
   await expect(read('x.zip', 'nothing')).rejects.toThrow("can't be read")
@@ -110,4 +112,129 @@ test('reads our own export', async () => {
   expect(project.tasks[0]).toMatchObject({ section: 0, completed_at: 9, comments: [{ content: 'Ben: Hi', at: 7 }] })
   expect(project.tasks[1]).toMatchObject({ parent: 0 })
   await expect(read('x.json', '[]')).rejects.toThrow("isn't an export")
+})
+
+test('reads CSV from other programs', async () => {
+  expect(readCsv('a;b\n"x;y";1,5')).toEqual([['a', 'b'], ['x;y', '1,5']])
+  expect(readCsv('sep=;\r\na;b,c\r\n1;2')).toEqual([['a', 'b,c'], ['1', '2']])
+  expect(readCsv('a\tb\n1\t"2\t3"')).toEqual([['a', 'b'], ['1', '2\t3']])
+  // Quotes that are nowhere closed, or in the middle.
+  expect(readCsv('a,b\n5" pipe,x\n1, "2"\ny,"open, z')).toEqual([['a', 'b'], ['5" pipe', 'x'], ['1', '2'], ['y', 'open, z']])
+  const long = 'x'.repeat(5_000_000)
+  expect(readCsv(`a,b\n"${long}",1`)[1][0]).toHaveLength(long.length)
+  expect(decode(new Uint8Array([0xff, 0xfe, 0xe9, 0]))).toBe('é')
+  expect(decode(new Uint8Array([0x63, 0xe9]))).toBe('cé')
+})
+
+test('reads many rows quickly', async () => {
+  const rows = Array.from({ length: 20_000 }, (_, i) => `task,Task ${i},"Some, text",4,${(i % 3) + 1},every day,en`)
+  const [project] = await read('Big.csv', ['TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,DATE,DATE_LANG', ...rows].join('\n'))
+  expect(project.tasks).toHaveLength(20_000)
+})
+
+test('keeps what is odd in a project', async () => {
+  const [project] = await read('Odd.csv', `TYPE,CONTENT,PRIORITY,INDENT,DATE,DATE_LANG,DURATION,DURATION_UNIT,RESPONSIBLE
+task,A,4,1,2027-02-31,en,None,None,
+task,B,4,3,20270105,en,30,minute,Ben (12)
+task,C,4,3,2027/1/5 9:30 PM,en,,,
+task,D,4,2,05/01/2027,en,,,
+milestone,E,,,,,,,
+note,F,,,,,,,
+`)
+  expect(project.tasks.map(({ parent }) => parent)).toEqual([undefined, 0, 0, 0])
+  expect(project.tasks.map(({ task }) => [task.due_date, task.due_time])).toEqual([[undefined, undefined], ['2027-01-05', undefined], ['2027-01-05', '21:30'], [undefined, undefined]])
+  expect(project.tasks[1].task.description).toBe('Duration: 30 minutes\n\nAssigned to: Ben')
+  expect(project.problems).toEqual([expect.stringContaining('2027-02-31'), expect.stringContaining('05/01/2027'), expect.stringContaining('Row 6 is a “milestone”')])
+  expect(project.tasks[3].comments).toEqual([{ content: 'F', at: undefined }])
+})
+
+test('reads a table by the names of its columns', async () => {
+  const projects = await read('tasks.csv', `Task ID;Parent;Title;List;Section;Due Date;Priority;Tags;Status;Completed At;Repeat;Mood
+2;1;Child;Home;;;Low;;Open;;;
+1;;Parent @fun;Home;Daily;24/12/2026 14:30;High;"a, b c";;;weekly;good
+3;;Old;Work;;03/02/2026;None;;Completed;05/02/2026;;
+4;4;Self;Work;;;Vague;;done;;;
+;;;Work;;;;;;;;
+`)
+  expect(projects.map(({ name, sections }) => [name, sections])).toEqual([['Home', ['Daily']], ['Work', []]])
+  const [[parent, child], [old, self]] = projects.map(({ tasks }) => tasks)
+  expect(parent).toMatchObject({ section: 0, task: { content: 'Parent', priority: 1, labels: ['fun', 'a', 'b-c'], due_date: '2026-12-24', due_time: '14:30', recurrence: 'FREQ=WEEKLY' } })
+  expect(child).toMatchObject({ parent: 0, task: { content: 'Child', priority: 3 } })
+  expect(old).toMatchObject({ completed_at: new Date('2026-02-05T12:00').getTime(), task: { due_date: '2026-02-03' } })
+  expect(self.done).toEqual([])
+  expect(self.parent).toBeUndefined()
+  expect(projects.flatMap(({ problems }) => problems)).toEqual([expect.stringContaining('Mood'), expect.stringContaining('Row 6 has no name'), expect.stringContaining('“Vague”')])
+  await expect(read('x.csv', '')).rejects.toThrow('no column')
+})
+
+test('reads checklists', async () => {
+  const [project] = await read('list.md', `---
+tags: x
+---
+# Move house
+
+Some words.
+
+- [ ] Pack @boxes
+    With tape
+\t- [x] Books
+\t\t- [ ] Heavy \\*ones\\*
+- [X] Paint
+
+## Later
+1. First
+   - Below
+* * *
+- [ ]
+`)
+  expect(project).toMatchObject({ name: 'Move house', sections: ['Later'], problems: [expect.stringContaining('Line 6')] })
+  const list = project.tasks.map(({ task, parent, section, completed_at }) => [task.content, parent, section, !!completed_at])
+  expect(list).toEqual([['Pack', undefined, undefined, false], ['Books', 0, undefined, false], ['Heavy *ones*', 1, undefined, false], ['Paint', undefined, undefined, true], ['First', undefined, 0, false], ['Below', 4, undefined, false]])
+  expect(project.tasks[0].task).toMatchObject({ labels: ['boxes'], description: 'With tape' })
+  // Without a date it doesn't count for the statistics of today.
+  expect(project.tasks[3].done).toEqual([])
+  const [plain] = await read('groceries.txt', '\uFEFFMilk\r\n\r\nBread\r\n  Whole grain\r\n')
+  expect(plain.tasks.map(({ task, parent }) => [task.content, parent])).toEqual([['Milk', undefined], ['Bread', undefined], ['Whole grain', 1]])
+})
+
+const TODO = (lines: string) => `BEGIN:VTODO\n${lines}\nEND:VTODO`
+const ICS = (...items: string[]) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Home\\, sweet', ...items, 'END:VCALENDAR', ''].join('\n').replaceAll('\n', '\r\n')
+
+test('reads tasks from a calendar', async () => {
+  const [project] = await read('home.ics', ICS(
+    TODO('UID:child\nRELATED-TO;RELTYPE=PARENT:parent\nSUMMARY:Child\nPRIORITY:5\nSTATUS:COMPLETED\nCOMPLETED:20261201T120000Z\nPERCENT-COMPLETE:100'),
+    TODO('UID:parent\nSUMMARY:A long\n  name\\, with\\; signs\\nand lines\nDESCRIPTION:One\\nTwo\\\\n\nCATEGORIES:a\\,b,c\nCATEGORIES:d e\nPRIORITY:2\nDUE;TZID="Europe/Berlin":20270105T093000\nRRULE:FREQ=WEEKLY;BYDAY=TU,TH\nCREATED:20260101T000000Z\nBEGIN:VALARM\nDESCRIPTION:Ignored\nTRIGGER:-PT15M\nEND:VALARM'),
+    TODO('UID:plain\nSUMMARY:Plain\nDTSTART;VALUE=DATE:20270201\nDUE;VALUE=DATE:20270210\nPRIORITY:9\nCOMMENT:Hi'),
+    TODO('UID:a\nRELATED-TO:b\nSUMMARY:A\nDTSTART:20270201T100000\nDURATION:PT15H\nRRULE:FREQ=MONTHLY;BYDAY=2MO;COUNT=3'),
+    TODO('UID:b\nRELATED-TO:a\nSUMMARY:B\nSTATUS:CANCELLED\nDUE:whenever'),
+    'BEGIN:VEVENT\nUID:e\nSUMMARY:Party\nEND:VEVENT',
+  ))
+  const byName = (name: string) => project.tasks.find(({ task }) => task.content.startsWith(name))!
+  expect(project.name).toBe('Home, sweet')
+  expect(byName('A long')).toMatchObject({ task: { content: 'A long name, with; signs and lines', description: 'One\nTwo\\n', labels: ['a,b', 'c', 'd-e'], priority: 1, due_date: '2027-01-05', due_time: '09:30', recurrence: 'FREQ=WEEKLY;BYDAY=TU,TH', at: Date.UTC(2026, 0, 1) } })
+  expect(byName('Child')).toMatchObject({ parent: project.tasks.indexOf(byName('A long')), completed_at: Date.UTC(2026, 11, 1, 12), task: { priority: 2 } })
+  expect(byName('Plain')).toMatchObject({ task: { due_date: '2027-02-10', wait_until: '2027-02-01', priority: 3 }, comments: [{ content: 'Hi' }] })
+  expect(byName('A').task.content).toBe('A long name, with; signs and lines')
+  const a = project.tasks.find(({ task }) => task.content === 'A')!
+  expect(a.task).toMatchObject({ due_date: '2027-02-02', due_time: '01:00', description: 'Repeats: FREQ=MONTHLY;BYDAY=2MO;COUNT=3' })
+  expect(project.tasks).toHaveLength(5)
+  expect(project.problems).toHaveLength(4)
+  await expect(read('x.ics', 'nothing')).rejects.toThrow("isn't a calendar")
+})
+
+test.each([
+  ['FREQ=DAILY;INTERVAL=1', 'FREQ=DAILY'],
+  ['FREQ=DAILY;BYDAY=MO,TU', 'FREQ=WEEKLY;BYDAY=MO,TU'],
+  ['FREQ=WEEKLY;INTERVAL=2;WKST=MO;BYDAY=SU', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=SU'],
+  ['FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU', undefined],
+  ['FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1', 'FREQ=MONTHLY;BYMONTHDAY=31'],
+  ['FREQ=MONTHLY;BYMONTHDAY=-1', 'FREQ=MONTHLY;BYMONTHDAY=-1'],
+  ['FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=5', 'FREQ=YEARLY;BYMONTHDAY=5'],
+  ['FREQ=YEARLY;BYMONTH=2', undefined],
+  ['FREQ=MONTHLY;BYDAY=1MO', undefined],
+  ['FREQ=DAILY;UNTIL=20270201', undefined],
+  ['FREQ=HOURLY', undefined],
+  ['nonsense', undefined],
+])('turns %s into a rule', (rule, expected) => {
+  expect(readRule(rule, '2027-01-05')).toBe(expected)
 })

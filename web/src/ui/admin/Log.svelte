@@ -26,13 +26,14 @@
     const timer = setTimeout(() => (words = wanted), 250)
     return () => clearTimeout(timer)
   })
-  $effect(() => {
+  function load() {
     const wanted = query
     void ask<Page>('GET', `/admin/log?${wanted}`).then((result) => { if (wanted !== query) return
       page = result ?? page
       failed = !page
     })
-  })
+  }
+  $effect(load)
   async function more() {
     const wanted = query
     busy = true
@@ -70,7 +71,7 @@
   {#if page.next}<button type="button" class="btn more" disabled={busy} onclick={more}>Show older</button>{/if}
 {:else if page}
   <Empty icon="shield" title={area || words || log.person ? 'Nothing found' : 'Nothing happened yet'} text="Signing in, sharing, access for apps and changes by administrators show up here." />
-{:else}<Loading {failed} />{/if}
+{:else}<Loading {failed} retry={load} />{/if}
 
 <style>
   .filters { flex-wrap: wrap; margin: 14px 0 6px; }

@@ -17,7 +17,7 @@
     <p>
       <Icon name="offline" size={16} /><span><strong>Offline.</strong>
       {#if connection.waiting}
-        {waiting} saved on this device and will sync later.
+        {#if connection.unsaved}{waiting} waiting. Keep this page open, as your browser can’t store them.{:else}{waiting} saved on this device and will sync later.{/if}
       {:else}
         You can keep working, changes will sync later.
       {/if}</span>

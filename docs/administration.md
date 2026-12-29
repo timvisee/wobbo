@@ -5,7 +5,8 @@ Administrators have their own pages, in the menu under their name:
 - **Overview**: how much there is and happens, and things worth a look, such as a
   missing backup. It shows numbers, never what is in tasks.
 - **People**: invites and accounts. Sign someone out, disable an account, or delete
-  one that is disabled. Shared projects then go to someone else in them.
+  one that is disabled. Shared projects then go to someone else in them. Undo is in
+  the message after disabling someone or changing who is an administrator.
 - **Settings**: name, announcement, open sign-up, guest links, webhooks, default
   theme and color, limits, and how long history is kept. These are stored in the
   database. The environment variables are what they start out as.
@@ -33,12 +34,14 @@ people change on their device, and send it once the server is open.
 
 ## Locked out
 
-- **Someone forgot their password:** create a link for them under *Administration, People*.
+- **Someone forgot their password:** with [email](email.md) set up they can ask for a link on the
+  sign-in page. Otherwise create a link for them under *Administration, People*.
 - **You did:** run `wobbo reset-password you@example.com` on the server, and open the
   link that it prints.
 - **There is no administrator left:** run `wobbo make-admin you@example.com`.
 
-With containers, put `docker compose exec wobbo` in front.
+With compose, put `docker compose exec wobbo` in front, or `docker exec wobbo` with a
+single container. [With systemd](server.md#without-containers), run it as the user of the server.
 
 ## Guessing passwords
 

@@ -1,8 +1,15 @@
 //! Configuration from environment variables. See `.env.example` for docs.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    env::VarError,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
+use lettre::{message::Mailbox, transport::smtp::authentication::Credentials};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug)]
@@ -19,6 +26,28 @@ pub struct Config {
     /// Where backups go, only for SQLite.
     pub backup_dir: Option<PathBuf>,
     pub oidc: Option<OidcConfig>,
+    /// To send email with.
+    pub smtp: Option<SmtpConfig>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+    /// Doesn't show the password when it is printed.
+    pub login: Option<Credentials>,
+    pub from: Mailbox,
+    /// For sending one email.
+    pub timeout: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Security {
+    Tls,
+    Starttls,
+    None,
 }
 
 /// Who can have webhooks for addresses on the network of the server. Everyone
@@ -59,15 +88,66 @@ pub struct OidcConfig {
     pub link_by_email: bool,
 }
 
+/// Every variable that was asked for, to notice those that don't exist.
+static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
 /// Read a variable. `<name>_FILE` may point to a file instead, for secrets.
 fn var(name: &str) -> Result<Option<String>> {
     let name = format!("WOBBO_{name}");
-    if let Ok(path) = std::env::var(format!("{name}_FILE")) {
+    KNOWN.lock().unwrap().insert(name.clone());
+    let path = std::env::var(format!("{name}_FILE")).unwrap_or_default();
+    if !path.is_empty() {
         let value = std::fs::read_to_string(&path)
             .with_context(|| format!("failed to read {name}_FILE at {path}"))?;
-        return Ok(Some(value.trim().to_owned()));
+        let value = value.trim();
+        if value.is_empty() {
+            bail!("{name}_FILE at {path} is empty");
+        }
+        return Ok(Some(value.to_owned()));
     }
-    Ok(std::env::var(&name).ok().filter(|v| !v.is_empty()))
+    match std::env::var(&name) {
+        Ok(value) => Ok(Some(value).filter(|v| !v.is_empty())),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => bail!("{name} has characters that can't be read"),
+    }
+}
+
+/// Settings that do nothing, with what may be wrong.
+fn unused(set: impl Iterator<Item = String>, known: &BTreeSet<String>) -> Vec<String> {
+    let mut problems = vec![];
+    for name in set {
+        let plain = name.strip_suffix("_FILE").unwrap_or(&name);
+        if !name.starts_with("WOBBO_") || known.contains(plain) {
+            continue;
+        }
+        let closest = known.iter().min_by_key(|other| distance(plain, other));
+        problems.push(match closest {
+            Some(other) if distance(plain, other) <= 3 => {
+                format!("{name} is not a setting, did you mean {other}?")
+            }
+            _ if name.starts_with("WOBBO_OIDC_") && !known.contains("WOBBO_OIDC_CLIENT_ID") => {
+                format!("{name} does nothing without WOBBO_OIDC_ISSUER")
+            }
+            _ => format!("{name} is not a setting, so it does nothing"),
+        });
+    }
+    problems.sort();
+    problems
+}
+
+/// How many letters to add, remove or change to get from one to the other.
+fn distance(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.bytes().enumerate() {
+        let mut before = i;
+        row[0] = i + 1;
+        for (j, y) in b.bytes().enumerate() {
+            let changed = before + usize::from(x != y);
+            before = row[j + 1];
+            row[j + 1] = changed.min(before + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
 }
 
 /// A list separated by commas, as names of groups can contain spaces.
@@ -109,6 +189,7 @@ impl Config {
             None => None,
             Some(issuer) => Some(OidcConfig::from_env(issuer)?),
         };
+        let smtp = SmtpConfig::from_env()?;
         let session_days = match var("SESSION_DAYS")? {
             None => 90,
             Some(days) => days
@@ -144,12 +225,25 @@ impl Config {
             webhooks,
             listen,
             oidc,
+            smtp,
         };
+        let host = (config.public_url.strip_prefix("https://"))
+            .or_else(|| config.public_url.strip_prefix("http://"))
+            .context("WOBBO_PUBLIC_URL must start with https:// or http://")?;
+        if host.is_empty() || host.contains(['/', '?', '#', ' ']) {
+            bail!(
+                "WOBBO_PUBLIC_URL must be an address without a path, like https://todo.example.com"
+            );
+        }
         if !config.password_login && config.oidc.is_none() {
             bail!("WOBBO_PASSWORD_LOGIN=false requires single sign-on to be configured");
         }
         if config.password_login && config.oidc.as_ref().is_some_and(|o| o.auto_redirect) {
             bail!("WOBBO_OIDC_AUTO_REDIRECT=true requires WOBBO_PASSWORD_LOGIN=false");
+        }
+        let set = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok());
+        for problem in unused(set, &KNOWN.lock().unwrap()) {
+            tracing::warn!("{problem}");
         }
         Ok(config)
     }
@@ -159,8 +253,99 @@ impl Config {
         (self.oidc.as_ref()).is_some_and(|oidc| !oidc.admin_groups.is_empty())
     }
 
+    /// The public URL without a path, like browsers send it.
+    pub fn origin(&self) -> &str {
+        let start = self.public_url.find("://").map_or(0, |at| at + 3);
+        let end = self.public_url[start..].find('/');
+        end.map_or(&self.public_url, |end| &self.public_url[..start + end])
+    }
+
     pub fn secure_cookies(&self) -> bool {
         self.public_url.starts_with("https://")
+    }
+}
+
+impl SmtpConfig {
+    fn from_env() -> Result<Option<Self>> {
+        let Some(host) = var("SMTP_HOST")? else {
+            for name in ["PORT", "SECURITY", "USER", "PASSWORD", "FROM"] {
+                if var(&format!("SMTP_{name}"))?.is_some() {
+                    bail!("WOBBO_SMTP_{name} is set, but WOBBO_SMTP_HOST isn't");
+                }
+            }
+            return Ok(None);
+        };
+        Self::new(
+            host,
+            var("SMTP_PORT")?.as_deref(),
+            var("SMTP_SECURITY")?.as_deref(),
+            var("SMTP_USER")?,
+            var("SMTP_PASSWORD")?,
+            var("SMTP_FROM")?.as_deref(),
+        )
+        .map(Some)
+    }
+
+    fn new(
+        host: String,
+        port: Option<&str>,
+        security: Option<&str>,
+        user: Option<String>,
+        password: Option<String>,
+        from: Option<&str>,
+    ) -> Result<Self> {
+        if host.contains([':', '/']) {
+            bail!("WOBBO_SMTP_HOST is only a name, the port goes in WOBBO_SMTP_PORT");
+        }
+        let port = port
+            .map(|port| port.parse::<u16>().ok().filter(|port| *port > 0))
+            .map(|port| port.context("WOBBO_SMTP_PORT must be a number up to 65535"))
+            .transpose()?;
+        let security = match security {
+            Some("tls") => Security::Tls,
+            Some("starttls") => Security::Starttls,
+            Some("none") => Security::None,
+            Some(other) => {
+                bail!("WOBBO_SMTP_SECURITY must be tls, starttls or none, not {other:?}")
+            }
+            None => match port {
+                Some(465) => Security::Tls,
+                Some(25 | 1025) => Security::None,
+                _ => Security::Starttls,
+            },
+        };
+        let port = port.unwrap_or(match security {
+            Security::Tls => 465,
+            Security::Starttls => 587,
+            Security::None => 25,
+        });
+        // These would wait for each other until it takes too long.
+        match (port, security) {
+            (587, Security::Tls) => bail!("Port 587 needs WOBBO_SMTP_SECURITY=starttls"),
+            (465, Security::Starttls | Security::None) => {
+                bail!("Port 465 needs WOBBO_SMTP_SECURITY=tls")
+            }
+            _ => {}
+        }
+        let login = match (user, password) {
+            (None, None) => None,
+            (Some(user), Some(password)) => Some(Credentials::new(user, password)),
+            (Some(_), None) => bail!("WOBBO_SMTP_USER needs WOBBO_SMTP_PASSWORD"),
+            (None, Some(_)) => bail!("WOBBO_SMTP_PASSWORD needs WOBBO_SMTP_USER"),
+        };
+        let from = from.context("WOBBO_SMTP_FROM is required with WOBBO_SMTP_HOST")?;
+        let mut from: Mailbox = from.parse().ok().with_context(|| {
+            format!("WOBBO_SMTP_FROM must look like Wobbo <todo@example.com>, not {from:?}")
+        })?;
+        from.name.get_or_insert_with(|| "Wobbo".into());
+        Ok(Self {
+            host,
+            port,
+            security,
+            login,
+            from,
+            timeout: Duration::from_secs(15),
+        })
     }
 }
 
@@ -202,6 +387,62 @@ impl OidcConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notices_mistakes_in_names() {
+        let known = ["WOBBO_PUBLIC_URL", "WOBBO_OIDC_ISSUER"];
+        let known = known.map(str::to_owned).into();
+        let check = |name: &str| unused([name.to_owned()].into_iter(), &known);
+        assert!(check("WOBBO_PUBLIC_URL").is_empty());
+        assert!(check("WOBBO_PUBLIC_URL_FILE").is_empty());
+        assert!(check("PATH").is_empty());
+        assert_eq!(
+            check("WOBBO_PUBLC_URL"),
+            ["WOBBO_PUBLC_URL is not a setting, did you mean WOBBO_PUBLIC_URL?"]
+        );
+        assert_eq!(
+            check("WOBBO_OIDC_CLIENT_SECRET"),
+            ["WOBBO_OIDC_CLIENT_SECRET does nothing without WOBBO_OIDC_ISSUER"]
+        );
+        assert_eq!(
+            check("WOBBO_COLOR"),
+            ["WOBBO_COLOR is not a setting, so it does nothing"]
+        );
+    }
+
+    #[test]
+    fn mail_settings_have_to_fit_together() {
+        let smtp = |port, security, user: Option<&str>, password: Option<&str>, from| {
+            let own = |text: Option<&str>| text.map(str::to_owned);
+            SmtpConfig::new(
+                "a.example.com".into(),
+                port,
+                security,
+                own(user),
+                own(password),
+                from,
+            )
+        };
+        let from = Some("todo@example.com");
+        let place = |port, security| {
+            let config = smtp(port, security, None, None, from).unwrap();
+            (config.port, config.security)
+        };
+        assert_eq!(place(None, None), (587, Security::Starttls));
+        assert_eq!(place(Some("465"), None), (465, Security::Tls));
+        assert_eq!(place(Some("25"), None), (25, Security::None));
+        assert_eq!(place(None, Some("tls")), (465, Security::Tls));
+        assert!(smtp(Some("many"), None, None, None, from).is_err());
+        assert!(smtp(Some("587"), Some("tls"), None, None, from).is_err());
+        assert!(smtp(Some("465"), Some("starttls"), None, None, from).is_err());
+        assert!(smtp(None, Some("ssl"), None, None, from).is_err());
+        assert!(smtp(None, None, Some("a"), None, from).is_err());
+        assert!(smtp(None, None, None, Some("a"), from).is_err());
+        assert!(smtp(None, None, None, None, None).is_err());
+        assert!(smtp(None, None, None, None, Some("nobody")).is_err());
+        let config = smtp(None, None, Some("me"), Some("secret"), from).unwrap();
+        assert!(!format!("{config:?}").contains("secret"));
+    }
 
     #[test]
     fn backups_go_next_to_the_database() {

@@ -35,6 +35,12 @@ export interface Settings {
   looks: boolean
   /** Where projects show completed tasks, if they do: in their section or below everything. */
   completed_in: 'section' | 'below'
+  /** Whether the help to get started was closed. */
+  started?: boolean
+  // What to send notifications about, see src/notify.rs.
+  notify_due: boolean
+  notify_assigned: boolean
+  notify_comments: boolean
   /** The day that this was put off. */
   plan_later?: string
   /** The last day that was planned, and the order of its tasks. */
@@ -45,7 +51,7 @@ export interface Settings {
   views?: Record<string, Partial<View>>
 }
 
-const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, completed_in: 'section' }
+const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, completed_in: 'section', notify_due: true, notify_assigned: false, notify_comments: false }
 
 /** The user's own, or else what is usual on this server. */
 export const settings = (): Settings => ({ ...DEFAULTS, accent: usual().accent, ...store.user?.settings })

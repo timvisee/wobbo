@@ -4,7 +4,7 @@
     "title": "Wobbo API",
     "version": "1.0.0",
     "summary": "Work with tasks and projects from scripts and other apps.",
-    "description": "Create a key under Settings, API. Send it with every request, as `Authorization: Bearer <key>`. A key acts as the user who made it, limited to what the key allows:\n\n- `add` can only add tasks, and sees nothing that exists.\n- `read` can only look.\n- `write` can do everything described here.\n\nKeys can also be limited to certain projects, and expire. Things a key has no access to don't exist as far as it can tell, and give a 404.\n\n## Stability\n\nThis version stays compatible. New endpoints, optional parameters and response fields may be added, so ignore fields that you don't know. Any other change gets a new version, next to this one.\n\n## Conventions\n\n- Requests and responses are JSON, with fields in snake case. Unknown fields in requests are refused.\n- Moments are RFC 3339 in UTC. Due dates and times have no timezone, they are in the local time of the user.\n- Lists have `items` and a `next_cursor`. Keep asking for the next page until it is null.\n- Errors have a `code` for programs and a `message` for people."
+    "description": "Create a key under Settings, API. Send it with every request, as `Authorization: Bearer <key>`. A key acts as the user who made it, limited to what the key allows:\n\n- `add` can only add tasks, and sees nothing that exists.\n- `read` can only look.\n- `write` can do everything described here.\n\nKeys can also be limited to certain projects, and expire. Things a key has no access to don't exist as far as it can tell, and give a 404.\n\n## Stability\n\nThis version stays compatible. New endpoints, optional parameters and response fields may be added, so ignore fields that you don't know. Any other change gets a new version, next to this one.\n\n## Conventions\n\n- Requests and responses are JSON, with fields in snake case. Unknown fields in requests are refused.\n- Moments are RFC 3339 in UTC. Due dates and times have no timezone, they are in the local time of the user.\n- Lists have `items` and a `next_cursor`. Keep asking for the next page until it is null.\n- Errors have a `code` for programs and a `message` for people.\n- A key can make 1000 requests per minute. The headers `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (in seconds) say how many are left. After that you get status 429, with `Retry-After`.\n- To be able to send a `POST` again when you don't know whether it arrived, give it an `Idempotency-Key`."
   },
   "servers": [
     {
@@ -28,6 +28,10 @@
     {
       "name": "Sections",
       "description": "Parts of a project, shown as columns on a board."
+    },
+    {
+      "name": "Labels",
+      "description": "Words on tasks, across projects."
     },
     {
       "name": "Tasks",
@@ -65,6 +69,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }
@@ -94,6 +101,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       },
@@ -134,8 +144,19 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/projects/{id}": {
@@ -177,6 +198,87 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateProject",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Change a project",
+        "description": "The name, color and whether it's archived are for its owner to change, and can't be changed for an inbox. The rest is only for you. Needs write access.",
+        "x-access": "write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteProject",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Delete a project",
+        "description": "For its owner. The project has to be archived first. The tasks in it are gone too, and don't go to the trash. Needs write access.",
+        "x-access": "write",
+        "responses": {
+          "204": {
+            "description": "It is gone."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }
@@ -220,6 +322,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }
@@ -298,6 +403,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }
@@ -345,6 +453,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       },
@@ -388,6 +499,252 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/sections/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSection",
+        "tags": [
+          "Sections"
+        ],
+        "summary": "Show a section",
+        "description": "Needs read access.",
+        "x-access": "read",
+        "responses": {
+          "200": {
+            "description": "The section.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Section"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateSection",
+        "tags": [
+          "Sections"
+        ],
+        "summary": "Rename a section",
+        "description": "Needs write access.",
+        "x-access": "write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SectionChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed section.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Section"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteSection",
+        "tags": [
+          "Sections"
+        ],
+        "summary": "Delete a section",
+        "description": "Its tasks go to the trash. Needs write access.",
+        "x-access": "write",
+        "responses": {
+          "204": {
+            "description": "It is gone."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/labels": {
+      "get": {
+        "operationId": "listLabels",
+        "tags": [
+          "Labels"
+        ],
+        "summary": "List labels",
+        "description": "Labels in use, on open and completed tasks, and those with a color. A key for certain projects only sees labels on tasks in those. Needs read access.",
+        "x-access": "read",
+        "responses": {
+          "200": {
+            "description": "All labels, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      }
+    },
+    "/labels/{name}": {
+      "parameters": [
+        {
+          "name": "name",
+          "in": "path",
+          "required": true,
+          "description": "The name, without `@`. Encode special characters.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "patch": {
+        "operationId": "updateLabel",
+        "tags": [
+          "Labels"
+        ],
+        "summary": "Change a label",
+        "description": "Another name changes all tasks with the label, also in shared projects. When there is a label with that name already, they become one. The color and being a favorite are only for you. Not for keys that are limited to certain projects. Needs write access.",
+        "x-access": "write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed label.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Label"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteLabel",
+        "tags": [
+          "Labels"
+        ],
+        "summary": "Delete a label",
+        "description": "Takes it off all tasks, also in shared projects. Not for keys that are limited to certain projects. Needs write access.",
+        "x-access": "write",
+        "responses": {
+          "204": {
+            "description": "It is gone."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }
@@ -474,6 +831,51 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Only tasks with this text in their name or description.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assignee_id",
+            "in": "query",
+            "required": false,
+            "description": "Only tasks assigned to this person. Use `me` for yourself, and `none` for tasks that are for nobody.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "description": "Only tasks with this priority, 1 is the highest.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "`created` for the oldest first, `-created` for the newest. `due` and `priority` have the most urgent first, and those without a date last. Keep it the same for the next page.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "-created",
+                "due",
+                "priority"
+              ],
+              "default": "created"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -497,7 +899,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of tasks, oldest first.",
+            "description": "A page of tasks, oldest first unless asked otherwise.",
             "content": {
               "application/json": {
                 "schema": {
@@ -517,6 +919,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       },
@@ -563,8 +968,16 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/tasks/{id}": {
@@ -606,6 +1019,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       },
@@ -649,6 +1065,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       },
@@ -672,6 +1091,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }
@@ -694,7 +1116,7 @@
           "Tasks"
         ],
         "summary": "Complete a task",
-        "description": "Completes its subtasks at every level too. A repeating task moves on to its next occurrence instead, with its subtasks open again. Needs write access.",
+        "description": "Completes its subtasks at every level too. A repeating task moves on to its next occurrence instead, with its subtasks open again. Pass the `due_date` that you mean, and sending the request twice never skips a date. Needs write access.",
         "x-access": "write",
         "requestBody": {
           "required": false,
@@ -708,11 +1130,11 @@
         },
         "responses": {
           "200": {
-            "description": "The task, which has a new due date if it repeats.",
+            "description": "The task, which has a new due date if it repeats, and what happened to it.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Task"
+                  "$ref": "#/components/schemas/CompletedTask"
                 }
               }
             }
@@ -728,8 +1150,19 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/tasks/{id}/reopen": {
@@ -763,6 +1196,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -771,8 +1207,19 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     },
     "/tasks/{id}/comments": {
@@ -814,6 +1261,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       },
@@ -857,6 +1307,102 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/comments/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "patch": {
+        "operationId": "updateComment",
+        "tags": [
+          "Comments"
+        ],
+        "summary": "Change a comment",
+        "description": "Only your own. Needs write access.",
+        "x-access": "write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewComment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteComment",
+        "tags": [
+          "Comments"
+        ],
+        "summary": "Delete a comment",
+        "description": "Only your own. Needs write access.",
+        "x-access": "write",
+        "responses": {
+          "204": {
+            "description": "It is gone."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
           }
         }
       }
@@ -1757,6 +2303,7 @@
                   "conflict",
                   "too_large",
                   "unsupported_media_type",
+                  "too_many_requests",
                   "unavailable",
                   "internal_error"
                 ]
@@ -2093,6 +2640,315 @@
             "description": "Pass as `cursor` to get the next page. Null on the last one."
           }
         }
+      },
+      "ProjectChanges": {
+        "type": "object",
+        "description": "What to change. The rest stays as it is.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "gray",
+              "red",
+              "orange",
+              "yellow",
+              "green",
+              "teal",
+              "blue",
+              "purple",
+              "pink",
+              "brown"
+            ]
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "favorite": {
+            "type": "boolean"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "list",
+              "board"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SectionChanges": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "Label": {
+        "type": "object",
+        "required": [
+          "name",
+          "color",
+          "favorite"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "description": "Gray unless you chose one."
+          },
+          "favorite": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LabelChanges": {
+        "type": "object",
+        "description": "What to change. The rest stays as it is.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Spaces become dashes."
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "gray",
+              "red",
+              "orange",
+              "yellow",
+              "green",
+              "teal",
+              "blue",
+              "purple",
+              "pink",
+              "brown"
+            ]
+          },
+          "favorite": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LabelList": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page. Null on the last one."
+          }
+        }
+      },
+      "CompletedTask": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "section_id",
+          "parent_id",
+          "content",
+          "description",
+          "priority",
+          "labels",
+          "due_date",
+          "due_time",
+          "recurrence",
+          "assignee_id",
+          "turns",
+          "created_by",
+          "comment_count",
+          "created_at",
+          "completed_at",
+          "last_completed_at",
+          "wait_until",
+          "waits_for",
+          "url",
+          "outcome",
+          "completed_due_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "section_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "content": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "description": "From 1 (urgent), 2 (high) and 3 (medium) to 4 (none)."
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2027-01-31"
+          },
+          "due_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "example": "09:30"
+          },
+          "recurrence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`."
+          },
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "People who take turns when the task repeats, in order. The assignee is whose turn it is, completing the task passes it on. Empty when nobody takes turns."
+          },
+          "last_completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last time it was completed, also for tasks that repeat."
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "guest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who added the task through a guest link, empty if they didn't say. Null for other tasks."
+          },
+          "comment_count": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "In UTC."
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "In UTC."
+          },
+          "wait_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The app leaves the task out of lists before this day."
+          },
+          "waits_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Opens the task in the app."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "repeated",
+              "unchanged"
+            ],
+            "description": "`repeated` when it repeats, and moved on to its next date. `unchanged` when it was completed already, or is no longer due on the `due_date` in the request."
+          },
+          "completed_due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The date that was completed, when it repeated."
+          }
+        },
+        "description": "The task, with what completing it did."
       }
     },
     "responses": {
@@ -2137,13 +2993,44 @@
         }
       },
       "Conflict": {
-        "description": "It exists already.",
+        "description": "It exists already, or the `Idempotency-Key` was used before for another request.",
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
             }
           }
+        }
+      },
+      "TooMany": {
+        "description": "The key made too many requests.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "description": "Something unique for this request, such as a UUID. Sending the request again with the same one within a day gives the first answer again, with the header `Idempotency-Replayed: true`, instead of doing it twice.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
         }
       }
     }

@@ -27,7 +27,7 @@ test('waits until a day, typed or picked', async ({ app }) => {
   await page.keyboard.type('passport')
   await expect(app.dialog.getByRole('option', { name: 'Renew passport' })).toContainText('Waiting')
   await page.keyboard.press('Enter')
-  await app.dialog.getByRole('button', { name: /^Until/ }).click()
+  await app.dialog.getByRole('button', { name: /^Waiting: Until/ }).click()
   await page.getByLabel(/^Stop waiting until/).click()
   await app.savedTask('Renew passport').toMatchObject({ wait_until: null })
 })

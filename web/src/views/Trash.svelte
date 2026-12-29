@@ -2,7 +2,7 @@
   import { restoreTask } from '../lib/actions'
   import { formatDate, localDate } from '../lib/dates'
   import { project, store } from '../lib/store.svelte'
-  import { load, request } from '../lib/sync.svelte'
+  import { connection, load, request } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import { color } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
@@ -37,6 +37,7 @@
   $effect(() => {
     // Load again whenever anything changes.
     void store.tasks
+    void connection.loads
     refresh()
   })
 

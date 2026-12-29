@@ -15,6 +15,7 @@ To make one yourself, also while the server is running:
 ```sh
 wobbo backup /somewhere/else/wobbo.db
 docker exec wobbo wobbo backup /data/backups/extra.db   # with a container
+docker cp wobbo:/data/backups ./wobbo-backups           # get them out of it
 ```
 
 Don't copy the database file itself while the server runs, as the copy can be broken.
@@ -29,6 +30,15 @@ different names.
    if those exist. They belong to the old database, and would damage the new one.
 3. Copy the backup to `wobbo.db`, owned by the user that runs the server.
 4. Start the server.
+
+With the container from [Set up a server](server.md#with-one-container-and-sqlite):
+
+```sh
+docker stop wobbo
+docker run --rm -v wobbo:/data wobbo sh -c '
+  mkdir -p old && mv wobbo.db* old/ && cp backups/extra.db wobbo.db'
+docker start wobbo
+```
 
 ## PostgreSQL
 

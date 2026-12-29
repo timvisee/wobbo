@@ -1,36 +1,49 @@
 <script lang="ts">
-  import { api } from '../lib/api'
+  import { ApiError, api, isUnreachable } from '../lib/api'
   import { go } from '../lib/router.svelte'
   import { request } from '../lib/sync.svelte'
+  import Empty from '../ui/Empty.svelte'
   import Loading from '../ui/Loading.svelte'
 
   let { token }: { token: string } = $props()
 
   let invite = $state<{ inviter: string; project: string | null }>()
-  let error = $state('')
-  $effect(() => {
-    api<typeof invite>('GET', `/invites/${token}`).then((result) => (invite = result)).catch((failure) => (error = failure.message))
-  })
+  let error = $state<ApiError>()
+  let busy = $state(false)
+  function load() {
+    error = undefined
+    api<typeof invite>('GET', `/invites/${token}`).then((result) => (invite = result)).catch((failure) => (error = failure))
+  }
+  $effect(load)
 
   async function join() {
+    busy = true
     const joined = await request<{ project_id: string }>('POST', `/invites/${token}/accept`)
     if (joined) go(`/project/${joined.project_id}`, true)
+    busy = false
   }
 </script>
 
 <div class="page">
   <header><h1>Invite</h1></header>
   {#if error}
-    <p>{error}.</p>
+    {#if isUnreachable(error)}
+      <Empty icon="offline" title={error.message} text="You need a connection to open an invite." />
+      <button type="button" class="btn" onclick={load}>Try again</button>
+    {:else}
+      <Empty icon="link" title={error.message} text="Ask whoever sent it for a new one." />
+      <a class="btn" href="/">Go to your tasks</a>
+    {/if}
   {:else if invite?.project}
-    <p>{invite.inviter} invited you to <strong>{invite.project}</strong>.</p>
-    <button type="button" class="btn primary" onclick={join}>Join project</button>
+    <Empty icon="users" title="{invite.inviter} invited you to {invite.project}" text="Everyone in a project sees its tasks, and can add and change them." />
+    <button type="button" class="btn primary" disabled={busy} onclick={join}>Join project</button>
   {:else if invite}
-    <p>This invite is for creating an account, but you already have one. Pass it on to someone else.</p>
+    <Empty icon="user" title="You already have an account" text="This invite is for creating one. Pass it on to someone else, it still works." />
+    <a class="btn" href="/">Go to your tasks</a>
   {:else}<Loading />
   {/if}
 </div>
 
 <style>
-  .btn { margin-top: 14px; }
+  .btn { display: block; width: fit-content; margin: -44px auto 0; }
 </style>

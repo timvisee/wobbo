@@ -1,12 +1,17 @@
 //! Keys for the public API, see `api.rs`. Users manage them while signed in, a
 //! key can't be used to create others.
 
-use std::collections::BTreeSet;
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::{Arc, Mutex, OnceLock},
+};
 
 use axum::{
     Json,
-    extract::{FromRequestParts, Path, State},
-    http::{StatusCode, header, request::Parts},
+    extract::{FromRequestParts, Path, Request, State},
+    http::{Extensions, StatusCode, header, request::Parts},
+    middleware::Next,
+    response::Response,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -89,6 +94,7 @@ async fn scope(conn: &mut Conn, row: &Row) -> Result<Option<BTreeSet<String>>> {
 /// one, and then check what it allows.
 #[derive(Debug)]
 pub struct Key {
+    pub id: String,
     pub user: User,
     pub name: String,
     pub access: Access,
@@ -127,6 +133,71 @@ impl Key {
     }
 }
 
+/// Requests that each key can make per minute. Plenty for a script that does one
+/// after the other, and stops one that got stuck in a loop.
+const MAX_REQUESTS: u32 = 1000;
+const MINUTE: i64 = 60_000;
+
+/// How often each key was used since when. Kept in memory.
+#[derive(Clone, Default)]
+pub struct Limits(Arc<Mutex<HashMap<String, (u32, i64)>>>);
+
+/// What is left for the key of a request, once that is known.
+#[derive(Clone, Default)]
+struct Quota(Arc<OnceLock<(u32, i64)>>);
+
+impl Limits {
+    fn count(&self, key_id: &str, request: &Extensions) -> Result<()> {
+        let quota = request.get::<Quota>();
+        // Counted already, when something before the handler needed the key too.
+        if quota.is_some_and(|quota| quota.0.get().is_some()) {
+            return Ok(());
+        }
+        let now = now();
+        let mut counts = self.0.lock().unwrap();
+        if counts.len() > 1000 {
+            counts.retain(|_, (_, since)| now - *since < MINUTE);
+        }
+        let entry = counts.entry(key_id.to_owned()).or_insert((0, now));
+        if now - entry.1 >= MINUTE {
+            *entry = (0, now);
+        }
+        entry.0 = entry.0.saturating_add(1);
+        if let Some(quota) = quota {
+            let _ = quota.0.set(*entry);
+        }
+        if entry.0 > MAX_REQUESTS {
+            return Err(Error::Client(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("A key can make {MAX_REQUESTS} requests per minute, try again in a while"),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Tell clients of the API how many requests they have left.
+pub async fn show_quota(mut request: Request, next: Next) -> Response {
+    let quota = Quota::default();
+    request.extensions_mut().insert(quota.clone());
+    let mut response = next.run(request).await;
+    if let Some((count, since)) = quota.0.get() {
+        // Seconds, rounded up.
+        let reset = ((since + MINUTE - now()).max(0) + 999) / 1000;
+        let headers = response.headers_mut();
+        headers.insert("ratelimit-limit", MAX_REQUESTS.into());
+        headers.insert(
+            "ratelimit-remaining",
+            MAX_REQUESTS.saturating_sub(*count).into(),
+        );
+        headers.insert("ratelimit-reset", reset.into());
+        if *count > MAX_REQUESTS {
+            headers.insert(header::RETRY_AFTER, reset.into());
+        }
+    }
+    response
+}
+
 impl FromRequestParts<App> for Key {
     type Rejection = Error;
 
@@ -148,6 +219,7 @@ impl FromRequestParts<App> for Key {
         .fetch_optional(&mut *conn)
         .await?
         .ok_or_else(invalid)?;
+        app.api.count(&row.id, &parts.extensions)?;
         let user = User::find(&mut conn, &row.user_id)
             .await?
             .ok_or_else(invalid)?;
@@ -161,6 +233,7 @@ impl FromRequestParts<App> for Key {
                 .await?;
         }
         Ok(Self {
+            id: row.id.clone(),
             user,
             projects: scope(&mut conn, &row).await?,
             name: row.name,

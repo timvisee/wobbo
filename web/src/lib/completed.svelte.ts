@@ -2,7 +2,7 @@
 
 import { gone } from './actions'
 import { store } from './store.svelte'
-import { load } from './sync.svelte'
+import { connection, load } from './sync.svelte'
 import { showError } from './toasts.svelte'
 import type { Task } from './types'
 
@@ -35,6 +35,7 @@ export class CompletedTasks {
     $effect(() => {
       // Load again whenever anything changes, or a bit after typing.
       void store.tasks
+      void connection.loads
       const current = filter()
       if (!current) return
       const search = current.search?.trim()

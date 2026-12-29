@@ -1,0 +1,76 @@
+import { createServer } from 'node:net'
+import { expect, newPerson, startServer, test } from './app'
+
+/** Accepts all mail, and remembers it. */
+async function mailServer() {
+  const inbox: string[] = []
+  const server = createServer((socket) => {
+    let text = '', reading = false
+    socket.on('error', () => {})
+    socket.write('220 test\r\n')
+    socket.on('data', (data) => {
+      text += data
+      for (;;) {
+        const end = text.indexOf(reading ? '\r\n.\r\n' : '\r\n')
+        if (end < 0) return
+        const part = text.slice(0, end)
+        text = text.slice(end + (reading ? 5 : 2))
+        if (reading) inbox.push(part.replaceAll('=\r\n', ''))
+        reading = !reading && part === 'DATA'
+        socket.write(reading ? '354 go on\r\n' : '250 ok\r\n')
+      }
+    })
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  return { inbox, port: `${(server.address() as { port: number }).port}`, stop: () => server.close() }
+}
+
+test('mails a link for a forgotten password, invites and tests', async ({ browser }) => {
+  const mail = await mailServer()
+  const server = await startServer({ WOBBO_SMTP_HOST: '127.0.0.1', WOBBO_SMTP_PORT: mail.port, WOBBO_SMTP_SECURITY: 'none', WOBBO_SMTP_FROM: 'Tasks <todo@example.com>' })
+  const anna = await newPerson(browser, server.url)
+  await anna.signUp()
+  await anna.page.goto(server.url + '/admin/maintenance')
+  await anna.page.getByRole('button', { name: 'Send a test' }).click()
+  await expect(anna.page.getByText('Sent a test to anna@example.com')).toBeVisible()
+  await anna.page.goto(server.url + '/admin/people')
+  await anna.page.getByRole('button', { name: /invite/i }).first().click()
+  await anna.page.getByLabel('Send it by email').fill('ben@example.com')
+  await anna.page.getByRole('button', { name: 'Create and send link' }).click()
+  await expect(anna.page.getByText('Sent to ben@example.com')).toBeVisible()
+  expect(mail.inbox).toHaveLength(2)
+
+  const { page } = await newPerson(browser, server.url)
+  await page.goto(server.url)
+  await page.getByRole('button', { name: 'Forgot your password?' }).click()
+  await page.getByLabel('Email').fill('anna@example.com')
+  await page.getByRole('button', { name: 'Send link' }).click()
+  await expect(page.getByText('a link to choose a new password is on its way')).toBeVisible()
+  await expect.poll(() => mail.inbox.length).toBe(3)
+  await page.goto(mail.inbox[2].match(/http:\/\/localhost:\d+\/reset\/[0-9a-f]+/)![0])
+  await page.getByLabel('New password').fill('a better horse')
+  await page.getByRole('button', { name: 'Save password' }).click()
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await server.stop()
+  mail.stop()
+})
+
+test('sends reminders by email to who wants that', async ({ browser }) => {
+  const mail = await mailServer()
+  const server = await startServer({ WOBBO_SMTP_HOST: '127.0.0.1', WOBBO_SMTP_PORT: mail.port, WOBBO_SMTP_SECURITY: 'none', WOBBO_SMTP_FROM: 'Tasks <todo@example.com>' })
+  const anna = await newPerson(browser, server.url)
+  await anna.signUp()
+  const { page } = anna
+  await page.goto(server.url + '/settings')
+  const choice = page.getByRole('checkbox', { name: 'By email' })
+  await expect(page.getByText('To anna@example.com')).toBeVisible()
+  await expect(page.getByText('Tell me when')).toHaveCount(0)
+  await choice.check()
+  await expect(page.getByRole('checkbox', { name: 'A task is due' })).toBeChecked()
+  await page.reload()
+  await expect(choice).toBeChecked()
+  await choice.uncheck()
+  await expect(page.getByText('Tell me when')).toHaveCount(0)
+  await server.stop()
+  mail.stop()
+})

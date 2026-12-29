@@ -106,6 +106,12 @@ test('manages people', async ({ app, browser }) => {
   await row.getByLabel('Actions for Ben').click()
   await page.getByRole('button', { name: 'Disable account' }).click()
   await expect(row.getByText('Disabled')).toBeVisible()
+  // Next to other things in the menu, so a mistake is easily made.
+  await app.undo()
+  await expect(row.getByText('Disabled')).toHaveCount(0)
+  await row.getByLabel('Actions for Ben').click()
+  await page.getByRole('button', { name: 'Disable account' }).click()
+  await expect(row.getByText('Disabled')).toBeVisible()
   await row.getByLabel('Actions for Ben').click()
   await page.getByRole('button', { name: 'Delete account…' }).click()
   await expect(app.dialog.getByRole('button', { name: 'Delete account' })).toBeDisabled()
@@ -113,6 +119,17 @@ test('manages people', async ({ app, browser }) => {
   await app.dialog.getByRole('button', { name: 'Delete account' }).click()
   await expect(page.getByText('Nobody matches this.')).toBeVisible()
   await other.page.context().close()
+})
+
+test('loads again after the connection was gone', async ({ app }) => {
+  const { page } = app
+  await app.open('/admin', 'Administration')
+  await page.context().setOffline(true)
+  await page.getByRole('link', { name: 'Settings', exact: true }).last().click()
+  await expect(page.getByText('This couldn’t be loaded')).toBeVisible()
+  await page.context().setOffline(false)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByLabel(/^Announcement/)).toBeVisible()
 })
 
 test('makes backups and shows how much happens', async ({ app }) => {
@@ -216,7 +233,7 @@ test('finds people in a large project', async ({ app }) => {
   await app.addTask('Assign me', { project_id })
   await app.open(`/project/${project_id}`, 'Everyone')
   await app.nameOf('Assign me').click()
-  await dialog.getByRole('button', { name: 'Assign', exact: true }).click()
+  await dialog.getByRole('button', { name: /Assign$/ }).click()
   await expect(page.getByText('2951 more, type to find them')).toBeVisible()
   await page.getByLabel('Find someone').fill('p2999')
   await expect(page.getByRole('button', { name: 'Person 2999' })).toBeVisible()

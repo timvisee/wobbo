@@ -15,8 +15,8 @@
 </script>
 
 <nav aria-label="Shortcuts">
-  <a href="/today" class={{ active: path === '/today' }}><Icon name="today" size={22} />Today</a>
-  <a href="/upcoming" class={{ active: path === '/upcoming' }}><Icon name="upcoming" size={22} />Upcoming</a>
+  <a href="/today" class={{ active: path === '/today' }} aria-current={path === '/today' ? 'page' : undefined}><Icon name="today" size={22} />Today</a>
+  <a href="/upcoming" class={{ active: path === '/upcoming' }} aria-current={path === '/upcoming' ? 'page' : undefined}><Icon name="upcoming" size={22} />Upcoming</a>
   <button type="button" class="add" aria-label="Add task" onclick={onadd}><Icon name="plus" size={26} /></button>
   <button type="button" onclick={onsearch}><Icon name="search" size={22} />Search</button>
   <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onclick={onmenu}><Icon name="menu" size={22} />Browse</button>

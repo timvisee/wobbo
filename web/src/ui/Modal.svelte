@@ -1,10 +1,12 @@
 <script lang="ts" module>
   /** Open dialogs, the last one is on top. */
   export const dialogs = $state<symbol[]>([])
+  /** What had the focus on the page, before the first dialog opened. */
+  let onPage: HTMLElement | undefined
 </script>
 
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte'
+  import { tick, untrack, type Snippet } from 'svelte'
   import Icon from './Icon.svelte'
   import Toasts from './Toasts.svelte'
 
@@ -24,13 +26,30 @@
   let pressedOutside = false
   const id = Symbol()
 
+  /** Continue where the keyboard was. Browsers only do this for a dialog that closes itself. */
+  function giveBack(from: HTMLElement | undefined) {
+    // Something else took the focus already, such as the next dialog.
+    if (document.activeElement && document.activeElement !== document.body) return
+    const task = onPage?.closest<HTMLElement>('main [data-task]')?.dataset.task
+    const target = [from, onPage].find((element) => element?.isConnected)
+      // It may have moved to another list.
+      ?? (task && document.querySelector<HTMLElement>(`main [data-task="${CSS.escape(task)}"] [data-open]`))
+    if (target) target.focus({ preventScroll: true })
+  }
+
   const show = (element: HTMLDialogElement) => {
+    const active = document.activeElement
+    const from = active instanceof HTMLElement && active !== document.body ? active : undefined
+    if (from && !from.closest('dialog')) onPage = from
     element.showModal()
     // Or the dialog itself, instead of the first button that happens to be in it.
     ;(element.querySelector<HTMLElement>('[data-autofocus]') ?? element).focus()
     // Untracked, as this would otherwise run again for every other dialog.
     untrack(() => dialogs.push(id))
-    return () => void dialogs.splice(dialogs.indexOf(id), 1)
+    return () => {
+      dialogs.splice(dialogs.indexOf(id), 1)
+      tick().then(() => giveBack(from))
+    }
   }
 </script>
 

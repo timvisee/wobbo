@@ -8,7 +8,8 @@
   type Key = keyof Options
   let shown = $state.raw<ShownOptions>()
   let failed = $state(false)
-  void ask<ShownOptions>('GET', '/admin/options').then((result) => { shown = result; failed = !result })
+  const load = () => void ask<ShownOptions>('GET', '/admin/options').then((result) => { shown = result; failed = !result })
+  load()
 
   /** Null goes back to the default. */
   async function save(key: Key, value: unknown, input?: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
@@ -87,7 +88,7 @@
     {@render number('keep_activity_days', 'Days of activity', 'How long to keep what happened to tasks.', 7, 3650)}
     {@render number('keep_log_days', 'Days in the log', 'How long to keep who signed in, shared and changed what.', 7, 3650)}
   </section>
-{:else}<Loading {failed} />{/if}
+{:else}<Loading {failed} retry={load} />{/if}
 
 <style>
   .intro { margin-bottom: 22px; }

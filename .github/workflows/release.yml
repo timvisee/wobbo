@@ -1,0 +1,98 @@
+# Publishes a version when its tag is pushed, see docs/development.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          # Not emulated, as that takes hours.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the tag is the version of the program
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          test "v$version" = "$GITHUB_REF_NAME" || {
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml has $version"
+            exit 1
+          }
+      - name: Build the image
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --tag "${IMAGE,,}:${GITHUB_REF_NAME#v}-$ARCH" .
+      - name: Take the program out of the image
+        run: |
+          image="${IMAGE,,}:${GITHUB_REF_NAME#v}-$ARCH"
+          docker run --rm "$image" wobbo help
+          container=$(docker create "$image")
+          docker cp "$container:/usr/local/bin/wobbo" wobbo
+          tar -czf "wobbo-$GITHUB_REF_NAME-linux-$ARCH.tar.gz" wobbo
+      - name: Push the image
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker push "${IMAGE,,}:${GITHUB_REF_NAME#v}-$ARCH"
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wobbo-${{ matrix.arch }}
+          path: wobbo-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wobbo-*
+          merge-multiple: true
+      - name: Combine the images
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          version=${GITHUB_REF_NAME#v}
+          tags=(--tag "${IMAGE,,}:$version")
+          # A version such as 1.0.0-rc.1 is only for those who ask for it.
+          [[ $version == *-* ]] || tags+=(--tag "${IMAGE,,}:latest")
+          docker buildx imagetools create "${tags[@]}" \
+            "${IMAGE,,}:$version-amd64" "${IMAGE,,}:$version-arm64"
+      - name: Create the release
+        run: |
+          sha256sum wobbo-*.tar.gz > SHA256SUMS
+          options=(--verify-tag --generate-notes --repo "$GITHUB_REPOSITORY")
+          [[ $GITHUB_REF_NAME != *-* ]] || options+=(--prerelease)
+          GH_TOKEN=$TOKEN gh release create "$GITHUB_REF_NAME" "${options[@]}" wobbo-*.tar.gz SHA256SUMS

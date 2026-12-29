@@ -5,8 +5,9 @@
 // can be reached. Once it is empty, the state is loaded from the server again to
 // pick up changes by others. The server handles changes that are sent twice.
 
-import { ApiError, api, isUnreachable } from './api'
-import { addChanges, clearData, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change } from './local'
+import { ApiError, api, apiText, isUnreachable } from './api'
+import { addChanges, atRisk, clearData, isUsable, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change } from './local'
+import { merge, plain } from './merge'
 import { addNotice, clearNotices } from './notices.svelte'
 import { SERVER, store } from './store.svelte'
 import { showError, toast } from './toasts.svelte'
@@ -24,6 +25,10 @@ export const connection = $state({
   waiting: 0,
   /** Whether the latest state was loaded since opening the app. */
   loaded: false,
+  /** Increases when something may have changed elsewhere, for what isn't part of the state. */
+  loads: 0,
+  /** This browser can't store the changes that wait, so the page has to stay open. */
+  unsaved: false,
   /** The server can be reached, but fails to save this change. */
   stuck: undefined as { change: Change; attempts: number } | undefined,
   /** What people should know while the server is closed for maintenance. */
@@ -41,7 +46,18 @@ const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks
 
 function localData(): Data {
   const { user, projects, sections, members, tasks, labels, templates, server, comments } = store
-  return $state.snapshot({ user, projects, sections, members, tasks, labels, templates, server, comments }) as Data
+  return plain({ user, projects, sections, members, tasks, labels, templates, server, comments })
+}
+
+/** What was put in the store last, and when, to only touch what differs from that. */
+let shown: { data: Data; revision: number; text?: string } | undefined
+
+/** Show other data. Lists keep what stayed the same, so that it isn't drawn again. */
+function show(data: Omit<Data, 'comments'> & { comments?: Data['comments'] }, text?: string) {
+  const before = shown?.revision === revision ? { ...shown.data, comments: store.comments } : localData()
+  if (data.comments && before.comments === store.comments) before.comments = plain(store.comments)
+  merge(store, before, data)
+  shown = { data: { ...before, ...data }, revision, text }
 }
 
 export interface Step {
@@ -68,6 +84,7 @@ export function changeAll(steps: Step[]) {
   const user = store.user!.id
   addChanges(steps.map(({ method, path, body, name }) => ({ user, method, path, body: $state.snapshot(body), name, at: Date.now() }))).finally(() => {
     saving -= steps.length
+    connection.unsaved = atRisk()
     synchronize()
   })
   announce = true
@@ -91,10 +108,13 @@ function saveNow() {
   if (!store.user) return
   const tell = announce
   announce = false
+  // Copying everything takes a while, so remember it for when the state is loaded.
+  if (shown?.revision !== revision) shown = { data: localData(), revision }
   // Without storage, the app still works while it is open.
-  saveData(localData()).then(() => tell && tabs.postMessage('changed'), () => {})
+  saveData({ ...shown.data, comments: plain(store.comments) }).then(() => tell && tabs.postMessage('changed'), () => {})
 }
 addEventListener('pagehide', () => saveTimer && saveNow())
+addEventListener('beforeunload', (event) => atRisk() && event.preventDefault())
 
 /**
  * Do something that needs a connection. Resolves to undefined after showing a
@@ -158,6 +178,7 @@ async function synchronizeUntilDone() {
     }
   } catch (error) {
     showError(error)
+    retry()
   } finally {
     running = undefined
   }
@@ -188,7 +209,10 @@ async function sendChanges() {
     if (!(await send(change))) break
     await removeChange(change)
     sent++
+    // Shows that it gets somewhere when there are many.
+    connection.waiting = changes.length - sent + saving
   }
+  connection.unsaved = atRisk()
   connection.waiting = changes.length - sent + saving
   if (sent) tabs.postMessage('changed')
 }
@@ -215,7 +239,9 @@ async function send(change: Change): Promise<boolean> {
 /** Whether to try again later. Never give up on a change when the server is to blame. */
 async function isTemporary(error: unknown, change: Change): Promise<boolean> {
   const { status } = error as ApiError
-  if (status === 0) {
+  // Something between us and the server can refuse or lose a single request, such
+  // as a proxy with a limit. That shouldn't hold up everything after it forever.
+  if (status === 0 && !(await isReachable())) {
     disconnected()
     return true
   }
@@ -227,13 +253,15 @@ async function isTemporary(error: unknown, change: Change): Promise<boolean> {
     closed(error as ApiError)
     return true
   }
-  if (status < 500 && status !== 408 && status !== 429) return false
+  if (status && status < 500 && status !== 408 && status !== 429) return false
   const attempts = connection.stuck?.change.id === change.id ? connection.stuck!.attempts : 0
   connection.stuck = { change, attempts: attempts + 1 }
   connection.online = true
   retry(Math.min(RETRY_MS * 2 ** attempts, MAX_RETRY_MS))
   return true
 }
+
+const isReachable = () => api('GET', '/auth', undefined, undefined, 5000).then(() => true, (error) => !isUnreachable(error))
 
 /** Say that a change is not going to be saved, along with what was written. */
 function refuse({ user, name, body }: Change, reason: string) {
@@ -276,9 +304,16 @@ async function loadState() {
   // The server doesn't know about these changes yet.
   if (connection.waiting || dragging) return
   const started = revision
+  let text: string
   let data: Omit<Data, 'comments'>
   try {
-    data = await api('GET', '/state')
+    text = await apiText('GET', '/state')
+    if (connection.loaded && started === revision && shown?.revision === revision && shown.text === text) {
+      connected()
+      connection.loads++
+      return void loadMissingComments()
+    }
+    data = JSON.parse(text)
   } catch (error) {
     if ((error as ApiError).status === 401) await signedOut()
     else if (isUnreachable(error)) disconnected()
@@ -290,7 +325,8 @@ async function loadState() {
   // Another tab may have made changes in the meantime.
   const others = await loadChanges(data.user!.id).catch(() => [undefined])
   if (started !== revision || dragging || others.length) return
-  Object.assign(store, data)
+  show(data, text)
+  connection.loads++
   connection.loaded = true
   saveSoon()
   loadMissingComments()
@@ -425,14 +461,26 @@ addEventListener('online', synchronizeSoon)
 addEventListener('offline', disconnected)
 document.addEventListener('visibilitychange', onVisibility)
 
+// Timers stand still while the device sleeps. The connection for live updates may
+// be gone after that, without anything noticing.
+let awake = Date.now()
+setInterval(() => {
+  const slept = Date.now() - awake > 60_000
+  awake = Date.now()
+  if (!slept || document.hidden) return
+  events?.close()
+  events = undefined
+  synchronizeSoon()
+}, 10_000)
+
 // Other tabs share the stored data. They get a message when it changed.
 const tabs = new BroadcastChannel('wobbo')
 tabs.onmessage = async () => {
   const started = revision
   const data = await loadData().catch(() => undefined)
   if (!store.user || dragging || saving || saveTimer || started !== revision) return
-  if (data?.user?.id === store.user.id) {
-    Object.assign(store, data)
+  if (isUsable(data) && data.user?.id === store.user.id) {
+    show(data)
     const changes = await loadChanges(data.user.id).catch(() => undefined)
     if (changes) connection.waiting = changes.length + saving
   } else {
@@ -446,10 +494,11 @@ tabs.onmessage = async () => {
 export async function start() {
   await recoverChanges().catch(() => {})
   const data = await loadData().catch(() => undefined)
-  if (data?.user) {
+  if (isUsable(data)) {
     // Show what we have right away, the rest can follow. An older version may
     // have stored less.
     Object.assign(store, EMPTY, data)
+    shown = { data: { ...EMPTY, ...data }, revision }
   } else {
     try {
       Object.assign(store, EMPTY, await api<Data>('GET', '/state'))
@@ -467,14 +516,19 @@ export async function start() {
   store.ready = true
 }
 
+/** Called when the session ended, while there is still something to save what is being typed. */
+export const onSignedOut = new Set<() => void>()
+
 /** The session ended. Changes that were not sent stay until the next one. */
 async function signedOut() {
+  for (const save of onSignedOut) save()
   events?.close()
   events = undefined
   clearTimeout(saveTimer)
   saveTimer = undefined
   connection.loaded = false
   connection.stuck = undefined
+  shown = undefined
   await clearData().catch(() => {})
   tabs.postMessage('changed')
   await start()

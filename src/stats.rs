@@ -8,9 +8,9 @@ use crate::{
     App,
     audit::{self, Area},
     auth::User,
-    db::{DAY_MS, now},
+    db::{Conn, DAY_MS, now},
     error::Result,
-    projects, tasks,
+    look, projects, tasks,
 };
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -37,6 +37,22 @@ pub async fn stats(State(app): State<App>, user: User) -> Result<Json<Value>> {
     Ok(Json(json!({ "total": total, "recent": recent })))
 }
 
+/// When the user completed which tasks, as far as those still exist.
+async fn load_completions(conn: &mut Conn, user_id: &str) -> Result<Vec<Value>> {
+    let rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT c.task_id, c.due_date, c.completed_at FROM completions c
+         JOIN tasks t ON t.id = c.task_id
+         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+         WHERE c.user_id = $1 ORDER BY c.completed_at, c.id",
+    )
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    let json =
+        |(task_id, due_date, at)| json!({ "task_id": task_id, "due_date": due_date, "at": at });
+    Ok(rows.into_iter().map(json).collect())
+}
+
 /// Everything the user has access to, as a file.
 pub async fn export(State(app): State<App>, user: User) -> Result<impl IntoResponse> {
     let Json(mut data) = projects::state(State(app.clone()), user.clone()).await?;
@@ -45,6 +61,8 @@ pub async fn export(State(app): State<App>, user: User) -> Result<impl IntoRespo
     let mut tx = app.db.begin().await?;
     data["tasks"] = json!(tasks::load_all(&mut tx, &user.id).await?);
     data["comments"] = json!(tasks::load_all_comments(&mut tx, &user.id).await?);
+    data["completions"] = json!(load_completions(&mut tx, &user.id).await?);
+    data["images"] = json!(look::images(&mut tx, &user.id).await?);
     audit::record(&mut tx, Area::Data, &user.id, "Exported their data").await?;
     tx.commit().await?;
     let headers = [(

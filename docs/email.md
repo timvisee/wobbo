@@ -1,0 +1,69 @@
+# Email
+
+Email is optional. With an SMTP server in the configuration:
+
+- people can get a link when they forgot their password, on the sign-in page
+- invites can be mailed right when you create them
+- everyone can choose to get their [reminders](features.md#reminders-and-calendar) by email, and to hear when someone assigns them a task or comments
+
+Everything works without it too. You can always copy links, and send them yourself.
+
+## Set it up
+
+Set these in `.env`, and restart the server. The first and last are required.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `WOBBO_SMTP_HOST` | | Name of the mail server. |
+| `WOBBO_SMTP_PORT` | by security: `465`, `587` or `25` | |
+| `WOBBO_SMTP_SECURITY` | by port: `tls` for 465, `none` for 25 and 1025, otherwise `starttls` | `tls` is encrypted from the start, `starttls` after connecting, and `none` never. |
+| `WOBBO_SMTP_USER`, `WOBBO_SMTP_PASSWORD` | | To sign in with. Leave out both if that isn't needed. |
+| `WOBBO_SMTP_FROM` | | The sender, like `Wobbo <todo@example.com>`. |
+
+Links in emails start with `WOBBO_PUBLIC_URL`, so set that as well. To keep the
+password in a file, use `WOBBO_SMTP_PASSWORD_FILE`.
+
+A typical provider:
+
+```sh
+WOBBO_SMTP_HOST=smtp.example.com
+WOBBO_SMTP_PORT=587
+WOBBO_SMTP_USER=todo@example.com
+WOBBO_SMTP_PASSWORD=...
+WOBBO_SMTP_FROM=Wobbo <todo@example.com>
+```
+
+Many providers want a separate password for apps, and only accept your own address as sender.
+
+A relay on the same network, without signing in:
+
+```sh
+WOBBO_SMTP_HOST=mail.home.arpa
+WOBBO_SMTP_PORT=25
+WOBBO_SMTP_FROM=Wobbo <todo@example.com>
+```
+
+Only use `none` on a network that you trust, as passwords and links can be read along the way.
+In a container, `localhost` is the container itself. For a certificate of your own, point `SSL_CERT_FILE` to a
+file with the authority that signed it. That then replaces the usual ones.
+
+## Check that it works
+
+Under *Administration, Maintenance*, *Send a test* mails your own address. When that fails
+it shows what the mail server said. Other failures are in the log of the server, without
+what was in the email.
+
+If it was sent but doesn't arrive, look in the spam folder, and check that the mail server may send for
+the domain of the sender.
+
+## Reminders by email
+
+These are off until someone turns them on under *Settings, General*. One person gets at most 30 in an hour, and what
+comes after that is combined. This also works with `WOBBO_WEBHOOKS=off`, which only turns off
+notifications in browsers and through ntfy.
+
+## Forgotten passwords
+
+The link works once, for an hour. The page doesn't tell whether there is an account
+for an address. Someone can ask four times an hour for the same address, and 20 times from the same place.
+Who only uses single sign-on gets an email that says so, without a link to set a password.

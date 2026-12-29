@@ -1,4 +1,5 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte'
+import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 
 /** Lets the text size and corners from the settings apply to all sizes in our styles. */
@@ -12,8 +13,34 @@ const scalable = {
   },
 }
 
+/**
+ * Mentions the parts of the app that are loaded later in its page. The service
+ * worker keeps these, so that they are there without a connection and after an
+ * upgrade of the server. See main.ts for when there is none.
+ */
+const parts: Plugin = {
+  name: 'parts',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, { bundle, chunk }) {
+      if (!bundle || chunk?.name !== 'index') return
+      const files = new Set<string>()
+      const seen = new Set<string>()
+      const visit = (name: string) => {
+        const part = bundle[name]
+        if (seen.has(name) || part?.type !== 'chunk') return
+        seen.add(name)
+        for (const file of [name, ...(part.viteMetadata?.importedCss ?? [])]) files.add(file)
+        for (const other of [...part.imports, ...part.dynamicImports]) visit(other)
+      }
+      visit(chunk.fileName)
+      return [...files].filter((file) => !html.includes(`/${file}"`)).map((file) => ({ tag: 'link', attrs: { rel: 'part', href: `/${file}` }, injectTo: 'head' as const }))
+    },
+  },
+}
+
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [svelte(), parts],
   css: { postcss: { plugins: [scalable] } },
   test: { include: ['src/**/*.test.ts'] },
   // People without an account get a page of their own, see src/shared

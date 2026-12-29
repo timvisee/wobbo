@@ -72,6 +72,11 @@
     if (result && done) toast(done)
     return result
   }
+  /** Can be undone, as these are next to each other in the menu. */
+  async function set(user: Account, input: { is_admin: boolean } | { disabled: boolean }, done: string) {
+    const before = 'is_admin' in input ? { is_admin: user.is_admin } : { disabled: user.disabled }
+    if (await act('PATCH', user, '', input)) toast(done, { undo: () => void act('PATCH', user, '', before) })
+  }
   async function resetPassword(user: Account) {
     const result = await ask<{ token: string }>('POST', `/admin/users/${user.id}/reset`)
     if (result) reset = { name: user.name, link: `${location.origin}/reset/${result.token}` }
@@ -102,7 +107,7 @@
   </Modal>
 {/if}
 <section>
-  <div class="row">
+  <div class="row head">
     <h2 class="grow">Accounts{#if data}<span class="muted count">{data.total.toLocaleString()}</span>{/if}</h2>
     <button type="button" class="btn" onclick={signOutEveryone}>Sign out everyone else</button>
     <button type="button" class="btn primary" onclick={() => { dialog = adding = true }}><Icon name="plus" size={16} />Invite someone</button>
@@ -143,7 +148,7 @@
                 <a href="/admin/log" onclick={() => (log.person = { id: user.id, name: user.name })}><Icon name="list" size={16} />Show in the log</a>
                 <!-- Otherwise this is up to the provider for single sign-on. -->
                 {#if !(data?.admin_by_group && user.has_sso)}
-                  <button type="button" onclick={() => act('PATCH', user, '', { is_admin: !user.is_admin })}><Icon name="shield" size={16} />{user.is_admin ? 'Remove administrator' : 'Make administrator'}</button>
+                  <button type="button" onclick={() => set(user, { is_admin: !user.is_admin }, `${user.name} is ${user.is_admin ? 'no longer' : 'now'} an administrator`)}><Icon name="shield" size={16} />{user.is_admin ? 'Remove administrator' : 'Make administrator'}</button>
                 {/if}
                 {#if data?.password_login}
                   <button type="button" onclick={() => resetPassword(user)}><Icon name="key" size={16} />Create password reset link</button>
@@ -152,7 +157,7 @@
                   <button type="button" onclick={() => act('POST', user, '/sign-out', undefined, `${user.name} is signed out`)}><Icon name="logout" size={16} />Sign out everywhere</button>
                 {/if}
                 <hr />
-                <button type="button" class={{ danger: !user.disabled }} onclick={() => act('PATCH', user, '', { disabled: !user.disabled })}><Icon name="lock" size={16} />{user.disabled ? 'Enable account' : 'Disable account'}</button>
+                <button type="button" class={{ danger: !user.disabled }} onclick={() => set(user, { disabled: !user.disabled }, user.disabled ? `${user.name} can sign in again` : `${user.name} is signed out, and can’t sign in anymore`)}><Icon name="lock" size={16} />{user.disabled ? 'Enable account' : 'Disable account'}</button>
                 {#if user.disabled}
                   <button type="button" class="danger" onclick={() => { typed = ''; deleting = user }}><Icon name="trash" size={16} />Delete account…</button>
                 {/if}
@@ -165,7 +170,7 @@
       {#if data}<li class="muted">Nobody matches this.</li>{/if}
     {/each}
   </ul>
-  {#if !data}<Loading {failed} />{/if}
+  {#if !data}<Loading {failed} retry={load} />{/if}
   {#if data && data.users.length < data.total}
     <p class="row rest"><span class="small muted grow">Showing {data.users.length.toLocaleString()} of {data.total.toLocaleString()}</span><button type="button" class="btn" disabled={busy} onclick={more}>Show more</button></p>
   {/if}
@@ -191,6 +196,7 @@
   section { margin-bottom: 38px; }
   h2 { font-size: 17px; }
   .count { margin-left: 8px; font-weight: 400; }
+  .head { flex-wrap: wrap; }
   .tools { margin: 12px 0 6px; }
   .rest { padding: 14px 0; }
   .tools { flex-wrap: wrap; }
@@ -207,6 +213,9 @@
   .space { width: 32px; }
   .body { display: grid; gap: 14px; padding: 10px 18px 18px; }
   @media (max-width: 760px) {
+    .head h2 { flex-basis: 100%; }
+    .tools input { flex-basis: 100%; }
+    .tools select { flex: 1; width: auto; min-width: 0; }
     li { flex-wrap: wrap; }
     dl { order: 1; width: 100%; padding-left: 48px; grid-template-columns: repeat(4, 1fr); text-align: left; }
   }

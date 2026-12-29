@@ -154,6 +154,8 @@ pub fn clean_color(color: &str) -> Result<&str> {
 /// Everything the client needs to render, apart from completed tasks and
 /// comments. The client filters and sorts locally, which keeps it fast.
 pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
+    let mut server = app.options().public();
+    server["mail"] = app.mail.enabled().into();
     let mut tx = app.db.begin().await?;
     let projects = load_all(&mut tx, &user.id).await?;
     let sections: Vec<Section> = sqlx::query_as(
@@ -191,7 +193,7 @@ pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "tasks": tasks,
         "labels": labels,
         "templates": templates,
-        "server": app.options().public(),
+        "server": server,
     })))
 }
 
@@ -237,13 +239,13 @@ pub async fn create(
 #[derive(Deserialize)]
 pub struct UpdateProject {
     // Shared, for the owner to change.
-    name: Option<String>,
-    color: Option<String>,
-    archived: Option<bool>,
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub archived: Option<bool>,
     // Personal.
-    favorite: Option<bool>,
-    layout: Option<String>,
-    view: Option<serde_json::Map<String, Value>>,
+    pub favorite: Option<bool>,
+    pub layout: Option<String>,
+    pub view: Option<serde_json::Map<String, Value>>,
 }
 
 pub async fn update(
@@ -327,11 +329,22 @@ pub struct Order {
     ids: Vec<String>,
 }
 
+impl Order {
+    /// Others have to wait while these are saved.
+    fn check(&self) -> Result<()> {
+        if self.ids.len() > 10_000 {
+            return Err(Error::bad("This is too much to order at once"));
+        }
+        Ok(())
+    }
+}
+
 pub async fn reorder(
     State(app): State<App>,
     user: User,
     Json(input): Json<Order>,
 ) -> Result<StatusCode> {
+    input.check()?;
     let mut tx = app.write().await?;
     for (position, id) in input.ids.iter().enumerate() {
         sqlx::query(
@@ -533,6 +546,7 @@ pub async fn reorder_sections(
     Path(project_id): Path<String>,
     Json(input): Json<Order>,
 ) -> Result<StatusCode> {
+    input.check()?;
     let mut tx = app.write().await?;
     require_member(&mut tx, &user.id, &project_id).await?;
     for (position, id) in input.ids.iter().enumerate() {

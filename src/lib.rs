@@ -20,16 +20,20 @@ mod jobs;
 mod keys;
 mod labels;
 mod look;
+mod mail;
+mod notify;
 mod oidc;
 mod options;
 mod password;
 mod projects;
+mod push;
 mod quickadd;
 mod recurrence;
 mod sessions;
 mod stats;
 mod tasks;
 mod templates;
+pub mod transfer;
 mod trash;
 mod turns;
 mod waiting;
@@ -42,7 +46,7 @@ use anyhow::Context;
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderName, HeaderValue, Method, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, header},
     middleware::{self, Next},
     response::Response,
     routing::{delete, get, patch, post, put},
@@ -68,7 +72,10 @@ pub struct App {
     hub: events::Hub,
     passwords: auth::Passwords,
     webhooks: delivery::Deliveries,
+    mail: mail::Mail,
+    notifications: notify::Wake,
     guests: guests::Limits,
+    api: keys::Limits,
     options: options::Current,
     jobs: jobs::Running,
     cache: admin::Cache,
@@ -80,6 +87,7 @@ impl App {
         let app = Self {
             db: db::connect(&config.database_url).await?,
             options: options::Current::new(&config),
+            mail: mail::Mail::new(&config)?,
             jobs: Default::default(),
             cache: Default::default(),
             started_at: db::now(),
@@ -88,7 +96,9 @@ impl App {
             hub: Default::default(),
             passwords: Default::default(),
             webhooks: Default::default(),
+            notifications: Default::default(),
             guests: Default::default(),
+            api: Default::default(),
         };
         app.refresh_options()
             .await
@@ -205,6 +215,7 @@ impl App {
             .route("/auth/login", post(auth::login))
             .route("/auth/logout", post(auth::logout))
             .route("/auth/reset", post(auth::reset_password))
+            .route("/auth/forgot", post(auth::forgot_password))
             .route("/auth/sso", get(oidc::start))
             .route("/auth/sso/callback", get(oidc::callback))
             .route("/me", patch(auth::update_me))
@@ -222,6 +233,20 @@ impl App {
             .route("/calendar/{file}", get(calendar::feed))
             .route("/me/keys", get(keys::list).post(keys::create))
             .route("/me/keys/{id}", delete(keys::delete))
+            .route("/me/notifications", get(notify::show))
+            .route(
+                "/me/notifications/ntfy",
+                put(notify::save_ntfy).delete(notify::delete_ntfy),
+            )
+            .route(
+                "/me/notifications/email",
+                put(notify::save_email).delete(notify::delete_email),
+            )
+            .route("/me/notifications/ntfy/test", post(notify::test_ntfy))
+            .route(
+                "/me/notifications/push",
+                put(notify::save_push).delete(notify::delete_push),
+            )
             .route("/me/webhooks", get(webhooks::list).post(webhooks::create))
             .route(
                 "/me/webhooks/{id}",
@@ -241,6 +266,7 @@ impl App {
                 "/import",
                 post(import::import).layer(DefaultBodyLimit::max(import::MAX_BYTES)),
             )
+            .route("/import/known", post(import::known))
             .route("/export", get(stats::export))
             .route("/state", get(projects::state))
             .route("/events", get(events::stream))
@@ -329,6 +355,8 @@ impl App {
             )
             .route("/admin/log", get(audit::list))
             .route("/admin/log.csv", get(audit::export))
+            .route("/admin/mail", get(mail::show))
+            .route("/admin/mail/test", post(mail::test))
             .route("/admin/jobs", get(admin::show_jobs))
             .route("/admin/jobs/{name}", post(admin::run_job))
             .route("/admin/backups/{name}", get(admin::download_backup))
@@ -345,7 +373,7 @@ impl App {
                 self.clone(),
                 options::during_maintenance,
             ))
-            .layer(middleware::from_fn(same_origin))
+            .layer(middleware::from_fn_with_state(self.clone(), same_origin))
             // Lets clients tell our responses from those of a proxy in between,
             // such as an error page while the server is down.
             .layer(response_header("x-wobbo", "1"))
@@ -366,6 +394,15 @@ impl App {
                 "content-security-policy",
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
                  frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            ))
+            // Asks nginx to pass on live updates right away.
+            .layer(SetResponseHeaderLayer::overriding(
+                HeaderName::from_static("x-accel-buffering"),
+                |response: &Response| {
+                    let kind = response.headers().get(header::CONTENT_TYPE)?;
+                    let live = kind.as_bytes().starts_with(b"text/event-stream");
+                    live.then(|| HeaderValue::from_static("no"))
+                },
             ))
             .layer(TraceLayer::new_for_http().on_failure(log_failure))
             .layer(middleware::from_fn(changes::with_actor))
@@ -406,11 +443,31 @@ fn response_header(name: &'static str, value: &'static str) -> SetResponseHeader
 
 /// Refuse changes requested by other websites. Together with SameSite cookies
 /// this protects against cross-site request forgery.
-async fn same_origin(request: Request, next: Next) -> Result<Response> {
+async fn same_origin(State(app): State<App>, request: Request, next: Next) -> Result<Response> {
     let safe = matches!(*request.method(), Method::GET | Method::HEAD);
-    let site = request.headers().get("sec-fetch-site");
-    if !safe && site.is_some_and(|site| site != "same-origin") {
+    if !safe && !is_same_origin(&app, request.headers()) {
         return Err(Error::forbidden("Cross-site request refused"));
     }
     Ok(next.run(request).await)
+}
+
+fn is_same_origin(app: &App, headers: &HeaderMap) -> bool {
+    if let Some(site) = headers.get("sec-fetch-site") {
+        return site == "same-origin";
+    }
+    // Without HTTPS browsers only send this one. SameSite doesn't stop other
+    // ports and subdomains then.
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        // Not a browser.
+        return true;
+    };
+    let origin = origin.to_str().unwrap_or_default();
+    let host = origin.split_once("://").map(|(_, host)| host);
+    // A proxy may have changed the host.
+    let hosts = ["host", "x-forwarded-host"].map(|name| headers.get(name));
+    let hosts = hosts
+        .into_iter()
+        .flatten()
+        .filter_map(|name| name.to_str().ok());
+    origin == app.config.origin() || hosts.into_iter().any(|name| Some(name) == host)
 }

@@ -46,16 +46,29 @@ impl<E: Into<anyhow::Error>> From<E> for Error {
     }
 }
 
+/// Whether the disk is full, or can't be written to.
+fn cannot_save(error: &anyhow::Error) -> bool {
+    let Some(sqlx::Error::Database(error)) = error.downcast_ref() else {
+        return false;
+    };
+    let code = error.code().unwrap_or_default();
+    // SQLite has details in the higher bits of a number.
+    let sqlite = code.parse::<u32>().ok().filter(|_| code.len() < 5);
+    matches!(sqlite.map(|code| code & 0xff), Some(8 | 13)) || matches!(&*code, "53100" | "25006")
+}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             Self::Client(status, message) => (status, message),
             Self::Internal(error) => {
                 tracing::error!("internal error: {error:#}");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Something went wrong".to_owned(),
-                )
+                let message = if cannot_save(&error) {
+                    "The server can't save anything right now, its disk may be full"
+                } else {
+                    "Something went wrong"
+                };
+                (StatusCode::INTERNAL_SERVER_ERROR, message.to_owned())
             }
         };
         (status, Json(serde_json::json!({ "error": message }))).into_response()

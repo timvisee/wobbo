@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::{
     App,
     audit::{self, Area},
-    auth::{Admin, User, random_token},
+    auth::{Admin, User, clean_email, random_token},
     db::{Conn, DAY_MS, Flag, now},
     error::{Error, Result},
     projects,
@@ -39,6 +39,8 @@ pub struct Invite {
 pub struct NewInvite {
     expires_at: Option<i64>,
     max_uses: Option<i64>,
+    /// Mail the link to this address.
+    email: Option<String>,
 }
 
 pub async fn find(conn: &mut Conn, token: &str) -> Result<Invite> {
@@ -78,13 +80,59 @@ pub async fn consume(conn: &mut Conn, invite: &Invite, user_id: &str) -> Result<
     Ok(())
 }
 
+/// So that nobody can use the server to bother others.
+const MAX_MAILED_PER_HOUR: u32 = 30;
+
+/// Check what someone asks for, and return the address to mail the link to.
+fn mail_to(app: &App, user: &User, input: &NewInvite) -> Result<Option<String>> {
+    let email = input.email.as_deref().unwrap_or_default().trim();
+    if email.is_empty() {
+        return Ok(None);
+    }
+    if !app.mail.enabled() {
+        return Err(Error::bad("Email isn't set up on this server"));
+    }
+    let email = clean_email(email)?;
+    let key = format!("mail invite {}", user.id);
+    app.guests.check(key, MAX_MAILED_PER_HOUR, 60 * 60 * 1000)?;
+    Ok(Some(email))
+}
+
+/// Returns why it couldn't be sent, as the link itself works anyway.
+async fn mail(
+    app: &App,
+    user: &User,
+    project: Option<&str>,
+    to: Option<String>,
+    invite: &mut Value,
+) {
+    let Some(to) = to else { return };
+    let name = app.options().name.clone();
+    let place = match project {
+        Some(project) => format!("“{project}” on {name}"),
+        None => name,
+    };
+    let text = format!("{} invited you to {place}.", user.name);
+    let token = invite["token"].as_str().unwrap_or_default();
+    let link = format!("{}/invite/{token}", app.config.public_url);
+    let subject = format!("{} invited you to {place}", user.name);
+    if let Err(error) = app.mail.send(&to, &subject, &text, Some(&link)).await {
+        tracing::warn!("failed to mail an invite: {error:#}");
+        // Only administrators get to know about the mail server.
+        invite["mail_error"] = match user.is_admin.0 {
+            true => error.to_string().into(),
+            false => "The mail server didn't accept it".into(),
+        };
+    }
+}
+
 async fn create(
     conn: &mut Conn,
     user: &User,
     project_id: Option<&str>,
-    input: Option<Json<NewInvite>>,
-) -> Result<Json<Value>> {
-    let Json(input) = input.unwrap_or_default();
+    input: NewInvite,
+    mail_to: Option<&str>,
+) -> Result<Value> {
     let expires_at = input.expires_at.unwrap_or(now() + INVITE_DAYS * DAY_MS);
     if expires_at <= now() {
         return Err(Error::bad("Choose a time in the future"));
@@ -118,15 +166,16 @@ async fn create(
     .execute(&mut *conn)
     .await?;
     let action = format!(
-        "Created an invite for {}, to use {}",
+        "Created an invite for {}, to use {}{}",
         project_id.map_or("an account", |_| "a project"),
         match max_uses {
             1 => "once".to_owned(),
             count => format!("{count} times"),
         },
+        mail_to.map_or_else(String::new, |email| format!(", for {email}")),
     );
     audit::record(conn, Area::Sharing, &user.id, &action).await?;
-    Ok(Json(json!({ "token": token })))
+    Ok(json!({ "token": token }))
 }
 
 pub async fn create_account(
@@ -134,8 +183,13 @@ pub async fn create_account(
     admin: Admin,
     input: Option<Json<NewInvite>>,
 ) -> Result<Json<Value>> {
+    let Json(input) = input.unwrap_or_default();
+    let to = mail_to(&app, &admin.0, &input)?;
     let mut conn = app.db.acquire().await?;
-    create(&mut conn, &admin.0, None, input).await
+    let mut invite = create(&mut conn, &admin.0, None, input, to.as_deref()).await?;
+    drop(conn);
+    mail(&app, &admin.0, None, to, &mut invite).await;
+    Ok(Json(invite))
 }
 
 pub async fn create_for_project(
@@ -149,9 +203,12 @@ pub async fn create_for_project(
     if project.is_inbox.0 {
         return Err(Error::bad("Your inbox can't be shared"));
     }
-    let invite = create(&mut tx, &user, Some(&project_id), input).await?;
+    let Json(input) = input.unwrap_or_default();
+    let to = mail_to(&app, &user, &input)?;
+    let mut invite = create(&mut tx, &user, Some(&project_id), input, to.as_deref()).await?;
     tx.commit().await?;
-    Ok(invite)
+    mail(&app, &user, Some(&project.name), to, &mut invite).await;
+    Ok(Json(invite))
 }
 
 const OPEN: &str = "SELECT * FROM invites WHERE expires_at > $1 AND uses < max_uses";

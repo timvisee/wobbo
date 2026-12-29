@@ -145,6 +145,7 @@ impl Options {
     pub fn public(&self) -> Value {
         json!({
             "name": self.name,
+            "version": env!("CARGO_PKG_VERSION"),
             "announcement": self.announcement,
             "guest_links": self.guest_links,
             "theme": self.theme,

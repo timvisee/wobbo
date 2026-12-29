@@ -12,6 +12,7 @@ export interface User {
   has_password: boolean
   has_sso: boolean
   has_calendar: boolean
+  created_at: number
   /** See `settings()`, which fills in the defaults. */
   settings?: Partial<Settings>
 }
@@ -92,6 +93,8 @@ export interface AuthInfo {
   needs_setup: boolean
   open_signup: boolean
   password_login: boolean
+  /** Whether people can get a link by email. */
+  forgot_password: boolean
   /** What people know the provider for single sign-on as. */
   sso: string | null
   sso_button: string | null
@@ -111,11 +114,15 @@ export interface AuthInfo {
 /** What administrators chose for everyone. */
 export interface Server {
   name: string
+  /** Older copies don't have it. */
+  version?: string
   announcement: string
   guest_links: boolean
   theme: 'system' | 'light' | 'dark'
   accent: keyof typeof ACCENTS
   keep_deleted_days: number
+  /** Whether it can send email. Older copies don't say. */
+  mail?: boolean
   maintenance: string | null
 }
 

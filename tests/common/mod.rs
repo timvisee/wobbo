@@ -51,6 +51,7 @@ pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
         webhooks: Webhooks::Admins,
         backup_dir: None,
         oidc: None,
+        smtp: None,
     };
     change(&mut config);
     App::new(config).await.unwrap()

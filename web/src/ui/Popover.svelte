@@ -43,7 +43,9 @@
     const observer = new ResizeObserver(place)
     observer.observe(panel)
     // Continue from here with the keyboard.
-    panel.querySelector<HTMLElement>('[data-autofocus], .menu button, .menu a')?.focus({ preventScroll: true })
+    const first = panel.querySelector<HTMLElement>('[data-autofocus], .menu button, .menu a')
+    // Not in a text field on a touch screen, as the keyboard would cover the rest.
+    if (!first?.matches('input') || !matchMedia('(hover: none)').matches) first?.focus({ preventScroll: true })
     return () => observer.disconnect()
   }
 

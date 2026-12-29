@@ -21,17 +21,19 @@
   import CompletedList from '../ui/CompletedList.svelte'
   import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
-  import LookDialog from '../ui/LookDialog.svelte'
+  import Lazy from '../ui/Lazy.svelte'
   import LookHeader from '../ui/LookHeader.svelte'
   import Popover from '../ui/Popover.svelte'
   import ProjectDialog from '../ui/ProjectDialog.svelte'
-  import ShareDialog from '../ui/ShareDialog.svelte'
   import TaskList from '../ui/TaskList.svelte'
   import TemplateBanner from '../ui/TemplateBanner.svelte'
   import ViewMenu from '../ui/ViewMenu.svelte'
   import WaitingHint from '../ui/WaitingHint.svelte'
 
   let { project }: { project: Project } = $props()
+
+  const LookDialog = () => import('../ui/LookDialog.svelte')
+  const ShareDialog = () => import('../ui/ShareDialog.svelte')
 
   // This component is recreated for every project.
   // The order used to be remembered per device. Take it along once.
@@ -61,6 +63,7 @@
   const all = $derived(store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at))
   const tasks = $derived((view.waiting ? all : all.filter((task) => !isWaiting(task))).toSorted(COMPARE[view.sort]))
   const sections = $derived(sectionsOf(project.id))
+  const bare = $derived(!all.length && !sections.length && !view.completed && !addingSection)
   const tasksIn = (id: string | null) => tasks.filter((task) => task.section_id === id)
   /** Show completed tasks where they were, instead of below everything. Other groups say little about those. */
   const inside = $derived(view.completed && view.group === 'section' && settings().completed_in === 'section')
@@ -177,15 +180,15 @@
         <button type="button" class={['fold', { folded: isFolded(section.id) }]} aria-expanded={!isFolded(section.id)} aria-label="Show tasks in {section.name}" onclick={() => fold(section.id)}><Icon name="down" size={16} /></button>
       {/if}
       <div class={['row grow name', { movable: sections.length > 1 }]} title={sections.length > 1 ? 'Drag to move' : undefined} {@attach handle}>
-        <h2 class="truncate">{section.name}</h2><span class="muted small">{count || ''}</span>
+        <h2 class={{ truncate: !board }}>{section.name}</h2><span class="muted small">{count || ''}</span>
       </div>
       <Popover label="Section actions">
         {#snippet button()}<Icon name="more" />{/snippet}
         {#snippet children(close)}
           <div class="menu">
             <button type="button" onclick={() => { close(); editing = section.id }}><Icon name="edit" size={16} />Rename</button>
-            {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}><Icon name="left" size={16} />Move {board ? 'left' : 'up'}</button>{/if}
-            {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name="right" size={16} />Move {board ? 'right' : 'down'}</button>{/if}
+            {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}>{#if board}<Icon name="left" size={16} />{:else}<span class="up"><Icon name="down" size={16} /></span>{/if}Move {board ? 'left' : 'up'}</button>{/if}
+            {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name={board ? 'right' : 'down'} size={16} />Move {board ? 'right' : 'down'}</button>{/if}
             <hr />
             <button type="button" class="danger" onclick={() => { close(); confirmDeleteSection(section) }}><Icon name="trash" size={16} />Delete</button>
           </div>
@@ -204,10 +207,11 @@
 {/snippet}
 
 {#if banner}<LookHeader look={look!} color={color(look!.tint ?? project.color)} picture={imageOf(look)} />{/if}
-<div class={['page', { board, banner }]}>
+<div class={['page', { board, banner, bare }]}>
   {#if banner && look?.emoji}<div class="badge" aria-hidden="true">{look.emoji}</div>{/if}
   <header>
     <h1>{#if !banner && look?.emoji}<span aria-hidden="true">{look.emoji}</span>{' '}{/if}{project.name}{#if project.archived}{' '}<span class="muted small">Archived</span>{/if}</h1>
+    <div class="tools">
     {#if members.length > 1}
       <button type="button" class="members" aria-label="People in this project" onclick={() => (dialog = 'share')}>
         {#each members.slice(0, 4) as member (member.id)}<Avatar id={member.id} name={member.name} size={26} />{/each}
@@ -246,6 +250,7 @@
         </div>
       {/snippet}
     </Popover>
+    </div>
   </header>
   <TemplateBanner {project} />
 
@@ -291,7 +296,7 @@
   </div>
   {/if}
   <div><WaitingHint page="project" {project} count={all.length - tasks.length} /></div>
-  {#if !all.length && !sections.length && !view.completed && !addingSection}
+  {#if bare}
     {#if project.is_inbox}
       <Empty icon="inbox" title="Your inbox is empty" text="New tasks land here unless you pick a project. Sort them out whenever it suits you." />
     {:else}
@@ -305,18 +310,20 @@
 </div>
 
 {#if dialog === 'edit'}<ProjectDialog {project} onclose={() => (dialog = null)} />{/if}
-{#if dialog === 'look'}<LookDialog {project} onclose={() => (dialog = null)} />{/if}
-{#if dialog === 'share'}<ShareDialog {project} onclose={() => (dialog = null)} />{/if}
+{#if dialog === 'look'}<Lazy load={LookDialog} dialog {project} onclose={() => (dialog = null)} />{/if}
+{#if dialog === 'share'}<Lazy load={ShareDialog} dialog {project} onclose={() => (dialog = null)} />{/if}
 
 <style>
+  .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   section { margin-bottom: 26px; }
   .section-title { padding: 4px 2px; border-bottom: 1px solid var(--line); min-height: 39px; }
-  .section-title h2 { overflow-wrap: anywhere; }
+  .section-title h2 { min-width: 0; overflow-wrap: anywhere; }
   .name { min-width: 0; align-self: stretch; }
   @media (hover: hover) { .movable { cursor: grab; } }
   .sections section { background: var(--bg); }
   .sections section:focus { outline: none; }
   .fold { display: grid; place-items: center; width: 24px; height: 24px; margin: 0 -4px 0 -3px; border-radius: 6px; color: var(--muted); }
+  .up { rotate: 180deg; }
   .fold:hover { background: var(--bg-hover); }
   .fold :global(svg) { transition: transform 0.12s; }
   .folded :global(svg) { transform: rotate(-90deg); }
@@ -328,17 +335,22 @@
 
   .banner { padding-top: 22px; }
   .badge { position: relative; width: max-content; margin: -56px 0 6px -3px; font-size: 44px; line-height: 1.15; }
-  .board { max-width: none; padding-right: 0; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
+  .board { --edge: 28px; max-width: none; padding-right: 0; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
   .board.banner { min-height: calc(100% - 132px); }
   .board header { padding-right: 28px; }
-  .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; padding-bottom: 14px; }
+  /* Columns move all the way to the side of the page. */
+  .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; margin-left: calc(-1 * var(--edge)); padding: 0 var(--edge) 14px; }
+  /* What to do first is right below, instead of at the bottom. */
+  .bare .groups { flex: none; }
   /* Only for swiping. While dragging it would follow a section that moves. */
-  @media (hover: none) { .board .groups { scroll-snap-type: x proximity; } }
+  @media (hover: none) { .board .groups { scroll-snap-type: x proximity; scroll-padding-inline: var(--edge); } }
   .board .sections { display: flex; align-items: flex-start; gap: 14px; flex: none; }
   .board section { width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
   .board .section-title { border: 0; }
   .board .new { background: none; }
   .new button { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 10px 4px; }
   .new button:hover { color: var(--accent); }
-  @media (max-width: 760px) { .members { display: none; } .banner { padding-top: 14px; } .badge { margin-top: -44px; font-size: 38px; } .board.banner { min-height: calc(100% - 92px); } .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
+  @media (max-width: 760px) { .members { display: none; } .banner { padding-top: 14px; } .badge { margin-top: -44px; font-size: 38px; } .board.banner { min-height: calc(100% - 92px); } .board { --edge: 16px; } .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
+  /* These stay together, and move below a name that doesn't fit next to them. */
+  @media (max-width: 760px) { header { flex-wrap: wrap; row-gap: 4px; } .page > header h1 { flex: 1 1 auto; max-width: 100%; } }
 </style>

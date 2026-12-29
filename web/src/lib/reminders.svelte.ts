@@ -1,8 +1,13 @@
-// Reminds of tasks when their time comes, for as long as the app is open.
+// Notifications on this device. The server sends them where the browser
+// supports that, which also works while the app is closed. Otherwise the app
+// itself reminds of tasks when their time comes, for as long as it is open.
 
+import { api, isUnreachable } from './api'
 import { localDate } from './dates'
 import { openTask } from './router.svelte'
+import { settings } from './settings.svelte'
 import { activeProjects, availableTasks, remembered, store } from './store.svelte'
+import { connection } from './sync.svelte'
 import { toast } from './toasts.svelte'
 import type { Task } from './types'
 
@@ -12,19 +17,76 @@ const LATE_MS = 60 * 60 * 1000
 
 /** Whether this device gives reminders. */
 export const reminders = remembered<'on' | 'off'>('reminders', 'off')
+/** Whether the server sends them to this device. */
+export const pushed = remembered<'on' | 'off'>('pushed', 'off')
 
 /** Notifications only exist on HTTPS and localhost. */
 export const canNotify = 'Notification' in globalThis && isSecureContext
+const canPush = canNotify && 'PushManager' in globalThis && 'serviceWorker' in navigator
 
 /** Turn reminders on, asking the browser for permission if possible. */
 export async function enableReminders() {
   reminders.value = 'on'
   if (canNotify) await Notification.requestPermission()
+  await subscribe()
+}
+
+export async function disableReminders() {
+  reminders.value = 'off'
+  const wasPushed = pushed.value === 'on'
+  pushed.value = 'off'
+  if (!wasPushed) return
+  const worker = await navigator.serviceWorker.getRegistration()
+  // The server also notices by itself once this is gone.
+  await (await worker?.pushManager.getSubscription())?.unsubscribe()
+  await api('DELETE', '/me/notifications/push').catch(() => {})
+}
+
+/** Let the server send notifications to this browser. Resolves to false if it can't be reached. */
+async function subscribe(): Promise<boolean> {
+  try {
+    const worker = canPush && Notification.permission === 'granted' && (await navigator.serviceWorker.getRegistration())
+    const server = worker && (await api<{ allowed: boolean; push_key: string }>('GET', '/me/notifications'))
+    if (!worker || !server || !server.allowed) {
+      pushed.value = 'off'
+      return true
+    }
+    await navigator.serviceWorker.ready
+    let current = await worker.pushManager.getSubscription()
+    // It belongs to a server with another key, such as before it was installed again.
+    if (current && keyOf(current) !== server.push_key) {
+      await current.unsubscribe()
+      current = null
+    }
+    current ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: server.push_key })
+    const { endpoint, keys } = current.toJSON()
+    await api('PUT', '/me/notifications/push', { endpoint, ...keys })
+    pushed.value = reminders.value
+    return true
+  } catch (error) {
+    if (isUnreachable(error)) return false
+    // Not every browser has a service for this.
+    console.warn(error)
+    pushed.value = 'off'
+    return true
+  }
+}
+
+const keyOf = ({ options }: PushSubscription) =>
+  btoa(String.fromCharCode(...new Uint8Array(options.applicationServerKey ?? new ArrayBuffer(0)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+/** The user that this browser is known to be used by. */
+let subscribed = ''
+/** Browsers can change the subscription, and someone else may sign in, so repeat it for each visit. */
+async function keepSubscribed(userId: string) {
+  if (userId === subscribed) return
+  subscribed = userId
+  if (!(await subscribe())) subscribed = ''
 }
 
 const minute = (at: number) => `${localDate(at)}T${new Date(at).toTimeString().slice(0, 5)}`
 
-/** Tasks for the user whose time came after `since`, up to `until`. */
+/** Tasks for the user whose time came after `since`, up to `until`. The server does the same, see src/notify.rs. */
 export const dueBetween = (tasks: Task[], userId: string, since: string, until: string) =>
   tasks.filter((task) => {
     if (!task.due_date || !task.due_time || (task.assignee_id && task.assignee_id !== userId)) return false
@@ -34,12 +96,15 @@ export const dueBetween = (tasks: Task[], userId: string, since: string, until: 
 
 function check() {
   if (!store.user || reminders.value === 'off') return
+  keepSubscribed(store.user.id)
   const now = Date.now()
   // Shared between tabs, so that only the first one to notice says something.
   const last = localStorage.getItem('reminded')
   const until = minute(now)
   if (last === until) return
   localStorage.setItem('reminded', until)
+  // The server does it, unless that can't reach us either.
+  if (!settings().notify_due || (pushed.value === 'on' && connection.online)) return
   const earliest = minute(now - LATE_MS)
   const since = last && last > earliest ? last : last ? earliest : minute(now - 60_000)
   const projects = new Set(activeProjects().map(({ id }) => id))

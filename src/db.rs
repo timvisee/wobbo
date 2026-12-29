@@ -1,14 +1,36 @@
 //! Database access. All SQL is written in the subset shared by PostgreSQL and
 //! SQLite, so one set of queries and migrations serves both.
 
-use anyhow::{Context, Result, bail};
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
-use sqlx::any::AnyPoolOptions;
+use sqlx::{
+    Connection,
+    any::AnyPoolOptions,
+    migrate::{MigrateError, Migrator},
+};
 
 pub type Db = sqlx::AnyPool;
 pub type Conn = sqlx::AnyConnection;
 
+pub static MIGRATOR: Migrator = sqlx::migrate!();
+
+/// How long to wait for a database that isn't there yet. It may start at the
+/// same time, or be busy with recovering after a crash.
+const PATIENCE: Duration = Duration::from_secs(60);
+
 pub async fn connect(url: &str) -> Result<Db> {
+    let db = open(url).await?;
+    migrate(&db).await?;
+    crate::changes::install(&db, url.starts_with("postgres"))
+        .await
+        .map_err(|error| explain(error, url))?;
+    Ok(db)
+}
+
+/// Connect without changing anything.
+pub async fn open(url: &str) -> Result<Db> {
     sqlx::any::install_default_drivers();
     let options = if url.starts_with("sqlite:") {
         // A single connection serializes writers, which avoids SQLITE_BUSY, and
@@ -18,20 +40,75 @@ pub async fn connect(url: &str) -> Result<Db> {
             .idle_timeout(None)
             .max_lifetime(None)
     } else if url.starts_with("postgres:") || url.starts_with("postgresql:") {
+        wait_for(url).await?;
         AnyPoolOptions::new().max_connections(20)
     } else {
-        bail!("database URL must start with postgres:// or sqlite://");
+        bail!("the address of the database must start with postgres:// or sqlite://");
     };
-    let db = options
+    options
         .connect(url)
         .await
-        .context("failed to connect to the database")?;
-    sqlx::migrate!()
-        .run(&db)
-        .await
-        .context("failed to migrate the database")?;
-    crate::changes::install(&db, url.starts_with("postgres")).await?;
-    Ok(db)
+        .map_err(|error| explain(error.into(), url))
+}
+
+pub async fn migrate(db: &Db) -> Result<()> {
+    MIGRATOR.run(db).await.map_err(|error| match error {
+        MigrateError::VersionMissing(_) => anyhow!(
+            "the database was used by a newer version of Wobbo, use that or put back a backup"
+        ),
+        error => anyhow!(error).context("failed to migrate the database"),
+    })
+}
+
+/// Wait until PostgreSQL accepts connections.
+async fn wait_for(url: &str) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        let attempt = tokio::time::timeout(Duration::from_secs(10), Conn::connect(url)).await;
+        let error = match attempt {
+            Ok(Ok(conn)) => {
+                conn.close().await.ok();
+                return Ok(());
+            }
+            Ok(Err(error)) if !may_pass(&error) => return Err(explain(error.into(), url)),
+            Ok(Err(error)) => anyhow!(error),
+            Err(_) => anyhow!("it doesn't answer"),
+        };
+        if start.elapsed() > PATIENCE {
+            return Err(error.context("can't reach the database, is it running?"));
+        }
+        tracing::warn!("can't reach the database yet, trying again: {error:#}");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+/// Whether trying again can help. A wrong password stays wrong.
+fn may_pass(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Io(_) => true,
+        // Starting, stopping, or too many connections.
+        sqlx::Error::Database(error) => {
+            let code = error.code().unwrap_or_default();
+            code.starts_with("57P") || code == "53300"
+        }
+        _ => false,
+    }
+}
+
+/// Say what to do about it. Never mentions the address, which has a password.
+fn explain(error: anyhow::Error, url: &str) -> anyhow::Error {
+    let Some(path) = url.strip_prefix("sqlite:") else {
+        return error.context(
+            "failed to connect to the database, check WOBBO_DATABASE_URL. \
+             Special characters in a password have to be percent-encoded, such as %40 for @",
+        );
+    };
+    let path = path.strip_prefix("//").unwrap_or(path);
+    let path = path.split('?').next().unwrap_or_default();
+    error.context(format!(
+        "can't use the database {path}. Its directory must exist, \
+         and the server must be allowed to write there"
+    ))
 }
 
 /// Boolean column. Stored as an integer because sqlx's `Any` driver has no

@@ -25,5 +25,5 @@ USER wobbo
 WORKDIR /data
 ENV WOBBO_LISTEN=0.0.0.0:8080 WOBBO_DATABASE_URL=sqlite:///data/wobbo.db?mode=rwc
 EXPOSE 8080
-HEALTHCHECK CMD wget -qO /dev/null http://127.0.0.1:8080/healthz || exit 1
+HEALTHCHECK CMD wget -qO /dev/null "http://127.0.0.1:${WOBBO_LISTEN##*:}/healthz" || exit 1
 CMD ["wobbo"]

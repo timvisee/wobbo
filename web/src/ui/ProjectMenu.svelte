@@ -1,5 +1,6 @@
 <script lang="ts">
   // Pick a project and optionally one of its sections.
+  import { untrack } from 'svelte'
   import { activeProjects, sectionsOf } from '../lib/store.svelte'
   import { color } from '../lib/theme.svelte'
   import Icon from './Icon.svelte'
@@ -11,9 +12,13 @@
   }
   let { projectId, sectionId, onpick }: Props = $props()
 
+  // It stays there after picking another.
+  const current = untrack(() => projectId)
   let filter = $state('')
   const options = $derived(
+    // Mostly to move to another section, so where it is now comes first.
     activeProjects()
+      .toSorted((a, b) => Number(b.id === current) - Number(a.id === current))
       .flatMap((project) => [
         { project, section: null, name: project.name },
         ...sectionsOf(project.id).map((section) => ({ project, section, name: `${project.name} ${section.name}` })),

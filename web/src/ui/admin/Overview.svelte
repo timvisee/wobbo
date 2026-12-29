@@ -122,7 +122,7 @@
       {#if jobs?.backups.length}<div><dt>Last backup</dt><dd>{when(jobs.backups[0].at)}</dd></div>{/if}
     </dl>
   </section>
-{:else}<Loading {failed} />{/if}
+{:else}<Loading {failed} retry={() => location.reload()} />{/if}
 
 <style>
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 22px 28px; margin: 4px 0 34px; }
@@ -132,6 +132,7 @@
   .counted { margin: -20px 0 26px; }
   section { margin-bottom: 38px; }
   h2 { font-size: 17px; }
+  .head h2 { flex: 1 0 auto; }
   .concerns { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; }
   .concerns li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; }
   .concerns li + li { border-top: 1px solid var(--line-soft); }

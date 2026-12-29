@@ -18,7 +18,7 @@ export const isMine = (task: Task, me: string, owned: Set<string>) =>
   task.assignee_id ? task.assignee_id === me : owned.has(task.project_id)
 
 /** The open tasks to go through, in order. This decides what planning is about. */
-export function toPlan(tasks: Task[], today: string, me: string, owned: Set<string>): ToPlan[] {
+export function toPlan(tasks: readonly Task[], today: string, me: string, owned: Set<string>): ToPlan[] {
   const until = addDays(today, SOON_DAYS)
   const order: Reason[] = ['overdue', 'today', 'good', 'soon', 'important']
   const reason = (task: Task): Reason | undefined => {

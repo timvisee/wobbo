@@ -6,7 +6,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime};
+use chrono::{Datelike, Days, Months, NaiveDate, NaiveTime, TimeDelta, Timelike};
 use fancy_regex::{Captures, Regex};
 
 #[derive(Default)]
@@ -52,6 +52,12 @@ const DAY: &str = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:da
 const MONTH: &str = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 /// Makes a schedule flexible, like "~" and "or so" do.
 const ROUGHLY: &str = "(?:about|roughly|around)";
+/// Between the days in a list.
+const AND: &str = "(?:,(?: )?(?:and )?| and | & )";
+const NUMBER: &str = "one|two|three|four|five|six|seven|eight|nine|ten";
+/// What has to follow words that also mean something else, such as "sun" and
+/// "daily": the end, or another detail.
+const DETAIL: &str = r"(?=\s*$| (?:at |@|#|/|\+|p[1-4](?!\S)|[0-9]{1,2}(?::[0-9]|(?: )?[ap]m)|every |each |wait |hide ))";
 const NTH: &str = "([0-9]{1,2})(?:st|nd|rd|th)";
 const MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
@@ -68,6 +74,24 @@ impl<'a> Groups<'a> {
 
     fn number(&self, index: usize) -> Option<u32> {
         self.get(index)?.parse().ok()
+    }
+}
+
+/// Such as "3", "three" and "other", or one without.
+fn count(text: Option<&str>) -> Option<u32> {
+    let Some(text) = text.map(str::to_lowercase) else {
+        return Some(1);
+    };
+    if let Some(index) = NUMBER.split('|').position(|name| name == text) {
+        return Some(index as u32 + 1);
+    }
+    match text.as_str() {
+        "a" | "an" => Some(1),
+        "other" | "second" => Some(2),
+        "third" => Some(3),
+        // A couple of.
+        _ if text.starts_with('a') => Some(2),
+        _ => text.parse().ok(),
     }
 }
 
@@ -149,6 +173,15 @@ fn monthly(interval: u32, day: Option<u32>, today: NaiveDate) -> Repeat {
     Some((format!("{rule};BYMONTHDAY={day}"), start))
 }
 
+fn workdays(today: NaiveDate) -> Repeat {
+    let start = if weekday(today) > 4 {
+        next_weekday(today, 0)?
+    } else {
+        today
+    };
+    Some(("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into(), start))
+}
+
 fn weekly(interval: u32, list: &str, today: NaiveDate) -> Repeat {
     static NAMES: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(&format!("(?i){DAY}")).expect("patterns are valid"));
@@ -190,7 +223,7 @@ type Pattern<T> = (Regex, fn(&Groups, NaiveDate) -> Option<T>);
 /// Such as "apr 15", "april 15th", "15 apr" and "15th of april".
 fn month_day() -> String {
     format!(
-        "(?:({MONTH}) (?:the )?([0-9]{{1,2}})(?:st|nd|rd|th)?|([0-9]{{1,2}})(?:st|nd|rd|th)? (?:of )?({MONTH}))"
+        "(?:({MONTH}) (?:the )?([0-9]{{1,2}})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years)(?!\\S))|([0-9]{{1,2}})(?:st|nd|rd|th)? (?:of )?({MONTH}))"
     )
 }
 
@@ -198,20 +231,17 @@ fn month_day() -> String {
 static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
     let every = |pattern: &str| {
         words(&format!(
-            "(?:{ROUGHLY} )?every(!)? (?:~(?: )?|{ROUGHLY} )?{pattern}(?: or so)?"
+            "(?:once )?(?:{ROUGHLY} )?(?:every|each)(!)? (?:~(?: )?|{ROUGHLY} )?{pattern}(?: or so)?"
         ))
     };
-    let days = format!("{DAY}(?:(?:, ?| and |, and ){DAY})*");
+    // Without "every". The first group is never there.
+    let other = |pattern: &str| words(&format!(r"(\b\B)?{pattern}"));
+    let days = format!("{DAY}(?:{AND}{DAY})*");
+    let long = "(?:mon|tues|wednes|thurs|fri|satur|sun)days";
     let month_day = month_day();
     vec![
-        (every("(?:weekday|workday)s?"), |_, today| {
-            let start = if weekday(today) > 4 {
-                next_weekday(today, 0)?
-            } else {
-                today
-            };
-            Some(("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into(), start))
-        }),
+        (every("(?:weekday|workday)s?"), |_, today| workdays(today)),
+        (other("on (?:weekday|workday)s"), |_, today| workdays(today)),
         (every("weekend"), |_, today| {
             Some(("FREQ=WEEKLY;BYDAY=SA".into(), next_weekday(today, 5)?))
         }),
@@ -225,7 +255,9 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
         ),
         // Before single days, as this also starts with a number.
         (
-            every(&format!("{NTH}(?: day)?(?: of (?:the|every|each) month)?")),
+            every(&format!(
+                "{NTH}(?! {DAY}(?!\\S))(?: day)?(?: of (?:the|every|each) month)?"
+            )),
             |groups, today| monthly(1, Some(groups.number(2)?), today),
         ),
         (every("last day(?: of (?:the|every) month)?"), |_, today| {
@@ -233,14 +265,10 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
         }),
         (
             every(&format!(
-                "(?:(other|[0-9]{{1,5}}) )?(day|week|month|year)s?(?: on (?:the )?(?:{NTH}|(last day)|({days})))?"
+                "(?:(other|second|third|{NUMBER}|[0-9]{{1,5}}) )?(day|week|month|year)s?(?: on (?:the )?(?:{NTH}|(last day)|({days})))?"
             )),
             |groups, today| {
-                let interval = match groups.get(2) {
-                    None => 1,
-                    Some(count) if count.eq_ignore_ascii_case("other") => 2,
-                    Some(count) => count.parse().ok()?,
-                };
+                let interval = count(groups.get(2))?;
                 let unit = groups.get(3)?.to_lowercase();
                 if interval < 1 || interval > most(&unit) {
                     return None;
@@ -265,11 +293,42 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
             let interval = if groups.get(2).is_some() { 2 } else { 1 };
             weekly(interval, groups.get(3)?, today)
         }),
+        (every("quarter"), |_, today| {
+            monthly(3, Some(today.day()), today)
+        }),
+        (
+            other(&format!("on ({long}(?:{AND}{long})*)")),
+            |groups, today| weekly(1, groups.get(2)?, today),
+        ),
+        (
+            // Not a "weekly report", nor "the daily".
+            other(&format!(
+                r"(?:once (?:a|per) (day|week|month|year)|(?<=\S\s)(?<!the\s)(daily|weekly|monthly|yearly|annually){DETAIL})"
+            )),
+            |groups, today| {
+                let often = groups.get(2).or(groups.get(3))?.to_lowercase();
+                Some(match &often[..1] {
+                    "d" => ("FREQ=DAILY".into(), today),
+                    "w" => ("FREQ=WEEKLY".into(), today),
+                    "m" => return monthly(1, Some(today.day()), today),
+                    _ => ("FREQ=YEARLY".into(), today),
+                })
+            },
+        ),
     ]
 });
 
-static DATES: LazyLock<Vec<Pattern<NaiveDate>>> =
-    LazyLock::new(|| dates("(?:(?:on|by|from|starting) )?"));
+static DATES: LazyLock<Vec<Pattern<NaiveDate>>> = LazyLock::new(|| {
+    let mut patterns = dates("(?:(?:due )?(?:(?:on|by|from|starting) )?)");
+    // Not "the 15th floor".
+    patterns.push((
+        words(&format!(
+            r"(?<!week\s)(?<!weeks\s)(?:due )?(?:on|by|from|starting) (?:the )?{NTH}{DETAIL}"
+        )),
+        |groups, today| monthly(1, groups.number(1), today).map(|(_, date)| date),
+    ));
+    patterns
+});
 /// Such as "wait until friday".
 static WAITS: LazyLock<Vec<Pattern<NaiveDate>>> =
     LazyLock::new(|| dates("(?:wait|hide) (?:until|till) (?:on )?"));
@@ -279,8 +338,47 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
     let on = |pattern: &str| words(&format!("{before}{pattern}"));
     let month_day = month_day();
     vec![
-        (on("(?:today|tod)"), |_, today| Some(today)),
-        (on("(?:tomorrow|tmrw?|tom)"), |_, today| add_days(today, 1)),
+        // Before what they contain.
+        (on("(?:the )?day after tomorrow"), |_, today| {
+            add_days(today, 2)
+        }),
+        (
+            on(&format!("(?:next week (?:on )?({DAY})|({DAY}) next week)")),
+            |groups, today| {
+                let day = groups.get(1).or(groups.get(2))?;
+                add_days(today, 7 - weekday(today) + day_index(day))
+            },
+        ),
+        (on("next weekend"), |_, today| {
+            add_days(today, 7 - weekday(today) + 5)
+        }),
+        (
+            on(
+                "(?:eod|eom|(?:at )?(?:the )?end of (?:(?:the|this) )?(day|week|month|year|next month))",
+            ),
+            |groups, today| {
+                let last_day = |month: NaiveDate| month.with_day(month.num_days_in_month().into());
+                let what = groups
+                    .get(1)
+                    .unwrap_or(&groups.get(0)?[groups.get(0)?.len() - 3..]);
+                match what.to_lowercase().as_str() {
+                    "day" | "eod" => Some(today),
+                    // The one for work.
+                    "week" => next_weekday(today, 4),
+                    "month" | "eom" => last_day(today),
+                    "year" => NaiveDate::from_ymd_opt(today.year(), 12, 31),
+                    _ => last_day(today.with_day(1)?.checked_add_months(Months::new(1))?),
+                }
+            },
+        ),
+        (
+            on("(?:today|tonight|this (?:morning|afternoon|evening))"),
+            |_, today| Some(today),
+        ),
+        (on("(?:tomorrow|tmrw?)"), |_, today| add_days(today, 1)),
+        (on("next year"), |_, today| {
+            NaiveDate::from_ymd_opt(today.year() + 1, 1, 1)
+        }),
         (on("next week"), |_, today| {
             add_days(today, 7 - weekday(today))
         }),
@@ -294,10 +392,12 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
             add_days(today, 7 - weekday(today) + day_index(groups.get(1)?))
         }),
         (
-            on("in ([0-9]{1,5}|an?) (day|week|month|year)s?"),
+            on(&format!(
+                "in ([0-9]{{1,5}}|an?|a couple of|{NUMBER}) (day|week|month|year)s?"
+            )),
             |groups, today| {
                 // Zero counts as one, like "a".
-                let count = groups.number(1).unwrap_or(1).max(1);
+                let count = count(groups.get(1))?.max(1);
                 let unit = groups.get(2)?.to_lowercase();
                 if count > most(&unit) {
                     return None;
@@ -315,6 +415,13 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
             NaiveDate::from_ymd_opt(year, groups.number(2)?, groups.number(3)?)
         }),
         (
+            on("([0-9]{1,2})([-.])([0-9]{1,2})\\2([0-9]{4})"),
+            |groups, _| {
+                let year = groups.get(4)?.parse().ok()?;
+                NaiveDate::from_ymd_opt(year, groups.number(3)?, groups.number(1)?)
+            },
+        ),
+        (
             on(&format!("{month_day}(?:,? ([0-9]{{4}}))?")),
             |groups, today| {
                 let (month, day) = month_and_day(groups, 1)?;
@@ -324,9 +431,16 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
                 }
             },
         ),
-        (on(&format!("(?:this )?({DAY})")), |groups, today| {
-            next_weekday(add_days(today, 1)?, day_index(groups.get(1)?))
-        }),
+        // Before single days. Not "sun hats", "in the sun" and "Black Friday".
+        (
+            on(&format!(
+                r"(?:(?:this |coming |this coming )({DAY})|(?<!the\s)(?<!in\s)(?<!black\s)(?<!good\s)(?:(sun|sat|wed){DETAIL}|(?!(?:sun|sat|wed)(?!\S))({DAY})))"
+            )),
+            |groups, today| {
+                let day = (1..=3).find_map(|index| groups.get(index))?;
+                next_weekday(add_days(today, 1)?, day_index(day))
+            },
+        ),
     ]
 }
 
@@ -335,22 +449,42 @@ fn regexes<T>(patterns: &[Pattern<T>]) -> impl Iterator<Item = &Regex> {
 }
 
 static TIME: LazyLock<Regex> = LazyLock::new(|| {
-    words(
-        r"(?:at )?([0-9]{1,2})(?::([0-9]{2}))?\s?(am|pm)|(?:at )?([0-9]{1,2}):([0-9]{2})|at ([0-9]{1,2})",
-    )
+    let at = "(?:at |@(?: )?)";
+    words(&format!(
+        r"{at}?([0-9]{{1,2}})(?::([0-9]{{2}}))?\s?([ap]m|[ap]\.m\.)|{at}?([0-9]{{1,2}}):([0-9]{{2}})(?:\s?(?:hrs?|h))?|(?<!look\s)(?<!looking\s)at ([0-9]{{1,2}})(?:h|\s?o'?clock)?|{at}([0-9]{{1,2}})[.h]([0-9]{{2}})|at (noon)"
+    ))
 });
-static PRIORITY: LazyLock<Regex> = LazyLock::new(|| words("p([1-4])"));
+/// Only right after a date, unlike "High Noon".
+static NOON: LazyLock<Regex> = LazyLock::new(|| words("noon"));
+/// Such as "in half an hour".
+static SOON: LazyLock<Regex> = LazyLock::new(|| {
+    words(&format!(
+        "in (?:([0-9]{{1,4}}|{NUMBER}) (minute|min)s?|(half an|[0-9]{{1,3}}|an|{NUMBER}) (?:hour|hr)s?)"
+    ))
+});
+static ROUGH: LazyLock<Regex> = LazyLock::new(|| {
+    let pattern = format!(r"(?i)^(?:once\s+)?{ROUGHLY}|^(?:once\s+)?\S+\s+(?:~|{ROUGHLY})|\sso$");
+    Regex::new(&pattern).expect("patterns are valid")
+});
+/// Not "the p1 bus" and "p2 of the manual".
+static PRIORITY: LazyLock<Regex> = LazyLock::new(|| {
+    words(r"(?<!the\s)p([1-4])(?! (?:of|bus|parking|garage|car park|level|visa|form)(?!\S))")
+});
 static LABEL: LazyLock<Regex> = LazyLock::new(|| words(r"@([^\s@]+)"));
 
 fn time(groups: &Groups) -> Option<NaiveTime> {
-    let mut hour = groups.number(1).or(groups.number(4)).or(groups.number(6))?;
-    let minute = groups.number(2).or(groups.number(5)).unwrap_or(0);
+    if groups.get(9).is_some() {
+        return NaiveTime::from_hms_opt(12, 0, 0);
+    }
+    let mut hour = [1, 4, 6, 7].iter().find_map(|i| groups.number(*i))?;
+    let minute = [2, 5, 8].iter().find_map(|i| groups.number(*i));
+    let minute = minute.unwrap_or(0);
     if let Some(half) = groups.get(3) {
         if !(1..=12).contains(&hour) {
             return None;
         }
         hour = hour % 12
-            + if half.eq_ignore_ascii_case("pm") {
+            + if half.to_lowercase().starts_with('p') {
                 12
             } else {
                 0
@@ -503,23 +637,57 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
             } else {
                 ""
             };
-            let all = groups.get(0)?.to_lowercase();
-            let rough = !all.starts_with("every")
-                || all.contains('~')
-                || all.ends_with("so")
-                || ["about", "roughly", "around"]
-                    .iter()
-                    .any(|word| all.contains(word));
+            let rough = ROUGH.is_match(groups.get(0)?).unwrap_or(false);
             match flexible(&rule).filter(|_| rough) {
                 Some(rule) => Some((rule, start)),
                 None => Some((rule + from_done, start)),
             }
         });
         let date = parser.last(regexes(&DATES), |i, groups| DATES[i].1(groups, today));
+        // Where the date is in the text.
+        let place = date.and_then(|_| parser.claimed.last().copied());
         parsed.due_time = parser.last([&*TIME], |_, groups| time(groups));
+        if let (Some((start, end)), None) = (place, parsed.due_time) {
+            let found = NOON.find_iter(text).map_while(Result::ok).find(|noon| {
+                let between = text.get(end..noon.start()).or(text.get(noon.end()..start));
+                between.is_some_and(|text| text.trim().is_empty())
+            });
+            if let Some(noon) = found
+                && parser.claim(noon.start(), noon.end())
+            {
+                parsed.due_time = NaiveTime::from_hms_opt(12, 0, 0);
+            }
+        }
+        // "Tonight at 8" is not in the morning.
+        if let (Some((start, end)), Some(time)) = (place, parsed.due_time) {
+            let date = text[start..end].to_lowercase();
+            let late = ["tonight", "evening", "afternoon"]
+                .iter()
+                .any(|word| date.ends_with(word));
+            let exact = parser
+                .claimed
+                .last()
+                .is_some_and(|(start, end)| text[*start..*end].to_lowercase().contains('m'));
+            if late && !exact && (1..12).contains(&time.hour()) {
+                parsed.due_time = time.with_hour(time.hour() + 12);
+            }
+        }
         let (rule, start) = repeat.unzip();
         parsed.recurrence = rule;
         parsed.due_date = date.or(start);
+        if parsed.due_date.is_none() && parsed.due_time.is_none() {
+            let soon = parser.last([&*SOON], |_, groups| {
+                let minutes = match (groups.get(1), groups.get(3)) {
+                    (Some(minutes), _) => count(Some(minutes))?,
+                    (_, Some(hours)) if hours.to_lowercase().starts_with("half") => 30,
+                    (_, hours) => count(hours)? * 60,
+                };
+                let now = today.and_time(context.now);
+                now.checked_add_signed(TimeDelta::minutes(minutes.into()))
+            });
+            parsed.due_date = soon.map(|soon| soon.date());
+            parsed.due_time = soon.and_then(|soon| soon.time().with_second(0));
+        }
         if let (Some(time), None) = (parsed.due_time, parsed.due_date) {
             let passed = time <= context.now;
             parsed.due_date = if passed {

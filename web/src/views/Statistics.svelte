@@ -4,7 +4,7 @@
   import { settings } from '../lib/settings.svelte'
   import { countBy, periods, startOf, startOfWeek, streak, type Unit } from '../lib/stats'
   import { openTasks, project, remembered, store } from '../lib/store.svelte'
-  import { load } from '../lib/sync.svelte'
+  import { connection, load } from '../lib/sync.svelte'
   import { color } from '../lib/theme.svelte'
   import { showError } from '../lib/toasts.svelte'
   import Heatmap from '../ui/Heatmap.svelte'
@@ -28,6 +28,7 @@
   $effect(() => {
     // Load again whenever anything changes.
     void store.tasks
+    void connection.loads
     load<Stats>('/stats').then((result) => { stats = result; failed = !result }).catch((error) => { failed = !stats; showError(error) })
   })
 

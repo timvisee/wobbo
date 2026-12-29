@@ -33,7 +33,7 @@ describe('waiting', () => {
     ]
     const ids = (id: string) => candidates(tasks, tasks.find((task) => task.id === id)!).map((task) => task.id).join()
     expect(ids('child')).toBe('free')
-    expect(ids('top')).toBe('after,later,free')
+    expect(ids('top')).toBe('free')
     expect(ids('free')).toBe('top,child,grandchild,after,later')
   })
 })

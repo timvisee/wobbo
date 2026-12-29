@@ -24,6 +24,7 @@
     if (!open) return
     // Load again whenever anything changes.
     void store.tasks
+    void connection.loads
     void connection.online
     load<Page>(path)
       .then((page) => {

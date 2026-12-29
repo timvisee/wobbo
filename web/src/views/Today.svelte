@@ -10,12 +10,15 @@
   import AddTask from '../ui/AddTask.svelte'
   import DatePicker from '../ui/DatePicker.svelte'
   import Empty from '../ui/Empty.svelte'
+  import GettingStarted, { begin, isStarting } from '../ui/GettingStarted.svelte'
   import Icon from '../ui/Icon.svelte'
   import Popover from '../ui/Popover.svelte'
   import TaskGroups from '../ui/TaskGroups.svelte'
   import TaskList from '../ui/TaskList.svelte'
   import ViewMenu from '../ui/ViewMenu.svelte'
   import WaitingHint from '../ui/WaitingHint.svelte'
+
+  let { onadd }: { onadd: () => void } = $props()
 
   const view = $derived(viewOf('today'))
   const all = $derived(openTasks().filter((task) => (task.due_date && task.due_date <= store.today) || isGoodTime(task, store.today)))
@@ -25,6 +28,9 @@
   const today = $derived(view.sort === 'date' ? todaysTasks(shown) : todaysTasks(shown).sort(COMPARE[view.sort]))
   const goodTime = $derived(shown.filter((task) => isGoodTime(task, store.today) && !today.includes(task)).sort(byRipeness(store.today)))
   const suggest = $derived(settings().plan_hint && !isPlanned() && settings().plan_later !== store.today && worthPlanning(candidates()))
+  $effect(() => {
+    if (all.length) begin()
+  })
 </script>
 
 <div class="page">
@@ -63,7 +69,8 @@
     <TaskList tasks={goodTime} showProject showWaiting={view.waiting} />
   {/if}
   <WaitingHint page="today" count={all.length - shown.length} />
-  {#if !shown.length}<Empty icon="sun" title="You’re done for today" text="Enjoy the rest of your day, or get ahead with something from Upcoming." />{/if}
+  {#if !all.length && isStarting()}<GettingStarted {onadd} />
+  {:else if !shown.length}<Empty icon="sun" title="You’re done for today" text="Enjoy the rest of your day, or get ahead with something from Upcoming." />{/if}
 </div>
 
 <style>
@@ -72,6 +79,8 @@
   .suggest > :global(svg) { color: var(--accent); }
   .suggest a { font-weight: 600; }
   .heading { padding: 6px 2px; border-bottom: 1px solid var(--line); }
+  .heading :global(.link) { padding: 4px 2px; }
+  @media (hover: none) { .heading :global(.link) { margin-block: -8px; padding-block: 10px; } }
   .good .small { font-weight: 400; margin-left: 4px; }
   h2.heading { margin-top: 26px; }
 </style>

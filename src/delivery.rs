@@ -18,14 +18,14 @@ use anyhow::Context;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{
-    Url,
+    RequestBuilder, Url,
     dns::{Name, Resolve, Resolving},
     header::CONTENT_TYPE,
     redirect::Policy,
 };
 use sha2::Sha256;
 use tokio::{
-    sync::{Notify, Semaphore},
+    sync::{Notify, Semaphore, SemaphorePermit},
     task::JoinSet,
 };
 
@@ -54,6 +54,8 @@ pub enum Outcome {
     Refused(String),
     /// Worth trying again later.
     Failed(String),
+    /// There is nothing at this address.
+    Missing(String),
     /// The other side wants no more of these.
     Gone(String),
 }
@@ -102,27 +104,43 @@ impl Deliveries {
         id: &str,
         payload: &str,
     ) -> Result<Outcome> {
-        let _permit = self
-            .tests
-            .try_acquire()
-            .map_err(|_| Error::bad("Others are testing too, try again in a moment"))?;
+        let _permit = self.reserve_test()?;
         Ok(self.send(url, secret, local, id, payload).await)
     }
 
+    /// Hold on to this during a test.
+    pub fn reserve_test(&self) -> Result<SemaphorePermit<'_>> {
+        self.tests
+            .try_acquire()
+            .map_err(|_| Error::bad("Others are testing too, try again in a moment"))
+    }
+
     async fn send(&self, url: &str, secret: &str, local: bool, id: &str, payload: &str) -> Outcome {
+        let timestamp = now() / 1000;
+        self.post(url, local, |request| {
+            request
+                .header(CONTENT_TYPE, "application/json")
+                .header("webhook-id", id)
+                .header("webhook-timestamp", timestamp)
+                .header("webhook-signature", sign(secret, id, timestamp, payload))
+                .body(payload.to_owned())
+        })
+        .await
+    }
+
+    /// Send something to an address that a user chose.
+    pub async fn post(
+        &self,
+        url: &str,
+        local: bool,
+        fill: impl FnOnce(RequestBuilder) -> RequestBuilder,
+    ) -> Outcome {
         // The resolver isn't asked about addresses that are a number.
         let url = match check_url(url, local) {
             Ok(url) => url,
             Err(_) => return Outcome::Refused(NotAllowed.to_string()),
         };
-        let timestamp = now() / 1000;
-        let request = self.clients[!local as usize]
-            .post(url)
-            .header(CONTENT_TYPE, "application/json")
-            .header("webhook-id", id)
-            .header("webhook-timestamp", timestamp)
-            .header("webhook-signature", sign(secret, id, timestamp, payload))
-            .body(payload.to_owned());
+        let request = fill(self.clients[!local as usize].post(url));
         // What it says is ignored, as that could reveal something.
         match request.send().await.map(|response| response.status()) {
             Ok(status) if status.is_success() => Outcome::Delivered,
@@ -130,6 +148,7 @@ impl Deliveries {
                 let text = format!("Answered with status {}", status.as_u16());
                 match status.as_u16() {
                     410 => Outcome::Gone(text),
+                    404 => Outcome::Missing(text),
                     300..=399 => Outcome::Refused(text + ", redirects are not followed"),
                     408 | 425 | 429 => Outcome::Failed(text),
                     400..=499 => Outcome::Refused(text),
@@ -424,7 +443,7 @@ impl App {
                 let problem = "Turned off as the other side wants no more events (status 410).";
                 turn_off(&mut *self.db.acquire().await?, webhook_id, problem).await?;
             }
-            Outcome::Refused(error) => {
+            Outcome::Refused(error) | Outcome::Missing(error) => {
                 self.finish(&next, Some(&error)).await?;
                 let failures: Option<i64> = sqlx::query_scalar(
                     "UPDATE webhooks SET failures = failures + 1 WHERE id = $1 RETURNING failures",

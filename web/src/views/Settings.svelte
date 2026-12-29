@@ -2,21 +2,22 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { DAY_NAMES, formatTime } from '../lib/dates'
-  import { canNotify, enableReminders, reminders } from '../lib/reminders.svelte'
   import { ACCENTS, settings, updateSettings, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
-  import { TABS } from '../lib/tabs'
+  import { showTab, TABS } from '../lib/tabs'
   import { chooseTheme, theme, type Theme } from '../lib/theme.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import type { AuthInfo } from '../lib/types'
   import Avatar from '../ui/Avatar.svelte'
+  import About from '../ui/About.svelte'
   import ApiKeys from '../ui/ApiKeys.svelte'
   import CopyLink from '../ui/CopyLink.svelte'
   import Icon from '../ui/Icon.svelte'
   import Import from '../ui/Import.svelte'
   import AppearanceSettings from '../ui/AppearanceSettings.svelte'
   import Labels from '../ui/Labels.svelte'
+  import Notifications from '../ui/Notifications.svelte'
   import Sessions from '../ui/Sessions.svelte'
   import Templates from '../ui/Templates.svelte'
   import WallDisplays from '../ui/WallDisplays.svelte'
@@ -26,6 +27,7 @@
 
   const user = $derived(store.user!)
   const current = $derived(settings())
+  const isCurrent = (path: string) => path === `/settings${tab && `/${tab}`}`
 
   let auth = $state<AuthInfo>()
   api<AuthInfo>('GET', '/auth').then((result) => (auth = result)).catch(() => {})
@@ -74,13 +76,6 @@
     toast('Calendar link removed')
   }
 
-  let permission = $state(canNotify ? Notification.permission : 'denied')
-  async function toggleReminders(on: boolean) {
-    if (on) await enableReminders()
-    else reminders.value = 'off'
-    if (canNotify) permission = Notification.permission
-  }
-
   async function download() {
     try {
       const url = URL.createObjectURL(new Blob([JSON.stringify(await api('GET', '/export'), null, 2)], { type: 'application/json' }))
@@ -97,7 +92,7 @@
   <header><h1>Settings</h1></header>
   <nav class="tabs" aria-label="Settings">
     {#each TABS as { path, title } (path)}
-      <a href={path} aria-current={path === `/settings${tab && `/${tab}`}` ? 'page' : undefined}>{title}</a>
+      <a href={path} aria-current={isCurrent(path) ? 'page' : undefined} {@attach showTab(isCurrent(path))}>{title}</a>
     {/each}
   </nav>
 
@@ -159,10 +154,12 @@
     <Templates />
   {:else if tab === 'api'}
     <ApiKeys />
+  {:else if tab === 'about'}
+    <About />
   {:else if tab === 'data'}
     <section>
       <h2><Icon name="upload" />Import</h2>
-      <p class="muted">Bring your tasks along from another app. Choose its backup (ZIP) or exported projects (CSV), or an export of Wobbo (JSON). You can check what was found first.</p>
+      <p class="muted">Bring your tasks along from another app. Choose its backup (ZIP), exported projects or a table (CSV), a calendar file with tasks (ICS), a checklist (Markdown or text), or an export of Wobbo (JSON). You can check what was found first.</p>
       <Import />
     </section>
     <section>
@@ -237,17 +234,7 @@
         <input type="checkbox" checked={current.plan_hint} onchange={(event) => updateSettings({ plan_hint: event.currentTarget.checked })} />
       </label>
     </section>
-    <section>
-      <h2><Icon name="bell" />Reminders</h2>
-      <label class="setting">
-        <span><strong>Remind me when a task is due</strong><span class="muted small">
-          {#if reminders.value === 'on' && !canNotify}Shows up inside the app, as notifications need HTTPS
-          {:else if reminders.value === 'on' && permission !== 'granted'}Shows up inside the app, as your browser doesn't allow notifications
-          {:else}For tasks with a time, while Wobbo is open on this device{/if}
-        </span></span>
-        <input type="checkbox" checked={reminders.value === 'on'} onchange={(event) => toggleReminders(event.currentTarget.checked)} />
-      </label>
-    </section>
+    <Notifications />
     <section>
       <h2><Icon name="clock" />Date and time</h2>
       <label class="setting">
