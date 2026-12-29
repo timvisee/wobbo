@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
 };
 
@@ -11,7 +12,7 @@ use argon2::{
 };
 use axum::{
     Json,
-    extract::{FromRequestParts, State},
+    extract::{ConnectInfo, FromRequestParts, State},
     http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
@@ -208,16 +209,22 @@ impl Passwords {
         if let Some(problem) = password::problem(password, personal) {
             return Err(Error::bad(problem.message()));
         }
-        let _slot = self.slots.acquire().await?;
+        // Goes along, as this continues when the client doesn't wait for it.
+        let slot = self.slots.clone().acquire_owned().await?;
         let password = password.to_owned();
-        tokio::task::spawn_blocking(move || hash_blocking(&password)).await?
+        tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            hash_blocking(&password)
+        })
+        .await?
     }
 
     async fn verify(&self, password: String, hash: Option<String>) -> Result<bool> {
-        let _slot = self.slots.acquire().await?;
+        let slot = self.slots.clone().acquire_owned().await?;
         let exists = hash.is_some();
         let hash = hash.unwrap_or_else(|| self.dummy.to_string());
         let valid = tokio::task::spawn_blocking(move || {
+            let _slot = slot;
             PasswordHash::new(&hash).is_ok_and(|hash| {
                 Argon2::default()
                     .verify_password(password.as_bytes(), &hash)
@@ -228,10 +235,11 @@ impl Passwords {
         Ok(valid && exists)
     }
 
-    /// Verify a password, refusing after too many recent failures for `key`.
+    /// Verify a password, refusing after too many recent failures for any of
+    /// these keys, which come with how many are allowed.
     async fn verify_limited(
         &self,
-        key: &str,
+        keys: &[(String, u32)],
         password: String,
         hash: Option<String>,
     ) -> Result<bool> {
@@ -240,26 +248,74 @@ impl Passwords {
             let mut failures = self.failures.lock().unwrap();
             let now = now();
             failures.retain(|_, (_, since)| now - *since < FAILED_LOGIN_WINDOW_MS);
-            let entry = failures.entry(key.to_owned()).or_insert((0, now));
-            if entry.0 >= MAX_FAILED_LOGINS {
+            let is_full =
+                |(key, max): &(String, u32)| failures.get(key).is_some_and(|(n, _)| n >= max);
+            if keys.iter().any(is_full) {
                 return Err(Error::Client(
                     StatusCode::TOO_MANY_REQUESTS,
                     "Too many attempts, try again in a few minutes".into(),
                 ));
             }
-            entry.0 += 1;
+            for (key, _) in keys {
+                failures.entry(key.clone()).or_insert((0, now)).0 += 1;
+            }
         }
         let valid = self.verify(password, hash).await?;
         if valid {
-            self.failures.lock().unwrap().remove(key);
+            let mut failures = self.failures.lock().unwrap();
+            for (key, _) in keys {
+                if let Some((count, _)) = failures.get_mut(key) {
+                    *count = count.saturating_sub(1);
+                }
+            }
+            failures.remove(&keys[0].0);
         }
         Ok(valid)
+    }
+
+    /// The same for someone who is signed in. Kept apart from signing in, so
+    /// that others can't get in the way by guessing.
+    async fn verify_own(
+        &self,
+        user: &User,
+        password: String,
+        hash: Option<String>,
+    ) -> Result<bool> {
+        let keys = [(format!("user {}", user.id), MAX_FAILED_LOGINS)];
+        self.verify_limited(&keys, password, hash).await
+    }
+}
+
+/// Where a request comes from, for limits and logs.
+pub struct ClientIp(String);
+
+impl<S: Sync> FromRequestParts<S> for ClientIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>();
+        let Some(ConnectInfo(peer)) = peer else {
+            return Ok(Self("unknown".into()));
+        };
+        let ip = peer.ip().to_canonical();
+        let is_near = match ip {
+            IpAddr::V4(ip) => ip.is_loopback() || ip.is_private(),
+            IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local(),
+        };
+        // A reverse proxy adds the address that it sees to the end. Others could
+        // make this up.
+        let forwarded = parts.headers.get_all("x-forwarded-for").iter().next_back();
+        let forwarded = forwarded
+            .filter(|_| is_near)
+            .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+        Ok(Self(forwarded.unwrap_or(ip).to_string()))
     }
 }
 
 pub fn clean_email(email: &str) -> Result<String> {
     let email = email.trim().to_lowercase();
     let valid = email.len() <= 254
+        && !email.contains(char::is_control)
         && !email.contains(char::is_whitespace)
         && email
             .split_once('@')
@@ -271,14 +327,14 @@ pub fn clean_email(email: &str) -> Result<String> {
 
 /// Trim user supplied text and check its length.
 pub fn clean_text(text: &str, what: &str, max: usize) -> Result<String> {
-    let text = text.trim();
+    let text = text.trim().replace('\0', "");
     if text.is_empty() {
         return Err(Error::bad(format!("{what} can't be empty")));
     }
     if text.chars().count() > max {
         return Err(Error::bad(format!("{what} is too long")));
     }
-    Ok(text.to_owned())
+    Ok(text)
 }
 
 pub async fn needs_setup(conn: &mut Conn) -> Result<bool> {
@@ -395,6 +451,25 @@ pub struct Register {
     invite: Option<String>,
 }
 
+/// Check whether someone can create an account. Returns whether it is the first
+/// one, and the invite if there is one.
+async fn may_register(
+    app: &App,
+    conn: &mut Conn,
+    token: Option<&str>,
+) -> Result<(bool, Option<invites::Invite>)> {
+    let setup = needs_setup(conn).await?;
+    let invite = match token {
+        Some(token) => Some(invites::find(conn, token).await?),
+        None => None,
+    };
+    let invited = invite.as_ref().is_some_and(|invite| invite.allow_signup.0);
+    if !(setup || app.config.open_signup || invited) {
+        return Err(Error::forbidden("You need an invite to create an account"));
+    }
+    Ok((setup, invite))
+}
+
 pub async fn register(
     State(app): State<App>,
     headers: HeaderMap,
@@ -406,28 +481,22 @@ pub async fn register(
 
     // Check permission first, hashing is expensive.
     let mut conn = app.db.acquire().await?;
-    let setup = needs_setup(&mut conn).await?;
-    let invite = match &input.invite {
-        Some(token) => Some(invites::find(&mut conn, token).await?),
-        None => None,
-    };
+    may_register(&app, &mut conn, input.invite.as_deref()).await?;
     drop(conn);
-    let invited = invite.as_ref().is_some_and(|invite| invite.allow_signup.0);
-    if !(setup || app.config.open_signup || invited) {
-        return Err(Error::forbidden("You need an invite to create an account"));
-    }
     let password_hash = app
         .passwords
         .hash(&input.password, &[&input.name, &email])
         .await?;
 
-    let mut tx = app.db.begin().await?;
+    // Again, as someone else may have been first.
+    let mut tx = app.write().await?;
+    let (setup, invite) = may_register(&app, &mut tx, input.invite.as_deref()).await?;
     let user = NewUser {
         email,
         name,
         password_hash: Some(password_hash),
         oidc_subject: None,
-        is_admin: needs_setup(&mut tx).await?,
+        is_admin: setup,
     };
     let id = create_user(&mut tx, user).await?;
     if let Some(invite) = &invite {
@@ -449,6 +518,7 @@ pub struct Login {
 
 pub async fn login(
     State(app): State<App>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     Json(input): Json<Login>,
 ) -> Result<Response> {
@@ -461,11 +531,18 @@ pub async fn login(
             .fetch_optional(&app.db)
             .await?;
     let (id, hash) = user.unzip();
+    // Guesses from elsewhere don't lock someone out, until there are a lot.
+    let keys = [
+        (format!("{email} {ip}"), MAX_FAILED_LOGINS),
+        (format!("ip {ip}"), MAX_FAILED_LOGINS * 5),
+        (format!("email {email}"), MAX_FAILED_LOGINS * 10),
+    ];
     if !app
         .passwords
-        .verify_limited(&email, input.password, hash.flatten())
+        .verify_limited(&keys, input.password, hash.flatten())
         .await?
     {
+        tracing::warn!("failed to sign in as {email:?} from {ip}");
         return Err(wrong());
     }
     let id = id.ok_or_else(wrong)?;
@@ -498,7 +575,7 @@ pub async fn update_me(
     Json(input): Json<UpdateMe>,
 ) -> Result<StatusCode> {
     let name = clean_text(input.name.as_ref().unwrap_or(&user.name), "Name", 100)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     sqlx::query("UPDATE users SET name = $1 WHERE id = $2")
         .bind(name)
         .bind(&user.id)
@@ -546,12 +623,12 @@ pub async fn change_email(
         .await?;
     if !app
         .passwords
-        .verify_limited(&user.email, input.password, hash)
+        .verify_own(&user, input.password, hash)
         .await?
     {
         return Err(Error::bad("Your current password is wrong"));
     }
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = $1 AND id <> $2")
         .bind(&email)
         .bind(&user.id)
@@ -576,6 +653,9 @@ pub async fn change_email(
 pub struct ChangePassword {
     current: Option<String>,
     password: String,
+    /// Also end access that doesn't use the password.
+    #[serde(default)]
+    revoke_keys: bool,
 }
 
 /// Change or set the password. Signs out all other sessions.
@@ -592,11 +672,7 @@ pub async fn change_password(
         .await?;
     if hash.is_some() {
         let current = input.current.unwrap_or_default();
-        if !app
-            .passwords
-            .verify_limited(&user.email, current, hash)
-            .await?
-        {
+        if !app.passwords.verify_own(&user, current, hash).await? {
             return Err(Error::bad("Your current password is wrong"));
         }
     }
@@ -604,8 +680,18 @@ pub async fn change_password(
         .passwords
         .hash(&input.password, &[&user.name, &user.email])
         .await?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     set_password(&mut tx, &user.id, &hash).await?;
+    if input.revoke_keys {
+        sqlx::query("DELETE FROM api_keys WHERE user_id = $1")
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE users SET calendar_token_hash = NULL WHERE id = $1")
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+    }
     let cookie = start_session(&app, &mut tx, &headers, &user.id).await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
@@ -670,7 +756,14 @@ pub async fn reset_password(
         .passwords
         .hash(&input.password, &[&name, &email])
         .await?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
+    let used = sqlx::query("DELETE FROM password_resets WHERE token_hash = $1")
+        .bind(hash_token(&input.token))
+        .execute(&mut *tx)
+        .await?;
+    if used.rows_affected() == 0 {
+        return Err(Error::bad("This link is invalid or has expired"));
+    }
     set_password(&mut tx, &user_id, &hash).await?;
     let cookie = start_session(&app, &mut tx, &headers, &user_id).await?;
     tx.commit().await?;

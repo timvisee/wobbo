@@ -18,7 +18,7 @@ pub async fn connect(url: &str) -> Result<Db> {
             .idle_timeout(None)
             .max_lifetime(None)
     } else if url.starts_with("postgres:") || url.starts_with("postgresql:") {
-        AnyPoolOptions::new().max_connections(10)
+        AnyPoolOptions::new().max_connections(20)
     } else {
         bail!("database URL must start with postgres:// or sqlite://");
     };
@@ -74,6 +74,12 @@ pub async fn id_taken(conn: &mut Conn, table: &'static str, id: &str) -> Result<
 pub fn happened(at: Option<i64>) -> i64 {
     let now = now();
     at.map_or(now, |at| at.clamp(now - 365 * DAY_MS, now))
+}
+
+/// The same for something from another app or server, which can be long ago.
+pub fn happened_ever(at: Option<i64>) -> i64 {
+    let now = now();
+    at.map_or(now, |at| at.clamp(0, now))
 }
 
 /// Current time in unix milliseconds.

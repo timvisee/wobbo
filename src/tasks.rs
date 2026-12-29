@@ -101,13 +101,27 @@ fn path(id: &str) -> String {
     )
 }
 
+/// The IDs of a task and those that it is part of.
+async fn ids_above(conn: &mut Conn, id: &str) -> Result<Vec<String>> {
+    let sql = format!("SELECT id FROM tasks WHERE id IN {}", path("$1"));
+    let ids = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
+    Ok(ids.bind(id).fetch_all(conn).await?)
+}
+
+/// How many levels a task that was deleted has. Parents come first.
+fn levels(tasks: &[Task]) -> usize {
+    let mut levels: HashMap<&str, usize> = HashMap::new();
+    for task in tasks {
+        let above = task.parent_id.as_deref().and_then(|id| levels.get(id));
+        let level = above.unwrap_or(&0) + 1;
+        levels.insert(&task.id, level);
+    }
+    levels.into_values().max().unwrap_or(0)
+}
+
 /// Check that a task can become part of another one.
 async fn check_nesting(conn: &mut Conn, id: &str, parent_id: &str) -> Result<()> {
-    let sql = format!("SELECT id FROM tasks WHERE id IN {}", path("$1"));
-    let above: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .bind(parent_id)
-        .fetch_all(&mut *conn)
-        .await?;
+    let above = ids_above(conn, parent_id).await?;
     if above.iter().any(|above| above == id) {
         return Err(Error::bad("A task can't be a subtask of itself"));
     }
@@ -116,6 +130,7 @@ async fn check_nesting(conn: &mut Conn, id: &str, parent_id: &str) -> Result<()>
             SELECT id, CAST(1 AS BIGINT) FROM tasks WHERE id = $1
             UNION ALL
             SELECT child.id, tree.level + 1 FROM tasks child JOIN tree ON child.parent_id = tree.id
+            WHERE tree.level <= 10
          ) SELECT COALESCE(MAX(level), 1) FROM tree",
     )
     .bind(id)
@@ -166,6 +181,82 @@ async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Res
     }
     for task in &mut tasks {
         task.labels = labels.remove(&task.id).unwrap_or_default();
+    }
+    Ok(tasks)
+}
+
+/// What to include in a page of tasks. Everything is optional.
+#[derive(Default)]
+pub struct PageFilter {
+    /// Only these projects.
+    pub projects: Option<BTreeSet<String>>,
+    pub section_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub label: Option<String>,
+    pub due_from: Option<String>,
+    pub due_to: Option<String>,
+    pub completed: bool,
+    /// The ID that the previous page ended with.
+    pub after: Option<String>,
+    pub limit: usize,
+}
+
+/// Load tasks by ID, which never change, so that nothing is skipped or repeated
+/// when tasks are moved between loading pages.
+pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Result<Vec<Task>> {
+    let mut args = vec![];
+    let mut arg = |value: String| {
+        args.push(value);
+        format!("${}", args.len() + 1)
+    };
+    let mut conditions = vec![format!(
+        "t.completed_at IS {}",
+        if filter.completed { "NOT NULL" } else { "NULL" }
+    )];
+    if let Some(ids) = filter.projects {
+        let ids: Vec<_> = ids.into_iter().map(&mut arg).collect();
+        // An empty list isn't valid everywhere.
+        let ids = if ids.is_empty() {
+            "''".to_owned()
+        } else {
+            ids.join(", ")
+        };
+        conditions.push(format!("t.project_id IN ({ids})"));
+    }
+    for (value, condition) in [
+        (filter.section_id, "t.section_id = "),
+        (filter.parent_id, "t.parent_id = "),
+        (filter.due_from, "t.due_date >= "),
+        (filter.due_to, "t.due_date <= "),
+        (filter.after, "t.id > "),
+    ] {
+        if let Some(value) = value {
+            conditions.push(format!("{condition}{}", arg(value)));
+        }
+    }
+    if let Some(label) = filter.label {
+        let label = arg(label);
+        conditions.push(format!(
+            "t.id IN (SELECT task_id FROM task_labels WHERE name = {label})"
+        ));
+    }
+    let sql = format!(
+        "{SELECT_TASK} WHERE {} ORDER BY t.id LIMIT {}",
+        conditions.join(" AND "),
+        filter.limit
+    );
+    let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(user_id.to_owned());
+    for value in args {
+        query = query.bind(value);
+    }
+    let mut tasks: Vec<Task> = query.fetch_all(&mut *conn).await?;
+    for task in &mut tasks {
+        let labels: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM task_labels WHERE task_id = $1")
+                .bind(&task.id)
+                .fetch_all(&mut *conn)
+                .await?;
+        task.labels = labels.into_iter().collect();
     }
     Ok(tasks)
 }
@@ -273,7 +364,7 @@ impl TaskInput {
             if description.chars().count() > 20_000 {
                 return Err(Error::bad("Description is too long"));
             }
-            task.description = description.trim().to_owned();
+            task.description = description.trim().replace('\0', "");
         }
         if let Some(priority) = self.priority {
             if !(1..=4).contains(&priority) {
@@ -282,6 +373,9 @@ impl TaskInput {
             task.priority = priority;
         }
         if let Some(labels) = self.labels {
+            if labels.len() > 100 {
+                return Err(Error::bad("A task can have at most 100 labels"));
+            }
             task.labels = labels
                 .iter()
                 .map(|label| clean_label(label))
@@ -471,13 +565,22 @@ pub async fn create(
     user: User,
     Json(mut input): Json<TaskInput>,
 ) -> Result<Json<Task>> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     if input.content.is_none() {
         return Err(Error::bad("Task name can't be empty"));
     }
     let id = client_id(input.id.take())?;
     if id_taken(&mut tx, "tasks", &id).await? {
         return Ok(Json(find(&mut tx, &user.id, &id).await?));
+    }
+    // It arrived before, and was deleted since. Don't bring it back.
+    if let Some((_, deleted)) = find_deleted(&mut tx, &user.id, &id).await? {
+        return deleted
+            .tasks
+            .into_iter()
+            .next()
+            .map(Json)
+            .ok_or_else(Error::not_found);
     }
     // Default to the inbox. A parent decides the project by itself.
     let project_id = match input.project_id.take() {
@@ -506,7 +609,7 @@ pub async fn update(
     Path(id): Path<String>,
     Json(input): Json<TaskInput>,
 ) -> Result<Json<Task>> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let mut task = find(&mut tx, &user.id, &id).await?;
     let old_project = task.project_id.clone();
     input.apply(&mut tx, &user.id, &mut task).await?;
@@ -554,7 +657,7 @@ pub async fn delete(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &id).await?;
     let project_id = task.project_id.clone();
     move_to_trash(&mut tx, &user.id, task).await?;
@@ -622,33 +725,69 @@ async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result<()>
     Ok(())
 }
 
-/// Bring a task back from the trash. What it refers to may be gone by now.
+/// Find something in the trash, along with the project it was in.
+async fn find_deleted(
+    conn: &mut Conn,
+    user_id: &str,
+    id: &str,
+) -> Result<Option<(String, Deleted)>> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT d.project_id, d.data FROM deleted_tasks d
+         JOIN project_members m ON m.project_id = d.project_id AND m.user_id = $1
+         WHERE d.id = $2 AND d.deleted_at >= $3",
+    )
+    .bind(user_id)
+    .bind(id)
+    .bind(now() - KEEP_DELETED_MS)
+    .fetch_optional(conn)
+    .await?;
+    let Some((project_id, data)) = row else {
+        return Ok(None);
+    };
+    let deleted = serde_json::from_str(&data).context("invalid deleted task")?;
+    Ok(Some((project_id, deleted)))
+}
+
+/// Bring a task back from the trash. What it refers to may be gone by now, or
+/// be somewhere else.
 pub async fn restore(
     State(app): State<App>,
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    let row: Option<(String, String)> = sqlx::query_as(
-        "SELECT project_id, data FROM deleted_tasks WHERE id = $1 AND deleted_at >= $2",
-    )
-    .bind(&id)
-    .bind(now() - KEEP_DELETED_MS)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((project_id, data)) = row else {
+    let mut tx = app.write().await?;
+    let Some((mut project_id, deleted)) = find_deleted(&mut tx, &user.id, &id).await? else {
         // Restored already, when this request is sent twice.
         find(&mut tx, &user.id, &id).await?;
         return Ok(StatusCode::NO_CONTENT);
     };
-    require_member(&mut tx, &user.id, &project_id).await?;
-    let deleted: Deleted = serde_json::from_str(&data).context("invalid deleted task")?;
+    let Some(top) = deleted.tasks.first() else {
+        return Err(Error::not_found());
+    };
+    let is_open = top.completed_at.is_none();
+    let mut parent_id = top.parent_id.clone();
+    let mut section_id = top.section_id.clone();
+    if let Some(parent) = &parent_id {
+        let levels = ids_above(&mut tx, parent).await?.len() + levels(&deleted.tasks);
+        match find(&mut tx, &user.id, parent).await {
+            Ok(parent) if levels <= MAX_LEVELS => {
+                project_id = parent.project_id;
+                section_id = parent.section_id;
+            }
+            _ => parent_id = None,
+        }
+    }
+    keep_existing(&mut tx, "sections", &mut section_id).await?;
     for mut task in deleted.tasks {
         // Subtasks may have been added again while this one was gone.
         if id_taken(&mut tx, "tasks", &task.id).await? {
             continue;
         }
-        keep_existing(&mut tx, "sections", &mut task.section_id).await?;
+        if task.id == id {
+            task.parent_id = parent_id.clone();
+        }
+        task.project_id = project_id.clone();
+        task.section_id = section_id.clone();
         keep_existing(&mut tx, "tasks", &mut task.parent_id).await?;
         keep_existing(&mut tx, "users", &mut task.created_by).await?;
         if let Some(assignee) = &task.assignee_id
@@ -659,6 +798,9 @@ pub async fn restore(
             task.assignee_id = None;
         }
         insert(&mut tx, &task).await?;
+    }
+    if is_open {
+        reopen_above(&mut tx, &id).await?;
     }
     for mut comment in deleted.comments {
         keep_existing(&mut tx, "users", &mut comment.user_id).await?;
@@ -742,7 +884,7 @@ pub async fn complete(
     Json(input): Json<Complete>,
 ) -> Result<StatusCode> {
     let today = parse_date(&input.today)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &id).await?;
     let other_occurrence =
         task.recurrence.is_some() && input.due_date.is_some() && input.due_date != task.due_date;
@@ -801,7 +943,7 @@ pub async fn reopen(
     Path(id): Path<String>,
     Query(input): Query<Reopen>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &id).await?;
     if let (Some(due_date), None) = (&input.due_date, task.completed_at) {
         let undone = sqlx::query("DELETE FROM completions WHERE task_id = $1 AND due_date = $2")
@@ -863,16 +1005,28 @@ pub async fn reorder(
     user: User,
     Json(input): Json<Reorder>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
+    // Which of these exist, as the order may be outdated.
+    let known: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT t.id, t.project_id, t.position FROM tasks t
+         JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1",
+    )
+    .bind(&user.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let known: HashMap<&str, (&str, i64)> = known
+        .iter()
+        .map(|(id, project_id, position)| (id.as_str(), (project_id.as_str(), *position)))
+        .collect();
     let mut touched = BTreeSet::new();
     for (position, id) in input.ids.iter().enumerate() {
-        // The order may be outdated. Skip tasks that are gone by now.
-        let Ok(mut task) = find(&mut tx, &user.id, id).await else {
+        let Some(&(project_id, current)) = known.get(id.as_str()) else {
             continue;
         };
-        touched.insert(task.project_id.clone());
+        touched.insert(project_id.to_owned());
         if let Some(target) = &input.target {
             if target.task_id == *id {
+                let mut task = find(&mut tx, &user.id, id).await?;
                 let input = TaskInput {
                     project_id: Some(target.project_id.clone()),
                     section_id: Some(target.section_id.clone()),
@@ -881,9 +1035,12 @@ pub async fn reorder(
                 input.apply(&mut tx, &user.id, &mut task).await?;
                 save(&mut tx, &task).await?;
                 touched.insert(target.project_id.clone());
-            } else if task.project_id != target.project_id {
+            } else if project_id != target.project_id {
                 continue;
             }
+        }
+        if current == position as i64 {
+            continue;
         }
         sqlx::query("UPDATE tasks SET position = $1 WHERE id = $2")
             .bind(position as i64)
@@ -967,7 +1124,7 @@ pub async fn create_comment(
     Json(input): Json<CommentInput>,
 ) -> Result<Json<Value>> {
     let content = clean_text(&input.content, "Comment", 20_000)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &task_id).await?;
     let id = client_id(input.id)?;
     if id_taken(&mut tx, "comments", &id).await? {
@@ -994,7 +1151,7 @@ pub async fn delete_comment(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let project_id: Option<String> = sqlx::query_scalar(
         "SELECT t.project_id FROM comments c JOIN tasks t ON t.id = c.task_id
          JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1

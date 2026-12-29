@@ -181,7 +181,7 @@ fn describe(row: &Row, projects: Option<BTreeSet<String>>) -> Value {
 }
 
 pub async fn list(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE k.user_id = $1 ORDER BY k.id DESC"
     )))
@@ -218,7 +218,7 @@ pub async fn create(
     if input.project_ids.as_ref().is_some_and(BTreeSet::is_empty) {
         return Err(Error::bad("Choose at least one project"));
     }
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM api_keys WHERE user_id = $1")
         .bind(&user.id)
         .fetch_one(&mut *tx)

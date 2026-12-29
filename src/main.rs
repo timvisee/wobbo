@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{net::SocketAddr, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use wobbo::{App, config::Config};
@@ -11,6 +11,8 @@ Usage: wobbo [command]
 Commands:
   serve                   Run the server (default)
   reset-password <email>  Print a link to choose a new password
+  make-admin <email>      Make someone administrator, and enable their account
+  backup <file>           Copy an SQLite database to a new file
 
 Configuration is read from environment variables and .env, see .env.example.";
 
@@ -26,6 +28,19 @@ async fn main() -> Result<()> {
         ["reset-password", email] => {
             let app = App::new(Config::from_env()?).await?;
             println!("{}", app.password_reset_link(email).await?);
+            Ok(())
+        }
+        ["make-admin", email] => {
+            App::new(Config::from_env()?)
+                .await?
+                .make_admin(email)
+                .await?;
+            println!("{email} is an administrator now");
+            Ok(())
+        }
+        ["backup", file] => {
+            App::new(Config::from_env()?).await?.backup(file).await?;
+            println!("Saved a copy to {file}");
             Ok(())
         }
         ["help" | "-h" | "--help"] => {
@@ -56,8 +71,23 @@ async fn serve() -> Result<()> {
             shutdown.cancel();
         }
     });
-    let server = axum::serve(listener, app.router())
-        .with_graceful_shutdown(shutdown.clone().cancelled_owned());
+    tokio::spawn({
+        let app = app.clone();
+        async move {
+            let mut daily = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+            loop {
+                daily.tick().await;
+                if let Err(error) = app.clean_up().await {
+                    tracing::warn!("failed to clean up: {error:#}");
+                }
+            }
+        }
+    });
+    let service = app
+        .router()
+        .into_make_service_with_connect_info::<SocketAddr>();
+    let server =
+        axum::serve(listener, service).with_graceful_shutdown(shutdown.clone().cancelled_owned());
     tokio::select! {
         result = server => result?,
         // Don't wait forever on slow clients.

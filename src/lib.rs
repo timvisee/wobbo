@@ -27,7 +27,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::{
     Router,
-    extract::{DefaultBodyLimit, Request},
+    extract::{DefaultBodyLimit, Request, State},
     http::{HeaderName, HeaderValue, Method, header},
     middleware::{self, Next},
     response::Response,
@@ -63,6 +63,69 @@ impl App {
             hub: Default::default(),
             passwords: Default::default(),
         })
+    }
+
+    /// Start a transaction that changes something. Only one of these runs at a
+    /// time, so what it reads stays true until it is done. SQLite works like
+    /// that anyway, which means that both databases behave the same.
+    async fn write(&self) -> Result<sqlx::Transaction<'static, sqlx::Any>> {
+        let mut tx = self.db.begin().await?;
+        if self.config.database_url.starts_with("postgres") {
+            // Until the end of the transaction. The schema is part of the key
+            // for databases that are used for more than one instance.
+            sqlx::query("SELECT CAST(pg_advisory_xact_lock(hashtext('wobbo ' || current_schema())) AS TEXT)")
+                .execute(&mut *tx)
+                .await?;
+        }
+        Ok(tx)
+    }
+
+    /// Delete what is no longer needed.
+    pub async fn clean_up(&self) -> anyhow::Result<()> {
+        let now = db::now();
+        for (sql, before) in [
+            (
+                "DELETE FROM deleted_tasks WHERE deleted_at < $1",
+                now - tasks::KEEP_DELETED_MS,
+            ),
+            ("DELETE FROM sessions WHERE expires_at < $1", now),
+            ("DELETE FROM password_resets WHERE expires_at < $1", now),
+            ("DELETE FROM oidc_flows WHERE expires_at < $1", now),
+            (
+                "DELETE FROM invites WHERE expires_at < $1 OR uses >= max_uses",
+                now,
+            ),
+        ] {
+            sqlx::query(sql).bind(before).execute(&self.db).await?;
+        }
+        Ok(())
+    }
+
+    /// Make someone administrator, for when nobody is anymore.
+    pub async fn make_admin(&self, email: &str) -> anyhow::Result<()> {
+        let done = sqlx::query("UPDATE users SET is_admin = 1, disabled = 0 WHERE email = $1")
+            .bind(email.trim().to_lowercase())
+            .execute(&self.db)
+            .await?;
+        anyhow::ensure!(
+            done.rows_affected() > 0,
+            "there is no account with this email address"
+        );
+        Ok(())
+    }
+
+    /// Write a copy of an SQLite database to a new file, also while the server
+    /// is running.
+    pub async fn backup(&self, path: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.config.database_url.starts_with("sqlite:"),
+            "this is for SQLite, use pg_dump to back up PostgreSQL"
+        );
+        sqlx::query("VACUUM INTO $1")
+            .bind(path)
+            .execute(&self.db)
+            .await?;
+        Ok(())
     }
 
     /// Tell everyone in a project that something changed. Call this after
@@ -177,7 +240,7 @@ impl App {
         Router::new()
             .nest("/api/v1", api::router().layer(no_store()))
             .nest("/api", api)
-            .route("/healthz", get(|| async { "ok" }))
+            .route("/healthz", get(health))
             .fallback(assets::serve)
             .layer(CompressionLayer::new())
             .layer(response_header("x-content-type-options", "nosniff"))
@@ -190,6 +253,12 @@ impl App {
             .layer(TraceLayer::new_for_http())
             .with_state(self)
     }
+}
+
+/// Whether the server works, including its database.
+async fn health(State(app): State<App>) -> Result<&'static str> {
+    sqlx::query("SELECT 1").execute(&app.db).await?;
+    Ok("ok")
 }
 
 /// Keep browsers and proxies from storing what the API says.

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::{
     App,
     auth::{User, clean_text},
-    db::{client_id, happened, id_taken, new_id},
+    db::{client_id, happened_ever, id_taken, new_id},
     error::{Error, Result},
     projects,
     tasks::{self, Task, TaskInput},
@@ -64,7 +64,7 @@ pub async fn import(
     if count > MAX_TASKS {
         return Err(Error::bad("This is too much to import at once"));
     }
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     for project in input.projects {
         // Becomes the ID of the project, or of the first task for the inbox.
         let import_id = client_id(Some(project.id))?;
@@ -118,8 +118,8 @@ pub async fn import(
             position += 1;
             let mut task = Task::new(id, project_id.clone(), &user.id);
             task.position = position;
-            task.created_at = happened(item.task.at);
-            task.completed_at = item.completed_at.map(|at| happened(Some(at)));
+            task.created_at = happened_ever(item.task.at);
+            task.completed_at = item.completed_at.map(|at| happened_ever(Some(at)));
             let unknown = || Error::bad("Invalid import");
             let mut fields = item.task;
             if let Some(parent) = item.parent {
@@ -141,7 +141,7 @@ pub async fn import(
                 .bind(&task.id)
                 .bind(&user.id)
                 .bind(clean_text(&comment.content, "Comment", 20_000)?)
-                .bind(happened(comment.at))
+                .bind(happened_ever(comment.at))
                 .execute(&mut *tx)
                 .await?;
             }

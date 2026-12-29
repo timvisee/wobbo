@@ -83,7 +83,7 @@ pub async fn save(
 ) -> Result<StatusCode> {
     let name = clean_label(&input.name)?;
     let color = clean_color(&input.color)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     if let Some(previous) = input.previous.filter(|previous| *previous != name) {
         let sql = format!(
             "INSERT INTO task_labels (task_id, name) SELECT task_id, CAST($3 AS TEXT)
@@ -122,7 +122,7 @@ pub async fn delete(
     user: User,
     Json(input): Json<DeleteLabel>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     remove(&mut tx, &user.id, &input.name).await?;
     tx.commit().await?;
     notify(&app, &user.id).await?;

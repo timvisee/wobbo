@@ -60,7 +60,17 @@ pub async fn update_user(
     if id == admin.0.id {
         return Err(Error::bad("You can't change your own access"));
     }
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
+    // Someone else may have changed your own access at the same time.
+    let still_admin: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users WHERE id = $1 AND is_admin = 1 AND disabled = 0",
+    )
+    .bind(&admin.0.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if still_admin == 0 {
+        return Err(Error::forbidden("Only administrators can do this"));
+    }
     if let Some(is_admin) = input.is_admin {
         let subject: Option<Option<String>> =
             sqlx::query_scalar("SELECT oidc_subject FROM users WHERE id = $1")

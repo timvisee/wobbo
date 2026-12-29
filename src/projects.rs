@@ -200,7 +200,7 @@ pub async fn create(
 ) -> Result<Json<Value>> {
     let name = clean_text(&input.name, "Name", 120)?;
     let color = clean_color(&input.color)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let id = client_id(input.id)?;
     if id_taken(&mut tx, "projects", &id).await? {
         require_member(&mut tx, &user.id, &id).await?;
@@ -238,7 +238,7 @@ pub async fn update(
     Path(id): Path<String>,
     Json(input): Json<UpdateProject>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let project = require_member(&mut tx, &user.id, &id).await?;
     if input.name.is_some() || input.color.is_some() || input.archived.is_some() {
         require_owner(&mut tx, &user.id, &id).await?;
@@ -281,7 +281,7 @@ pub async fn delete(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     if require_owner(&mut tx, &user.id, &id).await?.is_inbox.0 {
         return Err(Error::bad("Your inbox can't be deleted"));
     }
@@ -305,7 +305,7 @@ pub async fn reorder(
     user: User,
     Json(input): Json<Order>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     for (position, id) in input.ids.iter().enumerate() {
         sqlx::query(
             "UPDATE project_members SET position = $1 WHERE project_id = $2 AND user_id = $3",
@@ -343,7 +343,7 @@ pub async fn share(
     Json(input): Json<Share>,
 ) -> Result<StatusCode> {
     let email = clean_email(&input.email)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     if require_owner(&mut tx, &user.id, &id).await?.is_inbox.0 {
         return Err(Error::bad("Your inbox can't be shared"));
     }
@@ -367,7 +367,7 @@ pub async fn unshare(
     user: User,
     Path((id, member_id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let project = if member_id == user.id {
         require_member(&mut tx, &user.id, &id).await?
     } else {
@@ -425,7 +425,7 @@ pub async fn create_section(
     Json(input): Json<SectionInput>,
 ) -> Result<Json<Value>> {
     let name = clean_text(&input.name, "Name", 120)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     require_member(&mut tx, &user.id, &project_id).await?;
     let id = client_id(input.id)?;
     if id_taken(&mut tx, "sections", &id).await? {
@@ -457,7 +457,7 @@ pub async fn update_section(
     Json(input): Json<SectionInput>,
 ) -> Result<StatusCode> {
     let name = clean_text(&input.name, "Name", 120)?;
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let project_id = section_project(&mut tx, &user.id, &id).await?;
     sqlx::query("UPDATE sections SET name = $1 WHERE id = $2")
         .bind(name)
@@ -475,7 +475,7 @@ pub async fn delete_section(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let project_id = section_project(&mut tx, &user.id, &id).await?;
     tasks::delete_in_section(&mut tx, &user.id, &id).await?;
     sqlx::query("DELETE FROM sections WHERE id = $1")
@@ -493,7 +493,7 @@ pub async fn reorder_sections(
     Path(project_id): Path<String>,
     Json(input): Json<Order>,
 ) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     require_member(&mut tx, &user.id, &project_id).await?;
     for (position, id) in input.ids.iter().enumerate() {
         sqlx::query("UPDATE sections SET position = $1 WHERE id = $2 AND project_id = $3")

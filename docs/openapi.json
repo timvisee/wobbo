@@ -1280,7 +1280,7 @@
             "type": "string",
             "format": "date",
             "example": "2027-01-31",
-            "description": "The current date for the user, which decides what the next occurrence is. Defaults to today in UTC."
+            "description": "The current date for the user, which decides what the next occurrence is. Defaults to today in the timezone of the user, or in UTC if that isn't known yet."
           },
           "due_date": {
             "type": "string",

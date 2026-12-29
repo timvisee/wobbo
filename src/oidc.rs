@@ -314,7 +314,7 @@ async fn resolve(
     link_user: Option<String>,
     return_to: &str,
 ) -> Result<(String, bool)> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let known: Option<(String, i64)> =
         sqlx::query_as("SELECT id, disabled FROM users WHERE oidc_subject = $1")
             .bind(&identity.subject)

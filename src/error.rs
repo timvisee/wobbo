@@ -33,7 +33,16 @@ impl Error {
 
 impl<E: Into<anyhow::Error>> From<E> for Error {
     fn from(error: E) -> Self {
-        Self::Internal(error.into())
+        let error = error.into();
+        // PostgreSQL can't store a null character. Nobody types those.
+        let code = match error.downcast_ref::<sqlx::Error>() {
+            Some(sqlx::Error::Database(error)) => error.code(),
+            _ => None,
+        };
+        if code.as_deref() == Some("22021") {
+            return Self::bad("This has characters that can't be saved");
+        }
+        Self::Internal(error)
     }
 }
 

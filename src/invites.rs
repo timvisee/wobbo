@@ -41,17 +41,23 @@ pub struct NewInvite {
 }
 
 pub async fn find(conn: &mut Conn, token: &str) -> Result<Invite> {
-    sqlx::query_as("SELECT * FROM invites WHERE token = $1 AND expires_at > $2 AND uses < max_uses")
-        .bind(token)
-        .bind(now())
-        .fetch_optional(conn)
-        .await?
-        .ok_or_else(|| {
-            Error::Client(
-                StatusCode::NOT_FOUND,
-                "This invite was already used or has expired".into(),
-            )
-        })
+    // Invites are worth as much as the access that their creator has now.
+    sqlx::query_as(
+        "SELECT i.token, i.created_by, i.project_id, i.expires_at, i.max_uses, i.uses,
+             CASE WHEN u.is_admin = 1 THEN i.allow_signup ELSE CAST(0 AS BIGINT) END AS allow_signup
+         FROM invites i JOIN users u ON u.id = i.created_by AND u.disabled = 0
+         WHERE i.token = $1 AND i.expires_at > $2 AND i.uses < i.max_uses",
+    )
+    .bind(token)
+    .bind(now())
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(|| {
+        Error::Client(
+            StatusCode::NOT_FOUND,
+            "This invite was already used or has expired".into(),
+        )
+    })
 }
 
 /// Use an invite, adding the user to its project if it has one.
@@ -128,7 +134,7 @@ pub async fn create_for_project(
     Path(project_id): Path<String>,
     input: Option<Json<NewInvite>>,
 ) -> Result<Json<Value>> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let project = projects::require_owner(&mut tx, &user.id, &project_id).await?;
     if project.is_inbox.0 {
         return Err(Error::bad("Your inbox can't be shared"));
@@ -192,7 +198,7 @@ pub async fn accept(
     user: User,
     Path(token): Path<String>,
 ) -> Result<Json<Value>> {
-    let mut tx = app.db.begin().await?;
+    let mut tx = app.write().await?;
     let invite = find(&mut tx, &token).await?;
     let Some(project_id) = invite.project_id.clone() else {
         return Err(Error::bad("You already have an account"));

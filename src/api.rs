@@ -6,6 +6,8 @@
 //! version. That's why it has types of its own, apart from those that the web
 //! interface uses.
 
+use std::collections::BTreeSet;
+
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -27,7 +29,7 @@ use crate::{
     keys::{Access, Key},
     projects::{self, Project},
     quickadd::{self, Named, Parsed},
-    tasks::{self, Complete, Reopen, Task, TaskInput, nullable},
+    tasks::{self, Complete, PageFilter, Reopen, Task, TaskInput, nullable},
 };
 
 const SPEC: &str = include_str!("../docs/openapi.json");
@@ -401,33 +403,25 @@ async fn list_tasks(
     if let Some(project_id) = &filter.project_id {
         find_project(&app, &key, project_id).await?;
     }
+    let projects = match filter.project_id {
+        Some(id) => Some(BTreeSet::from([id])),
+        None => key.projects.clone(),
+    };
+    let page = PageFilter {
+        projects,
+        section_id: filter.section_id,
+        parent_id: filter.parent_id,
+        label: filter.label,
+        due_from: filter.due_from,
+        due_to: filter.due_to,
+        completed: filter.completed,
+        after: filter.cursor,
+        // One more, to know whether there is a next page.
+        limit: limit + 1,
+    };
     let mut tx = app.db.begin().await?;
-    let mut tasks = if filter.completed {
-        tasks::load_all(&mut tx, &key.user.id).await?
-    } else {
-        tasks::load_open(&mut tx, &key.user.id).await?
-    };
+    let mut tasks = tasks::load_page(&mut tx, &key.user.id, page).await?;
     tx.commit().await?;
-    let is = |filter: &Option<String>, value: Option<&String>| {
-        filter.is_none() || filter.as_ref() == value
-    };
-    tasks.retain(|task| {
-        key.allows(&task.project_id)
-            && task.completed_at.is_some() == filter.completed
-            && is(&filter.project_id, Some(&task.project_id))
-            && is(&filter.section_id, task.section_id.as_ref())
-            && is(&filter.parent_id, task.parent_id.as_ref())
-            && filter
-                .label
-                .as_ref()
-                .is_none_or(|l| task.labels.contains(l))
-            && (filter.due_from.is_none() || task.due_date >= filter.due_from)
-            && (filter.due_to.is_none()
-                || (task.due_date.is_some() && task.due_date <= filter.due_to))
-            && filter.cursor.as_ref().is_none_or(|last| task.id > *last)
-    });
-    // IDs never change, so nothing is skipped when tasks are moved around.
-    tasks.sort_by(|a, b| a.id.cmp(&b.id));
     let more = tasks.len() > limit;
     tasks.truncate(limit);
     let next_cursor = tasks.last().filter(|_| more).map(|task| task.id.clone());
@@ -722,7 +716,7 @@ async fn complete_task(
     key.require_write()?;
     find_task(&app, &key, &id).await?;
     let Json(input) = input.unwrap_or_default();
-    let today = || Utc::now().format("%Y-%m-%d").to_string();
+    let today = || key.user.settings.now().format("%Y-%m-%d").to_string();
     let input = Complete {
         today: input.today.unwrap_or_else(today),
         due_date: input.due_date,
