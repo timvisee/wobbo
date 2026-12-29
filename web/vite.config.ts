@@ -18,7 +18,8 @@ export default defineConfig({
   test: { include: ['src/**/*.test.ts'] },
   // People without an account get a page of their own, see src/shared
   // and src/wall.
-  build: { rolldownOptions: { input: ['index.html', 'shared.html', 'wall.html'] } },
+  // Fonts have to be files, as our security policy doesn't allow others.
+  build: { assetsInlineLimit: (path) => (path.endsWith('.woff2') ? false : undefined), rolldownOptions: { input: ['index.html', 'shared.html', 'wall.html'] } },
   // Run the server on port 8080 while developing.
   server: { proxy: { '/api': 'http://localhost:8080' } },
 })

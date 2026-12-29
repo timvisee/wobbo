@@ -16,7 +16,7 @@ async function store(response) {
   // Get everything before switching over, or the app could end up incomplete.
   await cache.addAll([...files, ...EXTRA].filter((file) => !known.includes(file)))
   await cache.put('/', response)
-  const old = known.filter((path) => path.startsWith('/assets/') && !files.includes(path))
+  const old = known.filter((path) => path.startsWith('/assets/') && !path.endsWith('.woff2') && !files.includes(path))
   await Promise.all(old.map((path) => cache.delete(path)))
 }
 
@@ -37,6 +37,16 @@ async function page(event) {
 
 /** Pages for people without an account. They are not part of the app, and must not replace it. */
 const OTHER_PAGES = /^\/(shared|wall)\//
+
+/** Fonts are only kept once they are used. */
+async function file(event) {
+  const response = await fetch(event.request)
+  if (response.ok && event.request.url.endsWith('.woff2')) {
+    const copy = response.clone()
+    event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {}))
+  }
+  return response
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
@@ -59,5 +69,5 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || OTHER_PAGES.test(url.pathname)) return
   if (event.request.mode === 'navigate') event.respondWith(page(event))
-  else event.respondWith(caches.match(event.request).then((cached) => cached ?? fetch(event.request)))
+  else event.respondWith(caches.match(event.request).then((cached) => cached ?? file(event)))
 })

@@ -9,12 +9,15 @@ export const COLOR_NAMES = { background: 'Background', sidebar: 'Sidebar', tasks
 export type ColorKey = keyof typeof COLOR_NAMES
 export type Colors = Partial<Record<ColorKey, string>>
 
+/** All but the first come with the app, see fonts.css. */
 export const FONTS = {
-  system: { name: 'Standard', stack: 'system-ui, sans-serif' },
-  rounded: { name: 'Rounded', stack: "ui-rounded, 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Nunito, Quicksand, Varela Round, 'Arial Rounded MT Bold', system-ui, sans-serif" },
-  serif: { name: 'Serif', stack: "ui-serif, 'Iowan Old Style', Charter, 'Source Serif 4', Georgia, 'Noto Serif', serif" },
-  mono: { name: 'Typewriter', stack: "ui-monospace, 'Cascadia Code', Menlo, Consolas, 'DejaVu Sans Mono', monospace" },
-  legible: { name: 'Easy to read', stack: "'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', Verdana, 'DejaVu Sans', Tahoma, sans-serif" },
+  system: { name: 'Standard', kind: 'Of your device', stack: 'system-ui, sans-serif' },
+  inter: { name: 'Inter', kind: 'Modern', stack: "'Inter Variable', system-ui, sans-serif" },
+  rounded: { name: 'Nunito', kind: 'Rounded', stack: "'Nunito Variable', ui-rounded, system-ui, sans-serif" },
+  serif: { name: 'Merriweather', kind: 'Serif', stack: "'Merriweather Variable', ui-serif, Georgia, serif" },
+  literata: { name: 'Literata', kind: 'Like a book', stack: "'Literata Variable', ui-serif, Georgia, serif" },
+  legible: { name: 'Atkinson', kind: 'Easy to read', stack: "'Atkinson Hyperlegible Next Variable', Verdana, sans-serif" },
+  mono: { name: 'JetBrains Mono', kind: 'Typewriter', stack: "'JetBrains Mono Variable', ui-monospace, monospace" },
 }
 export const SIZES = { small: 0.92, normal: 1, large: 1.1, larger: 1.22, largest: 1.35 }
 export const CORNERS = { square: 0, normal: 1, round: 1.8 }

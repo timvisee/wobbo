@@ -1,0 +1,7 @@
+/* The fonts to choose from. Browsers only load the one that is used. */
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/nunito/wght.css';
+@import '@fontsource-variable/merriweather/wght.css';
+@import '@fontsource-variable/literata/wght.css';
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';

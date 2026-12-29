@@ -106,7 +106,7 @@ you close the app, and are sent in order once the server can be reached.
 - Signing out removes everything from the device.
 
 ### Your own look
-Below the theme and color in the settings, **Advanced** has more to choose: colors for the background, sidebar, tasks, text and accent, the font, text size, spacing, corners and how tasks in lists are set apart. Start from a ready-made look, or paste one that someone shared as text.
+Below the theme and color in the settings, **Advanced** opens a dialog with more to choose, next to a preview: colors for the background, sidebar, tasks, text and accent, the font, text size, spacing, corners and how tasks in lists are set apart. The fonts come with the app, under the [Open Font License](web/public/fonts-license.txt). Start from a ready-made look, or paste one that someone shared as text.
 Dark mode follows the colors for light mode until you choose its own, and the other way around. Everything else, such as lines and dialogs, follows from your colors. Text that would be hard to read is shown in a clearer shade.
 
 ### Plan my day

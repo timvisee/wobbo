@@ -12,7 +12,7 @@ async function choose(app: App, name: string, color: string, done = true) {
 }
 const openAdvanced = async (app: App) => {
   await app.open('/settings', 'Settings')
-  await app.page.locator('summary', { hasText: 'Advanced' }).click()
+  await app.page.getByRole('button', { name: 'Customize…' }).click()
 }
 const saved = (app: App) => app.saved((state) => state.user.settings.look)
 
@@ -20,8 +20,8 @@ test('colors are previewed, saved, undone and applied before the app loads', asy
   const { page } = app
   await app.addTask('Water plants', { due_date: await day(app, 0) })
   await app.open('/settings', 'Settings')
-  await expect(page.getByLabel('Background color')).toBeHidden()
-  await page.getByText('Advanced', { exact: true }).click()
+  await expect(page.getByLabel('Background color')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Customize…' }).click()
 
   await choose(app, 'Background', '#f3e7cf', false)
   expect(await css(app, 'html', 'background-color')).toBe('rgb(243, 231, 207)')
@@ -31,6 +31,7 @@ test('colors are previewed, saved, undone and applied before the app loads', asy
   await choose(app, 'Tasks', '#203a16')
   await saved(app).toEqual({ light: { background: '#f3e7cf', sidebar: '#16203a', tasks: '#203a16' } })
   expect(await css(app, 'aside', 'color-scheme')).toBe('dark')
+  expect(await css(app, '.preview .task', 'background-color')).toBe('rgb(32, 58, 22)')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await saved(app).toEqual({ light: { background: '#f3e7cf', sidebar: '#16203a' } })
   await choose(app, 'Tasks', '#203a16')
@@ -52,6 +53,7 @@ test('colors are previewed, saved, undone and applied before the app loads', asy
   expect(await css(app, 'html', 'color-scheme')).toBe('dark')
   await choose(app, 'Background', '#101820')
   await saved(app).toMatchObject({ dark: { background: '#101820' } })
+  await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Today' }).first().click()
   expect(await css(app, 'html', 'background-color')).toBe('rgb(243, 231, 207)')
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -80,7 +82,11 @@ test('font, size and shape, and sharing a look as text', async ({ app }) => {
   const { page } = app
   await app.addTask('Water plants', { due_date: await day(app, 0) })
   await openAdvanced(app)
-  await page.getByLabel('Font').selectOption('mono')
+  const fonts = page.getByRole('radiogroup', { name: 'Font' })
+  await fonts.getByText('Merriweather').click()
+  await expect.poll(() => css(app, '.preview .content', 'font-family')).toContain('Merriweather Variable')
+  await expect.poll(() => page.evaluate(() => [...document.fonts].some(({ family, status }) => family.includes('Merriweather') && status === 'loaded'))).toBe(true)
+  await fonts.getByText('JetBrains Mono').click()
   await page.getByLabel('Text size').selectOption('large')
   await page.getByRole('radiogroup', { name: 'Tasks in lists' }).getByText('Cards').click()
   await page.getByRole('radiogroup', { name: 'Spacing' }).getByText('Roomy').click()
