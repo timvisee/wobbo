@@ -27,11 +27,11 @@
   --bg-toast: oklch(0.295 calc(0.0314 * var(--tint)) var(--hue));
   --backdrop: oklch(0.17 calc(0.018 * var(--tint)) var(--hue) / 0.45);
   --shadow: 0 8px 30px light-dark(rgb(20 40 32 / 0.18), rgb(0 0 0 / 0.55));
-  --radius: 8px;
+  --radius: calc(8px * var(--round, 1));
 
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.45 system-ui, sans-serif;
+  font: 15px/1.45 var(--font, system-ui, sans-serif);
   accent-color: var(--accent);
 }
 /* Accents. Also used for the choices in the settings. */
@@ -44,6 +44,44 @@
 [data-accent='slate'] { --hue: 250; --tint: 0.6; --accent: light-dark(#4a5866, #aebccb); --on-accent: light-dark(#ffffff, #171d24); }
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
+
+/* From the advanced settings, see lib/look.ts. The sidebar and tasks can have a
+   background of their own, along with colors that can be read on it. */
+:root[data-side] .app > aside {
+  color: var(--side-text); background-color: var(--side-bg); color-scheme: var(--side-scheme);
+  --bg: var(--side-bg); --bg-side: var(--side-bg-side); --bg-raised: var(--side-bg-raised); --bg-hover: var(--side-bg-hover); --bg-row: var(--side-bg-row); --bg-column: var(--side-bg-column);
+  --text: var(--side-text); --muted: var(--side-muted); --line: var(--side-line); --line-soft: var(--side-line-soft); --today: var(--side-today); --soon: var(--side-soon); --danger: var(--side-danger);
+  --accent: var(--side-accent); --accent-soft: var(--side-accent-soft); --on-accent: var(--side-on-accent); --p1: var(--side-p1); --p2: var(--side-p2); --p3: var(--side-p3); --p4: var(--side-p4);
+}
+:root[data-tasks] :where(main, #dnd-action-dragged-el) .task {
+  color: var(--task-text); color-scheme: var(--task-scheme);
+  --bg: var(--task-bg); --bg-side: var(--task-bg-side); --bg-raised: var(--task-bg-raised); --bg-hover: var(--task-bg-hover); --bg-row: var(--task-bg-row); --bg-column: var(--task-bg-column);
+  --text: var(--task-text); --muted: var(--task-muted); --line: var(--task-line); --line-soft: var(--task-line-soft); --today: var(--task-today); --soon: var(--task-soon); --danger: var(--task-danger);
+  --accent: var(--task-accent); --accent-soft: var(--task-accent-soft); --on-accent: var(--task-on-accent); --p1: var(--task-p1); --p2: var(--task-p2); --p3: var(--task-p3); --p4: var(--task-p4);
+}
+:root[data-tasks] :where(main, #dnd-action-dragged-el) .task:not(.selected) { background-color: var(--bg); }
+:root[data-tasks] :where(main, #dnd-action-dragged-el) .task:not(.card, .selected):is(:hover, :has(.main:focus-visible)) { background-color: var(--bg-row); }
+:root[data-tasks] :where(main, #dnd-action-dragged-el) .task.card { background-color: var(--bg); }
+:root:is([data-tasks], [data-style]) :where(main, #dnd-action-dragged-el) .task:not(.card)::after { display: none; }
+:root:is([data-tasks], [data-style='cards']) :where(main, #dnd-action-dragged-el) .task:not(.card) { margin-block: 5px; }
+:root[data-style='cards'] :where(main, #dnd-action-dragged-el) .task:not(.card) { border: 1px solid var(--line); }
+:root[data-style='cards']:not([data-tasks]) :where(main, #dnd-action-dragged-el) .task:not(.card, .selected) { background-color: var(--bg-raised); }
+:root[data-density='compact'] :where(main, #dnd-action-dragged-el) .task { padding-block: 4px; }
+:root[data-density='roomy'] :where(main, #dnd-action-dragged-el) .task { padding-block: 14px; }
+:root[data-density='compact'] .app > aside nav a { padding-block: 3px; }
+:root[data-density='roomy'] .app > aside nav a { padding-block: 10px; }
+@media (max-width: 760px) {
+  :root[data-density='compact'] :where(main, #dnd-action-dragged-el) .task { padding-block: 7px; }
+  :root[data-density='compact'] .app > aside nav a { padding-block: 6px; }
+}
+/* On paper only the ink matters. */
+@media print {
+  :root, .app > aside, main .task {
+    color-scheme: light !important; color: #000 !important;
+    --bg: #fff !important; --bg-raised: #fff !important; --bg-row: #fff !important; --bg-column: #fff !important;
+    --text: #000 !important; --muted: #555 !important; --line: #bbb !important; --line-soft: #ddd !important;
+  }
+}
 
 *, ::before, ::after { box-sizing: border-box; }
 body { margin: 0; overscroll-behavior: none; }
@@ -146,7 +184,7 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 @media (max-width: 760px) {
   .page { padding: 18px 16px 40px; }
   /* Keeps iOS from zooming in on focus. */
-  input, select, textarea { font-size: 16px !important; }
+  input, select, textarea { font-size: max(16px, 16px * var(--text-size, 1)) !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }

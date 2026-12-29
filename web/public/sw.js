@@ -2,7 +2,7 @@
 // the app itself. Data is kept and synchronized by the app, see lib/sync.svelte.ts.
 
 const CACHE = 'app'
-const EXTRA = ['/icon.svg', '/manifest.webmanifest']
+const EXTRA = ['/icon.svg', '/manifest.webmanifest', '/look.js']
 const TIMEOUT_MS = 4000
 
 /** Store the page along with the scripts and styles it uses, dropping old ones. */

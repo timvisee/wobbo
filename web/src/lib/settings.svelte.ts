@@ -2,6 +2,8 @@
 // server only stores them, everything about their meaning is here.
 
 import { formatting } from './dates'
+import type { Look } from './look'
+import { applyLook } from './look.svelte'
 import { store } from './store.svelte'
 import { change } from './sync.svelte'
 import type { View } from './views'
@@ -32,6 +34,8 @@ export interface Settings {
   plan_later?: string
   /** The last day that was planned, and the order of its tasks. */
   planned?: { date: string; ids: string[] }
+  /** Own colors, font and such. */
+  look?: Look
   /** How the user wants to see pages, apart from projects. */
   views?: Record<string, Partial<View>>
 }
@@ -54,7 +58,9 @@ export function shareTimezone() {
 
 /** Make the settings take effect, except for those that are read in place. */
 export function applySettings() {
+  // Until then the page looks like the last time, see public/look.js.
+  if (!store.ready) return
   const { accent, time_format } = settings()
-  document.documentElement.dataset.accent = accent
+  applyLook(accent)
   formatting.hour12 = time_format === 'auto' ? undefined : time_format === '12'
 }

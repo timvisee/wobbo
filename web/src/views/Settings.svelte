@@ -14,6 +14,7 @@
   import CopyLink from '../ui/CopyLink.svelte'
   import Icon from '../ui/Icon.svelte'
   import Import from '../ui/Import.svelte'
+  import LookSettings from '../ui/LookSettings.svelte'
   import Labels from '../ui/Labels.svelte'
   import Sessions from '../ui/Sessions.svelte'
   import Templates from '../ui/Templates.svelte'
@@ -206,6 +207,7 @@
           {/each}
         </div>
       </div>
+      <LookSettings />
     </section>
     <section>
       <h2><Icon name="goal" />Planning</h2>
