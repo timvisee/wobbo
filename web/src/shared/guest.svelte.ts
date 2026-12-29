@@ -98,7 +98,6 @@ function show(next: View, seen: number) {
   guest.sent.splice(0, seen)
   guest.status = 'ready'
   guest.online = true
-  attempts = 0
 }
 
 /** Get everything again. Returns whether the link works. */
@@ -124,14 +123,18 @@ function close() {
 function listen() {
   if (events && events.readyState !== EventSource.CLOSED) return
   events = new EventSource(`/api${base}/events`)
-  events.onmessage = ({ data }) => show(JSON.parse(data), 0)
+  events.onmessage = ({ data }) => {
+    attempts = 0
+    show(JSON.parse(data), 0)
+  }
   events.addEventListener('ended', () => {
     close()
     void load()
   })
   events.onerror = () => {
     close()
-    guest.online = false
+    // Which tells whether there is a connection. Waits longer each time, in case
+    // events never work but the rest does.
     retry()
   }
 }
