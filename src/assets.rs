@@ -10,6 +10,13 @@ use rust_embed::RustEmbed;
 #[folder = "web/dist"]
 struct Assets;
 
+/// Changes when a page or anything it uses does, as names contain hashes.
+pub fn version(page: &str) -> String {
+    let file = Assets::get(page).map(|file| file.metadata.sha256_hash());
+    let hash = file.unwrap_or_default();
+    hash[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub async fn serve(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     if path.starts_with("api/") {
@@ -19,6 +26,7 @@ pub async fn serve(uri: Uri) -> Response {
     // an account can open.
     let page = match path.split_once('/') {
         Some(("shared", _)) => "shared.html",
+        Some(("wall", _)) => "wall.html",
         _ => "index.html",
     };
     let (path, file) = match Assets::get(path) {

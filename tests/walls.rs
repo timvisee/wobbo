@@ -1,0 +1,156 @@
+//! Wall displays: what they show, and who gets to see that.
+
+mod common;
+
+use common::{Client, id, server, token};
+use serde_json::{Value, json};
+
+const NONE: Value = Value::Null;
+
+fn input(projects: Value) -> Value {
+    json!({ "name": "Kitchen", "theme": "auto", "clock": "24", "project_ids": projects })
+}
+
+async fn display(owner: &mut Client<'_>, projects: Value) -> (String, String) {
+    let display = owner.ok("POST", "/me/walls", input(projects)).await;
+    (id(&display), format!("/wall/{}", token(&display)))
+}
+
+fn shown(view: &Value) -> Vec<(&str, Option<&str>)> {
+    let people = &view["people"];
+    let mut tasks: Vec<_> = (view["tasks"].as_array().unwrap().iter())
+        .map(|task| {
+            let person = task["person"].as_u64();
+            (
+                task["content"].as_str().unwrap(),
+                person.map(|i| people[i as usize].as_str().unwrap()),
+            )
+        })
+        .collect();
+    tasks.sort();
+    tasks
+}
+
+#[tokio::test]
+async fn shows_who_does_what() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", NONE).await;
+    let mut bob = server.register("bob", Some(&token(&invite))).await;
+    let bob_id = id(&bob.state().await["user"]);
+    let home = anna.project("Home").await;
+    let members = format!("/projects/{home}/members");
+    let bob_too = json!({ "email": "bob@example.com" });
+    anna.ok("POST", &members, bob_too).await;
+    let secret = anna.project("Surprise").await;
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    for (content, project, assignee, due) in [
+        ("Cook", &home, Some(&bob_id), Some(&today)),
+        ("Bins", &home, None, Some(&today)),
+        ("Some day", &home, None, None),
+        ("Next year", &home, None, Some(&"2099-01-01".to_owned())),
+        ("Gift", &secret, None, Some(&today)),
+    ] {
+        let task = json!({ "content": content, "project_id": project, "assignee_id": assignee, "due_date": due });
+        anna.task(task).await;
+    }
+    let bobs = json!({ "content": "Private", "due_date": today });
+    bob.task(bobs).await;
+
+    let (_, all) = display(&mut anna, NONE).await;
+    let mut screen = server.client();
+    let view = screen.ok("GET", &all, NONE).await;
+    // What is only Anna's is up to her.
+    let expected = [
+        ("Bins", None),
+        ("Cook", Some("bob")),
+        ("Gift", Some("anna")),
+    ];
+    assert_eq!(shown(&view), expected);
+    let text = view.to_string();
+    assert!(!text.contains("example.com") && !text.contains(&bob_id));
+
+    let (id, some) = display(&mut anna, json!([home])).await;
+    let view = screen.ok("GET", &some, NONE).await;
+    assert_eq!(shown(&view), expected[..2]);
+    assert!(!view.to_string().contains("Surprise"));
+
+    // It only looks.
+    for method in ["POST", "PATCH", "DELETE"] {
+        screen.err(method, &some, json!({}), 405).await;
+    }
+    let path = format!("/me/walls/{id}");
+    anna.ok("PUT", &path, input(json!([secret]))).await;
+    let view = screen.ok("GET", &some, NONE).await;
+    assert_eq!(shown(&view), expected[2..]);
+    // Projects that are archived or gone disappear.
+    anna.ok("DELETE", &format!("/projects/{secret}"), NONE)
+        .await;
+    let view = screen.ok("GET", &some, NONE).await;
+    assert_eq!(shown(&view), []);
+}
+
+#[tokio::test]
+async fn belongs_to_one_person() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", NONE).await;
+    let mut bob = server.register("bob", Some(&token(&invite))).await;
+    let bob_id = id(&bob.state().await["user"]);
+    let private = anna.project("Private").await;
+    let shared = anna.project("Shared").await;
+    let members = format!("/projects/{shared}/members");
+    anna.ok("POST", &members, json!({ "email": "bob@example.com" }))
+        .await;
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let task = json!({ "content": "Cook", "project_id": shared, "due_date": today });
+    anna.task(task).await;
+
+    bob.err("POST", "/me/walls", input(json!([private])), 404)
+        .await;
+    for bad in [
+        input(json!([])),
+        json!({ "name": "", "theme": "auto", "clock": "24" }),
+        json!({ "name": "a", "theme": "pink", "clock": "24" }),
+        json!({ "name": "a", "theme": "auto", "clock": "25" }),
+    ] {
+        bob.err("POST", "/me/walls", bad, 400).await;
+    }
+    let (wall, path) = display(&mut bob, json!([shared])).await;
+    let manage = format!("/me/walls/{wall}");
+    anna.err("PUT", &manage, input(NONE), 404).await;
+    anna.ok("DELETE", &manage, NONE).await;
+    assert_eq!(anna.ok("GET", "/me/walls", NONE).await, json!([]));
+
+    let mut screen = server.client();
+    assert_eq!(shown(&screen.ok("GET", &path, NONE).await).len(), 1);
+    // Bob is no longer part of it, so neither is his display.
+    anna.ok("DELETE", &format!("{members}/{bob_id}"), NONE)
+        .await;
+    assert_eq!(shown(&screen.ok("GET", &path, NONE).await).len(), 0);
+    let account = format!("/admin/users/{bob_id}");
+    anna.ok("PATCH", &account, json!({ "disabled": true }))
+        .await;
+    screen.err("GET", &path, NONE, 404).await;
+    screen
+        .err("GET", &format!("{path}/events"), NONE, 404)
+        .await;
+    screen.err("GET", "/wall/nonsense", NONE, 404).await;
+}
+
+#[tokio::test]
+async fn can_be_removed_with_a_new_password() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let (_, path) = display(&mut anna, NONE).await;
+    let (other, second) = display(&mut anna, NONE).await;
+    let mut screen = server.client();
+    screen.ok("GET", &second, NONE).await;
+    anna.ok("DELETE", &format!("/me/walls/{other}"), NONE).await;
+    screen.err("GET", &second, NONE, 404).await;
+    let change = |revoke| json!({ "current": "correct horse", "password": "correct horse", "revoke_keys": revoke });
+    anna.ok("POST", "/me/password", change(false)).await;
+    screen.ok("GET", &path, NONE).await;
+    anna.ok("POST", "/me/password", change(true)).await;
+    screen.err("GET", &path, NONE, 404).await;
+}

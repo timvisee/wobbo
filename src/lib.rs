@@ -22,6 +22,7 @@ mod sessions;
 mod stats;
 mod tasks;
 mod trash;
+mod walls;
 
 use std::sync::Arc;
 
@@ -207,6 +208,9 @@ impl App {
                 patch(guests::update_link).delete(guests::delete),
             )
             .nest("/shared/{token}", guests::router())
+            .route("/me/walls", get(walls::list).post(walls::create))
+            .route("/me/walls/{id}", put(walls::update).delete(walls::delete))
+            .nest("/wall/{token}", walls::router())
             .route("/projects/{id}/sections", post(projects::create_section))
             .route(
                 "/projects/{id}/sections/reorder",

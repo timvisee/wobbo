@@ -1,0 +1,124 @@
+<script lang="ts">
+  // Screens that show who does what, for the settings.
+  import { api } from '../lib/api'
+  import { formatDate, localDate } from '../lib/dates'
+  import { activeProjects, project, store } from '../lib/store.svelte'
+  import { request } from '../lib/sync.svelte'
+  import { showError, toast } from '../lib/toasts.svelte'
+  import CopyLink from './CopyLink.svelte'
+  import Icon from './Icon.svelte'
+
+  interface Display {
+    id: string
+    token: string
+    name: string
+    theme: string
+    clock: string
+    project_ids: string[] | null
+    last_used_at: number | null
+  }
+
+  let displays = $state<Display[]>([])
+  const load = () => api<Display[]>('GET', '/me/walls').then((result) => (displays = result)).catch(showError)
+  load()
+
+  /** The one that is being changed, or `new`. */
+  let editing = $state<string | null>(null)
+  let name = $state('')
+  let theme = $state('auto')
+  let clock = $state('auto')
+  let limited = $state(false)
+  let chosen = $state<string[]>([])
+
+  function edit(display?: Display) {
+    editing = display?.id ?? 'new'
+    name = display?.name ?? ''
+    theme = display?.theme ?? 'auto'
+    clock = display?.clock ?? 'auto'
+    limited = !!display?.project_ids
+    chosen = display?.project_ids?.filter((id) => project(id)) ?? []
+  }
+  async function save(event: SubmitEvent) {
+    event.preventDefault()
+    if (limited && !chosen.length) return toast('Choose at least one project', { error: true })
+    const input = { name: name.trim() || 'Kitchen', theme, clock, project_ids: limited ? chosen : null }
+    const saved = editing === 'new' ? await request('POST', '/me/walls', input) : await request('PUT', `/me/walls/${editing}`, input)
+    if (!saved) return
+    editing = null
+    await load()
+  }
+  async function remove(display: Display) {
+    if (!confirm(`Remove “${display.name}”? Screens that show it stop working.`)) return
+    if (await request('DELETE', `/me/walls/${display.id}`)) await load()
+  }
+  const address = ({ token }: Display) => `${location.origin}/wall/${token}`
+  const scope = ({ project_ids }: Display) => (project_ids ? project_ids.map((id) => project(id)?.name).filter(Boolean).join(', ') || 'Projects that are gone' : 'All projects')
+</script>
+
+{#snippet form()}
+  <form onsubmit={save}>
+    <label class="stack">Name<input class="field" maxlength="100" placeholder="Kitchen" bind:value={name} {@attach (element) => element.focus()} /></label>
+    <fieldset>
+      <legend>Show</legend>
+      <label class="row"><input type="radio" name="wall-scope" value={false} bind:group={limited} />All projects, also new ones</label>
+      <label class="row"><input type="radio" name="wall-scope" value={true} bind:group={limited} />Only these</label>
+      {#if limited}
+        <div class="projects">{#each activeProjects() as { id, name } (id)}<label class="row"><input type="checkbox" value={id} bind:group={chosen} />{name}</label>{/each}</div>
+      {/if}
+    </fieldset>
+    <div class="pair">
+      <label class="stack">Theme
+        <select class="field" bind:value={theme}><option value="auto">Dark in the evening</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
+      <label class="stack">Clock
+        <select class="field" bind:value={clock}><option value="auto">Automatic</option><option value="24">24 hours</option><option value="12">12 hours</option></select>
+      </label>
+    </div>
+    <div class="row"><button class="btn primary">{editing === 'new' ? 'Create display' : 'Save display'}</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
+  </form>
+{/snippet}
+
+<section>
+  <h2><Icon name="devices" />Wall display</h2>
+  <p class="muted">A page for a screen in the kitchen or hallway, that shows who does what today. Open the private link on it. Anyone who has the link can see these tasks.</p>
+  {#if displays.length}
+    <ul>
+      {#each displays as display (display.id)}
+        <li>
+          {#if editing === display.id}
+            {@render form()}
+          {:else}
+            <div class="row">
+              <div class="grow">
+                <strong>{display.name}</strong>
+                <p class="small muted">{scope(display)} · {display.last_used_at ? `Last used ${formatDate(localDate(display.last_used_at), store.today).toLowerCase()}` : 'Not used yet'}</p>
+              </div>
+              <a class="btn" href={address(display)} target="_blank">Preview</a>
+              <button type="button" class="icon-btn" title="Change" aria-label="Change {display.name}" onclick={() => edit(display)}><Icon name="edit" size={17} /></button>
+              <button type="button" class="icon-btn" title="Remove" aria-label="Remove {display.name}" onclick={() => remove(display)}><Icon name="trash" size={17} /></button>
+            </div>
+            <CopyLink link={address(display)} label="Display link" />
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if !isSecureContext}<p class="small muted">Set the screen itself to stay on, as browsers only let this page do that with HTTPS.</p>{/if}
+  {/if}
+  {#if editing === 'new'}{@render form()}{:else}<button type="button" class="btn new" onclick={() => edit()}><Icon name="plus" size={16} />New display</button>{/if}
+</section>
+
+<style>
+  section { margin-bottom: 34px; }
+  h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }
+  h2 :global(svg) { color: var(--accent); }
+  ul { margin-top: 8px; }
+  li { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+  form { display: grid; gap: 15px; max-width: 440px; margin-top: 12px; }
+  fieldset { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; }
+  legend { padding: 0; margin-bottom: 7px; font-weight: 600; font-size: 14px; }
+  .projects { display: grid; gap: 7px; max-height: 220px; overflow: auto; padding-left: 26px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pair .field { min-width: 0; height: 40px; }
+  .new { margin-top: 12px; }
+  ul + p { margin-top: 8px; }
+</style>

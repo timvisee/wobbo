@@ -288,6 +288,20 @@ pub async fn load_in_project(
     load(conn, user_id, &condition, project_id).await
 }
 
+/// Open tasks with a date up to some day, and what was completed since a moment.
+pub async fn load_due(
+    conn: &mut Conn,
+    user_id: &str,
+    until: &str,
+    since: i64,
+) -> Result<Vec<Task>> {
+    let condition = format!(
+        "(t.completed_at IS NULL AND t.due_date <= $2)
+         OR (t.completed_at > {since} AND t.due_date IS NOT NULL)"
+    );
+    load(conn, user_id, &condition, until).await
+}
+
 /// All tasks, including completed ones.
 pub async fn load_all(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
     load(conn, user_id, "1 = 1", "").await

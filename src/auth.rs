@@ -696,6 +696,10 @@ pub async fn change_password(
             .bind(&user.id)
             .execute(&mut *tx)
             .await?;
+        sqlx::query("DELETE FROM wall_displays WHERE user_id = $1")
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("UPDATE users SET calendar_token_hash = NULL WHERE id = $1")
             .bind(&user.id)
             .execute(&mut *tx)

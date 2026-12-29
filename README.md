@@ -124,6 +124,12 @@ The owner of a project can create links under *Share* that work without an accou
 
 Guests never see who is in a project, comments, or anything in other projects. A link stops working when the project is archived or deleted, or when the account of its owner is disabled. Tasks that guests add say so, and what they check off doesn't count in anyone's statistics. Use HTTPS, as anyone who can read along would learn the link.
 
+### Wall display
+
+Turn a tablet in the kitchen into an overview of who does what today. Create a display under *Settings → Your data* and open its link on the screen. It shows a column for each person, what is overdue and the days ahead, for the projects you choose. It can't change anything, follows along live, and recovers by itself when the server or wifi was gone. Anyone who has the link can see these tasks.
+
+Browsers only let the page keep the screen on with HTTPS. Otherwise, change that in the settings of the tablet.
+
 ### Reminders and calendar
 
 Turn on reminders in the settings of every device that should give them. They
