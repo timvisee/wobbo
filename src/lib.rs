@@ -20,6 +20,7 @@ mod recurrence;
 mod sessions;
 mod stats;
 mod tasks;
+mod templates;
 mod trash;
 
 use std::sync::Arc;
@@ -207,6 +208,16 @@ impl App {
             .route("/tasks", post(tasks::create))
             .route("/tasks/reorder", post(tasks::reorder))
             .route("/labels", put(labels::save).delete(labels::delete))
+            .route(
+                "/templates/use",
+                post(templates::use_template)
+                    .layer(DefaultBodyLimit::max(templates::MAX_USE_BYTES)),
+            )
+            .route("/templates/source/{project}", get(templates::source))
+            .route(
+                "/templates/{id}",
+                put(templates::save).delete(templates::delete),
+            )
             .route("/trash", get(trash::list).delete(trash::empty))
             .route("/trash/{id}", delete(trash::delete))
             .route("/tasks/completed", get(tasks::completed))

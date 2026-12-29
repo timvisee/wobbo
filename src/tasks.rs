@@ -278,6 +278,11 @@ pub async fn load_all(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
     load(conn, user_id, "1 = 1", "").await
 }
 
+/// All tasks in a project, including completed ones.
+pub async fn load_project(conn: &mut Conn, user_id: &str, project_id: &str) -> Result<Vec<Task>> {
+    load(conn, user_id, "t.project_id = $2", project_id).await
+}
+
 /// Comments on all tasks, with the task they belong to.
 pub async fn load_all_comments(conn: &mut Conn, user_id: &str) -> Result<Vec<Value>> {
     let rows: Vec<(String, Option<String>, String, i64)> = sqlx::query_as(
@@ -727,7 +732,7 @@ async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result<()>
 }
 
 /// Find something in the trash, along with the project it was in.
-async fn find_deleted(
+pub async fn find_deleted(
     conn: &mut Conn,
     user_id: &str,
     id: &str,
