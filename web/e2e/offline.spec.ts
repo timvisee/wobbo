@@ -133,7 +133,8 @@ test('works without a server, and catches up exactly once', async ({ app, connec
   await page.waitForTimeout(5_600)
   connection.set('up')
   await isOnline(app)
-  await app.saved((state) => state.tasks.map((task) => task.content).sort()).toEqual(['Mow lawn', 'Water plants'])
+  // When the second attempt got lost too, the next one takes ten seconds.
+  await expect.poll(async () => (await app.state()).tasks.map((task) => task.content).sort(), { timeout: 16_000 }).toEqual(['Mow lawn', 'Water plants'])
   expect((await app.state()).projects).toHaveLength(2)
   expect(await app.task('Mow lawn')).toMatchObject({ comment_count: 1, priority: 1, due_date: (await app.task('Water plants'))!.due_date })
 })

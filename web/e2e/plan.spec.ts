@@ -73,7 +73,7 @@ test('plans the day one task at a time', async ({ app }) => {
 test('the order can be changed by dragging', async ({ app }) => {
   const { page } = app
   for (const name of ['One', 'Two', 'Three']) await app.addTask(name, { due_date: await day(app, 0) })
-  await app.open('/plan', 'Good')
+  await app.open('/plan', /^(Good|Still up)/)
   await page.getByRole('button', { name: 'That’s enough' }).click()
   await expect(app.nameOf('Three')).toBeVisible()
   await app.drag(app.nameOf('Three'), app.nameOf('One'), { x: 12, y: 2 })
@@ -108,7 +108,7 @@ test('works offline, and across devices', async ({ app, browser }) => {
   const { page } = app
   await app.addTask('First', { due_date: await day(app, -1) })
   await app.addTask('Second', { due_date: await day(app, -1) })
-  await app.open('/plan', 'Good')
+  await app.open('/plan', /^(Good|Still up)/)
   await title(app, 'First')
   await page.context().setOffline(true)
   await page.keyboard.press('2')
@@ -137,7 +137,7 @@ test('compares the day with what is usual', async ({ app }) => {
     await app.api('POST', `/tasks/${id}/complete`, { today, due_date: null, at: Date.now() - back * 86_400_000 })
   }
   for (const name of ['One', 'Two', 'Three']) await app.addTask(name, { due_date: today })
-  await app.open('/plan', 'Good')
+  await app.open('/plan', /^(Good|Still up)/)
   await expect(page.getByText('Nothing planned yet. You usually finish about 2 on a')).toBeVisible()
   await page.getByRole('button', { name: 'That’s enough' }).click()
   await expect(page.getByText(/3 planned, and you usually finish about 2 .* Maybe something can wait/)).toBeVisible()
@@ -168,7 +168,7 @@ test('skipping moves everything along, like completing does', async ({ app }) =>
   const { page } = app
   await app.addTask('Birthday', { due_date: '2024-02-29', recurrence: 'FREQ=YEARLY' })
   await app.addTask('Water', { due_date: await day(app, -1), recurrence: 'FREQ=DAILY', wait_until: await day(app, -3) })
-  await app.open('/plan', 'Good')
+  await app.open('/plan', /^(Good|Still up)/)
   await title(app, 'Birthday')
   await page.getByRole('button', { name: /Skip it/ }).click()
   await title(app, 'Water')

@@ -80,7 +80,7 @@ export class App {
     await expect(this.page.getByLabel('Password')).toHaveCount(0)
   }
 
-  async open(path: string, heading: string) {
+  async open(path: string, heading: string | RegExp) {
     await this.page.goto(this.url + path)
     await expect(this.page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
   }
