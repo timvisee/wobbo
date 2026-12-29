@@ -39,7 +39,7 @@
     /** Called when it closes with text that wasn't added. */
     onunfinished?: (text: string) => void
   }
-  let { defaults = {}, onclose, onunfinished }: Props = $props()
+  let { defaults = {}, onclose, onunfinished, plain = false }: Props = $props()
 
   let text = $state(untrack(() => defaults.text ?? ''))
   let description = $state('')
@@ -144,7 +144,7 @@
   }
 </script>
 
-<form class="editor" onsubmit={(event) => { event.preventDefault(); submit() }}>
+<form class={['editor', { plain }]} onsubmit={(event) => { event.preventDefault(); submit() }}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="body" onkeydown={(event) => {
     // Not when it closes something on top of this.
@@ -213,7 +213,9 @@
 
 <style>
   .editor { border: 1px solid var(--line); border-radius: 10px; background: var(--bg-raised); }
-  :global(dialog) .editor { border: 0; }
+  .plain { border: 0; }
+  /* Within an open task, tell it apart from the task itself. */
+  :global(dialog) .editor:not(.plain) { background: var(--bg-row); }
   .editor:focus-within { border-color: var(--muted); }
   .body { position: relative; padding: 11px 12px 10px; }
   textarea { display: block; width: 100%; border: 0; padding: 0; background: none; resize: none; outline: none; field-sizing: content; max-height: 200px; }

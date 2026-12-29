@@ -222,7 +222,7 @@
   {#if elsewhere}{#key elsewhere}<CompletedTask id={elsewhere} />{/key}{/if}
   <TemplateDialogs />
   {#if overlay === 'add'}
-    <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} {onunfinished} /></Modal>
+    <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} {onunfinished} plain /></Modal>
   {:else if overlay === 'search'}
     <Search onclose={close} onadd={(text) => { typed = text; overlay = 'add' }} />
   {:else if overlay === 'help'}
