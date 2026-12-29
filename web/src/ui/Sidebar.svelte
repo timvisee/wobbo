@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isFlexible } from '../lib/chores'
   import { tick } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
@@ -29,7 +30,7 @@
   })
   const pages = $derived<[string, string, IconName, number][]>([
     ['Inbox', '/inbox', 'inbox', counts[inbox().id] ?? 0],
-    ['Today', '/today', 'today', open.filter((task) => task.due_date && task.due_date <= store.today).length],
+    ['Today', '/today', 'today', open.filter((task) => task.due_date && task.due_date <= store.today && !isFlexible(task)).length],
     ['Upcoming', '/upcoming', 'upcoming', 0],
     ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
     ['Completed', '/completed', 'done', 0],

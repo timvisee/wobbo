@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { byRipeness, isFlexible, isGoodTime } from '../lib/chores'
   import { format } from '../lib/dates'
   import { updateTasks } from '../lib/actions'
   import { byDate, openTasks, schedule, store } from '../lib/store.svelte'
@@ -8,7 +9,8 @@
   import Popover from '../ui/Popover.svelte'
   import TaskList from '../ui/TaskList.svelte'
 
-  const tasks = $derived(openTasks().filter((task) => task.due_date && task.due_date <= store.today).sort(byDate))
+  const tasks = $derived(openTasks().filter((task) => task.due_date && task.due_date <= store.today && !isFlexible(task)).sort(byDate))
+  const goodTime = $derived(openTasks().filter((task) => isGoodTime(task, store.today)).sort(byRipeness(store.today)))
   const overdue = $derived(tasks.filter((task) => task.due_date! < store.today))
   const today = $derived(tasks.filter((task) => task.due_date === store.today))
 </script>
@@ -33,11 +35,16 @@
   {/if}
   <TaskList tasks={today} showProject hideDate />
   <AddTask defaults={{ due_date: store.today }} />
-  {#if !tasks.length}<Empty icon="sun" title="You’re done for today" text="Enjoy the rest of your day, or get ahead with something from Upcoming." />{/if}
+  {#if goodTime.length}
+    <h2 class="heading good">Good time for <span class="muted small">whenever it suits you</span></h2>
+    <TaskList tasks={goodTime} showProject />
+  {/if}
+  {#if !tasks.length && !goodTime.length}<Empty icon="sun" title="You’re done for today" text="Enjoy the rest of your day, or get ahead with something from Upcoming." />{/if}
 </div>
 
 <style>
   h1 .small { font-weight: 400; margin-left: 6px; letter-spacing: 0; }
   .heading { padding: 6px 2px; border-bottom: 1px solid var(--line); }
+  .good .small { font-weight: 400; margin-left: 4px; }
   h2.heading { margin-top: 26px; }
 </style>

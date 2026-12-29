@@ -2,6 +2,7 @@
 // "Pay rent every month on the 1st at 9:00 #Home @money p1 +anna".
 
 import type { Schedule } from './types'
+import { flexibleRule } from './chores'
 import { DAY_CODES, addDays, addMonths, daysInMonth, makeDate, weekday } from './dates'
 
 interface Named {
@@ -51,6 +52,8 @@ const MONTH =
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 /** A century, which the server accepts as well. */
 const MOST: Record<string, number> = { day: 36_500, week: 5_200, month: 1_200, year: 100 }
+/** Makes a schedule flexible, like “~” and “or so” do. */
+const ROUGHLY = '(?:about|roughly|around)'
 const NTH = '(\\d{1,2})(?:st|nd|rd|th)'
 /** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
 const MONTH_DAY = `(?:(${MONTH}) (?:the )?(\\d{1,2})(?:st|nd|rd|th)?|(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${MONTH}))`
@@ -196,10 +199,11 @@ export function parse(text: string, context: Context): Parsed {
 
   let start: string | undefined
   REPEATS.some(([pattern, resolve]) =>
-    scan(`every(!)? ${pattern}`, ([fromDone, ...groups], from, to) => {
+    scan(`(?:${ROUGHLY} )?every(!)? (?:~(?: )?|${ROUGHLY} )?${pattern}(?: or so)?`, ([fromDone, ...groups], from, to) => {
       const result = resolve(groups, today)
       if (!result || !claim('repeat', from, to)) return false
-      parsed.recurrence = result.rule + (fromDone ? ';FROM=DONE' : '')
+      const rough = new RegExp(`^${ROUGHLY}|^\\S+\\s+(?:~|${ROUGHLY})|\\sso$`, 'i').test(text.slice(from, to))
+      parsed.recurrence = (rough && flexibleRule(result.rule)) || result.rule + (fromDone ? ';FROM=DONE' : '')
       start = result.start
       return true
     }),

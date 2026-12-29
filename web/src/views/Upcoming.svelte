@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isFlexible, isOverdue } from '../lib/chores'
   import { updateTask } from '../lib/actions'
   import { addDays, format, formatDate, weekday } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
@@ -13,17 +14,21 @@
   let adding = $state<string>()
   const days = $derived(Array.from({ length: count }, (_, i) => addDays(store.today, i)))
   const dated = $derived(openTasks().filter((task) => task.due_date).sort(byDate))
+  /** Flexible tasks move along with today until they're done. */
+  const dayOf = (task: Task) => (isFlexible(task) && task.due_date! < store.today ? store.today : task.due_date!)
   const byDay = $derived.by(() => {
     const groups: Record<string, Task[]> = {}
-    for (const task of dated) (groups[task.due_date!] ??= []).push(task)
+    for (const task of dated) {
+      (groups[dayOf(task)] ??= []).push(task)
+    }
     return groups
   })
-  const overdue = $derived(dated.filter((task) => task.due_date! < store.today))
+  const overdue = $derived(dated.filter((task) => isOverdue(task, store.today)))
   const later = $derived(dated.filter((task) => task.due_date! > days.at(-1)!).length)
 
   function move(id: string, due_date: string) {
     const moved = task(id)
-    if (moved && moved.due_date !== due_date) updateTask(moved, { due_date })
+    if (moved && !(moved.due_date && dayOf(moved) === due_date)) updateTask(moved, { due_date })
   }
   const jump = (day: string) => document.getElementById(day)?.scrollIntoView({ behavior: 'smooth' })
 </script>

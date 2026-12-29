@@ -60,6 +60,10 @@ export interface Task extends Schedule {
   created_at: number
   labels: string[]
   comment_count: number
+  /** Who take turns when it repeats, in order. The assignee is whose turn it is. */
+  turns: string[]
+  /** When it was last completed, also when it repeats. */
+  last_done_at: number | null
 }
 
 export interface Comment {

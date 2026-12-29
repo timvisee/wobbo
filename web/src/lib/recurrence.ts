@@ -6,6 +6,12 @@ import { DAY_CODES, addDays, addMonths, daysBetween, daysInMonth, weekday } from
 export function nextOccurrence(rule: string, due: string, today: string): string | null {
   const parts = Object.fromEntries(rule.split(';').map((part) => part.split('='))) as Record<string, string>
   const interval = Number(parts.INTERVAL ?? 1)
+  if (parts.FLEX) {
+    const months = { MONTHLY: 1, YEARLY: 12 }[parts.FREQ]
+    const next = months ? addMonths(today, interval * months) : addDays(today, interval * (parts.FREQ === 'WEEKLY' ? 7 : 1))
+    // Never the same day, which would look like the same occurrence.
+    return next === due ? addDays(next, 1) : next
+  }
   const base = parts.FROM === 'DONE' ? today : due
   const after = due > today ? due : today
   const behind = Math.max(0, daysBetween(base, after))
