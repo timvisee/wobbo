@@ -7,6 +7,7 @@
   import { showError, toast } from '../lib/toasts.svelte'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
+  import Webhooks from './Webhooks.svelte'
 
   type Access = 'add' | 'read' | 'write'
   interface Key {
@@ -138,6 +139,8 @@
     <button type="button" class="btn" onclick={() => { adding = true; token = '' }}><Icon name="plus" size={16} />New key</button>
   {/if}
 </section>
+
+<Webhooks />
 
 <section>
   <h2><Icon name="list" />Reference</h2>

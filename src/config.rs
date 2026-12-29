@@ -12,7 +12,19 @@ pub struct Config {
     pub password_login: bool,
     /// How long people stay signed in.
     pub session_days: i64,
+    pub webhooks: Webhooks,
     pub oidc: Option<OidcConfig>,
+}
+
+/// Who can have webhooks for addresses on the network of the server. Everyone
+/// can use public ones, unless these are off.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Webhooks {
+    Off,
+    /// Nobody.
+    Public,
+    Admins,
+    Everyone,
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +100,15 @@ impl Config {
                 .filter(|days| (1..=3650).contains(days))
                 .context("WOBBO_SESSION_DAYS must be a number of days, up to 3650")?,
         };
+        let webhooks = match var("WEBHOOKS")?.as_deref() {
+            None | Some("admins") => Webhooks::Admins,
+            Some("everyone") => Webhooks::Everyone,
+            Some("public") => Webhooks::Public,
+            Some("off") => Webhooks::Off,
+            Some(other) => {
+                bail!("WOBBO_WEBHOOKS must be admins, everyone, public or off, not {other:?}")
+            }
+        };
         let config = Self {
             database_url: var("DATABASE_URL")?
                 .unwrap_or_else(|| "sqlite://wobbo.db?mode=rwc".into()),
@@ -98,6 +119,7 @@ impl Config {
             open_signup: flag("OPEN_SIGNUP", false)?,
             password_login: flag("PASSWORD_LOGIN", true)?,
             session_days,
+            webhooks,
             listen,
             oidc,
         };

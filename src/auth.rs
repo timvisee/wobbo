@@ -119,7 +119,10 @@ impl FromRequestParts<App> for User {
         // signed in to the same browser since.
         match parts.headers.get("x-wobbo-user") {
             Some(expected) if expected != user.id.as_str() => Err(expired()),
-            _ => Ok(user),
+            _ => {
+                crate::changes::set_actor(&user.id);
+                Ok(user)
+            }
         }
     }
 }
@@ -684,6 +687,10 @@ pub async fn change_password(
     set_password(&mut tx, &user.id, &hash).await?;
     if input.revoke_keys {
         sqlx::query("DELETE FROM api_keys WHERE user_id = $1")
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM webhooks WHERE user_id = $1")
             .bind(&user.id)
             .execute(&mut *tx)
             .await?;

@@ -321,6 +321,27 @@ pub async fn find(conn: &mut Conn, user_id: &str, id: &str) -> Result<Task> {
         .ok_or_else(Error::not_found)
 }
 
+/// Load a task that was just changed, whoever has access to it. See `changes.rs`.
+pub async fn find_changed(conn: &mut Conn, id: &str) -> Result<Option<Task>> {
+    let task: Option<Task> = sqlx::query_as(
+        "SELECT t.*, (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id) AS comment_count,
+            (SELECT MAX(d.completed_at) FROM completions d WHERE d.task_id = t.id) AS last_done_at
+         FROM tasks t WHERE t.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(mut task) = task else {
+        return Ok(None);
+    };
+    let labels: Vec<String> = sqlx::query_scalar("SELECT name FROM task_labels WHERE task_id = $1")
+        .bind(id)
+        .fetch_all(conn)
+        .await?;
+    task.labels = labels.into_iter().collect();
+    Ok(Some(task))
+}
+
 /// Distinguish a missing field from an explicit null.
 pub fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,

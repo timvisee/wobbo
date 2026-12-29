@@ -105,7 +105,7 @@ async fn format_error(response: Response) -> Response {
     Response::from_parts(parts, Body::from(body))
 }
 
-fn timestamp(at: i64) -> String {
+pub fn timestamp(at: i64) -> String {
     DateTime::<Utc>::from_timestamp_millis(at)
         .unwrap_or_default()
         .to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -317,7 +317,7 @@ async fn create_section(
 // Tasks.
 
 #[derive(Serialize)]
-struct TaskOut {
+pub struct TaskOut {
     id: String,
     project_id: String,
     section_id: Option<String>,
@@ -340,7 +340,7 @@ struct TaskOut {
 }
 
 impl TaskOut {
-    fn new(app: &App, task: Task) -> Self {
+    pub fn new(app: &App, task: Task) -> Self {
         Self {
             url: format!("{}/today?task={}", app.config.public_url, task.id),
             id: task.id,
@@ -757,13 +757,13 @@ async fn reopen_task(
 // Comments.
 
 #[derive(Serialize)]
-struct CommentOut {
-    id: String,
-    task_id: String,
-    user_id: Option<String>,
-    user_name: Option<String>,
-    content: String,
-    created_at: String,
+pub struct CommentOut {
+    pub id: String,
+    pub task_id: String,
+    pub user_id: Option<String>,
+    pub user_name: Option<String>,
+    pub content: String,
+    pub created_at: String,
 }
 
 async fn load_comments(app: &App, key: &Key, task_id: &str) -> Result<Vec<CommentOut>> {

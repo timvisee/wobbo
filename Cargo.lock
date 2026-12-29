@@ -3280,6 +3280,7 @@ dependencies = [
  "fancy-regex 0.22.0",
  "futures-util",
  "getrandom 0.4.4",
+ "hmac 0.13.0",
  "http-body-util",
  "jsonschema",
  "mime_guess",

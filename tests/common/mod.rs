@@ -11,7 +11,10 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use wobbo::{App, config::Config};
+use wobbo::{
+    App,
+    config::{Config, Webhooks},
+};
 use tower::ServiceExt;
 
 pub struct Server(pub Router);
@@ -22,7 +25,7 @@ pub struct Client<'a> {
     pub cookie: String,
 }
 
-pub async fn server_with(change: impl FnOnce(&mut Config)) -> Server {
+pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
     let database_url = match std::env::var("TEST_DATABASE_URL") {
         Err(_) => "sqlite::memory:".to_owned(),
         Ok(url) => {
@@ -43,10 +46,15 @@ pub async fn server_with(change: impl FnOnce(&mut Config)) -> Server {
         open_signup: false,
         password_login: true,
         session_days: 90,
+        webhooks: Webhooks::Admins,
         oidc: None,
     };
     change(&mut config);
-    Server(App::new(config).await.unwrap().router())
+    App::new(config).await.unwrap()
+}
+
+pub async fn server_with(change: impl FnOnce(&mut Config)) -> Server {
+    Server(app_with(change).await.router())
 }
 
 pub async fn server() -> Server {

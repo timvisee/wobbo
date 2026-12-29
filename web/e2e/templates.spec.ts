@@ -98,6 +98,7 @@ test('a task becomes a template, which is added to a project while offline', asy
   await page.keyboard.press('Escape')
 
   await app.open('/settings/templates', 'Settings')
+  await expect(page.getByLabel('Use Make soup')).toBeVisible()
   await page.context().setOffline(true)
   await page.getByLabel('Use Make soup').click()
   await expect(dialog.getByLabel('The day it is for')).toHaveCount(0)

@@ -6,6 +6,8 @@ mod api;
 mod assets;
 mod auth;
 mod calendar;
+mod changes;
+mod delivery;
 mod error;
 mod events;
 mod import;
@@ -23,6 +25,7 @@ mod tasks;
 mod templates;
 mod trash;
 mod turns;
+mod webhooks;
 
 use std::sync::Arc;
 
@@ -54,6 +57,7 @@ pub struct App {
     pub shutdown: CancellationToken,
     hub: events::Hub,
     passwords: auth::Passwords,
+    webhooks: delivery::Deliveries,
 }
 
 impl App {
@@ -64,13 +68,16 @@ impl App {
             shutdown: CancellationToken::new(),
             hub: Default::default(),
             passwords: Default::default(),
+            webhooks: Default::default(),
         })
     }
 
     /// Start a transaction that changes something. Only one of these runs at a
     /// time, so what it reads stays true until it is done. SQLite works like
     /// that anyway, which means that both databases behave the same.
-    async fn write(&self) -> Result<sqlx::Transaction<'static, sqlx::Any>> {
+    ///
+    /// Committing also queues events for webhooks, see `changes.rs`.
+    async fn write(&self) -> Result<changes::Write> {
         let mut tx = self.db.begin().await?;
         if self.config.database_url.starts_with("postgres") {
             // Until the end of the transaction. The schema is part of the key
@@ -79,7 +86,7 @@ impl App {
                 .execute(&mut *tx)
                 .await?;
         }
-        Ok(tx)
+        Ok(changes::Write::new(tx, self.clone()))
     }
 
     /// Delete what is no longer needed.
@@ -89,6 +96,10 @@ impl App {
             (
                 "DELETE FROM deleted_tasks WHERE deleted_at < $1",
                 now - tasks::KEEP_DELETED_MS,
+            ),
+            (
+                "DELETE FROM webhook_deliveries WHERE created_at < $1",
+                now - webhooks::KEEP_DELIVERIES_MS,
             ),
             ("DELETE FROM sessions WHERE expires_at < $1", now),
             ("DELETE FROM password_resets WHERE expires_at < $1", now),
@@ -177,6 +188,18 @@ impl App {
             .route("/calendar/{file}", get(calendar::feed))
             .route("/me/keys", get(keys::list).post(keys::create))
             .route("/me/keys/{id}", delete(keys::delete))
+            .route("/me/webhooks", get(webhooks::list).post(webhooks::create))
+            .route(
+                "/me/webhooks/{id}",
+                patch(webhooks::update).delete(webhooks::delete),
+            )
+            .route("/me/webhooks/{id}/secret", post(webhooks::renew_secret))
+            .route("/me/webhooks/{id}/test", post(webhooks::test))
+            .route("/me/webhooks/{id}/deliveries", get(webhooks::deliveries))
+            .route(
+                "/me/webhooks/{id}/deliveries/{delivery}/resend",
+                post(webhooks::resend),
+            )
             .route("/stats", get(stats::stats))
             .route(
                 "/import",
@@ -267,6 +290,7 @@ impl App {
                  frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             ))
             .layer(TraceLayer::new_for_http())
+            .layer(middleware::from_fn(changes::with_actor))
             .with_state(self)
     }
 }

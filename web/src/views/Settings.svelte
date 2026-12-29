@@ -134,7 +134,7 @@
             <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" bind:value={currentPassword} /></label>
           {/if}
           <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
-          <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys and calendar link</label>
+          <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks and calendar link</label>
           <button class="btn primary">Save password</button>
         </form>
       </section>
