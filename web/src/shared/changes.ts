@@ -27,18 +27,24 @@ export interface View {
   look?: Look | null
   sections: { id: string; name: string }[]
   tasks: GuestTask[]
+  /** Who is signed in to this browser. Not part of later updates. */
+  user?: { id: string; name: string } | null
 }
 
 export type Details = Partial<Omit<GuestTask, 'id' | 'completed_at' | 'guest_name'>>
 
 /** `by` is the name of the guest. */
-export type Change =
+export type Change = {
+  /** The account to do this with, in case someone else signs in before it's sent. */
+  as?: string
+} & (
   | { kind: 'add'; id: string; at: number; guest_name: string; input: Details & { content: string } }
   | { kind: 'edit'; id: string; input: Details; by?: string }
   | { kind: 'complete'; id: string; at: number; due_date: string | null; by?: string }
   /** Delete what is checked off. */
   | { kind: 'clear'; id: ''; ids: string[]; by?: string }
   | { kind: 'reopen'; id: string; due_date: string | null; by?: string }
+)
 
 /** How to tell the server. */
 export function toRequest(change: Change): [method: string, path: string, body: unknown] {

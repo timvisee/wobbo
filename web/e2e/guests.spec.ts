@@ -267,3 +267,27 @@ test('deletes what is checked off, if allowed', async ({ app, browser }) => {
   await expect.poll(async () => (await app.api('GET', '/trash')).length).toBe(3)
   await guest.context().close()
 })
+
+test('uses the account of who is signed in', async ({ app }) => {
+  const { page } = app
+  const { url } = await share(app, { view: true, add: true, complete: true })
+  await page.goto(url)
+  await expect(page.getByText('Adding as Anna, with your account')).toBeVisible()
+  const add = async (name: string) => {
+    await page.getByLabel('Task name').fill(name)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => !!(await app.task(name))).toBe(true)
+    return (await app.task(name))!
+  }
+  const me = (await app.state()).user.id
+  expect(await add('Milk')).toMatchObject({ created_by: me, guest_name: null })
+  await page.getByText('with your account').click()
+  await page.getByLabel('Your name').fill('Someone')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Adding as Someone')).toBeVisible()
+  expect(await add('Bread')).toMatchObject({ created_by: null, guest_name: 'Someone' })
+  await page.reload()
+  await page.getByText('Adding as Someone').click()
+  await page.getByRole('button', { name: 'Use my account' }).click()
+  await expect(page.getByText('Adding as Anna')).toBeVisible()
+})

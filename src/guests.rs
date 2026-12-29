@@ -13,8 +13,8 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    extract::{DefaultBodyLimit, FromRequestParts, Path, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     middleware,
     response::{
         IntoResponse, Response,
@@ -537,11 +537,13 @@ async fn show(
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
     headers: HeaderMap,
+    SignedIn(user): SignedIn,
 ) -> Result<Json<Value>> {
     let mut tx = app.db.begin().await?;
     let guest = find(&mut tx, &token, &headers).await?;
     check_reading(&app, &guest.link.id, &ip)?;
-    let view = guest.view(&mut tx).await?;
+    let mut view = guest.view(&mut tx).await?;
+    view["user"] = json!(user.map(|user| json!({ "id": user.id, "name": user.name })));
     tx.commit().await?;
     // Precise enough to know whether it's still in use.
     if (guest.link.last_used_at).is_none_or(|at| at < now() - MINUTE_MS) {
@@ -772,6 +774,53 @@ impl GuestTask {
     }
 }
 
+/// Someone with an account who opened a link, and wants to do this under their own
+/// name. The link still decides on what they can do.
+struct Account(Option<User>);
+
+impl FromRequestParts<App> for Account {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        // The page asks for it, so that people can also use another name.
+        if !parts.headers.contains_key("x-wobbo-user") {
+            return Ok(Self(None));
+        }
+        signed_in(parts, app).await.map(Self)
+    }
+}
+
+/// Who is signed in to this browser, if anyone.
+async fn signed_in(parts: &mut Parts, app: &App) -> Result<Option<User>> {
+    match User::from_request_parts(parts, app).await {
+        Ok(user) => Ok(Some(user)),
+        // What they did still counts, like that of any guest.
+        Err(Error::Client(..)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+struct SignedIn(Option<User>);
+
+impl FromRequestParts<App> for SignedIn {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        signed_in(parts, app).await.map(Self)
+    }
+}
+
+/// Remember who makes this change. Returns their name.
+fn set_author(user: &Option<User>, name: Option<String>) -> Result<String> {
+    if let Some(user) = user {
+        // Activity already has their account.
+        return Ok(user.name.clone());
+    }
+    let name = guest_name(name)?;
+    changes::set_guest(&name);
+    Ok(name)
+}
+
 /// What guests call themselves, if they do.
 fn guest_name(name: Option<String>) -> Result<String> {
     let name = name.unwrap_or_default();
@@ -787,6 +836,7 @@ async fn add_task(
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
     headers: HeaderMap,
+    Account(user): Account,
     Json(mut input): Json<GuestTask>,
 ) -> Result<StatusCode> {
     let mut tx = write(&app, &ip).await?;
@@ -820,11 +870,17 @@ async fn add_task(
     }
     app.guests
         .check(format!("{} add", guest.link.id), 300, 60 * MINUTE_MS)?;
-    let name = guest_name(input.guest_name.take())?;
-    changes::set_guest(&name);
+    let name = set_author(&user, input.guest_name.take())?;
     let mut task = Task::new(id, guest.project.id.clone(), &guest.owner.id);
-    task.created_by = None;
-    task.guest_name = Some(name);
+    task.created_by = user.as_ref().map(|user| user.id.clone());
+    // Others may not know someone with an account who isn't in the project.
+    let member = match &user {
+        Some(user) => projects::require_member(&mut tx, &user.id, &guest.project.id)
+            .await
+            .is_ok(),
+        None => false,
+    };
+    task.guest_name = (!member).then_some(name);
     task.created_at = happened(input.at);
     let input = input.check()?;
     input.apply(&mut tx, &guest.owner.id, &mut task).await?;
@@ -839,6 +895,7 @@ async fn change_task(
     ClientIp(ip): ClientIp,
     Path((token, id)): Path<(String, String)>,
     headers: HeaderMap,
+    Account(user): Account,
     Json(mut input): Json<GuestTask>,
 ) -> Result<StatusCode> {
     let mut tx = write(&app, &ip).await?;
@@ -849,7 +906,7 @@ async fn change_task(
     if fixed || input.parent_id.is_some() || input.labels.is_some() {
         return Err(Error::bad("Guests can't change this"));
     }
-    changes::set_guest(&guest_name(input.by.take())?);
+    set_author(&user, input.by.take())?;
     let mut task = guest.task(&mut tx, &id).await?;
     let input = input.check()?;
     input.apply(&mut tx, &guest.owner.id, &mut task).await?;
@@ -872,13 +929,14 @@ async fn complete_task(
     ClientIp(ip): ClientIp,
     Path((token, id)): Path<(String, String)>,
     headers: HeaderMap,
+    Account(user): Account,
     Json(input): Json<GuestComplete>,
 ) -> Result<StatusCode> {
     let mut tx = write(&app, &ip).await?;
     let guest = find(&mut tx, &token, &headers).await?;
     guest.require(guest.link.can_complete, "checking off")?;
     check_writing(&app, &guest.link.id, &ip)?;
-    changes::set_guest(&guest_name(input.by)?);
+    set_author(&user, input.by)?;
     let task = guest.task(&mut tx, &id).await?;
     let other_occurrence =
         task.recurrence.is_some() && input.due_date.is_some() && input.due_date != task.due_date;
@@ -889,6 +947,9 @@ async fn complete_task(
     let before = tasks::before_moving_on(&mut tx, &task).await?;
     let today = guest.owner.settings.now().date();
     let next = tasks::finish(&mut tx, &task, today, at).await?;
+    if let Some(user) = &user {
+        tasks::insert_completion(&mut tx, &user.id, &task, at).await?;
+    }
     if let (Some(next), Some(due)) = (next, &task.due_date) {
         sqlx::query("DELETE FROM guest_completions WHERE completed_at < $1")
             .bind(now() - KEEP_DONE_MS)
@@ -925,13 +986,14 @@ async fn reopen_task(
     ClientIp(ip): ClientIp,
     Path((token, id)): Path<(String, String)>,
     headers: HeaderMap,
+    Account(user): Account,
     Json(input): Json<GuestReopen>,
 ) -> Result<StatusCode> {
     let mut tx = write(&app, &ip).await?;
     let guest = find(&mut tx, &token, &headers).await?;
     guest.require(guest.link.can_complete, "checking off")?;
     check_writing(&app, &guest.link.id, &ip)?;
-    changes::set_guest(&guest_name(input.by)?);
+    set_author(&user, input.by)?;
     let task = guest.task(&mut tx, &id).await?;
     if task.completed_at.is_some() {
         tasks::unfinish(&mut tx, &task).await?;
@@ -952,6 +1014,12 @@ async fn reopen_task(
         };
         let due_date = input.due_date.as_deref().unwrap_or_default();
         tasks::go_back(&mut tx, &task, due_date, serde_json::from_str(&before)?).await?;
+        // Whoever did it, as there is one completion for each date.
+        sqlx::query("DELETE FROM completions WHERE task_id = $1 AND due_date = $2")
+            .bind(&id)
+            .bind(due_date)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM guest_completions WHERE id = $1")
             .bind(completion)
             .execute(&mut *tx)
@@ -974,6 +1042,7 @@ async fn clear_tasks(
     ClientIp(ip): ClientIp,
     Path(token): Path<String>,
     headers: HeaderMap,
+    Account(user): Account,
     Json(input): Json<GuestClear>,
 ) -> Result<StatusCode> {
     if input.ids.len() > 500 {
@@ -983,7 +1052,7 @@ async fn clear_tasks(
     let guest = find(&mut tx, &token, &headers).await?;
     guest.require(guest.link.can_clear, "deleting")?;
     check_writing(&app, &guest.link.id, &ip)?;
-    changes::set_guest(&guest_name(input.by)?);
+    set_author(&user, input.by)?;
     for id in &input.ids {
         // Leaves out what is gone already, such as when this is sent twice or as
         // part of another one, and what someone took back in the meantime.

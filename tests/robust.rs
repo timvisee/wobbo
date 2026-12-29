@@ -11,6 +11,7 @@ fn tab<'a>(client: &Client<'a>) -> Client<'a> {
     Client {
         server: client.server,
         cookie: client.cookie.clone(),
+        user: None,
     }
 }
 

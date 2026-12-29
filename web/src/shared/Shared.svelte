@@ -17,7 +17,7 @@
   import Edit from './Edit.svelte'
   import Row from './Row.svelte'
   import type { Details as Input, GuestTask } from './changes'
-  import { change, current, guest, unlock } from './guest.svelte'
+  import { account, change, current, guest, incognito, unlock } from './guest.svelte'
 
   const PROJECT = 'shared'
   const view = $derived(current())
@@ -59,7 +59,14 @@
   const context = $derived({ today: view?.today ?? store.today, now: new Date().toTimeString().slice(0, 5), sections: store.sections, projectId: PROJECT, ignored, waiting: false })
   const parsed = $derived(parse(text, context))
 
-  const by = () => name.value.trim().slice(0, 40)
+  const by = () => (account()?.name ?? name.value).trim().slice(0, 40)
+  /** Someone with an account can still use another name. */
+  function named(event: SubmitEvent) {
+    event.preventDefault()
+    incognito.value = guest.user && name.value.trim() ? 'yes' : ''
+    naming = false
+    field?.focus()
+  }
 
   function add(event?: SubmitEvent) {
     event?.preventDefault()
@@ -120,13 +127,14 @@
 
 {#snippet who()}
   {#if naming}
-    <form class="who" onsubmit={(event) => { event.preventDefault(); naming = false; field?.focus() }}>
-      <input class="field" aria-label="Your name" placeholder="Your name" maxlength="40" autocomplete="given-name" bind:value={name.value} {@attach (element) => element.focus()} />
+    <form class="who" onsubmit={named}>
+      <input class="field" aria-label="Your name" placeholder={guest.user ? 'Another name' : 'Your name'} maxlength="40" autocomplete="given-name" bind:value={name.value} {@attach (element) => element.focus()} />
       <button class="btn">Done</button>
+      {#if guest.user}<button type="button" class="btn mine" onclick={() => { incognito.value = ''; naming = false; field?.focus() }}>Use my account</button>{/if}
     </form>
   {:else}
-    <button type="button" class="who small" onclick={() => (naming = true)}>
-      <Icon name="user" size={14} />{#if name.value.trim()}<span class="truncate">{can.add ? 'Adding as' : 'You are'} <b>{name.value.trim()}</b></span>{:else}<span>Add your name</span>{/if}
+    <button type="button" class="who small" title={account() ? 'You are signed in. Click to use another name.' : undefined} onclick={() => (naming = true)}>
+      <Icon name="user" size={14} />{#if account()}<span class="truncate">{can.add ? 'Adding as' : 'You are'} <b>{account()!.name}</b>, with your account</span>{:else if name.value.trim()}<span class="truncate">{can.add ? 'Adding as' : 'You are'} <b>{name.value.trim()}</b></span>{:else}<span>Add your name</span>{/if}
     </button>
   {/if}
 {/snippet}
@@ -215,9 +223,10 @@
         <form class="drop" onsubmit={add}>
           <div class="field text"><TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={PROJECT} subtask placeholder="What needs to be done?" onsubmit={add} /></div>
           <textarea class="field" rows="3" maxlength="5000" aria-label="Note" placeholder="More about it, if needed" bind:value={note}></textarea>
-          <label class="stack">Your name<input class="field" maxlength="40" autocomplete="given-name" placeholder="So they know who it’s from" bind:value={name.value} /></label>
+          {#if !guest.user}<label class="stack">Your name<input class="field" maxlength="40" autocomplete="given-name" placeholder="So they know who it’s from" bind:value={name.value} /></label>{/if}
           <button class="btn primary">Send</button>
         </form>
+        {#if guest.user}{@render who()}{/if}
         {#if added.length}
           <div class="thanks" role="status">
             <p><Icon name="done" size={18} /><strong>{guest.waiting.length ? 'Will be sent' : 'Sent, thank you!'}</strong></p>
@@ -263,7 +272,8 @@
   /* Within reach of a thumb. */
   footer { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; padding: 20px 14px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 18px); }
   .who { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 3px 10px; color: var(--muted); }
-  form.who { padding: 3px 0 7px; }
+  .who .mine { flex: none; }
+  form.who { flex-wrap: wrap; padding: 3px 0 7px; }
   .who b { color: var(--text); font-weight: 600; }
   .add { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border: 1px solid var(--line); border-radius: 26px; background: var(--bg-raised); box-shadow: 0 3px 16px rgb(20 40 32 / 0.1); }
   .add:focus-within { border-color: var(--accent); }

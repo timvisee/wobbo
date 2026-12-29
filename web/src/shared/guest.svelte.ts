@@ -3,6 +3,7 @@
 
 import { ApiError, api } from '../lib/api'
 import { toast } from '../lib/toasts.svelte'
+import { remembered } from '../lib/store.svelte'
 import { type Change, type View, applyChanges, toRequest } from './changes'
 
 const token = location.pathname.split('/')[2] ?? ''
@@ -20,6 +21,8 @@ function stored(): Change[] {
 export const guest = $state({
   status: 'loading' as 'loading' | 'locked' | 'gone' | 'ready',
   online: true,
+  /** Who is signed in to this browser. */
+  user: null as { id: string; name: string } | null,
   /** What the server sent last. */
   server: null as View | null,
   /** Not sent yet. */
@@ -40,8 +43,14 @@ function keep() {
   }
 }
 
+/** Do things under another name than that of the account. */
+export const incognito = remembered<'' | 'yes'>('guest-incognito', '')
+/** The account that changes are made with. */
+export const account = () => (incognito.value ? null : guest.user)
+
 export function change(...changes: Change[]) {
-  guest.waiting.push(...changes)
+  const as = account()?.id
+  guest.waiting.push(...changes.map((change) => (as ? { ...change, as } : change)))
   keep()
   void send()
 }
@@ -75,7 +84,7 @@ async function send() {
       const next = $state.snapshot(guest.waiting[0]) as Change
       const [method, path, body] = toRequest(next)
       try {
-        await api(method, base + path, body)
+        await api(method, base + path, body, next.as)
         guest.sent.push(next)
       } catch (error) {
         const status = (error as ApiError).status
@@ -105,7 +114,9 @@ export async function load(): Promise<boolean> {
   clearTimeout(timer)
   const seen = guest.sent.length
   try {
-    show(await api<View>('GET', base), seen)
+    const view = await api<View>('GET', base)
+    guest.user = view.user ?? null
+    show(view, seen)
   } catch (error) {
     failed(error)
     return false

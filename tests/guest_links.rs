@@ -205,6 +205,53 @@ async fn what_is_checked_off_can_be_left_out() {
 }
 
 #[tokio::test]
+async fn people_with_an_account_are_recognized() {
+    let server = server().await;
+    let mut home = setup(&server).await;
+    let milk = home.add("Milk", NONE).await;
+    let token = token(&home.anna.ok("POST", "/invites", NONE).await);
+    let mut ben = server.register("ben", Some(&token)).await;
+    let me = ben.ok("GET", "/state", NONE).await["user"].clone();
+    let ben_id = me["id"].as_str().unwrap().to_owned();
+    let (_, path) = home.link(&["view", "add", "complete"], NONE).await;
+
+    let view = ben.ok("GET", &path, NONE).await;
+    assert_eq!(view["user"], json!({ "id": ben_id, "name": me["name"] }));
+    let nobody = server.client().ok("GET", &path, NONE).await;
+    assert_eq!(nobody["user"], NONE);
+
+    // Only when asked for.
+    let tasks = format!("{path}/tasks");
+    let complete = format!("{path}/tasks/{milk}/complete");
+    let add = |name: &str| json!({ "content": name, "guest_name": "B" });
+    ben.ok("POST", &tasks, add("As a guest")).await;
+    ben.user = Some(ben_id.clone());
+    ben.ok("POST", &tasks, add("As Ben")).await;
+    ben.ok("POST", &complete, json!({})).await;
+    // The link decides on what is possible, also for them.
+    let change = format!("{path}/tasks/{milk}");
+    let (status, _) = ben.call("PATCH", &change, json!({ "priority": 1 })).await;
+    assert_eq!(status, 403);
+    // Nobody can pretend to be someone else.
+    let mut other = server.client();
+    other.user = Some(ben_id.clone());
+    other.ok("POST", &tasks, add("Not Ben")).await;
+
+    let state = home.anna.ok("GET", "/state", NONE).await;
+    let author = |name: &str| {
+        let tasks = state["tasks"].as_array().unwrap();
+        let task = tasks.iter().find(|t| t["content"] == name).unwrap();
+        (task["created_by"].clone(), task["guest_name"].clone())
+    };
+    assert_eq!(author("As a guest"), (NONE, json!("B")));
+    assert_eq!(author("As Ben"), (json!(ben_id), me["name"].clone()));
+    assert_eq!(author("Not Ben"), (NONE, json!("B")));
+    let activity = format!("/tasks/{milk}/activity");
+    let activity = home.anna.ok("GET", &activity, NONE).await.to_string();
+    assert!(activity.contains(&ben_id), "{activity}");
+}
+
+#[tokio::test]
 async fn a_drop_box_reveals_nothing() {
     let server = server().await;
     let mut home = setup(&server).await;

@@ -23,6 +23,8 @@ pub struct Server(pub Router);
 pub struct Client<'a> {
     pub server: &'a Server,
     pub cookie: String,
+    /// The account to do things with, for requests that mention it.
+    pub user: Option<String>,
 }
 
 pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
@@ -66,6 +68,7 @@ impl Server {
         Client {
             server: self,
             cookie: String::new(),
+            user: None,
         }
     }
 
@@ -90,6 +93,9 @@ impl Client<'_> {
             .uri(format!("/api{path}"))
             .header(header::COOKIE, &self.cookie)
             .header(header::USER_AGENT, "test");
+        if let Some(user) = &self.user {
+            request = request.header("x-wobbo-user", user);
+        }
         // Just like the app, only describe what is there.
         let mut content = String::new();
         if !body.is_null() {
