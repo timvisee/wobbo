@@ -22,6 +22,7 @@
   import Sidebar from './ui/Sidebar.svelte'
   import TaskDetail from './ui/TaskDetail.svelte'
   import TaskEditor, { type Defaults } from './ui/TaskEditor.svelte'
+  import TemplateDialogs from './ui/TemplateDialogs.svelte'
   import Toasts from './ui/Toasts.svelte'
   import AcceptInvite from './views/AcceptInvite.svelte'
   import Admin from './views/Admin.svelte'
@@ -216,6 +217,7 @@
 
   {#if task}{#key task.id}<TaskDetail {task} />{/key}{/if}
   {#if elsewhere}{#key elsewhere}<CompletedTask id={elsewhere} />{/key}{/if}
+  <TemplateDialogs />
   {#if overlay === 'add'}
     <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} {onunfinished} /></Modal>
   {:else if overlay === 'search'}

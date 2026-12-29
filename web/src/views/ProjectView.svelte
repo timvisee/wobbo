@@ -5,6 +5,7 @@
   import { go } from '../lib/router.svelte'
   import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject } from '../lib/actions'
   import { byDate, byPosition, byPriority, membersOf, remembered, sectionsOf, store } from '../lib/store.svelte'
+  import { templateDialog } from '../lib/template-actions.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import type { Project, Section } from '../lib/types'
   import AddTask from '../ui/AddTask.svelte'
@@ -16,6 +17,7 @@
   import ProjectDialog from '../ui/ProjectDialog.svelte'
   import ShareDialog from '../ui/ShareDialog.svelte'
   import TaskList from '../ui/TaskList.svelte'
+  import TemplateBanner from '../ui/TemplateBanner.svelte'
 
   let { project }: { project: Project } = $props()
 
@@ -192,6 +194,7 @@
             <button type="button" onclick={() => { close(); update({ favorite: !project.favorite }) }}>
               <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}
             </button>
+            <button type="button" onclick={() => { close(); templateDialog.open = { save: project } }}><Icon name="template" size={16} />Save as template…</button>
             <hr />
             {#if owner}
               <button type="button" onclick={() => { close(); dialog = 'edit' }}><Icon name="edit" size={16} />Edit</button>
@@ -205,6 +208,7 @@
       {/snippet}
     </Popover>
   </header>
+  <TemplateBanner {project} />
 
   <div class="groups">
     {#if !board || tasksIn(null).length || !sections.length}

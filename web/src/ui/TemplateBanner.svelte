@@ -1,0 +1,53 @@
+<script lang="ts">
+  // Shown on a project that is only there to change a template.
+  import { deleteProject } from '../lib/actions'
+  import { go } from '../lib/router.svelte'
+  import { sectionsOf, store } from '../lib/store.svelte'
+  import { findTemplate, forgetOrigin, originOf, saveTemplate } from '../lib/template-actions.svelte'
+  import { hasDates, longDate, snapshot } from '../lib/templates'
+  import type { Project } from '../lib/types'
+
+  let { project }: { project: Project } = $props()
+  const origin = $derived(originOf(project.id))
+  const template = $derived(origin?.editing ? findTemplate(origin.template) : undefined)
+
+  function done() {
+    // The project is no longer passed in once it is deleted.
+    const { id } = project
+    deleteProject(project)
+    forgetOrigin(id)
+    go('/settings/templates', true)
+  }
+  function save() {
+    const { name, data } = template!
+    const { id, color, layout } = project
+    const tasks = store.tasks.filter((task) => task.project_id === id && !task.completed_at)
+    const { day } = origin!
+    const templateId = template!.id
+    const next = snapshot({ kind: data.kind, color, layout, sections: sectionsOf(id), tasks }, day)
+    done()
+    saveTemplate(name, next, templateId)
+  }
+  function cancel() {
+    if (confirm(`Stop changing the template “${template!.name}”? What you changed here is lost.`)) done()
+  }
+</script>
+
+{#if template && origin}
+  <div class="banner" role="status">
+    <p>
+      <strong>You're changing the template “{template.name}”.</strong>
+      Change this project as you like, then save it. {#if hasDates(template.data)}Dates count from {longDate(origin.day)}.{/if}
+    </p>
+    <div class="row">
+      <button type="button" class="btn primary" onclick={save}>Save template</button>
+      <button type="button" class="btn" onclick={cancel}>Cancel</button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; margin-bottom: 18px; border-radius: 10px; background: var(--accent-soft); }
+  p { flex: 1 1 300px; }
+  strong { display: block; }
+</style>

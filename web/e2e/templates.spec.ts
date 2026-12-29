@@ -1,0 +1,122 @@
+import { day, expect, test } from './app'
+
+test('saves a project as a template and uses it for another day', async ({ app }) => {
+  const { page, dialog } = app
+  const { id: project_id } = await app.api('POST', '/projects', { name: 'Paris', color: 'blue', layout: 'list' })
+  const { id: section_id } = await app.api('POST', `/projects/${project_id}/sections`, { name: 'Clothes' })
+  const [soon, later] = [await day(app, 3), await day(app, 10)]
+  await app.addTask('Leave', { project_id, due_date: later })
+  const { id: parent_id } = await app.addTask('Laundry', { project_id, section_id, due_date: soon, due_time: '09:00', labels: ['home'], priority: 2 })
+  await app.addTask('Socks', { parent_id })
+  const { id: done } = await app.addTask('Passport', { project_id })
+  await app.api('POST', `/tasks/${done}/complete`, { today: soon })
+
+  await app.open(`/project/${project_id}`, 'Paris')
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Save as template…' }).click()
+  await expect(dialog.getByText('1 week before')).toBeVisible()
+  await expect(dialog.getByLabel('Dates count from')).toHaveValue(later)
+  await dialog.getByLabel('Include a completed task').check()
+  await dialog.getByLabel('Name').fill('City trip')
+  await dialog.getByRole('button', { name: 'Save template' }).click()
+  await app.saved((state) => state.templates[0]?.data.tasks.length).toBe(4)
+
+  await page.getByRole('button', { name: 'New project', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Use a template…' }).click()
+  await dialog.getByRole('button', { name: 'City trip' }).click()
+  await expect(dialog.getByLabel('The day it is for')).toHaveValue(await day(app, 7))
+  await dialog.getByLabel('The day it is for').fill(await day(app, 5))
+  await expect(dialog.getByText('One task is due before today')).toBeVisible()
+  await dialog.getByLabel('The day it is for').fill(await day(app, 40))
+  await dialog.getByLabel('Name').fill('Rome')
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByRole('heading', { name: 'Rome', level: 1 })).toBeVisible()
+  await expect(app.row('Passport')).toBeVisible()
+  const rome = async () => {
+    const state = await app.state()
+    const project = state.projects.find(({ name }) => name === 'Rome')
+    return state.tasks.filter((task) => task.project_id === project?.id)
+  }
+  await expect.poll(async () => (await rome()).length).toBe(4)
+  const tasks = await rome()
+  const laundry = tasks.find(({ content }) => content === 'Laundry')!
+  expect(laundry).toMatchObject({ due_date: await day(app, 33), due_time: '09:00', labels: ['home'], priority: 2 })
+  expect(tasks.find(({ content }) => content === 'Socks')!.parent_id).toBe(laundry.id)
+
+  await app.undo()
+  await expect.poll(async () => (await rome()).length).toBe(0)
+  expect((await app.state()).projects.map(({ name }) => name)).not.toContain('Rome')
+})
+
+test('changes, renames and deletes a template', async ({ app }) => {
+  const { page, dialog } = app
+  const { id: project_id } = await app.api('POST', '/projects', { name: 'Closing', color: 'teal', layout: 'list' })
+  await app.addTask('Send invoices', { project_id, due_date: await day(app, 4) })
+  await app.open(`/project/${project_id}`, 'Closing')
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Save as template…' }).click()
+  await dialog.getByRole('button', { name: 'Save template' }).click()
+  await app.saved((state) => state.templates.length).toBe(1)
+
+  await app.open('/settings/templates', 'Settings')
+  await page.getByLabel('Actions for Closing').click()
+  await page.getByRole('button', { name: 'Change what is in it' }).click()
+  await expect(page.getByText('You\'re changing the template “Closing”.')).toBeVisible()
+  await page.getByRole('button', { name: 'Add task' }).last().click()
+  await page.getByLabel('Task name').fill('Pay taxes in 3 days')
+  await page.getByLabel('Task name').press('Enter')
+  await app.savedTask('Pay taxes').not.toBeNull()
+  await page.getByRole('button', { name: 'Save template' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await app.saved((state) => state.templates.map(({ name, data }) => [name, data.tasks.map(({ content, day }) => [content, day])])).toEqual([['Closing', [['Send invoices', 0], ['Pay taxes', 3]]]])
+  // The project was only there to change it.
+  expect((await app.state()).projects.map(({ name }) => name).sort()).toEqual(['Closing', 'Inbox'])
+
+  await page.getByLabel('Actions for Closing').click()
+  await page.getByRole('button', { name: 'Rename' }).click()
+  await dialog.getByLabel('Name').fill('Monthly closing')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await app.saved((state) => state.templates[0].name).toBe('Monthly closing')
+  page.once('dialog', (asked) => asked.accept())
+  await page.getByLabel('Actions for Monthly closing').click()
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await app.saved((state) => state.templates.length).toBe(0)
+  await app.undo()
+  await app.saved((state) => state.templates.length).toBe(1)
+})
+
+test('a task becomes a template, which is added to a project while offline', async ({ app }) => {
+  const { page, dialog } = app
+  const { id } = await app.addTask('Make soup', { description: 'With onions' })
+  await app.addTask('Buy onions', { parent_id: id })
+  await app.open('/inbox', 'Inbox')
+  await app.nameOf('Make soup').click()
+  await dialog.getByLabel('Task actions').click()
+  await dialog.getByRole('button', { name: 'Save as template…' }).click()
+  await page.getByRole('dialog', { name: 'Save as template' }).getByRole('button', { name: 'Save template' }).click()
+  await app.saved((state) => state.templates[0]?.data.kind).toBe('task')
+  await page.keyboard.press('Escape')
+
+  await app.open('/settings/templates', 'Settings')
+  await page.context().setOffline(true)
+  await page.getByLabel('Use Make soup').click()
+  await expect(dialog.getByLabel('The day it is for')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Add 2 tasks' }).click()
+  await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible()
+  await expect(app.row('Make soup')).toHaveCount(2)
+  await page.context().setOffline(false)
+  await app.saved((state) => state.tasks.length).toBe(4)
+  const { tasks } = await app.state()
+  const copy = tasks.find((task) => task.content === 'Make soup' && task.id !== id)!
+  expect(copy.description).toBe('With onions')
+  expect(tasks.find(({ parent_id }) => parent_id === copy.id)!.content).toBe('Buy onions')
+})
+
+test('starts from an example', async ({ app }) => {
+  const { page, dialog } = app
+  await app.open('/settings/templates', 'Settings')
+  await page.getByLabel('Use Weekly cleaning').click()
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByRole('heading', { name: 'Weekly cleaning', level: 1 })).toBeVisible()
+  await app.savedTask('Vacuum the floors').toMatchObject({ recurrence: 'FREQ=WEEKLY', due_date: await day(app, 0) })
+})

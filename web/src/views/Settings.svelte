@@ -16,11 +16,12 @@
   import Import from '../ui/Import.svelte'
   import Labels from '../ui/Labels.svelte'
   import Sessions from '../ui/Sessions.svelte'
+  import Templates from '../ui/Templates.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
 
   let { tab }: { tab: string } = $props()
 
-  const TABS = [['', 'General'], ['account', 'Account'], ['labels', 'Labels'], ['data', 'Your data'], ['api', 'API']]
+  const TABS = [['', 'General'], ['account', 'Account'], ['labels', 'Labels'], ['templates', 'Templates'], ['data', 'Your data'], ['api', 'API']]
   const user = $derived(store.user!)
   const current = $derived(settings())
 
@@ -152,6 +153,8 @@
     <Sessions />
   {:else if tab === 'labels'}
     <Labels />
+  {:else if tab === 'templates'}
+    <Templates />
   {:else if tab === 'api'}
     <ApiKeys />
   {:else if tab === 'data'}

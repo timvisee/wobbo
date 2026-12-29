@@ -1,0 +1,122 @@
+<script lang="ts">
+  // Pick a template, and add what is in it.
+  import { untrack } from 'svelte'
+  import { formatDate, formatTime } from '../lib/dates'
+  import { activeProjects, inbox, store } from '../lib/store.svelte'
+  import { applyTemplate } from '../lib/template-actions.svelte'
+  import { EXAMPLES, dateOf, describe, firstDay, hasDates } from '../lib/templates'
+  import { color } from '../lib/theme.svelte'
+  import type { Template } from '../lib/types'
+  import Icon from './Icon.svelte'
+  import Modal from './Modal.svelte'
+
+  type Choice = Pick<Template, 'name' | 'data'> & { id?: string }
+  let { template, onclose }: { template?: Choice; onclose: () => void } = $props()
+
+  let chosen = $state.raw<Choice>()
+  let name = $state('')
+  /** The project to add it to, or empty for a new one. */
+  let to = $state('')
+  let day = $state('')
+  function choose(choice: Choice) {
+    chosen = choice
+    name = choice.name
+    to = choice.data.kind === 'task' ? inbox().id : ''
+    day = firstDay(choice.data, store.today)
+  }
+  untrack(() => template && choose(template))
+
+  const early = $derived(day && chosen ? chosen.data.tasks.filter((task) => (dateOf(task, day) ?? store.today) < store.today).length : 0)
+  const level = (index: number): number => {
+    const parent = chosen!.data.tasks[index]?.parent
+    return parent === undefined ? 0 : 1 + level(parent)
+  }
+  /** By section, those without first. */
+  const groups = $derived.by(() => {
+    if (!chosen) return []
+    const { sections, tasks } = chosen.data
+    const sectionOf = (index: number): number => (tasks[index].parent === undefined ? (tasks[index].section ?? -1) : sectionOf(tasks[index].parent!))
+    const items = tasks.map((task, i) => ({ task, level: level(i), section: sectionOf(i), date: day ? dateOf(task, day) : null }))
+    return ['', ...sections].map((title, i) => ({ title, items: items.filter(({ section }) => section === i - 1) })).filter(({ title, items }) => title || items.length)
+  })
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault()
+    if (!chosen || (!to && !name.trim())) return
+    const { data, id } = chosen
+    onclose()
+    applyTemplate(data, { to: to ? { project_id: to } : { name: name.trim() }, day: day || store.today, template: id })
+  }
+</script>
+
+{#snippet choices(list: readonly Choice[])}
+  <ul class="menu">
+    {#each list as choice (choice)}
+      <li><button type="button" onclick={() => choose(choice)}>
+        <span class="dot" style:background={color(choice.data.color)}></span><span class="grow truncate">{choice.name}</span><span class="small muted">{describe(choice.data)}</span>
+      </button></li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#if !chosen}
+  <Modal title="Use a template" {onclose} width={440}>
+    <div class="pick">
+      {#if store.templates.length}{@render choices(store.templates)}{:else}<p class="muted">Save a project as a template from its menu, and it shows up here.</p>{/if}
+      <h3 class="small muted">Examples</h3>
+      {@render choices(EXAMPLES)}
+      {#if store.templates.length}<p class="small manage"><a href="/settings/templates" onclick={onclose}>Manage templates</a></p>{/if}
+    </div>
+  </Modal>
+{:else}
+  <Modal title={chosen.name} {onclose} width={440}>
+    <form onsubmit={submit}>
+      <label class="stack">Add to
+        <select class="field" bind:value={to}>
+          <option value="">A new project</option>
+          {#each activeProjects() as { id, name } (id)}<option value={id}>{name}</option>{/each}
+        </select>
+      </label>
+      {#if !to}<label class="stack">Name<input class="field" data-autofocus required maxlength="120" bind:value={name} /></label>{/if}
+      {#if hasDates(chosen.data)}
+        <label class="stack">The day it is for
+          <input class="field" type="date" required bind:value={day} />
+        </label>
+        {#if early}<p class="small warn" role="status">{early === 1 ? 'One task is' : `${early} tasks are`} due before today with this day.</p>{/if}
+      {/if}
+      <div class="preview small" role="group" aria-label="What is in it" tabindex="-1">
+        {#each groups as { title, items }, i (i)}
+          {#if title}<strong>{title}</strong>{/if}
+          <ul>
+            {#each items as { task, level, date }, i (i)}
+              <li style:padding-left="{level * 16}px">
+                <span class="circle"></span><span class="grow truncate">{task.content}</span>
+                {#if date}<span class={['muted date', { warn: date < store.today }]}>{#if task.recurrence}<Icon name="repeat" size={12} />{/if}{formatDate(date, store.today)}{task.due_time ? ` ${formatTime(task.due_time)}` : ''}</span>{/if}
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      </div>
+      <button class="btn primary">{to ? `Add ${chosen.data.tasks.length === 1 ? 'task' : `${chosen.data.tasks.length} tasks`}` : 'Create project'}</button>
+    </form>
+  </Modal>
+{/if}
+
+<style>
+  .pick { padding: 4px 9px 14px; }
+  .pick p { padding: 4px 9px; }
+  .pick .manage { margin-top: 6px; }
+  h3 { margin: 10px 9px 2px; font-weight: 600; }
+  .menu { padding: 0; }
+  .menu button { gap: 10px; }
+  form { display: grid; gap: 16px; padding: 10px 18px 18px; }
+  form > * { min-width: 0; }
+  .field { height: 40px; }
+  .warn { color: var(--soon); }
+  p.warn { margin-top: -10px; }
+  .preview { max-height: 232px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .preview ul + strong { display: block; margin-top: 8px; }
+  .preview li { display: flex; align-items: center; gap: 8px; padding-block: 3px; }
+  .circle { width: 11px; height: 11px; flex: none; border: 1.5px solid var(--p4); border-radius: 50%; }
+  .date { display: flex; align-items: center; gap: 4px; flex: none; }
+</style>

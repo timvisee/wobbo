@@ -9,6 +9,7 @@
   import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
+  import { templateDialog } from '../lib/template-actions.svelte'
   import { toast } from '../lib/toasts.svelte'
   import { MAX_LEVELS, type Task } from '../lib/types'
   import AddTask from './AddTask.svelte'
@@ -207,6 +208,7 @@
             <div class="menu" onclick={close}>
               <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
               <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
+              <button type="button" onclick={() => (templateDialog.open = { save: task })}><Icon name="template" size={16} />Save as template…</button>
               {#if !task.completed_at}<button type="button" onclick={select}><Icon name="check" size={16} />Select</button>{/if}
               {#if task.parent_id}
                 <button type="button" onclick={() => updateTask(task, { parent_id: null })}><Icon name="subtasks" size={16} />Make a task of its own</button>

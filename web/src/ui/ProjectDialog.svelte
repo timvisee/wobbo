@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { go } from '../lib/router.svelte'
   import { addProject, updateProject } from '../lib/actions'
+  import { templateDialog } from '../lib/template-actions.svelte'
   import { COLORS } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import ColorPicker from './ColorPicker.svelte'
@@ -38,11 +39,13 @@
       <label class="row"><input type="radio" name="layout" value="board" bind:group={input.layout} />Board</label>
     </fieldset>
     <button class="btn primary">{project ? 'Save' : 'Create project'}</button>
+    {#if !project}<button type="button" class="link small from" onclick={() => { onclose(); templateDialog.open = { use: true } }}>Use a template…</button>{/if}
   </form>
 </Modal>
 
 <style>
   form { display: grid; gap: 16px; padding: 10px 18px 18px; }
   fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+  .from { justify-self: center; }
   legend { font-weight: 600; font-size: 14px; padding-bottom: 6px; }
 </style>
