@@ -684,3 +684,20 @@ async fn guests_pass_on_turns_and_release_what_waits() {
     let view = guest.ok("GET", &path, NONE).await;
     assert_eq!(names(&view), ["Bins"]);
 }
+
+#[tokio::test]
+async fn guests_see_the_look_but_not_the_picture() {
+    let server = server().await;
+    let mut home = setup(&server).await;
+    let (_, list) = home.link(&["view"], NONE).await;
+    let (_, inbox) = home.link(&["add"], NONE).await;
+    let look = json!({ "look": { "tint": "green", "header": "hills" } });
+    let path = format!("/projects/{}/look", home.project);
+    home.anna.ok("PUT", &path, look).await;
+    let mut guest = server.client();
+    let view = guest.ok("GET", &list, NONE).await;
+    assert_eq!(view["look"]["tint"], "green");
+    assert_eq!(view["look"]["header"], "hills");
+    let view = guest.ok("GET", &inbox, NONE).await;
+    assert_eq!(view["look"], NONE);
+}

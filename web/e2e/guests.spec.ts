@@ -132,3 +132,17 @@ test('does not get in the way of the app', async ({ app, browserName }) => {
   expect(stored.paths.filter((path) => path.includes('shared'))).toEqual([])
   await app.open('/today', 'Today')
 })
+
+test('shows the look of the project', async ({ app, browser }) => {
+  const { project, url } = await share(app, { view: true, add: true })
+  await app.addTask('Milk', { project_id: project })
+  await app.addTask('Bread', { project_id: project })
+  await app.api('PUT', `/projects/${project}/look`, { look: { tint: 'green', header: 'kitchen', emoji: '🛒' } })
+  const guest = await visit(browser, app, url, PHONE)
+  await expect(guest.getByRole('heading', { name: 'Groceries' })).toContainText('🛒')
+  await expect(guest.locator('.sheet')).toHaveAttribute('data-tint', 'green')
+  await expect(guest.locator('.banner svg')).toBeVisible()
+  await guest.screenshot({ path: 'test-results/guest-look.png' })
+  await app.api('PUT', `/projects/${project}/look`, { look: null })
+  await expect(guest.locator('.banner')).toHaveCount(0)
+})

@@ -1,10 +1,13 @@
 <script lang="ts">
   import { fly } from 'svelte/transition'
   import { newId } from '../lib/id'
+  import { isDrawing, tintOf } from '../lib/looks'
   import { parse } from '../lib/quickadd'
   import { remembered, store } from '../lib/store.svelte'
+  import { color } from '../lib/theme.svelte'
   import { toast } from '../lib/toasts.svelte'
   import Icon from '../ui/Icon.svelte'
+  import LookHeader from '../ui/LookHeader.svelte'
   import { dialogs } from '../ui/Modal.svelte'
   import TaskText from '../ui/TaskText.svelte'
   import Toasts from '../ui/Toasts.svelte'
@@ -130,9 +133,10 @@
     {/if}
   </main>
 {:else}
-  <div class={['sheet', { box: !can.view }]}>
+  <div class={['sheet', { box: !can.view }]} {...tintOf(view.look)}>
+    {#if isDrawing(view.look?.header)}<div class="banner"><LookHeader look={view.look!} color={color(view.look!.tint ?? 'gray')} /></div>{/if}
     <header>
-      <h1>{view.title}</h1>
+      <h1>{#if view.look?.emoji}<span aria-hidden="true">{view.look.emoji}</span>{' '}{/if}{view.title}</h1>
       {#if can.view}
         <p class="muted small">
           {open.length ? `${open.length} to do` : 'All done'}{#if done.length}, {done.length} checked off{/if}
@@ -199,6 +203,7 @@
 <style>
   :global(:root) { background: var(--bg-side); }
   .sheet { display: flex; flex-direction: column; max-width: 620px; min-height: 100dvh; margin: 0 auto; padding: 0 20px; background: var(--bg); }
+  .banner { --header: 110px; margin: 0 -20px -12px; }
   header { padding: 34px 0 16px; }
   h1 { font-size: 27px; overflow-wrap: anywhere; }
   header p { margin-top: 3px; }

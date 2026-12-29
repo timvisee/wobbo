@@ -1,6 +1,7 @@
 // What a guest did. These are applied to what the server sent last, until the
 // server knows about them too. Applying one twice does no harm.
 
+import type { Look } from '../lib/looks'
 import { nextOccurrence } from '../lib/recurrence'
 import type { Schedule } from '../lib/types'
 
@@ -22,6 +23,8 @@ export interface View {
   /** For the owner, who may be in another time zone. */
   today: string
   accent: string | null
+  /** The look of the project, without its picture. */
+  look?: Look | null
   sections: { id: string; name: string }[]
   tasks: GuestTask[]
 }

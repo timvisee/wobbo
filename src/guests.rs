@@ -464,6 +464,7 @@ impl Guest {
         if !self.link.can_view.0 {
             return Ok(view);
         }
+        view["look"] = json!(self.project.look.without_image());
         let sections: Vec<(String, String)> = sqlx::query_as(
             "SELECT id, name FROM sections WHERE project_id = $1 ORDER BY position, id",
         )

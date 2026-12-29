@@ -72,6 +72,15 @@ impl Look {
 #[serde(transparent)]
 pub struct Stored(Option<Look>);
 
+impl Stored {
+    /// For those without an account. The picture is only for people in the project.
+    pub fn without_image(&self) -> Option<Look> {
+        let mut look = self.0.clone()?;
+        look.image = None;
+        look.clean().ok().flatten()
+    }
+}
+
 impl From<Option<String>> for Stored {
     fn from(text: Option<String>) -> Self {
         Self(text.and_then(|text| serde_json::from_str(&text).ok()))
