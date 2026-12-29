@@ -984,10 +984,12 @@
           "due_time",
           "recurrence",
           "assignee_id",
+          "turns",
           "created_by",
           "comment_count",
           "created_at",
           "completed_at",
+          "last_completed_at",
           "url"
         ],
         "properties": {
@@ -1052,7 +1054,7 @@
               "string",
               "null"
             ],
-            "description": "A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date."
+            "description": "A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`."
           },
           "assignee_id": {
             "type": [
@@ -1060,6 +1062,22 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "People who take turns when the task repeats, in order. The assignee is whose turn it is, completing the task passes it on. Empty when nobody takes turns."
+          },
+          "last_completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last time it was completed, also for tasks that repeat."
           },
           "created_by": {
             "type": [
@@ -1161,8 +1179,16 @@
           },
           "recurrence": {
             "type": "string",
-            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date.",
+            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`.",
             "example": "FREQ=WEEKLY;BYDAY=MO,TH"
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Members of the project who take turns when the task repeats, in order. Starts with the first unless the assignee is one of them. Use an empty list to stop."
           },
           "assignee_id": {
             "type": "string",
@@ -1257,8 +1283,16 @@
               "string",
               "null"
             ],
-            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date.",
+            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`.",
             "example": "FREQ=WEEKLY;BYDAY=MO,TH"
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Members of the project who take turns when the task repeats, in order. Starts with the first unless the assignee is one of them. Use an empty list to stop."
           },
           "assignee_id": {
             "type": [

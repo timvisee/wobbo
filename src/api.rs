@@ -330,10 +330,12 @@ struct TaskOut {
     due_time: Option<String>,
     recurrence: Option<String>,
     assignee_id: Option<String>,
+    turns: Vec<String>,
     created_by: Option<String>,
     comment_count: i64,
     created_at: String,
     completed_at: Option<String>,
+    last_completed_at: Option<String>,
     url: String,
 }
 
@@ -353,10 +355,12 @@ impl TaskOut {
             due_time: task.due_time,
             recurrence: task.recurrence,
             assignee_id: task.assignee_id,
+            turns: task.turns.0,
             created_by: task.created_by,
             comment_count: task.comment_count,
             created_at: timestamp(task.created_at),
             completed_at: task.completed_at.map(timestamp),
+            last_completed_at: task.last_done_at.map(timestamp),
         }
     }
 }
@@ -458,6 +462,7 @@ struct NewTask {
     due_time: Option<String>,
     recurrence: Option<String>,
     assignee_id: Option<String>,
+    turns: Option<Vec<String>>,
 }
 
 /// Find what is mentioned in the text of a new task. Fields that were given win,
@@ -628,6 +633,7 @@ async fn create_task(
         due_time: input.due_time.or(due_time).map(Some),
         recurrence: input.recurrence.or(parsed.recurrence).map(Some),
         assignee_id: input.assignee_id.or(parsed.assignee_id).map(Some),
+        turns: input.turns,
         labels: Some(labels),
     };
     let Json(task) = tasks::create(State(app.clone()), key.user, Json(input)).await?;
@@ -654,6 +660,7 @@ struct TaskChanges {
     recurrence: Option<Option<String>>,
     #[serde(deserialize_with = "nullable")]
     assignee_id: Option<Option<String>>,
+    turns: Option<Vec<String>>,
 }
 
 async fn update_task(
@@ -683,6 +690,7 @@ async fn update_task(
         due_time: input.due_time,
         recurrence: input.recurrence,
         assignee_id: input.assignee_id,
+        turns: input.turns,
         labels: input.labels,
     };
     let user = key.user.clone();
