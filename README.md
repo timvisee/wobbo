@@ -155,6 +155,18 @@ the export but not of an import.
   and choose *Take turns*. Completing the task passes it on to the next person,
   whoever completed it. *Skip my turn* only passes it on.
 
+### Activity
+
+*Activity*, at the bottom of a task, shows who added, changed and completed it, and
+when. *Activity* in the menu under your name has that for all your projects, and
+in the menu of a project for just that one. Edits that follow each other are
+shown as one, and undoing something right away leaves nothing behind.
+
+You only see what happened in projects that you are a member of. It's kept for a
+year, and goes away with tasks that are deleted for good. For tasks from before
+this existed, it starts with what was known: when they were added, commented on
+and completed.
+
 ### Reminders and calendar
 
 Turn on reminders in the settings of every device that should give them. They

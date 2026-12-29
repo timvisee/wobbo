@@ -197,6 +197,7 @@
       {#snippet children(close)}
         <div class="menu">
           <button type="button" onclick={() => { close(); if (view.group !== 'section') changeView('project', { group: 'section' }, project); addingSection = true }}><Icon name="plus" size={16} />Add section</button>
+          <button type="button" onclick={() => { close(); go(`/activity/${project.id}`) }}><Icon name="clock" size={16} />Activity</button>
           {#if !project.is_inbox}
             <button type="button" onclick={() => { close(); update({ favorite: !project.favorite }) }}>
               <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}

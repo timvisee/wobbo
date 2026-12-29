@@ -29,5 +29,5 @@ export function labelColor(name: string) {
   return settings ? `light-dark(${mixed(62)}, ${mixed(74)})` : 'var(--accent)'
 }
 
-export const PRIORITY_NAMES = ['', 'Urgent', 'High', 'Medium', 'None']
+export { PRIORITY_NAMES } from './priorities'
 export const priorityColor = (priority: number) => `var(--p${priority})`
