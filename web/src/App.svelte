@@ -2,6 +2,8 @@
   import { untrack } from 'svelte'
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
   import { inbox, openTasks, project, remembered, store } from './lib/store.svelte'
+  import { tintOf } from './lib/looks'
+  import { keepImages, lookOf } from './lib/looks.svelte'
   import { onTaskKey } from './lib/keys'
   import { applySettings, settings, shareTimezone } from './lib/settings.svelte'
   import { startReminders } from './lib/reminders.svelte'
@@ -69,6 +71,14 @@
   })
   const task = $derived(route.task ? store.tasks.find(({ id }) => id === route.task) : undefined)
   const current = $derived(page === 'project' ? project(param) : undefined)
+
+  // Pictures for when the connection goes away.
+  const pictures = $derived(store.projects.map(({ look }) => look?.image ?? '').join())
+  $effect(() => {
+    void pictures
+    if (connection.loaded) untrack(keepImages)
+  })
+  const look = $derived(page === 'inbox' && store.user ? lookOf(inbox()) : current ? lookOf(current) : null)
 
   // Before anything shows a time.
   $effect.pre(applySettings)
@@ -173,7 +183,7 @@
       <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>{/if}
-    <main>
+    <main {...tintOf(look)}>
       {#if sidebar.value === 'hidden'}
         <button type="button" class="icon-btn show" aria-label="Show sidebar" title="Show sidebar (m)" onclick={toggleSidebar}><Icon name="sidebar" /></button>
       {/if}
@@ -234,10 +244,10 @@
 <style>
   .app { display: grid; grid-template-columns: 272px 1fr; height: 100dvh; }
   aside { background: var(--bg-side); overflow-y: auto; }
-  main { overflow-y: auto; min-width: 0; position: relative; }
+  main { background: var(--bg); overflow-y: auto; min-width: 0; position: relative; }
   .wide { grid-template-columns: 1fr; }
   .wide aside { display: none; }
-  .show { position: absolute; top: 10px; left: 10px; z-index: 5; }
+  .show { position: absolute; top: 10px; left: 10px; z-index: 5; background: var(--bg); }
   .failed { padding: 20vh 20px; text-align: center; }
   @media (max-width: 760px) {
     .app { grid-template: 1fr auto / 1fr; }

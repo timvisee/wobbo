@@ -20,11 +20,11 @@
   }
   function save() {
     const { name, data } = template!
-    const { id, color, layout } = project
+    const { id, color, layout, look } = project
     const tasks = store.tasks.filter((task) => task.project_id === id && !task.completed_at)
     const { day } = origin!
     const templateId = template!.id
-    const next = snapshot({ kind: data.kind, color, layout, sections: sectionsOf(id), tasks }, day)
+    const next = snapshot({ kind: data.kind, color, layout, look, sections: sectionsOf(id), tasks }, day)
     done()
     saveTemplate(name, next, templateId)
   }

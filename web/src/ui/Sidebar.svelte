@@ -8,10 +8,11 @@
   import { settings } from '../lib/settings.svelte'
   import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
-  import { applyTheme, color, theme, labelColor } from '../lib/theme.svelte'
+  import { applyTheme, theme, labelColor } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import Icon, { type IconName } from './Icon.svelte'
+  import ProjectMark from './ProjectMark.svelte'
   import Popover from './Popover.svelte'
   import LabelDialog from './LabelDialog.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
@@ -89,7 +90,7 @@
 
 {#snippet projectLink(project: Project)}
   <a href="/project/{project.id}" class={{ active: route.path === `/project/${project.id}` }} draggable="false">
-    <span class="dot" style:background={color(project.color)}></span>
+    <ProjectMark {project} />
     <span class="grow truncate">{project.name}</span>
     {#if isShared(project.id)}<span class="muted"><Icon name="users" size={14} /></span>{/if}
     <span class="count">{counts[project.id] ?? ''}</span>
@@ -171,7 +172,6 @@
   a { display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; min-width: 0; }
   a:hover { background: var(--bg-hover); }
   a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  a .dot { margin: 0 4px; }
   a.all { display: inline; padding: 0; }
   a.all:hover { background: none; color: var(--text); }
   .label { display: grid; flex: none; }

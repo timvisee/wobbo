@@ -78,7 +78,7 @@ interface Options {
 export function applyTemplate(saved: TemplateData, { to, day, template, editing }: Options) {
   const data = $state.snapshot(saved) as TemplateData
   const user = store.user!
-  const project = 'name' in to ? { id: newId(), name: to.name, color: data.color, layout: data.layout } : undefined
+  const project = 'name' in to ? { id: newId(), name: to.name, color: data.color, layout: data.layout, ...(data.look && { look: data.look }) } : undefined
   const project_id = project?.id ?? (to as { project_id: string }).project_id
   // Join sections that are there already.
   const existing = project ? [] : sectionsOf(project_id)

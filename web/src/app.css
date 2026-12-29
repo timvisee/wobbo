@@ -45,6 +45,19 @@
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
 
+/* What is in a project that has a tint of its own, see lib/looks.ts. Text keeps
+   the contrast that it has elsewhere. */
+[data-tint] {
+  --bg: light-dark(oklch(0.974 calc(0.016 * var(--look-tint)) var(--look-hue)), oklch(0.238 calc(0.024 * var(--look-tint)) var(--look-hue)));
+  --bg-raised: light-dark(#fff, oklch(0.282 calc(0.028 * var(--look-tint)) var(--look-hue)));
+  --bg-hover: light-dark(oklch(0.922 calc(0.030 * var(--look-tint)) var(--look-hue)), oklch(0.325 calc(0.034 * var(--look-tint)) var(--look-hue)));
+  --bg-row: light-dark(oklch(0.955 calc(0.022 * var(--look-tint)) var(--look-hue)), oklch(0.268 calc(0.028 * var(--look-tint)) var(--look-hue)));
+  --bg-column: light-dark(oklch(0.948 calc(0.024 * var(--look-tint)) var(--look-hue)), oklch(0.263 calc(0.028 * var(--look-tint)) var(--look-hue)));
+  --line: light-dark(oklch(0.886 calc(0.026 * var(--look-tint)) var(--look-hue)), oklch(0.365 calc(0.032 * var(--look-tint)) var(--look-hue)));
+  --line-soft: light-dark(oklch(0.920 calc(0.022 * var(--look-tint)) var(--look-hue)), oklch(0.318 calc(0.028 * var(--look-tint)) var(--look-hue)));
+  --muted: light-dark(oklch(0.495 calc(0.032 * var(--look-tint)) var(--look-hue)), oklch(0.725 calc(0.026 * var(--look-tint)) var(--look-hue)));
+}
+
 *, ::before, ::after { box-sizing: border-box; }
 body { margin: 0; overscroll-behavior: none; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }

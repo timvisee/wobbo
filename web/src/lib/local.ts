@@ -48,6 +48,13 @@ export const loadValue = <T>(key: string) => transact<T | undefined>('readonly',
 export const saveValue = (key: string, value: unknown) =>
   transact('readwrite', (values) => values.put(value, key))
 
+/** Remove the values whose key matches. */
+export async function removeValues(matches: (key: string) => boolean) {
+  const keys = await transact<IDBValidKey[]>('readonly', (values) => values.getAllKeys())
+  const found = keys.map(String).filter(matches)
+  if (found.length) await transact('readwrite', (values) => found.forEach((key) => void values.delete(key)))
+}
+
 export const loadData = () => loadValue<Data>('data')
 export const saveData = (data: Data) => saveValue('data', data)
 

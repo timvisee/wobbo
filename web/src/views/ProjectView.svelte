@@ -2,6 +2,9 @@
   import { flushSync, untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
+  import { imageOf, loadImage, lookOf } from '../lib/looks.svelte'
+  import { isDrawing } from '../lib/looks'
+  import { color } from '../lib/theme.svelte'
   import { go } from '../lib/router.svelte'
   import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask } from '../lib/actions'
   import { isWaiting, membersOf, remembered, sectionsOf, store, task as findTask } from '../lib/store.svelte'
@@ -15,6 +18,8 @@
   import CompletedList from '../ui/CompletedList.svelte'
   import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
+  import LookDialog from '../ui/LookDialog.svelte'
+  import LookHeader from '../ui/LookHeader.svelte'
   import Popover from '../ui/Popover.svelte'
   import ProjectDialog from '../ui/ProjectDialog.svelte'
   import ShareDialog from '../ui/ShareDialog.svelte'
@@ -32,7 +37,7 @@
     localStorage.removeItem(`sort:${project.id}`)
     if ((sort === 'date' || sort === 'priority') && !project.view?.sort) changeView('project', { sort }, project)
   })
-  let dialog = $state<'edit' | 'share' | null>(null)
+  let dialog = $state<'edit' | 'share' | 'look' | null>(null)
   /** Sections that are folded, as shown in lists. */
   // svelte-ignore state_referenced_locally
   const folded = remembered<string>(`folded:${project.id}`, '')
@@ -43,6 +48,11 @@
 
   const owner = $derived(project.owner_id === store.user?.id)
   const members = $derived(membersOf(project.id))
+  const look = $derived(lookOf(project))
+  const banner = $derived(!!look && (isDrawing(look.header) || (look.header === 'image' && !!look.image)))
+  $effect(() => {
+    if (look?.header === 'image' && look.image) void loadImage(project.id, look.image)
+  })
   const board = $derived(project.layout === 'board')
   const view = $derived(viewOf('project', project))
   const all = $derived(store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at))
@@ -180,9 +190,11 @@
   </div>
 {/snippet}
 
-<div class={['page', { board }]}>
+{#if banner}<LookHeader look={look!} color={color(look!.tint ?? project.color)} picture={imageOf(look)} />{/if}
+<div class={['page', { board, banner }]}>
+  {#if banner && look?.emoji}<div class="badge" aria-hidden="true">{look.emoji}</div>{/if}
   <header>
-    <h1>{project.name}{#if project.archived}{' '}<span class="muted small">Archived</span>{/if}</h1>
+    <h1>{#if !banner && look?.emoji}<span aria-hidden="true">{look.emoji}</span>{' '}{/if}{project.name}{#if project.archived}{' '}<span class="muted small">Archived</span>{/if}</h1>
     {#if members.length > 1}
       <button type="button" class="members" aria-label="People in this project" onclick={() => (dialog = 'share')}>
         {#each members.slice(0, 4) as member (member.id)}<Avatar id={member.id} name={member.name} size={26} />{/each}
@@ -202,6 +214,9 @@
               <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}
             </button>
             <button type="button" onclick={() => { close(); templateDialog.open = { save: project } }}><Icon name="template" size={16} />Save as template…</button>
+          {/if}
+          {#if owner}<button type="button" onclick={() => { close(); dialog = 'look' }}><Icon name="palette" size={16} />Look…</button>{/if}
+          {#if !project.is_inbox}
             <hr />
             {#if owner}
               <button type="button" onclick={() => { close(); dialog = 'edit' }}><Icon name="edit" size={16} />Edit</button>
@@ -270,6 +285,7 @@
 </div>
 
 {#if dialog === 'edit'}<ProjectDialog {project} onclose={() => (dialog = null)} />{/if}
+{#if dialog === 'look'}<LookDialog {project} onclose={() => (dialog = null)} />{/if}
 {#if dialog === 'share'}<ShareDialog {project} onclose={() => (dialog = null)} />{/if}
 
 <style>
@@ -289,7 +305,10 @@
   .members :global(.avatar) { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
   .completed { max-width: 760px; }
 
+  .banner { padding-top: 22px; }
+  .badge { position: relative; width: max-content; margin: -56px 0 6px -3px; font-size: 44px; line-height: 1.15; }
   .board { max-width: none; padding-right: 0; display: flex; flex-direction: column; padding-bottom: 20px; min-height: 100%; }
+  .board.banner { min-height: calc(100% - 132px); }
   .board header { padding-right: 28px; }
   .board .groups { display: flex; align-items: flex-start; gap: 14px; overflow-x: auto; flex: 1; padding-bottom: 14px; }
   /* Only for swiping. While dragging it would follow a section that moves. */
@@ -300,5 +319,5 @@
   .board .new { background: none; }
   .new button { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 10px 4px; }
   .new button:hover { color: var(--accent); }
-  @media (max-width: 760px) { .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
+  @media (max-width: 760px) { .banner { padding-top: 14px; } .badge { margin-top: -44px; font-size: 38px; } .board.banner { min-height: calc(100% - 92px); } .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
 </style>

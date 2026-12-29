@@ -1,3 +1,4 @@
+import type { Look } from './looks'
 import type { Settings } from './settings.svelte'
 import type { TemplateData } from './templates'
 import type { View } from './views'
@@ -32,6 +33,8 @@ export interface Project {
   layout: 'list' | 'board'
   /** What the user changed about how it's shown, see `views.ts`. */
   view?: Partial<View>
+  /** The same for everyone in it. */
+  look?: Look | null
 }
 
 export interface Section {
