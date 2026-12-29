@@ -1,0 +1,25 @@
+# Documentation
+
+For everyone:
+
+- [Features](features.md): everything it can do, and how
+- [Working offline](offline.md): what works without a connection, and what happens when changes clash
+- [Screenshots](screenshots.md)
+
+For who runs the server:
+
+- [Set up a server](server.md): install, HTTPS, upgrades
+- [Configuration](configuration.md): all settings
+- [Single sign-on](single-sign-on.md): Authelia and other providers
+- [Backups](backups.md): make them, and put one back
+- [Administration](administration.md): people, limits, maintenance, and what to do when locked out
+
+For connecting other things:
+
+- [API](api.md): keys, examples and conventions
+- [Webhooks](webhooks.md): tell other services what happens, with Home Assistant as example
+
+For changing the code:
+
+- [How it works](how-it-works.md): the parts, and the ideas behind them
+- [Development](development.md): build, test, and take the screenshots

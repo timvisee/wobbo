@@ -1,0 +1,58 @@
+# How it works
+
+```
+ Browser                                  Server
+┌───────────────────────────────┐        ┌──────────────────────────────┐
+│ Pages (Svelte)                │        │ Handlers (Axum)              │
+│   ↑ show          ↓ change    │        │   check access, then change  │
+│ Copy of your data, and a      │  JSON  │   ↓                          │
+│ queue of changes, both kept   │ ─────→ │ PostgreSQL or SQLite         │
+│ on the device                 │ ←───── │   ↓                          │
+│                               │ events │ Live updates and webhooks    │
+└───────────────────────────────┘        └──────────────────────────────┘
+```
+
+## A change, from click to everyone's screen
+
+1. You check off a task. The app changes its own copy, so you see it right away.
+2. The change goes in a queue that is kept on the device. It stays there until the
+   server has it, also when you're offline or close the app.
+3. The server checks whether you may do this, saves it, and tells the devices of everyone in the
+   project that something changed.
+4. Those load the new state. Webhooks for the project are sent.
+
+The app loads all open tasks at once, and filters them itself. That is why pages
+open right away and work offline. Completed tasks, the trash and statistics are only
+loaded when you look at them.
+
+Changes can arrive late, or twice when an answer got lost. IDs are therefore made on
+the device, and completing a repeating task mentions which date it was for.
+
+## The parts
+
+- `src/` is the server, using Axum and sqlx. Queries and `migrations/` stick to
+  the SQL that PostgreSQL and SQLite share, so there is one version of each.
+- `web/` is the interface, using Svelte. It loads all open tasks at once and
+  filters them locally.
+- Changes are made in `web/src/lib/actions.ts`, which applies them locally and
+  puts them in a queue. `web/src/lib/sync.svelte.ts` sends the queue and loads the
+  result. Changes may arrive late or twice, so the server has to handle that.
+- `src/api.rs` is the public API. `tests/public_api.rs` checks every response against
+  `docs/openapi.json`, so change them together, and only in compatible ways.
+- Recurrence is calculated in `src/recurrence.rs`, and predicted while offline by
+  `web/src/lib/recurrence.ts`. Both are tested with `tests/recurrence.json`. Typed text is understood by
+  `web/src/lib/quickadd.ts` and `src/quickadd.rs`, tested with `tests/quickadd.json`.
+- Handlers that write start with `app.write()`, which lets one change run at a time.
+  That keeps read, check and write together on PostgreSQL too.
+- Triggers notice every change to a task, for webhooks. `src/changes.rs` turns those into events when
+  the transaction of `app.write()` commits, so code that changes tasks doesn't have to do anything.
+- Dates and times have no timezone: 9:00 is 9:00 wherever you are.
+
+## Security
+
+- Passwords are hashed with Argon2, and weak ones are refused.
+- Sessions, links and keys are long random texts. Someone who reads along can use them,
+  which is why you want HTTPS.
+- A task that you have no access to doesn't exist as far as the server tells you.
+- Links for guests, walls and calendars show what they are for and nothing else.
+- Webhooks can't reach the network of the server, unless an administrator made them.
