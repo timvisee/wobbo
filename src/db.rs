@@ -30,6 +30,7 @@ pub async fn connect(url: &str) -> Result<Db> {
         .run(&db)
         .await
         .context("failed to migrate the database")?;
+    crate::changes::install(&db, url.starts_with("postgres")).await?;
     Ok(db)
 }
 

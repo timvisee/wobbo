@@ -36,6 +36,10 @@
     {
       "name": "Comments",
       "description": "Notes on a task."
+    },
+    {
+      "name": "Webhooks",
+      "description": "Requests that Wobbo makes to an address of yours when something changes. Set them up under Settings, API.\n\n- Answer with a 2xx status within 10 seconds, and do slow work after that. The rest of the response is ignored.\n- Events arrive in order, one at a time. An event can arrive more than once, with the same `id`.\n- When there is no answer, or a 5xx, 408, 425 or 429 status, it is tried again for about a day, with events after it waiting. Other statuses mean that the event is refused, and it is not sent again. Status 410 turns the webhook off.\n- A webhook turns itself off when a day of trying didn't help, after 20 refused events in a row, and when 1000 events are waiting.\n- New event types and fields may be added, so ignore those that you don't know.\n\nRequests are signed as described by [Standard Webhooks](https://www.standardwebhooks.com), which has libraries for many languages. To check one yourself: take the secret without `whsec_` and decode it as base64. Use it as the key for HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<body>`, with the values of those headers and the body exactly as received. The header `webhook-signature` has `v1,` followed by the result as base64. Compare in constant time, and refuse timestamps (in seconds) that are more than 5 minutes off."
     }
   ],
   "paths": {
@@ -780,6 +784,224 @@
       }
     }
   },
+  "webhooks": {
+    "task.added": {
+      "post": {
+        "summary": "A task was added, restored from the trash, or moved in from a project that the webhook doesn't include.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "task.changed": {
+      "post": {
+        "summary": "Something about a task changed, see `changes`. A new position in a list doesn't count.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "task.completed": {
+      "post": {
+        "summary": "A task was completed. One that repeats has the next date by now, and `changes` has the date that was completed.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "task.reopened": {
+      "post": {
+        "summary": "Completing a task was undone.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "task.deleted": {
+      "post": {
+        "summary": "A task was moved to the trash, or to a project that the webhook doesn't include. `task` is what it was.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "task.assigned": {
+      "post": {
+        "summary": "A task was assigned to someone. Comes in addition to `task.added` or `task.changed`.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "comment.added": {
+      "post": {
+        "summary": "Someone commented on a task.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "project.changed": {
+      "post": {
+        "summary": "More than 100 tasks in a project changed at once, such as by an import. Replaces the events for each of them, and is sent whichever events were chosen. Load the tasks again when you keep a copy.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    },
+    "webhook.test": {
+      "post": {
+        "summary": "Someone pressed *Send a test*. Has no project or task.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Event"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Received. Anything else counts as a failure."
+          }
+        }
+      }
+    }
+  },
   "components": {
     "securitySchemes": {
       "key": {
@@ -1490,6 +1712,109 @@
               "null"
             ],
             "description": "Pass as `cursor` to get the next page. Null on the last one."
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "description": "What a webhook receives.",
+        "required": [
+          "version",
+          "id",
+          "type",
+          "timestamp",
+          "user"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stays the same when it is sent again."
+          },
+          "type": {
+            "type": "string",
+            "description": "More can be added.",
+            "example": "task.completed"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the server learned about it, in UTC. That is later for changes made offline."
+          },
+          "user": {
+            "description": "Who did it, or null when that isn't someone with an account.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project": {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "task": {
+            "$ref": "#/components/schemas/Task"
+          },
+          "changes": {
+            "type": "object",
+            "description": "The fields of the task that changed.",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "from",
+                "to"
+              ],
+              "properties": {
+                "from": {},
+                "to": {}
+              }
+            },
+            "example": {
+              "due_date": {
+                "from": "2027-01-31",
+                "to": "2027-02-07"
+              }
+            }
+          },
+          "comment": {
+            "$ref": "#/components/schemas/Comment"
+          },
+          "task_count": {
+            "type": "integer",
+            "description": "With `project.changed`, how many tasks changed."
           }
         }
       }

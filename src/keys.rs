@@ -150,6 +150,7 @@ impl FromRequestParts<App> for Key {
         let user = User::find(&mut conn, &row.user_id)
             .await?
             .ok_or_else(invalid)?;
+        crate::changes::set_actor(&user.id);
         // Precise enough, without writing for every request.
         if row.last_used_at.is_none_or(|at| at < now() - 60_000) {
             sqlx::query("UPDATE api_keys SET last_used_at = $1 WHERE id = $2")

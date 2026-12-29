@@ -83,6 +83,7 @@ async fn serve() -> Result<()> {
             }
         }
     });
+    let webhooks = tokio::spawn(app.clone().send_webhooks());
     let service = app
         .router()
         .into_make_service_with_connect_info::<SocketAddr>();
@@ -93,5 +94,7 @@ async fn serve() -> Result<()> {
         // Don't wait forever on slow clients.
         _ = async { shutdown.cancelled().await; tokio::time::sleep(Duration::from_secs(5)).await } => {}
     }
+    // Finishes what is being sent, which has a time limit.
+    webhooks.await.ok();
     Ok(())
 }
