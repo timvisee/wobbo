@@ -1,5 +1,6 @@
 import type { Settings } from './settings.svelte'
 import type { TemplateData } from './templates'
+import type { View } from './views'
 
 export interface User {
   id: string
@@ -29,6 +30,8 @@ export interface Project {
   position: number
   favorite: boolean
   layout: 'list' | 'board'
+  /** What the user changed about how it's shown, see `views.ts`. */
+  view?: Partial<View>
 }
 
 export interface Section {
@@ -59,6 +62,10 @@ export interface Task extends Schedule {
   position: number
   completed_at: number | null
   created_at: number
+  /** Left out of lists before this day. */
+  wait_until: string | null
+  /** Left out of lists until this task in the same project is done. */
+  waits_for: string | null
   labels: string[]
   comment_count: number
   /** Who take turns when it repeats, in order. The assignee is whose turn it is. */

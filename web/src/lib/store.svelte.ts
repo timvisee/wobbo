@@ -55,6 +55,23 @@ export function openTasks(): Task[] {
   return store.tasks.filter((task) => task.completed_at === null && !archived.has(task.project_id))
 }
 
+// The same for all lists on screen.
+const waiting = $derived.by(() => {
+  const found = new Set<string>()
+  if (!store.tasks.some((task) => task.wait_until || task.waits_for)) return found
+  const tasks = new Map(store.tasks.map((task) => [task.id, task]))
+  const waits = ({ wait_until, waits_for }: Task) =>
+    (wait_until ?? '') > store.today || (!!waits_for && tasks.get(waits_for)?.completed_at === null)
+  for (const task of store.tasks) {
+    for (let at: Task | undefined = task; at; at = tasks.get(at.parent_id ?? '')) if (at.completed_at === null && waits(at)) found.add(task.id)
+  }
+  return found
+})
+/** Whether a task, or one that it is part of, has to wait for a day or for another task. */
+export const isWaiting = ({ id }: Task) => waiting.has(id)
+/** What can be done now. */
+export const availableTasks = () => openTasks().filter((task) => !isWaiting(task))
+
 const labels = $derived([...new Set([...store.labels.map(({ name }) => name), ...openTasks().flatMap((task) => task.labels)])].sort((a, b) => a.localeCompare(b)))
 export const allLabels = () => labels
 export const labelSettings = (name: string) => store.labels.find((label) => label.name === name)
@@ -68,6 +85,10 @@ export function byDate(a: Task, b: Task): number {
   const key = (task: Task) => `${task.due_date ?? '9999'} ${task.due_time ?? '99'}`
   return key(a).localeCompare(key(b)) || a.priority - b.priority || byPosition(a, b)
 }
+
+export const byName = (a: Task, b: Task) => a.content.localeCompare(b.content, undefined, { numeric: true }) || byPosition(a, b)
+/** The newest first. */
+export const byAdded = (a: Task, b: Task) => b.created_at - a.created_at || byPosition(a, b)
 
 /** What typed text can refer to, see `parse`. */
 export const parseContext = (projectId: string, subtask: boolean): Context => ({

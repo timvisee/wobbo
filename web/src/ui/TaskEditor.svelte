@@ -3,8 +3,9 @@
     project_id?: string
     section_id?: string | null
     parent_id?: string
-    due_date?: string
-    assignee_id?: string
+    due_date?: string | null
+    priority?: number
+    assignee_id?: string | null
     labels?: string[]
     /** Text to start with. */
     text?: string
@@ -14,7 +15,7 @@
 <script lang="ts">
   // Add a task. Details can be typed as text or picked with the buttons.
   import { onDestroy, untrack } from 'svelte'
-  import { describeRule, formatSchedule } from '../lib/dates'
+  import { describeRule, formatDate, formatSchedule } from '../lib/dates'
   import { parse } from '../lib/quickadd'
   import { addTask, addTasks } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
@@ -65,12 +66,13 @@
   })
   const when = $derived<Schedule>(
     picked.schedule ?? {
-      due_date: parsed.due_date ?? defaults.due_date ?? null,
+      // Not today, as on that page, when it waits until later.
+      due_date: parsed.due_date ?? (parsed.wait_until ? null : defaults.due_date) ?? null,
       due_time: parsed.due_time ?? null,
       recurrence: parsed.recurrence ?? null,
     },
   )
-  const priority = $derived(picked.priority ?? parsed.priority ?? 4)
+  const priority = $derived(picked.priority ?? parsed.priority ?? defaults.priority ?? 4)
   const assignee = $derived.by(() => {
     const id = picked.assignee ? picked.assignee.id : (parsed.assignee_id ?? defaults.assignee_id)
     return id ? person(location.project_id, id) : undefined
@@ -90,6 +92,7 @@
       ...when,
       priority,
       labels,
+      wait_until: parsed.wait_until ?? null,
       assignee_id: assignee?.id ?? null,
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
   })
@@ -106,7 +109,8 @@
     const task = addTask(input())
     if (!defaults.parent_id) {
       // Say where it went when that isn't obvious.
-      const message = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
+      const place = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
+      const message = task.wait_until ? `${place}, hidden until ${formatDate(task.wait_until, store.today)}` : place
       toast(message, { action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
     }
     reset()

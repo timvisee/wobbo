@@ -4,7 +4,7 @@ import type { Task } from './types'
 
 const task = (id: string, input: Partial<Task> = {}): Task => ({
   id, content: id, description: '', priority: 4, project_id: 'p', section_id: null, parent_id: null, due_date: null, due_time: null, recurrence: null,
-  assignee_id: null, created_by: null, position: 0, completed_at: null, created_at: 0, labels: [], turns: [], last_done_at: null, comment_count: 0, ...input,
+  assignee_id: null, created_by: null, position: 0, completed_at: null, created_at: 0, labels: [], turns: [], last_done_at: null, wait_until: null, waits_for: null, comment_count: 0, ...input,
 })
 const base = { kind: 'project', color: 'blue', layout: 'board', sections: [{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }] } as const
 let n = 0
@@ -65,4 +65,15 @@ test('describes days and templates', () => {
   expect([-1, 0, 2, 7, -14, 21, -15].map(describeDay)).toEqual(['1 day before', 'on the day', '2 days after', '1 week after', '2 weeks before', '3 weeks after', '15 days before'])
   expect(EXAMPLES.map(({ data }) => describe(data))).toEqual(['18 tasks, 4 sections', '13 tasks, 4 sections', '7 tasks, 2 sections'])
   expect(describe({ ...EXAMPLES[0].data, kind: 'task', tasks: [{ content: 'a' }, { content: 'b', parent: 0 }] })).toBe('A task with 1 subtask')
+})
+
+test('keeps what waits for a day or for another task', () => {
+  const first = task('a', { waits_for: 'b', position: 1 })
+  const second = task('b', { wait_until: '2026-05-01', position: 2 })
+  const data = snapshot({ kind: 'project', color: 'blue', layout: 'list', sections: [], tasks: [first, second] }, '2026-05-11')
+  let id = 0
+  const made = expand(data, '2026-06-11', { project_id: 'p', sections: [], people: [] }, () => `n${id++}`)
+  expect(made.map(({ id, waits_for, wait_until }) => ({ id, waits_for, wait_until }))).toEqual([
+    { id: 'n0', waits_for: 'n1', wait_until: undefined }, { id: 'n1', waits_for: undefined, wait_until: '2026-06-01' },
+  ])
 })

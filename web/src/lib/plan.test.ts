@@ -7,7 +7,7 @@ const TODAY = '2026-01-07' // A Wednesday.
 let last = 0
 const task = (content: string, details: Partial<Task> = {}): Task => ({
   id: content, content, description: '', project_id: 'own', section_id: null, parent_id: null, priority: 4, due_date: null, due_time: null,
-  recurrence: null, assignee_id: null, created_by: 'me', position: ++last, completed_at: null, created_at: 0, labels: [], turns: [], last_done_at: null, comment_count: 0, ...details,
+  recurrence: null, assignee_id: null, created_by: 'me', position: ++last, completed_at: null, created_at: 0, labels: [], turns: [], last_done_at: null, wait_until: null, waits_for: null, comment_count: 0, ...details,
 })
 const plan = (...tasks: Task[]) => toPlan(tasks, TODAY, 'me', new Set(['own'])).map(({ task, reason }) => `${reason} ${task.content}`)
 

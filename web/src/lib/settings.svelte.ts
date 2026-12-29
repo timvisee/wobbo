@@ -4,6 +4,7 @@
 import { formatting } from './dates'
 import { store } from './store.svelte'
 import { change } from './sync.svelte'
+import type { View } from './views'
 
 export const ACCENTS = {
   green: 'Green',
@@ -31,6 +32,8 @@ export interface Settings {
   plan_later?: string
   /** The last day that was planned, and the order of its tasks. */
   planned?: { date: string; ids: string[] }
+  /** How the user wants to see pages, apart from projects. */
+  views?: Record<string, Partial<View>>
 }
 
 const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true }

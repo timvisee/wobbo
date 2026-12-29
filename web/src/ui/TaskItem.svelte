@@ -10,9 +10,10 @@
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
-  import { membersOf, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
+  import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
   import { color, labelColor, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
+  import { formatWait } from '../lib/waiting'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
@@ -28,17 +29,21 @@
     /** Leave out the date, in lists for a single day. */
     hideDate?: boolean
     card?: boolean
+    showWaiting?: boolean
   }
-  let { task, showProject = false, hideDate = false, card = false }: Props = $props()
+  let { task, showProject = false, hideDate = false, card = false, showWaiting = false }: Props = $props()
 
   const done = $derived(task.completed_at !== null)
   const children = $derived(subtasksOf(task.id))
-  const remaining = $derived(children.filter((child) => child.completed_at === null))
+  const waiting = $derived(!done && isWaiting(task))
+  const until = $derived(waiting ? formatWait(task, store.today, (id) => { const other = findTask(id); return other && other.completed_at === null ? other.content : undefined }) : '')
+  const open = $derived(children.filter((child) => child.completed_at === null))
+  const remaining = $derived(showWaiting || waiting ? open : open.filter((child) => !isWaiting(child)))
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)
   const where = $derived(showProject ? project(task.project_id) : undefined)
   // Lists that mix projects are about what to do next, so keep those short.
   const unfold = $derived(unfolded[task.id] ?? !showProject)
-  const progress = $derived(`${children.length - remaining.length}/${children.length}`)
+  const progress = $derived(`${children.length - open.length}/${children.length}`)
   const due = $derived.by(() => {
     if (!task.due_date) return ''
     if (hideDate) return task.due_time ? formatTime(task.due_time) : ''
@@ -106,9 +111,9 @@
   }
   /** All of the row opens the task, apart from what does something else. */
   function onclick(event: MouseEvent) {
-    if (!(event.target as Element).closest('button, a, [popover]')) open()
+    if (!(event.target as Element).closest('button, a, [popover]')) view()
   }
-  function open() {
+  function view() {
     clearSelection()
     openTask(task.id)
   }
@@ -133,17 +138,18 @@
 
 <div class={['collapse', { completing }]}>
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class={['task', { card, done, completing, selected }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
+  <div class={['task', { card, done, completing, selected, waiting }]} data-task={task.id} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
     <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
       aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={toggle}>
       <Icon name="check" size={13} />
     </button>
-    <button type="button" class="main" data-open onclick={open}>
+    <button type="button" class="main" data-open onclick={view}>
       {#if selected}<span class="visually-hidden">Selected:</span>{/if}
       <span class="content">{task.content}</span>
       {#if task.description}<span class="description truncate">{task.description.split('\n')[0]}</span>{/if}
-      {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where}
+      {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where || until}
         <span class="meta">
+          {#if until}<span class="until"><Icon name="wait" size={13} /><span>Waiting {until}</span></span>{/if}
           {#if ripe}
             <span title={describeRule(task.recurrence!)}><Ripeness {...ripe} />{#if ripe.phase === 'good'}<span class="visually-hidden">Good time,</span>{/if}{describeRipeness(task, store.today, true)}</span>
           {:else if due || task.recurrence}
@@ -187,9 +193,10 @@
     {/if}
   </div>
 </div>
-{#if !card && unfold && remaining.length}
+{#if !card && unfold && open.length}
   <div class="children">
-    {#each remaining as child (child.id)}<Self task={child} />{/each}
+    {#each remaining as child (child.id)}<Self task={child} {showWaiting} />{/each}
+    {#if remaining.length < open.length}<p class="small muted">{open.length - remaining.length} waiting</p>{/if}
   </div>
 {/if}
 
@@ -224,6 +231,11 @@
   .main { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .content { overflow-wrap: anywhere; }
   .description { color: var(--muted); font-size: 13px; }
+  /* Not see-through, which would make the text hard to read. */
+  .waiting .content { color: var(--muted); font-style: italic; }
+  .waiting .check { border-style: dashed; }
+  .until span { overflow-wrap: anywhere; }
+  .children p { padding: 5px 8px; }
   .meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
   .meta > span { display: inline-flex; align-items: center; gap: 4px; }
   .dot { width: 8px; height: 8px; }

@@ -336,6 +336,8 @@ pub struct TaskOut {
     created_at: String,
     completed_at: Option<String>,
     last_completed_at: Option<String>,
+    wait_until: Option<String>,
+    waits_for: Option<String>,
     url: String,
 }
 
@@ -361,6 +363,8 @@ impl TaskOut {
             created_at: timestamp(task.created_at),
             completed_at: task.completed_at.map(timestamp),
             last_completed_at: task.last_done_at.map(timestamp),
+            wait_until: task.wait_until,
+            waits_for: task.waits_for,
         }
     }
 }
@@ -463,6 +467,8 @@ struct NewTask {
     recurrence: Option<String>,
     assignee_id: Option<String>,
     turns: Option<Vec<String>>,
+    wait_until: Option<String>,
+    waits_for: Option<String>,
 }
 
 /// Find what is mentioned in the text of a new task. Fields that were given win,
@@ -480,6 +486,7 @@ async fn recognize(
         now: now.time(),
         schedule: input.due_date.is_none(),
         priority: input.priority.is_none(),
+        wait: input.wait_until.is_none(),
         projects: Vec::new(),
         sections: Vec::new(),
         people: Vec::new(),
@@ -565,6 +572,14 @@ async fn create_task(
     if input.due_date.is_none() && (input.due_time.is_some() || input.recurrence.is_some()) {
         return Err(Error::bad("due_time and recurrence need a due_date"));
     }
+    if input.waits_for.is_some() && key.access == Access::Add {
+        return Err(Error::forbidden(
+            "This key can't refer to a task that exists",
+        ));
+    }
+    if let Some(other) = &input.waits_for {
+        find_task(&app, &key, other).await?;
+    }
     let id = client_id(input.id.clone())?;
     let mut conn = app.db.acquire().await?;
     // Says nothing about the task, as it may not be visible.
@@ -619,6 +634,7 @@ async fn create_task(
     let mut labels = input.labels.unwrap_or_default();
     labels.extend(parsed.labels);
     let due_date = parsed.due_date.map(|date| date.to_string());
+    let wait_until = parsed.wait_until.map(|date| date.to_string());
     let due_time = parsed.due_time.map(|time| time.format("%H:%M").to_string());
     let input = TaskInput {
         id: Some(id),
@@ -635,6 +651,8 @@ async fn create_task(
         assignee_id: input.assignee_id.or(parsed.assignee_id).map(Some),
         turns: input.turns,
         labels: Some(labels),
+        wait_until: input.wait_until.or(wait_until).map(Some),
+        waits_for: input.waits_for.map(Some),
     };
     let Json(task) = tasks::create(State(app.clone()), key.user, Json(input)).await?;
     Ok((StatusCode::CREATED, Json(TaskOut::new(&app, task))))
@@ -661,6 +679,10 @@ struct TaskChanges {
     #[serde(deserialize_with = "nullable")]
     assignee_id: Option<Option<String>>,
     turns: Option<Vec<String>>,
+    #[serde(deserialize_with = "nullable")]
+    wait_until: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable")]
+    waits_for: Option<Option<String>>,
 }
 
 async fn update_task(
@@ -677,6 +699,9 @@ async fn update_task(
     if let Some(Some(parent_id)) = &input.parent_id {
         find_task(&app, &key, parent_id).await?;
     }
+    if let Some(Some(other)) = &input.waits_for {
+        find_task(&app, &key, other).await?;
+    }
     let input = TaskInput {
         id: None,
         at: None,
@@ -692,6 +717,8 @@ async fn update_task(
         assignee_id: input.assignee_id,
         turns: input.turns,
         labels: input.labels,
+        wait_until: input.wait_until,
+        waits_for: input.waits_for,
     };
     let user = key.user.clone();
     let Json(task) = tasks::update(State(app.clone()), user, Path(id), Json(input)).await?;

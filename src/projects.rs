@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
-    auth::{User, clean_email, clean_text},
+    auth::{Settings, User, clean_email, clean_text},
     db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
     labels, tasks, templates,
@@ -33,6 +33,9 @@ pub struct Project {
     #[sqlx(try_from = "i64")]
     pub favorite: Flag,
     pub layout: String,
+    /// How to sort and group tasks, and such.
+    #[sqlx(try_from = "String")]
+    pub view: Settings,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -44,7 +47,7 @@ pub struct Section {
 }
 
 const SELECT_PROJECT: &str = "SELECT p.id, p.owner_id, p.name, p.color, p.is_inbox, p.archived,
-        m.position, m.favorite, m.layout
+        m.position, m.favorite, m.layout, m.view
      FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = $1";
 
 /// Load a project, or fail as if it doesn't exist when the user has no access.
@@ -232,6 +235,7 @@ pub struct UpdateProject {
     // Personal.
     favorite: Option<bool>,
     layout: Option<String>,
+    view: Option<serde_json::Map<String, Value>>,
 }
 
 pub async fn update(
@@ -272,6 +276,18 @@ pub async fn update(
     }
     if let Some(layout) = input.layout {
         set_layout(&mut tx, &id, &user.id, &layout).await?;
+    }
+    if let Some(view) = input.view {
+        let view = Value::Object(view).to_string();
+        if view.len() > 1000 {
+            return Err(Error::bad("Too many settings"));
+        }
+        sqlx::query("UPDATE project_members SET view = $1 WHERE project_id = $2 AND user_id = $3")
+            .bind(view)
+            .bind(&id)
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
     app.notify_project(&id).await?;

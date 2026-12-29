@@ -1,0 +1,144 @@
+//! Tasks that wait until another one in the same project is done. Those that
+//! wait until a date need nothing from the server.
+
+use crate::{
+    db::Conn,
+    error::Result,
+    tasks::{self, parse_date},
+};
+
+/// Why a task can't wait for another one, if so. Its place may not be stored yet.
+pub async fn problem(
+    conn: &mut Conn,
+    id: &str,
+    parent_id: Option<&str>,
+    project_id: &str,
+    waits_for: &str,
+) -> Result<Option<&'static str>> {
+    let other: Option<String> = sqlx::query_scalar("SELECT project_id FROM tasks WHERE id = $1")
+        .bind(waits_for)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if other.as_deref() != Some(project_id) {
+        return Ok(Some("A task can only wait for one in the same project"));
+    }
+    let is = |other: &String| other == id;
+    if waits_for == id || tasks::ids_above(conn, waits_for).await?.iter().any(is) {
+        return Ok(Some("A task can't wait for itself or its subtasks"));
+    }
+    if let Some(parent_id) = parent_id {
+        let above = tasks::ids_above(conn, parent_id).await?;
+        if above.iter().any(|above| above == waits_for) {
+            return Ok(Some("A subtask can't wait for the task it is part of"));
+        }
+    }
+    let chain: Vec<String> = sqlx::query_scalar(
+        "WITH RECURSIVE chain (id, waits_for) AS (
+            SELECT id, waits_for FROM tasks WHERE id = $1
+            UNION SELECT next.id, next.waits_for FROM tasks next JOIN chain ON next.id = chain.waits_for
+         ) SELECT id FROM chain",
+    )
+    .bind(waits_for)
+    .fetch_all(conn)
+    .await?;
+    if chain.iter().any(is) {
+        return Ok(Some("These tasks would wait for each other"));
+    }
+    Ok(None)
+}
+
+/// Stop waiting where that makes no sense anymore, now that a task along with
+/// what is below it has another place.
+pub async fn after_move(conn: &mut Conn, id: &str) -> Result<()> {
+    let tree = tasks::tree("$1");
+    let sql = format!(
+        "SELECT id, parent_id, project_id, waits_for FROM tasks
+         WHERE waits_for IS NOT NULL AND (id IN {tree} OR waits_for IN {tree})"
+    );
+    let waiting: Vec<(String, Option<String>, String, String)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_all(&mut *conn)
+            .await?;
+    for (id, parent_id, project_id, waits_for) in waiting {
+        let parent_id = parent_id.as_deref();
+        if problem(conn, &id, parent_id, &project_id, &waits_for)
+            .await?
+            .is_some()
+        {
+            sqlx::query("UPDATE tasks SET waits_for = NULL WHERE id = $1")
+                .bind(&id)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Let go of what waits for a repeating task, which stays open when it is done.
+/// Its subtasks keep waiting for each other, also the next time.
+pub async fn release(conn: &mut Conn, id: &str) -> Result<()> {
+    let tree = tasks::tree("$1");
+    let sql =
+        format!("UPDATE tasks SET waits_for = NULL WHERE waits_for IN {tree} AND id NOT IN {tree}");
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Tasks outside of this one that wait for it, or for something below it. As
+/// pairs of what waits, and for what.
+pub async fn outside(conn: &mut Conn, id: &str) -> Result<Vec<(String, String)>> {
+    let tree = tasks::tree("$1");
+    let sql =
+        format!("SELECT id, waits_for FROM tasks WHERE waits_for IN {tree} AND id NOT IN {tree}");
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_all(conn)
+        .await?)
+}
+
+/// Make tasks wait for others again, as far as they still can and nobody chose
+/// something else since.
+pub async fn wait_again(
+    conn: &mut Conn,
+    project_id: &str,
+    pairs: &[(String, String)],
+) -> Result<()> {
+    for (id, waits_for) in pairs {
+        let task: Option<(Option<String>, String)> = sqlx::query_as(
+            "SELECT parent_id, project_id FROM tasks WHERE id = $1 AND waits_for IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some((parent_id, project)) = task.filter(|(_, project)| project == project_id) else {
+            continue;
+        };
+        let parent_id = parent_id.as_deref();
+        if problem(conn, id, parent_id, &project, waits_for)
+            .await?
+            .is_none()
+        {
+            sqlx::query("UPDATE tasks SET waits_for = $1 WHERE id = $2")
+                .bind(waits_for)
+                .bind(id)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Until when the next occurrence of a repeating task waits: as long before its
+/// date as this one did. Waiting past the date was for this time only.
+pub fn moved_along(wait_until: Option<&str>, due: &str, next: &str) -> Option<String> {
+    let [wait, due, next] = [wait_until?, due, next].map(|date| parse_date(date).ok());
+    let (wait, due, next) = (wait?, due?, next?);
+    let date = next
+        .checked_sub_signed(due - wait)
+        .filter(|_| wait <= due)?;
+    Some(date.format("%Y-%m-%d").to_string())
+}

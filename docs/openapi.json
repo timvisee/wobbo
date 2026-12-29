@@ -1212,6 +1212,8 @@
           "created_at",
           "completed_at",
           "last_completed_at",
+          "wait_until",
+          "waits_for",
           "url"
         ],
         "properties": {
@@ -1324,6 +1326,22 @@
             "format": "date-time",
             "description": "In UTC."
           },
+          "wait_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The app leaves the task out of lists before this day."
+          },
+          "waits_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats."
+          },
           "url": {
             "type": "string",
             "format": "uri",
@@ -1416,6 +1434,16 @@
             "type": "string",
             "format": "uuid",
             "description": "Has to be a member of the project."
+          },
+          "wait_until": {
+            "type": "string",
+            "format": "date",
+            "description": "The app leaves the task out of lists before this day. When a repeating task is completed, this moves along with its due date."
+          },
+          "waits_for": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats. Not for keys that can only add tasks."
           }
         },
         "additionalProperties": false,
@@ -1523,6 +1551,22 @@
             ],
             "format": "uuid",
             "description": "Has to be a member of the project."
+          },
+          "wait_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The app leaves the task out of lists before this day. When a repeating task is completed, this moves along with its due date."
+          },
+          "waits_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats."
           }
         },
         "additionalProperties": false,

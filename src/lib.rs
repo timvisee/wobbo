@@ -25,6 +25,7 @@ mod tasks;
 mod templates;
 mod trash;
 mod turns;
+mod waiting;
 mod webhooks;
 
 use std::sync::Arc;

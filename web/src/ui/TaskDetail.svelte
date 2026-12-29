@@ -1,18 +1,19 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import { describeRipeness, nextTurn, ripeness } from '../lib/chores'
-  import { describeRule, formatMoment, formatSchedule } from '../lib/dates'
+  import { describeRule, formatDate, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import { addComment, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, updateTask, type TaskInput } from '../lib/actions'
+  import { addComment, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, updateTask, updateTasks, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
-  import { ancestorsOf, isShared, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
+  import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
   import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { toast } from '../lib/toasts.svelte'
   import { MAX_LEVELS, type Task } from '../lib/types'
+  import { formatWait } from '../lib/waiting'
   import AddTask from './AddTask.svelte'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
@@ -28,6 +29,7 @@
   import TaskList from './TaskList.svelte'
   import TaskText from './TaskText.svelte'
   import TurnsMenu from './TurnsMenu.svelte'
+  import WaitMenu from './WaitMenu.svelte'
 
   let { task: given }: { task: Task } = $props()
 
@@ -68,6 +70,8 @@
   const author = $derived(task.created_by ? person(task.project_id, task.created_by) : undefined)
   const above = $derived(ancestorsOf(task))
   const subtasks = $derived(subtasksOf(task.id))
+  const until = $derived(isWaiting(task) ? formatWait(task, store.today, (id) => { const other = findTask(id); return other && other.completed_at === null ? other.content : undefined }) : '')
+  let choosingWait = $state(false)
 
   function showContent(text: string) {
     content = text
@@ -78,7 +82,7 @@
     if (focused !== 'content') return
     focused = null
     if (!findTask(taskId)) return
-    const { content: next, matches, priority, labels, project_id, section_id, assignee_id } = parsed
+    const { content: next, matches, priority, labels, project_id, section_id, assignee_id, wait_until } = parsed
     const input: TaskInput = {}
     // Typing only details, over the name, keeps the name.
     if (next && next !== task.content) input.content = next
@@ -88,7 +92,8 @@
     if (project_id && project_id !== task.project_id) Object.assign(input, { project_id, section_id: section_id ?? null })
     else if (section_id) input.section_id = section_id
     if (assignee_id) input.assignee_id = assignee_id
-    if (Object.keys(input).length) updateTask(task, input)
+    if (wait_until) updateTasks([task], () => ({ ...input, wait_until }), `hidden until ${formatDate(wait_until, store.today)}`)
+    else if (Object.keys(input).length) updateTask(task, input)
     showContent(next || task.content)
   }
   function saveDescription() {
@@ -178,7 +183,7 @@
       <div class="indent">
         {#if subtasks.length}
           <h3>Subtasks <span class="muted">{subtasks.filter((child) => child.completed_at).length}/{subtasks.length}</span></h3>
-          <TaskList tasks={subtasks} ordered ondrop={(ids) => reorderTasks(ids)} />
+          <TaskList tasks={subtasks} showWaiting ordered ondrop={(ids) => reorderTasks(ids)} />
         {/if}
         {#if above.length + 1 < MAX_LEVELS}
           <AddTask label="Add subtask" small defaults={{ parent_id: task.id, project_id: task.project_id }} />
@@ -211,10 +216,13 @@
         <Popover label="Task actions">
           {#snippet button()}<Icon name="more" />{/snippet}
           {#snippet children(close)}
+            <div {@attach () => () => (choosingWait = false)}>
+            {#if choosingWait}<WaitMenu tasks={[task]} {close} />{:else}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div class="menu" onclick={close}>
               <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
               <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
+              {#if !task.completed_at}<button type="button" onclick={(event) => { event.stopPropagation(); choosingWait = true }}><Icon name="wait" size={16} />Wait until…</button>{/if}
               <button type="button" onclick={() => (templateDialog.open = { save: task })}><Icon name="template" size={16} />Save as template…</button>
               {#if !task.completed_at}<button type="button" onclick={select}><Icon name="check" size={16} />Select</button>{/if}
               {#if task.parent_id}
@@ -222,6 +230,8 @@
               {/if}
               <hr />
               <button type="button" class="danger" onclick={() => { deleteTask(task); openTask(null) }}><Icon name="trash" size={16} />Delete task</button>
+            </div>
+            {/if}
             </div>
           {/snippet}
         </Popover>
@@ -248,6 +258,15 @@
           {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTask(task, change(schedule(task)))} {close} />{/snippet}
         </Popover>
       </div>
+      {#if until}
+        <div>
+          <h3>Waiting</h3>
+          <Popover class="value">
+            {#snippet button()}<Icon name="wait" size={16} /><span class="until">{until[0].toUpperCase() + until.slice(1)}</span>{/snippet}
+            {#snippet children(close)}<WaitMenu tasks={[task]} {close} />{/snippet}
+          </Popover>
+        </div>
+      {/if}
       {#if isShared(task.project_id)}
         <div>
           <h3>{next ? 'Turn' : 'Assignee'}</h3>
@@ -299,6 +318,7 @@
   aside { grid-area: side; position: relative; background: var(--bg-side); padding: 18px 14px; display: flex; flex-direction: column; gap: 13px; }
   .corner { display: flex; gap: 2px; position: absolute; top: 10px; right: 10px; }
   .above { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; color: var(--muted); }
+  .until { min-width: 0; overflow-wrap: anywhere; }
   .above .link { max-width: 200px; }
   aside :global(.value) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px; font-size: 14px; }
   aside :global(.value:hover) { background: var(--bg-hover); }

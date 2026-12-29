@@ -10,6 +10,10 @@ const FIELDS = ['description', 'priority', 'labels', 'due_time', 'recurrence', '
 export type TemplateTask = { content: string } & Partial<Pick<Task, (typeof FIELDS)[number]>> & {
   /** When it is due, in days from the day. */
   day?: number
+  /** Until when it is hidden, in days from the day. */
+  wait?: number
+  /** Position in the list of the task that it waits for. */
+  after?: number
   /** Position in the list of sections. */
   section?: number
   /** Position in the list of tasks, always an earlier one. */
@@ -39,6 +43,7 @@ export function snapshot({ kind, color, layout, sections, tasks }: Source, day: 
   const parentOf = ({ parent_id }: Task) => (parent_id && included.has(parent_id) ? parent_id : null)
   const children = Map.groupBy([...tasks].sort((a, b) => a.position - b.position), parentOf)
   const result: TemplateTask[] = []
+  const indexes = new Map<string, number>()
   const add = (task: Task, parent?: number) => {
     const item: TemplateTask = { content: task.content }
     for (const field of FIELDS) {
@@ -46,13 +51,19 @@ export function snapshot({ kind, color, layout, sections, tasks }: Source, day: 
       if (!isDefault(value) && !(field === 'priority' && value === 4)) Object.assign(item, { [field]: value })
     }
     if (task.due_date) item.day = daysBetween(day, task.due_date)
+    if (task.wait_until) item.wait = daysBetween(day, task.wait_until)
     const section = sections.findIndex(({ id }) => id === task.section_id)
     if (parent !== undefined) item.parent = parent
     else if (section >= 0) item.section = section
     const index = result.push(item) - 1
+    indexes.set(task.id, index)
     for (const child of children.get(task.id) ?? []) add(child, index)
   }
   for (const task of children.get(null) ?? []) add(task)
+  for (const { id, waits_for } of tasks) {
+    const after = indexes.get(waits_for ?? '')
+    if (after !== undefined) result[indexes.get(id)!].after = after
+  }
   return { version: 1, kind, color, layout, sections: sections.map(({ name }) => name), tasks: result }
 }
 
@@ -67,7 +78,7 @@ export function suggestDay(tasks: Task[], kind: TemplateData['kind']): string | 
   return once.at(-1) ?? dated.map((task) => task.due_date!).sort()[0]
 }
 
-export const hasDates = ({ tasks }: TemplateData) => tasks.some(({ day }) => day !== undefined)
+export const hasDates = ({ tasks }: TemplateData) => tasks.some(({ day, wait }) => day !== undefined || wait !== undefined)
 
 /** The first day to use a template for without anything being due already. */
 export const firstDay = ({ tasks }: TemplateData, today: string) =>
@@ -110,6 +121,8 @@ export function expand({ tasks }: TemplateData, on: string, { project_id, sectio
       project_id,
       ...(item.parent !== undefined ? { parent_id: ids[item.parent] } : { section_id: sections[item.section ?? -1] ?? null }),
       due_date: dateOf(item, on),
+      ...(item.wait !== undefined && { wait_until: addDays(on, item.wait) }),
+      ...(item.after !== undefined && { waits_for: ids[item.after] }),
     }
   })
 }

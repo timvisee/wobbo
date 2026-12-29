@@ -1,0 +1,84 @@
+<script lang="ts">
+  // Pick what tasks wait for: a day, another task in the project, or both.
+  import { waitTasks } from '../lib/actions'
+  import { addDays, addMonths, format, formatDate, weekday } from '../lib/dates'
+  import { parse } from '../lib/quickadd'
+  import { byPosition, store, task as findTask } from '../lib/store.svelte'
+  import type { Task } from '../lib/types'
+  import { candidates } from '../lib/waiting'
+  import Icon, { type IconName } from './Icon.svelte'
+
+  let { tasks, close }: { tasks: Task[]; close: () => void } = $props()
+
+  let text = $state('')
+  const { today } = store
+  const typed = $derived(parse(text, { today }))
+  const single = $derived(tasks.length === 1 ? tasks[0] : undefined)
+  const other = $derived(single?.waits_for ? findTask(single.waits_for) : undefined)
+  const until = $derived((single?.wait_until ?? '') > today ? single!.wait_until! : undefined)
+
+  const dates = $derived<[string, string, IconName][]>(
+    typed.due_date && typed.due_date > today && !typed.content
+      ? [[formatDate(typed.due_date, today), typed.due_date, 'calendar']]
+      : ([
+          ['Tomorrow', addDays(today, 1), 'tomorrow'],
+          ['Weekend', addDays(today, 7 - ((weekday(today) + 2) % 7)), 'weekend'],
+          ['Next week', addDays(today, 7 - weekday(today)), 'week'],
+          ['Next month', addMonths(`${today.slice(0, 8)}01`, 1), 'calendar'],
+        ] as [string, string, IconName][]).filter(([name, date], i, all) => name.toLowerCase().includes(text.trim().toLowerCase()) && all.findIndex((each) => each[1] === date) === i).sort((a, b) => a[1].localeCompare(b[1])),
+  )
+  const others = $derived(
+    single
+      ? candidates(store.tasks, single).filter(({ id, content }) => id !== single.waits_for && content.toLowerCase().includes(text.trim().toLowerCase())).sort(byPosition).slice(0, 30)
+      : [],
+  )
+
+  function pick(input: Partial<Pick<Task, 'wait_until' | 'waits_for'>>) {
+    close()
+    waitTasks(tasks, input)
+  }
+  function first() {
+    if (dates.length) pick({ wait_until: dates[0][1] })
+    else if (others.length) pick({ waits_for: others[0].id })
+  }
+</script>
+
+<div class="menu">
+  <p class="small muted intro">{tasks.length > 1 ? `Hide ${tasks.length} tasks` : 'Hide this task'} until…</p>
+  {#if until || other}
+    {#if until}<button type="button" onclick={() => pick({ wait_until: null })} aria-label="Stop waiting until {formatDate(until, today)}"><Icon name="wait" size={16} /><span class="grow truncate">{formatDate(until, today)}</span><span class="end"><Icon name="close" size={15} /></span></button>{/if}
+    {#if other}<button type="button" onclick={() => pick({ waits_for: null })} aria-label="Stop waiting for {other.content}"><Icon name="wait" size={16} /><span class="grow truncate">“{other.content}” is done</span><span class="end"><Icon name="close" size={15} /></span></button>{/if}
+    <hr />
+  {/if}
+  <input class="field" data-autofocus placeholder={single ? 'Type a date or find a task' : 'Type a date'} aria-label={single ? 'Type a date or find a task' : 'Type a date'} bind:value={text}
+    onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (text.trim()) first() } }}
+    {@attach (element) => element.focus({ preventScroll: true })} />
+  <div class="options">
+    {#each dates as [name, date, icon] (date)}
+      <button type="button" onclick={() => pick({ wait_until: date })}><Icon name={icon} size={16} />{name}<span class="when muted small">{format(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span></button>
+    {/each}
+    {#if others.length}
+      {#if dates.length}<hr />{/if}
+      <p class="small muted intro">This other task is done</p>
+      {#each others as { id, content } (id)}
+        <button type="button" onclick={() => pick({ waits_for: id })}><Icon name="done" size={16} /><span class="truncate">{content}</span></button>
+      {/each}
+    {/if}
+    {#if !dates.length && !others.length}<p class="small muted intro">Nothing found. Try “friday” or “in 2 weeks”.</p>{/if}
+  </div>
+  <label class="date small muted">Another day
+    <input class="field" type="date" min={addDays(today, 1)} value={until ?? ''}
+      onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (event.currentTarget.value > today) pick({ wait_until: event.currentTarget.value }) } }}
+      onblur={(event) => { const { value } = event.currentTarget; if (value > today && value !== until) pick({ wait_until: value }) }} />
+  </label>
+</div>
+
+<style>
+  .menu { width: 272px; }
+  .intro { padding: 4px 9px 5px; }
+  .field { margin-bottom: 4px; }
+  .options { max-height: 264px; overflow: auto; }
+  .when { margin-left: auto; white-space: nowrap; }
+  .date { display: flex; align-items: center; gap: 10px; padding: 6px 4px 2px 9px; border-top: 1px solid var(--line); white-space: nowrap; }
+  .date .field { margin: 0; padding: 5px 8px; }
+</style>

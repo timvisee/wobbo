@@ -18,6 +18,7 @@ use crate::{
     error::{Error, Result},
     projects::{self, CreateProject},
     tasks::{self, Task, TaskInput},
+    waiting,
 };
 
 /// They are part of the state of the client, so keep them reasonable.
@@ -204,6 +205,7 @@ pub async fn use_template(
             .bind(&project_id)
             .fetch_one(&mut *tx)
             .await?;
+    let mut waits = vec![];
     for mut fields in input.tasks {
         if fields.id.is_none() || fields.content.is_none() {
             return Err(Error::bad("Invalid task"));
@@ -215,6 +217,14 @@ pub async fn use_template(
         {
             return Ok(StatusCode::NO_CONTENT);
         }
+        // Once all of them are there.
+        waits.extend(
+            fields
+                .waits_for
+                .take()
+                .flatten()
+                .map(|other| (id.clone(), other)),
+        );
         // The project is the same for all, and people can leave it any time.
         fields.project_id = None;
         if let Some(Some(assignee)) = &fields.assignee_id
@@ -234,6 +244,7 @@ pub async fn use_template(
         }
         tasks::insert(&mut tx, &task).await?;
     }
+    waiting::wait_again(&mut tx, &project_id, &waits).await?;
     tx.commit().await?;
     app.notify_project(&project_id).await?;
     Ok(StatusCode::NO_CONTENT)

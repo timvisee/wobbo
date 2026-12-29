@@ -17,6 +17,7 @@
     ['every day, every 2 weeks on mon, every last day', 'Repeat'],
     ['every! 3 days', 'Repeat, counting from when you complete it'],
     ['every ~2 weeks, about every month', 'Repeat roughly, never overdue'],
+    ['wait until monday', 'Hide it until then'],
     ['#project /section', 'Where it goes'], ['@label', 'Label'], ['+name', 'Assign'], ['p1, p2, p3', 'Priority'],
   ]
 </script>

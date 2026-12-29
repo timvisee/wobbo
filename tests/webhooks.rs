@@ -711,3 +711,39 @@ impl Server {
         self.register(name, Some(&token(&invite))).await
     }
 }
+
+/// Columns that are stored differently from how the app sees them.
+#[tokio::test]
+async fn includes_turns_and_waiting() {
+    let (_app, server) = start(Webhooks::Admins).await;
+    let receiver = Receiver::start().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let invite = anna
+        .ok("POST", &format!("/projects/{project}/invites"), NONE)
+        .await;
+    let invite = token(&invite);
+    let mut bob = server.register("bob", Some(&invite)).await;
+    bob.call("POST", &format!("/invites/{invite}/accept"), NONE)
+        .await;
+    let a = id(&anna.state().await["user"]);
+    let b = id(&bob.state().await["user"]);
+    let task = anna
+        .task(json!({ "content": "Dishes", "project_id": project, "due_date": "2027-01-05", "wait_until": "2027-01-04",
+            "recurrence": "FREQ=DAILY", "turns": [a, b] }))
+        .await;
+    hook(&mut anna, &receiver, json!([project])).await;
+    anna.ok(
+        "POST",
+        &format!("/tasks/{task}/complete"),
+        json!({ "today": "2027-01-05", "due_date": "2027-01-05" }),
+    )
+    .await;
+    let events = receiver.take(2).await;
+    let done = events.iter().find(|e| e["type"] == "task.completed");
+    let done = &done.expect("completed")["task"];
+    assert_eq!(done["assignee_id"], json!(b));
+    assert_eq!(done["turns"], json!([a, b]));
+    assert_eq!(done["wait_until"], "2027-01-05");
+    assert!(done["last_completed_at"].is_string());
+}

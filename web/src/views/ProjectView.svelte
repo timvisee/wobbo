@@ -3,11 +3,13 @@
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
   import { go } from '../lib/router.svelte'
-  import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject } from '../lib/actions'
-  import { byDate, byPosition, byPriority, membersOf, remembered, sectionsOf, store } from '../lib/store.svelte'
+  import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask } from '../lib/actions'
+  import { isWaiting, membersOf, remembered, sectionsOf, store, task as findTask } from '../lib/store.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import type { Project, Section } from '../lib/types'
+  import { COMPARE, changeView, groupsOf, viewOf } from '../lib/view.svelte'
+  import type { TaskGroup } from '../lib/views'
   import AddTask from '../ui/AddTask.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import CompletedList from '../ui/CompletedList.svelte'
@@ -18,14 +20,19 @@
   import ShareDialog from '../ui/ShareDialog.svelte'
   import TaskList from '../ui/TaskList.svelte'
   import TemplateBanner from '../ui/TemplateBanner.svelte'
+  import ViewMenu from '../ui/ViewMenu.svelte'
+  import WaitingHint from '../ui/WaitingHint.svelte'
 
   let { project }: { project: Project } = $props()
 
   // This component is recreated for every project.
-  // svelte-ignore state_referenced_locally
-  const sorting = remembered<'manual' | 'date' | 'priority'>(`sort:${project.id}`, 'manual')
+  // The order used to be remembered per device. Take it along once.
+  untrack(() => {
+    const sort = localStorage.getItem(`sort:${project.id}`)
+    localStorage.removeItem(`sort:${project.id}`)
+    if ((sort === 'date' || sort === 'priority') && !project.view?.sort) changeView('project', { sort }, project)
+  })
   let dialog = $state<'edit' | 'share' | null>(null)
-  let showCompleted = $state(false)
   /** Sections that are folded, as shown in lists. */
   // svelte-ignore state_referenced_locally
   const folded = remembered<string>(`folded:${project.id}`, '')
@@ -37,10 +44,9 @@
   const owner = $derived(project.owner_id === store.user?.id)
   const members = $derived(membersOf(project.id))
   const board = $derived(project.layout === 'board')
-  const compare = $derived({ manual: byPosition, date: byDate, priority: byPriority }[sorting.value])
-  const tasks = $derived(
-    store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at).sort(compare),
-  )
+  const view = $derived(viewOf('project', project))
+  const all = $derived(store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at))
+  const tasks = $derived((view.waiting ? all : all.filter((task) => !isWaiting(task))).toSorted(COMPARE[view.sort]))
   const sections = $derived(sectionsOf(project.id))
   const tasksIn = (id: string | null) => tasks.filter((task) => task.section_id === id)
 
@@ -115,9 +121,19 @@
     reorderSections(project, ids)
   }
   function confirmDeleteSection(section: Section) {
-    const count = tasks.filter((task) => task.section_id === section.id).length
+    const count = all.filter((task) => task.section_id === section.id).length
     if (count && !confirm(`Delete “${section.name}”? The ${count} open task(s) in it go to the trash.`)) return
     deleteSection(section)
+  }
+  function drop(ids: string[], id: string, section_id: string | null) {
+    const task = findTask(id)
+    if (view.sort === 'manual') reorderTasks(ids, { task_id: id, project_id: project.id, section_id })
+    else if (task && task.section_id !== section_id) updateTask(task, { section_id })
+  }
+  /** Groups can be moved between, other than those like “later”. */
+  function dropInGroup({ tasks, input }: TaskGroup, id: string) {
+    const task = findTask(id)
+    if (task && input && !tasks.includes(task)) updateTask(task, input)
   }
   const focus = (element: HTMLInputElement) => element.select()
 </script>
@@ -159,8 +175,7 @@
 
 {#snippet content(section_id: string | null)}
   <div class="tasks">
-    <TaskList tasks={tasksIn(section_id)} card={board} ordered={sorting.value === 'manual'}
-      ondrop={sorting.value === 'manual' ? (ids, task_id) => reorderTasks(ids, { task_id, project_id: project.id, section_id }) : undefined} />
+    <TaskList tasks={tasksIn(section_id)} card={board} ordered={view.sort === 'manual'} showWaiting={view.waiting} ondrop={(ids, id) => drop(ids, id, section_id)} />
     <AddTask defaults={{ project_id: project.id, section_id }} />
   </div>
 {/snippet}
@@ -176,20 +191,12 @@
     {:else if !project.is_inbox}
       <button type="button" class="pill" onclick={() => (dialog = 'share')}><Icon name="users" size={16} />Share</button>
     {/if}
-    <button type="button" class="icon-btn" title={board ? 'Show as list' : 'Show as board'} aria-label={board ? 'Show as list' : 'Show as board'}
-      onclick={() => update({ layout: board ? 'list' : 'board' })}><Icon name={board ? 'list' : 'board'} /></button>
+    <ViewMenu page="project" {project} />
     <Popover label="Project actions">
       {#snippet button()}<Icon name="more" />{/snippet}
       {#snippet children(close)}
         <div class="menu">
-          {#each [['manual', 'Sort manually'], ['date', 'Sort by date'], ['priority', 'Sort by priority']] as const as [value, name]}
-            <button type="button" onclick={() => { sorting.value = value; close() }}>
-              <Icon name="sort" size={16} />{name}{#if sorting.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}
-            </button>
-          {/each}
-          <hr />
-          <button type="button" onclick={() => { close(); addingSection = true }}><Icon name="plus" size={16} />Add section</button>
-          <button type="button" onclick={() => { close(); showCompleted = !showCompleted }}><Icon name="done" size={16} />{showCompleted ? 'Hide' : 'Show'} completed</button>
+          <button type="button" onclick={() => { close(); if (view.group !== 'section') changeView('project', { group: 'section' }, project); addingSection = true }}><Icon name="plus" size={16} />Add section</button>
           {#if !project.is_inbox}
             <button type="button" onclick={() => { close(); update({ favorite: !project.favorite }) }}>
               <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}
@@ -210,6 +217,7 @@
   </header>
   <TemplateBanner {project} />
 
+  {#if view.group === 'section'}
   <div class="groups">
     {#if !board || tasksIn(null).length || !sections.length}
       <section>
@@ -234,14 +242,31 @@
       <section class="new"><button type="button" onclick={() => (addingSection = true)}><Icon name="plus" size={16} />Add section</button></section>
     {/if}
   </div>
-  {#if !tasks.length && !sections.length && !showCompleted && !addingSection}
+  {:else}
+  <div class="groups">
+    {#each groupsOf(tasks, view, { project, all: board }) as group (group.key)}
+      <section>
+        {#if group.title}<div class="row section-title"><h2 class="truncate">{group.title}</h2><span class="muted small">{group.tasks.length || ''}</span></div>{/if}
+        <div class="tasks">
+          <TaskList tasks={group.tasks} card={board} hideDate={group.key === 'today'} showWaiting={view.waiting}
+            ordered={view.group === 'none' && view.sort === 'manual'}
+            ondrop={view.group === 'label' ? undefined : view.group === 'none' ? (view.sort === 'manual' ? (ids) => reorderTasks(ids) : undefined) : (_, id) => dropInGroup(group, id)} />
+          {#if board && (group.input || view.group === 'none')}<AddTask defaults={{ project_id: project.id, ...group.input }} />{/if}
+        </div>
+      </section>
+    {/each}
+    {#if !board || !groupsOf(tasks, view, { project, all: board }).length}<AddTask defaults={{ project_id: project.id }} />{/if}
+  </div>
+  {/if}
+  <div><WaitingHint page="project" {project} count={all.length - tasks.length} /></div>
+  {#if !all.length && !sections.length && !view.completed && !addingSection}
     {#if project.is_inbox}
       <Empty icon="inbox" title="Your inbox is empty" text="New tasks land here unless you pick a project. Sort them out whenever it suits you." />
     {:else}
       <Empty icon="list" title="A fresh start" text="Add the first task, or paste a list to add several at once. Sections help to split up bigger projects." />
     {/if}
   {/if}
-  {#if showCompleted}<div class="completed"><CompletedList projectId={project.id} /></div>{/if}
+  {#if view.completed}<div class="completed"><CompletedList projectId={project.id} /></div>{/if}
 </div>
 
 {#if dialog === 'edit'}<ProjectDialog {project} onclose={() => (dialog = null)} />{/if}

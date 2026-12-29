@@ -24,7 +24,7 @@ export interface Context {
   ignored?: string[]
 }
 
-export type Kind = 'repeat' | 'date' | 'time' | 'priority' | 'project' | 'section' | 'label' | 'person'
+export type Kind = 'wait' | 'repeat' | 'date' | 'time' | 'priority' | 'project' | 'section' | 'label' | 'person'
 
 export interface Match {
   kind: Kind
@@ -38,6 +38,7 @@ export interface Parsed {
   due_date?: string
   due_time?: string
   recurrence?: string
+  wait_until?: string
   priority?: number
   project_id?: string
   section_id?: string
@@ -197,6 +198,15 @@ export function parse(text: string, context: Context): Parsed {
     return false
   }
 
+  // Before other dates, which it contains.
+  DATES.some(([pattern, resolve]) =>
+    scan(`(?:wait|hide) (?:until|till) (?:on )?${pattern}`, (groups, from, to) => {
+      const date = resolve(groups, today)
+      if (!date || date <= today || !claim('wait', from, to)) return false
+      parsed.wait_until = date
+      return true
+    }),
+  )
   let start: string | undefined
   REPEATS.some(([pattern, resolve]) =>
     scan(`(?:${ROUGHLY} )?every(!)? (?:~(?: )?|${ROUGHLY} )?${pattern}(?: or so)?`, ([fromDone, ...groups], from, to) => {

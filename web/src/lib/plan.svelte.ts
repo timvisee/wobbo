@@ -5,7 +5,7 @@ import { completeTasks, updateTask } from './actions'
 import { nextOccurrence } from './recurrence'
 import { SUGGESTIONS, arrange, isSuggestion, toPlan, type Reason } from './plan'
 import { settings, updateSettings } from './settings.svelte'
-import { byDate, openTasks, schedule, store, task as findTask } from './store.svelte'
+import { availableTasks, byDate, schedule, store, task as findTask } from './store.svelte'
 import type { Schedule, Task } from './types'
 
 interface Decision {
@@ -25,7 +25,7 @@ const uncomplete = new Map<string, () => void>()
 
 const owned = () => new Set(store.projects.filter((project) => project.owner_id === store.user?.id).map(({ id }) => id))
 /** Everything that is worth a look today. */
-export const candidates = () => toPlan(openTasks(), store.today, store.user!.id, owned())
+export const candidates = () => toPlan(availableTasks(), store.today, store.user!.id, owned())
 
 /** Start, or continue when that was today. */
 export function openPlan() {
@@ -117,10 +117,10 @@ export const isPlanned = () => plannedOrder() !== null
 export const saveOrder = (ids: string[]) => updateSettings({ planned: { date: store.today, ids: ids.slice(0, MAX_ORDERED) } })
 
 /** What is due today, in the chosen order if there is one. Flexible tasks only when they were chosen. */
-export function todaysTasks(): Task[] {
+export function todaysTasks(from = availableTasks()): Task[] {
   const ids = plannedOrder()
   const picked = new Set([...(ids ?? []), ...(session.date === store.today ? session.decisions.filter(({ today }) => today).map(({ id }) => id) : [])])
-  const tasks = openTasks()
+  const tasks = from
     .filter((task) => (isFlexible(task) ? picked.has(task.id) && isGoodTime(task, store.today) : task.due_date === store.today))
     .sort(byDate)
   return ids ? arrange(tasks, ids) : tasks

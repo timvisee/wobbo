@@ -110,6 +110,18 @@ Open it with the sun on Today, or press `g` then `p`. It shows what is overdue, 
 
 Only your own tasks come up: those assigned to you, and unassigned ones in projects that you own. The suggestion on Today can be turned off in the settings.
 
+### Waiting tasks and views
+
+Hide a task until it matters: choose **Wait until…** in its menu, or type
+`wait until monday` in its name. It can wait for a day, for another task in the
+same project, or both, and comes back by itself. Each page mentions how many
+tasks are waiting, and search still finds them. A repeating task hides again
+for as long before its next date. Anything that waits for a repeating task
+comes back when that is completed once.
+
+**View**, at the top of a page, sorts and groups tasks and shows those that wait.
+This is personal, and the same on all of your devices.
+
 ### Import
 
 Choose files under settings, *Your data*. You see what was found before anything
