@@ -11,11 +11,11 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use tower::ServiceExt;
 use wobbo::{
     App,
     config::{Config, Webhooks},
 };
-use tower::ServiceExt;
 
 pub struct Server(pub Router);
 

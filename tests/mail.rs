@@ -9,11 +9,11 @@ use std::{
 
 use common::*;
 use serde_json::{Value, json};
-use wobbo::config::{Security, SmtpConfig};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
 };
+use wobbo::config::{Security, SmtpConfig};
 
 const NONE: Value = Value::Null;
 

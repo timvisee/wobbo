@@ -116,9 +116,9 @@ it, as all of that is also under *Administration*. It stays available at `/setup
 To look around first, fill an empty database with examples:
 
 ```sh
-wobbo demo                                                # with SQLite, in this directory
-docker compose exec wobbo wobbo demo                    # with compose
-docker exec wobbo wobbo demo                            # with a single container
+wobbo demo                              # with SQLite, in this directory
+docker compose exec wobbo wobbo demo   # with compose
+docker exec wobbo wobbo demo           # with a single container
 ```
 
 It prints three accounts to sign in with, and does nothing when there are accounts already. Use

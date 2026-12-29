@@ -6,13 +6,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use wobbo::{App, config::Config};
 use tokio::{
     signal::unix::{SignalKind, signal},
     time::MissedTickBehavior,
 };
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
+use wobbo::{App, config::Config};
 
 const USAGE: &str = "\
 Usage: wobbo [command]

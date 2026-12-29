@@ -15,8 +15,8 @@ use axum::{
 use common::{Client, Server, id, registration, server, server_with, token};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use wobbo::config::{OidcConfig, Security, SmtpConfig};
 use tower::ServiceExt;
+use wobbo::config::{OidcConfig, Security, SmtpConfig};
 
 /// A request with headers of choice, from some address.
 async fn request(
