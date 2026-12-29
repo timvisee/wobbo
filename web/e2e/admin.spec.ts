@@ -15,8 +15,10 @@ test('closes the server for others, who lose nothing', async ({ app, browser }) 
   await other.page.keyboard.press('q')
   await other.dialog.getByLabel('Task name').fill('Half')
   await app.open('/admin/maintenance', 'Administration')
-  await app.page.getByLabel('Message for everyone else').fill('Back at noon')
-  await app.page.getByRole('button', { name: 'Close the server' }).click()
+  await expect(app.page.getByLabel('Message for everyone else')).toHaveCount(0)
+  await app.page.getByRole('button', { name: 'Close the server…' }).click()
+  await app.dialog.getByLabel('Message for everyone else').fill('Back at noon')
+  await app.dialog.getByRole('button', { name: 'Close the server' }).click()
   await expect(app.page.getByText('The server is closed.')).toBeVisible()
   await expect(other.page.getByRole('heading', { name: 'taking a short break' })).toBeVisible()
   await expect(other.page.getByText('Back at noon')).toBeVisible()
@@ -41,11 +43,13 @@ test('closes the server for others, who lose nothing', async ({ app, browser }) 
 
 test('explains on the sign-in page that it is closed', async ({ app, browser }) => {
   const other = await ben(app, browser)
-  await app.api('PATCH', '/admin/options', { maintenance: true, name: 'Our home' })
+  await app.api('PATCH', '/admin/options', { maintenance: true, name: 'Our home', sign_in_text: 'Ask Anna for an account, see https://example.com/help' })
   const visitor = await newPerson(browser, app.url)
   await visitor.page.goto(app.url)
   await expect(visitor.page.getByRole('heading', { name: 'Sign in to Our home' })).toBeVisible()
   await expect(visitor.page.getByText('Closed for maintenance.')).toBeVisible()
+  await expect(visitor.page.getByText('Ask Anna for an account')).toBeVisible()
+  await expect(visitor.page.getByRole('link', { name: /example.com/ })).toHaveAttribute('href', 'https://example.com/help')
   await visitor.page.getByLabel('Email').fill('ben@example.com')
   await visitor.page.getByLabel('Password').fill(PASSWORD)
   await visitor.page.getByRole('button', { name: 'Sign in' }).click()
@@ -84,7 +88,7 @@ test('changes settings for everyone', async ({ app, browser }) => {
   await expect(other.page.getByText('kept here for 7 days')).toBeVisible()
   await page.getByRole('button', { name: 'Reset Days in the trash' }).click()
   await expect(days).toHaveValue('30')
-  await page.getByRole('link', { name: 'Log' }).click()
+  await page.getByRole('link', { name: 'Audit log' }).click()
   await expect(page.getByRole('cell', { name: 'Changed keep deleted days from 7 to 30' })).toBeVisible()
   await other.page.context().close()
 })
@@ -114,15 +118,16 @@ test('manages people', async ({ app, browser }) => {
 test('makes backups and shows how much happens', async ({ app }) => {
   const { page } = app
   await app.addTask('Counted')
+  await app.api('PATCH', '/admin/options', { backup_days: 0 })
   await app.open('/admin/maintenance', 'Administration')
   await page.getByRole('button', { name: 'Run Back up' }).click()
-  await expect(page.getByText(/Saved backup-\d+-\d+\.db/)).toBeVisible()
+  await expect(page.getByText(/Saved backup-.+-\d+-\d+\.db/)).toBeVisible()
   const download = page.waitForEvent('download')
-  await page.getByRole('link', { name: 'Download the backup' }).click()
+  await page.getByRole('link', { name: 'Download the backup' }).first().click()
   expect((await download).suggestedFilename()).toMatch(/^backup-.*\.db$/)
 
   await page.getByRole('link', { name: 'Overview' }).click()
-  await expect(page.getByText('There are no automatic backups.')).toBeVisible()
+  await expect(page.getByText('Automatic backups are turned off.')).toBeVisible()
   const chart = page.getByRole('img', { name: /Activity per day/ })
   await chart.focus()
   await expect(chart.getByText('1 change')).toBeVisible()
@@ -133,4 +138,87 @@ test('makes backups and shows how much happens', async ({ app }) => {
   await app.dialog.getByRole('combobox').or(app.dialog.getByRole('searchbox')).first().fill('backup')
   await app.dialog.getByText('Maintenance').click()
   await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible()
+})
+
+test('shows who did what', async ({ app, browser }) => {
+  const { page } = app
+  const other = await ben(app, browser)
+  const visitor = await newPerson(browser, app.url)
+  await visitor.page.goto(app.url)
+  await visitor.page.getByLabel('Email').fill('ben@example.com')
+  await visitor.page.getByLabel('Password').fill('not this one')
+  await visitor.page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(visitor.page.getByRole('alert')).toBeVisible()
+  await app.open('/admin/people', 'Administration')
+  await page.getByLabel('Actions for Ben').click()
+  await page.getByRole('link', { name: 'Show in the log' }).click()
+  const rows = page.locator('tbody tr')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Failed to sign in')
+  await expect(rows.first()).toContainText('127.0.0.1')
+  await page.getByLabel('Search the log').fill('invite')
+  await expect(rows).toHaveCount(1)
+  await page.getByLabel('Who: Ben').click()
+  await page.getByLabel('Find someone').fill('ann')
+  await page.getByRole('button', { name: 'anna@example.com' }).click()
+  await expect(rows.first()).toContainText('Created an invite for an account, to use once')
+  await page.getByLabel('What happened').selectOption('server')
+  await expect(page.getByText('Nothing found')).toBeVisible()
+  await page.getByLabel('Search the log').fill('')
+  await page.getByLabel('What happened').selectOption('')
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download' }).click()
+  expect((await download).suggestedFilename()).toBe('wobbo-log.csv')
+  await visitor.page.context().close()
+  await other.page.context().close()
+})
+
+// These replace answers in the page itself, as not all browsers let tests do that
+// for requests that go through a service worker.
+test('works with very many people', async ({ app }) => {
+  const { page } = app
+  await page.addInitScript(() => {
+    const real = window.fetch
+    const account = (i: number) => ({ id: `u${i}`, email: `person${i}@example.com`, name: `Person ${i}`, is_admin: false, disabled: false, has_sso: false, created_at: 1, last_active_at: 1, sessions: 1, projects: 1, open_tasks: 1, completed: 1 })
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href)
+      const response = await real(input, init)
+      if (url.pathname !== '/api/admin/users') return response
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      const one = !!url.searchParams.get('q')
+      const users = one ? [account(77_777)] : Array.from({ length: 50 }, (_, i) => account(offset + i))
+      return new Response(JSON.stringify({ users, total: one ? 1 : 100_000, password_login: true, admin_by_group: false }), response)
+    }
+  })
+  await app.open('/admin/people', 'Administration')
+  await expect(page.getByText('Showing 50 of 100,000')).toBeVisible()
+  await page.getByRole('button', { name: 'Show more' }).click()
+  await expect(page.getByText('Showing 100 of 100,000')).toBeVisible()
+  await page.getByLabel('Find someone').fill('77777')
+  await expect(page.getByText('person77777@example.com')).toBeVisible()
+  await expect(page.getByText('Showing')).toHaveCount(0)
+})
+
+test('finds people in a large project', async ({ app }) => {
+  const { page, dialog } = app
+  await page.addInitScript(() => {
+    const real = window.fetch
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href)
+      const response = await real(input, init)
+      if (url.pathname !== '/api/state' || response.status !== 200) return response
+      const state = await response.json()
+      for (const { id } of state.projects) for (let i = 0; i < 3000; i++) state.members[id].push({ id: `u${i}`, name: `Person ${i}`, email: `p${i}@example.com` })
+      return new Response(JSON.stringify(state), response)
+    }
+  })
+  const { id: project_id } = await app.api('POST', '/projects', { name: 'Everyone', color: 'teal', layout: 'list' })
+  await app.addTask('Assign me', { project_id })
+  await app.open(`/project/${project_id}`, 'Everyone')
+  await app.nameOf('Assign me').click()
+  await dialog.getByRole('button', { name: 'Assign', exact: true }).click()
+  await expect(page.getByText('2951 more, type to find them')).toBeVisible()
+  await page.getByLabel('Find someone').fill('p2999')
+  await expect(page.getByRole('button', { name: 'Person 2999' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Person 1', exact: true })).toHaveCount(0)
 })

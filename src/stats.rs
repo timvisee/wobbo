@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::User,
     db::{DAY_MS, now},
     error::Result,
@@ -44,6 +45,7 @@ pub async fn export(State(app): State<App>, user: User) -> Result<impl IntoRespo
     let mut tx = app.db.begin().await?;
     data["tasks"] = json!(tasks::load_all(&mut tx, &user.id).await?);
     data["comments"] = json!(tasks::load_all_comments(&mut tx, &user.id).await?);
+    audit::record(&mut tx, Area::Data, &user.id, "Exported their data").await?;
     tx.commit().await?;
     let headers = [(
         header::CONTENT_DISPOSITION,

@@ -40,7 +40,7 @@ export type Change = {
 } & (
   | { kind: 'add'; id: string; at: number; guest_name: string; input: Details & { content: string } }
   | { kind: 'edit'; id: string; input: Details; by?: string }
-  | { kind: 'complete'; id: string; at: number; due_date: string | null; by?: string }
+  | { kind: 'complete'; id: string; at: number; due_date: string | null; /** Takes back a `reopen`. */ again?: boolean; by?: string }
   /** Delete what is checked off. */
   | { kind: 'clear'; id: ''; ids: string[]; by?: string }
   | { kind: 'reopen'; id: string; due_date: string | null; by?: string }
@@ -51,7 +51,7 @@ export function toRequest(change: Change): [method: string, path: string, body: 
   const task = `/tasks/${change.id}`
   if (change.kind === 'add') return ['POST', '/tasks', { ...change.input, id: change.id, at: change.at, guest_name: change.guest_name }]
   if (change.kind === 'edit') return ['PATCH', task, { ...change.input, by: change.by }]
-  if (change.kind === 'complete') return ['POST', `${task}/complete`, { due_date: change.due_date, at: change.at, by: change.by }]
+  if (change.kind === 'complete') return ['POST', `${task}/complete`, { due_date: change.due_date, at: change.at, again: change.again, by: change.by }]
   if (change.kind === 'clear') return ['POST', '/tasks/clear', { ids: change.ids, by: change.by }]
   return ['POST', `${task}/reopen`, { due_date: change.due_date, by: change.by }]
 }
@@ -80,7 +80,7 @@ export function applyChanges(view: View, changes: Change[]): View {
       if (!task.due_date) task.due_time = task.recurrence = null
     } else if (change.kind === 'complete') {
       if (task.completed_at !== null || task.due_date !== change.due_date) continue
-      const next = task.recurrence && task.due_date ? nextOccurrence(task.recurrence, task.due_date, view.today) : null
+      const next = !change.again && task.recurrence && task.due_date ? nextOccurrence(task.recurrence, task.due_date, view.today) : null
       if (next) task.due_date = next
       else for (const item of [task, ...below(tasks, task.id)]) item.completed_at ??= change.at
     } else if (task.completed_at !== null) {

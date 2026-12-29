@@ -8,6 +8,7 @@
   import { connection, load } from '../lib/sync.svelte'
   import { showError } from '../lib/toasts.svelte'
   import Icon from './Icon.svelte'
+  import Loading from './Loading.svelte'
 
   let { id }: { id: string } = $props()
 
@@ -30,7 +31,10 @@
         missing = !page
         now = Date.now()
       })
-      .catch(showError)
+      .catch((error) => {
+        missing = !loaded
+        showError(error)
+      })
   })
   $effect(() => {
     if (!open) return
@@ -64,6 +68,8 @@
       {#if loaded.next_cursor && connection.online}<button type="button" class="btn small" onclick={more}>Show more</button>{/if}
     {:else if missing}
       <p class="muted">You can see this when you're connected again.</p>
+    {:else}
+      <Loading small />
     {/if}
   </div>
 {/if}

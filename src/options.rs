@@ -14,11 +14,15 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::Admin,
     config::{Config, Webhooks},
     db::{Conn, DAY_MS},
     error::{Error, Result},
 };
+
+/// What the log says for commands on the server itself.
+pub const COMMAND_LINE: &str = "Command line";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Options {
@@ -26,6 +30,8 @@ pub struct Options {
     pub name: String,
     /// Shown to everyone who is signed in, unless empty.
     pub announcement: String,
+    /// Shown to visitors on the sign-in page, unless empty.
+    pub sign_in_text: String,
     pub maintenance: bool,
     pub maintenance_message: String,
     pub open_signup: bool,
@@ -44,6 +50,7 @@ pub struct Options {
     pub max_guest_links: i64,
     pub keep_deleted_days: i64,
     pub keep_activity_days: i64,
+    pub keep_log_days: i64,
     /// How often to make a backup, or zero for never.
     pub backup_days: i64,
     pub keep_backups: i64,
@@ -54,6 +61,7 @@ impl Options {
         Self {
             name: "Wobbo".into(),
             announcement: String::new(),
+            sign_in_text: String::new(),
             maintenance: false,
             maintenance_message: String::new(),
             open_signup: config.open_signup,
@@ -69,7 +77,8 @@ impl Options {
             max_guest_links: 50,
             keep_deleted_days: 30,
             keep_activity_days: 365,
-            backup_days: 0,
+            keep_log_days: 365,
+            backup_days: 1,
             keep_backups: 7,
         }
     }
@@ -99,6 +108,7 @@ impl Options {
         };
         text(&self.name, "The name", 60)?;
         text(&self.announcement, "The announcement", 500)?;
+        text(&self.sign_in_text, "The text", 1000)?;
         text(&self.maintenance_message, "The message", 500)?;
         if self.name.trim().is_empty() {
             return Err(Error::bad("The name can't be empty"));
@@ -118,6 +128,7 @@ impl Options {
             (self.max_guest_links, "Guest links", 0, 1_000_000),
             (self.keep_deleted_days, "Days in the trash", 1, 3650),
             (self.keep_activity_days, "Days of activity", 7, 3650),
+            (self.keep_log_days, "Days in the log", 7, 3650),
             (self.backup_days, "Days between backups", 0, 365),
             (self.keep_backups, "Backups to keep", 1, 365),
         ] {
@@ -192,11 +203,8 @@ impl App {
             return Ok(());
         }
         *self.options.0.write().unwrap() = Arc::new(options);
-        let everyone: Vec<String> = sqlx::query_scalar("SELECT id FROM users")
-            .fetch_all(&mut *conn)
-            .await?;
         drop(conn);
-        self.hub.notify(everyone);
+        self.hub.notify_everyone();
         self.webhooks.wake();
         Ok(())
     }
@@ -243,7 +251,14 @@ impl App {
                     (_, Value::String(text)) => format!("Changed {name} to “{text}”"),
                     _ => format!("Changed {name} from {} to {value}", before[name]),
                 };
-                crate::admin::log(&mut tx, by, &action.replace('_', " ")).await?;
+                let action = action.replace('_', " ");
+                match by {
+                    Some(user) => audit::record(&mut tx, Area::Server, &user.id, &action).await?,
+                    None => {
+                        audit::record_other(&mut tx, Area::Server, COMMAND_LINE, "", &action)
+                            .await?
+                    }
+                }
             }
         }
         tx.commit().await?;
@@ -335,7 +350,7 @@ pub async fn during_maintenance(
         "/auth" | "/events" => reads,
         // Only lets administrators in, see `start_session`.
         "/auth/login" | "/auth/logout" | "/auth/sso" | "/auth/sso/callback" => true,
-        _ => path == "/admin" || path.starts_with("/admin/"),
+        _ => path.starts_with("/admin/"),
     };
     if always {
         return Ok(next.run(request).await);

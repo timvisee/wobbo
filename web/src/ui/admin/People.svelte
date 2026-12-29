@@ -10,31 +10,65 @@
   import Invites from '../Invites.svelte'
   import Modal from '../Modal.svelte'
   import Popover from '../Popover.svelte'
+  import { log } from './shared.svelte'
+  import Loading from '../Loading.svelte'
 
-  const SORTS = {
-    joined: { name: 'Newest first', by: (a: Account, b: Account) => b.created_at - a.created_at },
-    active: { name: 'Last active', by: (a: Account, b: Account) => (b.last_active_at ?? 0) - (a.last_active_at ?? 0) },
-    completed: { name: 'Most completed', by: (a: Account, b: Account) => b.completed - a.completed },
-    tasks: { name: 'Most open tasks', by: (a: Account, b: Account) => b.open_tasks - a.open_tasks },
-    name: { name: 'Name', by: (a: Account, b: Account) => a.name.localeCompare(b.name) },
-  }
+  const SORTS = { active: 'Last active', joined: 'Newest first', name: 'Name', completed: 'Most completed', tasks: 'Most open tasks' }
+  const FILTERS = { '': 'Everyone', admins: 'Administrators', disabled: 'Disabled' }
   let data = $state.raw<People>()
-  let inviting = $state(false)
+  /** With the links that still work, and the form for a new one. */
+  let dialog = $state(false)
+  let adding = $state(true)
   let reset = $state<{ name: string; link: string }>()
   let deleting = $state<Account>()
   let typed = $state('')
-  let query = $state('')
+  let text = $state('')
+  /** What to search for, once typing stops. */
+  let words = $state('')
   let sort = $state<keyof typeof SORTS>('active')
+  let only = $state<keyof typeof FILTERS>('')
+  let busy = $state(false)
+  let failed = $state(false)
 
-  const load = async () => { data = (await ask<People>('GET', '/admin')) ?? data }
-  void load()
-  const shown = $derived((data?.users ?? [])
-    .filter(({ name, email }) => `${name} ${email}`.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort(SORTS[sort].by))
+  // There can be very many people, so this gets a part at a time.
+  const query = $derived(`${new URLSearchParams({ q: words, sort, only })}`)
+  $effect(() => {
+    const wanted = text.trim()
+    const timer = setTimeout(() => (words = wanted), 200)
+    return () => clearTimeout(timer)
+  })
+  async function load() {
+    const wanted = query
+    const result = await ask<People>('GET', `/admin/users?${wanted}`)
+    if (wanted !== query) return
+    data = result ?? data
+    failed = !data
+  }
+  $effect(() => {
+    void query
+    void load()
+  })
+  async function more() {
+    const wanted = query
+    busy = true
+    const next = await ask<People>('GET', `/admin/users?${wanted}&offset=${data!.users.length}`)
+    if (next && wanted === query) {
+      // The order may have changed in between.
+      const known = new Set(data!.users.map(({ id }) => id))
+      data = { ...next, users: [...data!.users, ...next.users.filter(({ id }) => !known.has(id))] }
+    }
+    busy = false
+  }
 
   async function act(method: string, user: Account, path = '', body?: unknown, done?: string) {
     const result = await ask(method, `/admin/users/${user.id}${path}`, body)
-    await load()
+    // Keep the place in the list.
+    const isGone = result && method === 'DELETE'
+    const next = isGone ? undefined : await ask<Account>('GET', `/admin/users/${user.id}`)
+    if (data && (next || isGone)) {
+      const users = data.users.flatMap((other) => (other.id === user.id ? (next ?? []) : other))
+      data = { ...data, users, total: data.total - (isGone ? 1 : 0) }
+    }
     if (result && done) toast(done)
     return result
   }
@@ -58,24 +92,32 @@
   ].filter(Boolean).join(' · ')
 </script>
 
-<section>
-  <div class="row"><h2 class="grow">Invites</h2><button type="button" class="btn primary" onclick={() => (inviting = true)}><Icon name="plus" size={16} />Invite someone</button></div>
-  <p class="muted small">Send a link to the people you want to invite. Every use creates one account.</p>
-  <Invites path="/invites" bind:adding={inviting} />
-</section>
+{#if dialog}
+  <Modal title="Invite someone" onclose={() => (dialog = false)}>
+    <div class="invites">
+      <p class="muted small">Send a link to the people you want to invite. Every use creates one account.</p>
+      {#if !adding}<button type="button" class="btn" onclick={() => (adding = true)}><Icon name="plus" size={16} />New link</button>{/if}
+      <Invites path="/invites" bind:adding oncancel={() => (dialog = false)} />
+    </div>
+  </Modal>
+{/if}
 <section>
   <div class="row">
-    <h2 class="grow">Accounts{#if data}<span class="muted count">{data.users.length}</span>{/if}</h2>
+    <h2 class="grow">Accounts{#if data}<span class="muted count">{data.total.toLocaleString()}</span>{/if}</h2>
     <button type="button" class="btn" onclick={signOutEveryone}>Sign out everyone else</button>
+    <button type="button" class="btn primary" onclick={() => { dialog = adding = true }}><Icon name="plus" size={16} />Invite someone</button>
   </div>
   <div class="row tools">
-    <input class="field" type="search" placeholder="Find someone" aria-label="Find someone" bind:value={query} />
+    <input class="field" type="search" placeholder="Find someone" aria-label="Find someone" bind:value={text} />
+    <select class="field" aria-label="Which" bind:value={only}>
+      {#each Object.entries(FILTERS) as [value, name] (value)}<option {value}>{name}</option>{/each}
+    </select>
     <select class="field" aria-label="Order" bind:value={sort}>
-      {#each Object.entries(SORTS) as [value, { name }] (value)}<option {value}>{name}</option>{/each}
+      {#each Object.entries(SORTS) as [value, name] (value)}<option {value}>{name}</option>{/each}
     </select>
   </div>
   <ul>
-    {#each shown as user (user.id)}
+    {#each data?.users ?? [] as user (user.id)}
       <li class={{ disabled: user.disabled }}>
         <Avatar id={user.id} name={user.name} size={36} />
         <div class="grow">
@@ -98,6 +140,7 @@
             {#snippet children(close)}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
               <div class="menu" onclick={close}>
+                <a href="/admin/log" onclick={() => (log.person = { id: user.id, name: user.name })}><Icon name="list" size={16} />Show in the log</a>
                 <!-- Otherwise this is up to the provider for single sign-on. -->
                 {#if !(data?.admin_by_group && user.has_sso)}
                   <button type="button" onclick={() => act('PATCH', user, '', { is_admin: !user.is_admin })}><Icon name="shield" size={16} />{user.is_admin ? 'Remove administrator' : 'Make administrator'}</button>
@@ -122,6 +165,10 @@
       {#if data}<li class="muted">Nobody matches this.</li>{/if}
     {/each}
   </ul>
+  {#if !data}<Loading {failed} />{/if}
+  {#if data && data.users.length < data.total}
+    <p class="row rest"><span class="small muted grow">Showing {data.users.length.toLocaleString()} of {data.total.toLocaleString()}</span><button type="button" class="btn" disabled={busy} onclick={more}>Show more</button></p>
+  {/if}
 </section>
 {#if reset}
   <Modal title="Password reset" onclose={() => (reset = undefined)}>
@@ -139,11 +186,16 @@
 {/if}
 
 <style>
+  .invites { display: grid; gap: 12px; padding: 0 18px 18px; }
+  .invites .btn { justify-self: start; }
   section { margin-bottom: 38px; }
   h2 { font-size: 17px; }
   .count { margin-left: 8px; font-weight: 400; }
   .tools { margin: 12px 0 6px; }
-  .tools select { width: 190px; flex: none; }
+  .rest { padding: 14px 0; }
+  .tools { flex-wrap: wrap; }
+  .tools input { flex: 1 1 200px; }
+  .tools select { width: 165px; flex: none; }
   li { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--line-soft); line-height: 1.4; }
   .disabled :is(.grow, dl) { opacity: 0.6; }
   .tag { margin-left: 5px; padding: 1px 7px; border-radius: 99px; background: var(--bg-hover); font-size: 12px; color: var(--muted); }

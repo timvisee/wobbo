@@ -11,6 +11,7 @@
   import Columns from '../ui/Columns.svelte'
   import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Loading from '../ui/Loading.svelte'
 
   interface Stats {
     total: number
@@ -27,7 +28,7 @@
   $effect(() => {
     // Load again whenever anything changes.
     void store.tasks
-    load<Stats>('/stats').then((result) => { stats = result; failed = !result }).catch(showError)
+    load<Stats>('/stats').then((result) => { stats = result; failed = !result }).catch((error) => { failed = !stats; showError(error) })
   })
 
   const range = remembered<keyof typeof RANGES>('statistics', 'days')
@@ -127,6 +128,8 @@
     {/if}
   {:else if failed}
     <Empty icon="chart" title="Not available offline yet" text="Statistics show up here after opening this page once with a connection." />
+  {:else}
+    <Loading />
   {/if}
 </div>
 

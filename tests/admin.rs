@@ -28,7 +28,9 @@ async fn only_for_administrators() {
     let server = server().await;
     let (_, mut ben) = two(&server).await;
     for (method, path) in [
-        ("GET", "/admin"),
+        ("GET", "/admin/users"),
+        ("GET", "/admin/users/x"),
+        ("GET", "/admin/log.csv"),
         ("GET", "/admin/statistics?today=0"),
         ("GET", "/admin/activity"),
         ("GET", "/admin/options"),
@@ -56,13 +58,15 @@ async fn options_change_right_away_and_stay() {
         .client()
         .err("POST", "/auth/register", registration("cas", None), 403)
         .await;
-    let input = json!({ "open_signup": true, "name": " Home ", "announcement": "Hi", "accent": "blue", "keep_deleted_days": 7 });
+    let input = json!({ "open_signup": true, "name": " Home ", "announcement": "Hi", "sign_in_text": "Ask Anna", "accent": "blue", "keep_deleted_days": 7 });
     let shown = anna.ok("PATCH", "/admin/options", input).await;
     assert_eq!(shown["options"]["name"], "Home");
     assert_eq!(shown["defaults"]["name"], "Wobbo");
-    assert_eq!(shown["changed"].as_array().unwrap().len(), 5);
+    assert_eq!(shown["changed"].as_array().unwrap().len(), 6);
     server.register("cas", None).await;
     let state = ben.state().await;
+    let shown = server.client().ok("GET", "/auth", NONE).await;
+    assert_eq!(shown["text"], "Ask Anna");
     assert_eq!(state["server"]["announcement"], "Hi");
     assert_eq!(state["server"]["accent"], "blue");
     assert_eq!(state["server"]["keep_deleted_days"], 7);
@@ -93,8 +97,8 @@ async fn options_change_right_away_and_stay() {
     let input = json!({ "open_signup": null, "name": null });
     let shown = anna.ok("PATCH", "/admin/options", input).await;
     assert_eq!(shown["options"]["open_signup"], false);
-    assert_eq!(shown["changed"].as_array().unwrap().len(), 3);
-    let log = anna.ok("GET", "/admin/log", NONE).await;
+    assert_eq!(shown["changed"].as_array().unwrap().len(), 4);
+    let log = anna.ok("GET", "/admin/log", NONE).await["entries"].clone();
     let actions: Vec<_> = log
         .as_array()
         .unwrap()
@@ -134,7 +138,7 @@ async fn maintenance_keeps_everyone_else_out() {
     );
     ben.err("POST", "/tasks", json!({ "content": "Later" }), 503)
         .await;
-    ben.err("GET", "/admin", NONE, 403).await;
+    ben.err("GET", "/admin/users", NONE, 403).await;
     server.client().err("GET", &link, NONE, 503).await;
     let (status, answer) = server.client().call("GET", "/v1/tasks", NONE).await;
     assert_eq!(
@@ -149,7 +153,7 @@ async fn maintenance_keeps_everyone_else_out() {
     anna.state().await;
     anna.err("POST", "/tasks", json!({ "content": "Later" }), 503)
         .await;
-    anna.ok("GET", "/admin", NONE).await;
+    anna.ok("GET", "/admin/users", NONE).await;
     // Only they can sign in.
     let sign_in =
         |name: &str| json!({ "email": format!("{name}@example.com"), "password": "correct horse" });
@@ -179,7 +183,7 @@ async fn maintenance_keeps_everyone_else_out() {
     ben.err("GET", "/state", NONE, 503).await;
     app.set_maintenance(false, "").await.unwrap();
     ben.state().await;
-    let log = anna.ok("GET", "/admin/log", NONE).await;
+    let log = anna.ok("GET", "/admin/log", NONE).await["entries"].clone();
     assert_eq!(log[0]["user_name"], "Command line");
 }
 
@@ -256,7 +260,7 @@ async fn people_can_be_signed_out_and_deleted() {
     anna.ok("POST", &format!("/invites/{invite}/accept"), NONE)
         .await;
 
-    let users = anna.ok("GET", "/admin", NONE).await["users"].clone();
+    let users = anna.ok("GET", "/admin/users", NONE).await["users"].clone();
     let row = users
         .as_array()
         .unwrap()
@@ -387,6 +391,17 @@ async fn runs_jobs() {
         .execute(&app.db)
         .await
         .unwrap();
+    // On unless someone turns it off.
+    let shown = anna.ok("GET", "/admin/options", NONE).await;
+    assert_eq!(
+        (
+            &shown["options"]["backup_days"],
+            &shown["options"]["keep_backups"]
+        ),
+        (&json!(1), &json!(7))
+    );
+    anna.ok("PATCH", "/admin/options", json!({ "backup_days": 0 }))
+        .await;
     app.run_due_jobs().await.unwrap();
     assert_eq!(
         ben.ok("GET", "/trash", NONE)
@@ -444,14 +459,14 @@ async fn runs_jobs() {
     let dir = dir.join("backups");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("mine.db"), "").unwrap();
-    std::fs::write(dir.join("backup-20200101-000000.db"), "").unwrap();
+    std::fs::write(dir.join("backup-a-20200101-000000.db"), "").unwrap();
     app.run_due_jobs().await.unwrap();
     let shown = anna.ok("GET", "/admin/jobs", NONE).await;
     let backups = shown["backups"].clone();
     assert_eq!(backups.as_array().unwrap().len(), 1, "{backups}");
     assert!(dir.join("mine.db").exists());
     let name = backups[0]["name"].as_str().unwrap();
-    assert_ne!(name, "backup-20200101-000000.db");
+    assert_ne!(name, "backup-a-20200101-000000.db");
     let copy = sqlx::AnyPool::connect(&format!("sqlite://{}", dir.join(name).display()))
         .await
         .unwrap();
@@ -462,7 +477,7 @@ async fn runs_jobs() {
     assert_eq!(users, 2);
     anna.ok("GET", &format!("/admin/backups/{name}"), NONE)
         .await;
-    for bad in ["mine.db", "..%2Fmine.db", "backup-20200101-000000.db"] {
+    for bad in ["mine.db", "..%2Fmine.db", "backup-a-20200101-000000.db"] {
         anna.err("GET", &format!("/admin/backups/{bad}"), NONE, 404)
             .await;
     }
@@ -473,4 +488,128 @@ async fn runs_jobs() {
         backups
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// What the log says, the latest first.
+async fn actions(admin: &mut Client<'_>, query: &str) -> Vec<String> {
+    let log = admin.ok("GET", &format!("/admin/log?{query}"), NONE).await;
+    let entries = log["entries"].as_array().unwrap();
+    entries
+        .iter()
+        .map(|entry| entry["action"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn logs_what_matters_for_security() {
+    let server = server().await;
+    let (mut anna, mut ben) = two(&server).await;
+    let id = user_id(&mut ben).await;
+    let wrong = json!({ "email": "ben@example.com", "password": "wrong" });
+    server.client().err("POST", "/auth/login", wrong, 401).await;
+    let nobody = json!({ "email": "eve@example.com", "password": "wrong" });
+    server
+        .client()
+        .err("POST", "/auth/login", nobody, 401)
+        .await;
+    let right = json!({ "email": "ben@example.com", "password": "correct horse" });
+    let mut other = server.client();
+    other.ok("POST", "/auth/login", right).await;
+    other.ok("POST", "/auth/logout", NONE).await;
+    let project = ben.project("Secret plans").await;
+    let share = json!({ "email": "anna@example.com" });
+    ben.ok("POST", &format!("/projects/{project}/members"), share)
+        .await;
+    let link = json!({ "name": "Secret link", "view": true, "add": true });
+    ben.ok("POST", &format!("/projects/{project}/links"), link)
+        .await;
+    let key = json!({ "name": "Script", "access": "read" });
+    ben.ok("POST", "/me/keys", key).await;
+    ben.ok("PATCH", "/me", json!({ "name": "=Ben" })).await;
+    ben.ok("GET", "/export", NONE).await;
+    ben.ok("DELETE", &format!("/projects/{project}"), NONE)
+        .await;
+
+    assert_eq!(
+        actions(&mut anna, &format!("user={id}")).await,
+        [
+            "Deleted a project",
+            "Exported their data",
+            "Changed their name to =Ben",
+            "Created an API key to read, for all projects",
+            "Created a guest link to see, add tasks",
+            "Shared a project with anna@example.com",
+            "Signed out",
+            "Signed in",
+            "Failed to sign in",
+            "Created an account with an invite",
+        ]
+    );
+    let failed = ["Failed to sign in"; 2];
+    assert_eq!(actions(&mut anna, "area=sign-in&q=FAILED").await, failed);
+    assert_eq!(actions(&mut anna, "q=eve%40").await, failed[..1]);
+    assert!(actions(&mut anna, "q=%25").await.is_empty());
+    // Administrators don't get to see what others work on.
+    assert!(actions(&mut anna, "q=secret").await.is_empty());
+
+    // It outlives the account.
+    let account = format!("/admin/users/{id}");
+    anna.ok("PATCH", &account, json!({ "disabled": true }))
+        .await;
+    anna.ok("DELETE", &account, NONE).await;
+    let left = actions(&mut anna, "q=ben%40example.com").await;
+    assert_eq!(left.len(), 12, "{left:?}");
+    let (_, headers, csv) = anna.raw("/admin/log.csv?q=exported").await;
+    assert_eq!(headers["content-type"], "text/csv; charset=utf-8");
+    assert!(
+        csv.contains("\"data\",\"'=Ben\",\"ben@example.com\",\"unknown\",\"Exported their data\""),
+        "{csv}"
+    );
+    assert_eq!(csv.lines().count(), 2);
+}
+
+#[tokio::test]
+async fn finds_people_a_page_at_a_time() {
+    let app = app_with(|_| {}).await;
+    let server = Server(app.clone().router());
+    let (mut anna, mut ben) = two(&server).await;
+    for i in 0..120 {
+        sqlx::query(
+            "INSERT INTO users (id, email, name, is_admin, disabled, created_at, settings)
+             VALUES ($1, $2, $3, 0, $4, $5, '{}')",
+        )
+        .bind(wobbo::db::new_id())
+        .bind(format!("person{i:03}@example.com"))
+        .bind(format!("Person {i:03}"))
+        .bind(i64::from(i < 3))
+        .bind(now())
+        .execute(&app.db)
+        .await
+        .unwrap();
+    }
+    ben.task(json!({ "content": "One" })).await;
+    let mut names = async |query: &str| {
+        let page = anna.ok("GET", &format!("/admin/users?{query}"), NONE).await;
+        let users = page["users"].as_array().unwrap();
+        let names: Vec<_> = users
+            .iter()
+            .map(|user| user["name"].as_str().unwrap().to_owned())
+            .collect();
+        (page["total"].as_i64().unwrap(), names)
+    };
+    let (total, first) = names("sort=name").await;
+    assert_eq!((total, first.len()), (122, 50));
+    assert_eq!(first[..3], ["anna", "ben", "Person 000"]);
+    let (_, last) = names("sort=name&offset=120").await;
+    assert_eq!(last, ["Person 118", "Person 119"]);
+    assert_eq!(names("sort=joined&limit=1").await.1, ["Person 119"]);
+    assert_eq!(names("sort=tasks&limit=1").await.1, ["ben"]);
+    assert_eq!(names("sort=completed&limit=1").await.0, 122);
+    assert_eq!(names("limit=1").await.1, ["ben"]);
+    assert_eq!(names("q=ON%20007").await, (1, vec!["Person 007".into()]));
+    assert_eq!(names("q=_").await.0, 0);
+    assert_eq!(names("only=admins").await, (1, vec!["anna".into()]));
+    assert_eq!(names("only=disabled&sort=name").await.0, 3);
+    anna.err("GET", "/admin/users?sort=password", NONE, 400)
+        .await;
 }

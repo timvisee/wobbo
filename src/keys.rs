@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::{User, clean_text, hash_token, random_token},
     db::{Conn, Flag, new_id, now},
     error::{Error, Result},
@@ -251,6 +252,20 @@ pub async fn create(
             .execute(&mut *tx)
             .await?;
     }
+    let action = format!(
+        "Created an API key to {}, for {}",
+        match input.access.name() {
+            "add" => "add tasks",
+            "read" => "read",
+            _ => "read and write",
+        },
+        match input.project_ids.as_ref().map(BTreeSet::len) {
+            None => "all projects".to_owned(),
+            Some(1) => "1 project".to_owned(),
+            Some(count) => format!("{count} projects"),
+        },
+    );
+    audit::record(&mut tx, Area::Apps, &user.id, &action).await?;
     tx.commit().await?;
     Ok(Json(json!({ "id": id, "token": token })))
 }
@@ -260,10 +275,15 @@ pub async fn delete(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    sqlx::query("DELETE FROM api_keys WHERE id = $1 AND user_id = $2")
+    let mut conn = app.db.acquire().await?;
+    let done = sqlx::query("DELETE FROM api_keys WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(&user.id)
-        .execute(&app.db)
+        .execute(&mut *conn)
         .await?;
+    if done.rows_affected() > 0 {
+        audit::record(&mut conn, Area::Apps, &user.id, "Deleted an API key").await?;
+    }
+    drop(conn);
     Ok(StatusCode::NO_CONTENT)
 }

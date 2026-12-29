@@ -5,10 +5,12 @@ mod activity;
 mod admin;
 mod api;
 mod assets;
+pub mod audit;
 mod auth;
 mod calendar;
 mod changes;
 mod delivery;
+mod demo;
 mod error;
 mod events;
 mod guests;
@@ -69,6 +71,7 @@ pub struct App {
     guests: guests::Limits,
     options: options::Current,
     jobs: jobs::Running,
+    cache: admin::Cache,
     started_at: i64,
 }
 
@@ -78,6 +81,7 @@ impl App {
             db: db::connect(&config.database_url).await?,
             options: options::Current::new(&config),
             jobs: Default::default(),
+            cache: Default::default(),
             started_at: db::now(),
             config: Arc::new(config),
             shutdown: CancellationToken::new(),
@@ -122,6 +126,11 @@ impl App {
             .map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
+    /// Fill an empty database with examples, see `demo.rs`.
+    pub async fn demo(&self, password: &str) -> anyhow::Result<Vec<&'static str>> {
+        demo::fill(self, password).await
+    }
+
     /// Make someone administrator, for when nobody is anymore.
     pub async fn make_admin(&self, email: &str) -> anyhow::Result<()> {
         let done = sqlx::query("UPDATE users SET is_admin = 1, disabled = 0 WHERE email = $1")
@@ -132,7 +141,8 @@ impl App {
             done.rows_affected() > 0,
             "there is no account with this email address"
         );
-        Ok(())
+        self.log_command(&format!("Made {email} administrator"))
+            .await
     }
 
     /// Write a copy of an SQLite database to a new file, also while the server
@@ -169,7 +179,23 @@ impl App {
         let token = auth::create_reset(&mut conn, &id)
             .await
             .map_err(|err| anyhow::anyhow!("{err:?}"))?;
+        drop(conn);
+        self.log_command(&format!("Created a password reset link for {email}"))
+            .await?;
         Ok(format!("{}/reset/{token}", self.config.public_url))
+    }
+
+    async fn log_command(&self, action: &str) -> anyhow::Result<()> {
+        let mut conn = self.db.acquire().await?;
+        audit::record_other(
+            &mut conn,
+            audit::Area::Accounts,
+            options::COMMAND_LINE,
+            "",
+            action,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
     pub fn router(self) -> Router {
@@ -294,21 +320,24 @@ impl App {
                 get(invites::show).delete(invites::delete),
             )
             .route("/invites/{token}/accept", post(invites::accept))
-            .route("/admin", get(admin::overview))
+            .route("/admin/users", get(admin::users))
             .route("/admin/statistics", get(admin::statistics))
             .route("/admin/activity", get(admin::activity))
             .route(
                 "/admin/options",
                 get(admin::show_options).patch(admin::change_options),
             )
-            .route("/admin/log", get(admin::show_log))
+            .route("/admin/log", get(audit::list))
+            .route("/admin/log.csv", get(audit::export))
             .route("/admin/jobs", get(admin::show_jobs))
             .route("/admin/jobs/{name}", post(admin::run_job))
             .route("/admin/backups/{name}", get(admin::download_backup))
             .route("/admin/sign-out", post(admin::sign_out_everyone))
             .route(
                 "/admin/users/{id}",
-                patch(admin::update_user).delete(admin::delete_user),
+                get(admin::show_user)
+                    .patch(admin::update_user)
+                    .delete(admin::delete_user),
             )
             .route("/admin/users/{id}/sign-out", post(admin::sign_out_user))
             .route("/admin/users/{id}/reset", post(admin::reset_user))

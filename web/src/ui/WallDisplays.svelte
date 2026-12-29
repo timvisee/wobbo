@@ -8,6 +8,7 @@
   import { GROUPINGS, type Grouping } from '../wall/wall'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
+  import Loading from './Loading.svelte'
 
   interface Display {
     id: string
@@ -23,7 +24,8 @@
   }
 
   let displays = $state<Display[]>([])
-  const load = () => api<Display[]>('GET', '/me/walls').then((result) => (displays = result)).catch(showError)
+  let loading = $state(true)
+  const load = () => api<Display[]>('GET', '/me/walls').then((result) => (displays = result)).catch(showError).finally(() => (loading = false))
   load()
 
   /** The one that is being changed, or `new`. */
@@ -107,6 +109,7 @@
 <section>
   <h2><Icon name="devices" />Wall display</h2>
   <p class="muted">A page for a screen in the kitchen or hallway, that shows who does what today. Open the private link on it. Anyone who has the link can see these tasks.</p>
+  {#if loading}<Loading small />{/if}
   {#if displays.length}
     <ul>
       {#each displays as display (display.id)}

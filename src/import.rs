@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::{User, clean_text},
     db::{client_id, happened_ever, id_taken, new_id},
     error::{Error, Result},
@@ -172,6 +173,8 @@ pub async fn import(
             .collect();
         waiting::wait_again(&mut tx, &project_id, &waits).await?;
     }
+    let action = format!("Imported {count} tasks");
+    audit::record(&mut tx, Area::Data, &user.id, &action).await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(Json(json!({ "tasks": count })))

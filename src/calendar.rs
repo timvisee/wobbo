@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::{User, hash_token, random_token},
     db::now,
     error::{Error, Result},
@@ -36,11 +37,18 @@ pub async fn delete(State(app): State<App>, user: User) -> Result<StatusCode> {
 }
 
 async fn set_token(app: &App, user: &User, hash: Option<String>) -> Result<()> {
+    let action = match hash {
+        Some(_) => "Created a link to their calendar",
+        None => "Turned off the link to their calendar",
+    };
+    let mut conn = app.db.acquire().await?;
     sqlx::query("UPDATE users SET calendar_token_hash = $1 WHERE id = $2")
         .bind(hash)
         .bind(&user.id)
-        .execute(&app.db)
+        .execute(&mut *conn)
         .await?;
+    audit::record(&mut conn, Area::Apps, &user.id, action).await?;
+    drop(conn);
     app.hub.notify([user.id.clone()]);
     Ok(())
 }

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::{Settings, User, clean_email, clean_text},
     db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
@@ -315,6 +316,7 @@ pub async fn delete(
         .bind(&id)
         .execute(&mut *tx)
         .await?;
+    audit::record(&mut tx, Area::Data, &user.id, "Deleted a project").await?;
     tx.commit().await?;
     app.hub.notify(members);
     Ok(StatusCode::NO_CONTENT)
@@ -374,13 +376,15 @@ pub async fn share(
     }
     let other: Option<String> =
         sqlx::query_scalar("SELECT id FROM users WHERE email = $1 AND disabled = 0")
-            .bind(email)
+            .bind(&email)
             .fetch_optional(&mut *tx)
             .await?;
     let other = other.ok_or_else(|| {
         Error::bad("Nobody here uses this email address. Send them an invite link instead.")
     })?;
     add_member(&mut tx, &id, &other).await?;
+    let action = format!("Shared a project with {email}");
+    audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;
     tx.commit().await?;
     app.notify_project(&id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -401,6 +405,16 @@ pub async fn unshare(
     if member_id == project.owner_id {
         return Err(Error::bad("The owner can't leave their project"));
     }
+    let action = if member_id == user.id {
+        "Left a project".to_owned()
+    } else {
+        let email: Option<String> = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+            .bind(&member_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        format!("Removed {} from a project", email.unwrap_or_default())
+    };
+    audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;
     crate::turns::leave(&mut tx, &id, &member_id).await?;
     sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2")
         .bind(&id)

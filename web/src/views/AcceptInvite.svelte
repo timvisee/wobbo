@@ -2,6 +2,7 @@
   import { api } from '../lib/api'
   import { go } from '../lib/router.svelte'
   import { request } from '../lib/sync.svelte'
+  import Loading from '../ui/Loading.svelte'
 
   let { token }: { token: string } = $props()
 
@@ -26,6 +27,7 @@
     <button type="button" class="btn primary" onclick={join}>Join project</button>
   {:else if invite}
     <p>This invite is for creating an account, but you already have one. Pass it on to someone else.</p>
+  {:else}<Loading />
   {/if}
 </div>
 

@@ -8,6 +8,7 @@
   import type { Task } from '../lib/types'
   import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Loading from '../ui/Loading.svelte'
 
   /** A deleted task, followed by its subtasks. */
   interface Trashed { id: string; deleted_at: number; tasks: Task[] }
@@ -70,7 +71,8 @@
     </ul>
   {:else}
     {#if missing}<Empty icon="offline" title="Not available right now" text="The trash can be seen offline once you have opened this page before." />
-    {:else if trash}<Empty icon="trash" title="The trash is empty" text="Tasks you delete are kept here for {days}, so you can bring them back." />{/if}
+    {:else if trash}<Empty icon="trash" title="The trash is empty" text="Tasks you delete are kept here for {days}, so you can bring them back." />
+    {:else}<Loading />{/if}
   {/each}
 </div>
 

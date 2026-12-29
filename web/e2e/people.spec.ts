@@ -39,8 +39,6 @@ test('shares a project with an invite link, on a phone', async ({ app, browser, 
   await bob.page.getByLabel('Email').fill('bob@example.com')
   await bob.page.getByLabel('Password').fill(PASSWORD)
   await bob.page.getByRole('button', { name: 'Create account' }).click()
-  await bob.page.getByLabel('Open menu').click()
-  await bob.page.getByRole('link', { name: /House move/ }).click()
   await expect(bob.page.getByRole('heading', { name: 'House move' })).toBeVisible()
 
   // What Anna adds shows up for Bob, without reloading.
@@ -50,6 +48,24 @@ test('shares a project with an invite link, on a phone', async ({ app, browser, 
   await bob.open('/assigned', 'Assigned to me')
   await expect(bob.row('Rent van')).toBeVisible()
   await bob.page.context().close()
+})
+
+test('opens the project of an invite after signing in', async ({ app, browser }) => {
+  const { token } = await app.api('POST', '/invites')
+  const bob = await newPerson(browser, app.url)
+  await bob.signUp('Bob', 'bob@example.com', `/invite/${token}`)
+  await expect(bob.page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await bob.page.context().close()
+
+  const { id } = await app.api('POST', '/projects', { name: 'House move', color: 'teal', layout: 'board' })
+  const invite = await app.api('POST', `/projects/${id}/invites`)
+  const again = await newPerson(browser, app.url)
+  await again.page.goto(`${app.url}/invite/${invite.token}`)
+  await again.page.getByRole('button', { name: 'I already have an account' }).click()
+  await again.signIn('bob@example.com')
+  await expect(again.page.getByRole('heading', { name: 'House move', level: 1 })).toBeVisible()
+  expect(new URL(again.page.url()).pathname).toBe(`/project/${id}`)
+  await again.page.context().close()
 })
 
 test('invites someone from the admin page', async ({ app }) => {

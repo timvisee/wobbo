@@ -3,10 +3,12 @@
   import { ACCENTS } from '../../lib/settings.svelte'
   import { toast } from '../../lib/toasts.svelte'
   import Icon from '../Icon.svelte'
+  import Loading from '../Loading.svelte'
 
   type Key = keyof Options
   let shown = $state.raw<ShownOptions>()
-  void ask<ShownOptions>('GET', '/admin/options').then((result) => (shown = result))
+  let failed = $state(false)
+  void ask<ShownOptions>('GET', '/admin/options').then((result) => { shown = result; failed = !result })
 
   /** Null goes back to the default. */
   async function save(key: Key, value: unknown, input?: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
@@ -54,6 +56,8 @@
       <input class="field" maxlength="60" required value={shown.options.name} onchange={(event) => event.currentTarget.reportValidity() && save('name', event.currentTarget.value, event.currentTarget)} /></label>
     <label class="setting tall">{@render about('announcement', 'Announcement', 'Shown at the top to everyone who is signed in, until they dismiss it. Leave it empty for none.')}
       <textarea class="field" rows="2" maxlength="500" value={shown.options.announcement} onchange={(event) => save('announcement', event.currentTarget.value, event.currentTarget)}></textarea></label>
+    <label class="setting tall">{@render about('sign_in_text', 'Text on the sign-in page', 'For example whose server this is, or who to ask for an account. Everyone who visits can read it. Links work.')}
+      <textarea class="field" rows="3" maxlength="1000" value={shown.options.sign_in_text} onchange={(event) => save('sign_in_text', event.currentTarget.value, event.currentTarget)}></textarea></label>
   </section>
   <section>
     <h2><Icon name="lock" />Access</h2>
@@ -80,9 +84,10 @@
   <section>
     <h2><Icon name="archive" />History</h2>
     {@render number('keep_deleted_days', 'Days in the trash', 'After this, deleted tasks are gone for good.', 1, 3650)}
-    {@render number('keep_activity_days', 'Days of activity', 'How long the activity of tasks and the log of administrators are kept.', 7, 3650)}
+    {@render number('keep_activity_days', 'Days of activity', 'How long to keep what happened to tasks.', 7, 3650)}
+    {@render number('keep_log_days', 'Days in the log', 'How long to keep who signed in, shared and changed what.', 7, 3650)}
   </section>
-{/if}
+{:else}<Loading {failed} />{/if}
 
 <style>
   .intro { margin-bottom: 22px; }

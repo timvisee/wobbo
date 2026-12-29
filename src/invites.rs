@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::{Admin, User, random_token},
     db::{Conn, DAY_MS, Flag, now},
     error::{Error, Result},
@@ -114,8 +115,17 @@ async fn create(
     .bind(user.is_admin.0 as i64)
     .bind(expires_at)
     .bind(max_uses)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    let action = format!(
+        "Created an invite for {}, to use {}",
+        project_id.map_or("an account", |_| "a project"),
+        match max_uses {
+            1 => "once".to_owned(),
+            count => format!("{count} times"),
+        },
+    );
+    audit::record(conn, Area::Sharing, &user.id, &action).await?;
     Ok(Json(json!({ "token": token })))
 }
 
@@ -198,21 +208,29 @@ pub async fn accept(
     user: User,
     Path(token): Path<String>,
 ) -> Result<Json<Value>> {
+    let project_id = join(&app, &token, &user.id).await?;
+    Ok(Json(json!({ "project_id": project_id })))
+}
+
+/// Add someone who has an account to the project of an invite. Returns which.
+pub async fn join(app: &App, token: &str, user_id: &str) -> Result<String> {
     let mut tx = app.write().await?;
-    let invite = find(&mut tx, &token).await?;
+    let invite = find(&mut tx, token).await?;
     let Some(project_id) = invite.project_id.clone() else {
         return Err(Error::bad("You already have an account"));
     };
     // Don't waste the link when the user is a member already.
-    if projects::require_member(&mut tx, &user.id, &project_id)
+    if projects::require_member(&mut tx, user_id, &project_id)
         .await
         .is_err()
     {
-        consume(&mut tx, &invite, &user.id).await?;
+        consume(&mut tx, &invite, user_id).await?;
+        let action = "Joined a project with an invite";
+        audit::record(&mut tx, Area::Sharing, user_id, action).await?;
     }
     tx.commit().await?;
     app.notify_project(&project_id).await?;
-    Ok(Json(json!({ "project_id": project_id })))
+    Ok(project_id)
 }
 
 pub async fn delete(
@@ -220,11 +238,15 @@ pub async fn delete(
     user: User,
     Path(token): Path<String>,
 ) -> Result<StatusCode> {
-    sqlx::query("DELETE FROM invites WHERE token = $1 AND (created_by = $2 OR $3 = 1)")
+    let mut conn = app.db.acquire().await?;
+    let done = sqlx::query("DELETE FROM invites WHERE token = $1 AND (created_by = $2 OR $3 = 1)")
         .bind(token)
-        .bind(user.id)
+        .bind(&user.id)
         .bind(user.is_admin.0 as i64)
-        .execute(&app.db)
+        .execute(&mut *conn)
         .await?;
+    if done.rows_affected() > 0 {
+        audit::record(&mut conn, Area::Sharing, &user.id, "Revoked an invite").await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

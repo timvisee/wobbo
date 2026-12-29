@@ -18,6 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     App,
     api::{CommentOut, TaskOut, timestamp},
+    audit::{self, Area},
     auth::{User, clean_text},
     changes::Change,
     config::Webhooks,
@@ -490,6 +491,13 @@ async fn apply(app: &App, conn: &mut Conn, user: &User, id: &str, input: Input) 
     Ok(())
 }
 
+/// The rest of an address can have secrets in it.
+fn host_of(url: &str) -> String {
+    let url = reqwest::Url::parse(url).ok();
+    let host = url.as_ref().and_then(|url| url.host_str());
+    host.unwrap_or("an unknown address").to_owned()
+}
+
 /// Create a webhook. This is the only time that its secret is shown.
 pub async fn create(
     State(app): State<App>,
@@ -520,7 +528,10 @@ pub async fn create(
     .bind(now())
     .execute(&mut *tx)
     .await?;
+    let host = input.url.as_deref().map(host_of).unwrap_or_default();
     apply(&app, &mut tx, &user, &id, input).await?;
+    let action = format!("Created a webhook to {host}");
+    audit::record(&mut tx, Area::Apps, &user.id, &action).await?;
     tx.commit().await?;
     Ok(Json(json!({ "id": id, "secret": secret })))
 }
@@ -534,6 +545,10 @@ pub async fn update(
     require_enabled(&app)?;
     let mut tx = app.write().await?;
     find(&mut tx, &user, &id).await?;
+    if let Some(url) = &input.url {
+        let action = format!("Changed a webhook to {}", host_of(url));
+        audit::record(&mut tx, Area::Apps, &user.id, &action).await?;
+    }
     apply(&app, &mut tx, &user, &id, input).await?;
     tx.commit().await?;
     app.webhooks.wake();
@@ -545,11 +560,16 @@ pub async fn delete(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    sqlx::query("DELETE FROM webhooks WHERE id = $1 AND user_id = $2")
+    let mut conn = app.db.acquire().await?;
+    let done = sqlx::query("DELETE FROM webhooks WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(&user.id)
-        .execute(&app.db)
+        .execute(&mut *conn)
         .await?;
+    if done.rows_affected() > 0 {
+        audit::record(&mut conn, Area::Apps, &user.id, "Deleted a webhook").await?;
+    }
+    drop(conn);
     Ok(StatusCode::NO_CONTENT)
 }
 

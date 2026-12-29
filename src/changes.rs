@@ -18,6 +18,7 @@ use sqlx::Connection;
 
 use crate::{
     App, activity,
+    auth::ClientIp,
     db::{Conn, Db, now},
     error::Result,
     tasks::{self, Task},
@@ -117,6 +118,8 @@ pub struct Actor {
     pub guest: Option<String>,
     /// When it was done, in case that was offline.
     pub at: Option<i64>,
+    /// The address that the request comes from.
+    pub ip: String,
 }
 
 tokio::task_local! {
@@ -124,15 +127,23 @@ tokio::task_local! {
 }
 
 /// Lets each request remember who makes it.
-pub async fn with_actor(request: Request, next: Next) -> Response {
+pub async fn with_actor(ClientIp(ip): ClientIp, request: Request, next: Next) -> Response {
     // How long ago in milliseconds, as the clock of a device can be wrong.
     let ago = request.headers().get("x-wobbo-ago");
     let ago = ago.and_then(|ago| ago.to_str().ok()?.parse::<i64>().ok());
     let actor = Actor {
         at: ago.map(|ago| now().saturating_sub(ago)),
+        ip,
         ..Default::default()
     };
     ACTOR.scope(RefCell::new(actor), next.run(request)).await
+}
+
+/// Where the current request comes from, or nothing outside of requests.
+pub fn client_ip() -> String {
+    ACTOR
+        .try_with(|actor| actor.borrow().ip.clone())
+        .unwrap_or_default()
 }
 
 /// Changes from here on are made by this user.

@@ -7,6 +7,7 @@
   import { format } from '../lib/dates'
   import type { AuthInfo } from '../lib/types'
   import { start } from '../lib/sync.svelte'
+  import Linkify from '../ui/Linkify.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
   import Landscape, { groundOf, inkOf, lightAt } from '../ui/Landscape.svelte'
 
@@ -21,7 +22,7 @@
   const greeting = $derived(hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening')
 
   // Not loaded for someone who is signed in, and opens a link to reset the password.
-  const auth = $derived<AuthInfo>(store.auth ?? { needs_setup: false, open_signup: false, password_login: true, sso: null, sso_button: null, sso_auto: false, sso_logout: null, name: 'Wobbo', theme: 'system', accent: 'green', maintenance: null })
+  const auth = $derived<AuthInfo>(store.auth ?? { needs_setup: false, open_signup: false, password_login: true, sso: null, sso_button: null, sso_auto: false, sso_logout: null, name: 'Wobbo', text: '', theme: 'system', accent: 'green', maintenance: null })
   const token = $derived(route.path.split('/')[2])
   const isInvite = $derived(route.path.startsWith('/invite/'))
   const isReset = $derived(route.path.startsWith('/reset/'))
@@ -73,11 +74,17 @@
     busy = true
     error = ''
     try {
+      type Joined = { project_id: string | null }
+      let joined: Joined | undefined
       if (isReset) await api('POST', '/auth/reset', { token, password })
-      else if (register) await api('POST', '/auth/register', { email, name, password, invite: invite && token })
-      else await api('POST', '/auth/login', { email, password })
-      // An existing user still has to accept the invite after signing in.
-      if (register || !isInvite) go('/', true)
+      else if (register) joined = await api<Joined>('POST', '/auth/register', { email, name, password, invite: invite && token })
+      else {
+        await api('POST', '/auth/login', { email, password })
+        // If this doesn't work, the page of the invite tells why.
+        if (isInvite) joined = await api<Joined>('POST', `/invites/${token}/accept`).catch(() => undefined)
+      }
+      if (joined?.project_id) go(`/project/${joined.project_id}`, true)
+      else if (register || !isInvite) go('/', true)
       await start()
     } catch (failure) {
       error = (failure as Error).message
@@ -104,6 +111,7 @@
     {:else if invite}
       <p class="muted">{invite.inviter} invited you{#if invite.project}{' to '}<strong>{invite.project}</strong>{/if}.</p>
     {/if}
+    {#if auth.text && !auth.needs_setup && !isReset}<p class="text"><Linkify text={auth.text} /></p>{/if}
     {#if auth.maintenance}<p class="closed"><strong>Closed for maintenance.</strong> {auth.maintenance} Only administrators can sign in until then.</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
@@ -150,6 +158,7 @@
   form .btn { margin-top: 6px; }
   .sso:not(.primary) { border: 1px solid var(--line); }
   .closed { padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--soon) 14%, var(--bg)); font-size: 14px; white-space: pre-wrap; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   .or { text-align: center; }
   .link { justify-self: center; }
   @media (max-width: 860px) {

@@ -362,8 +362,11 @@
   .labels { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }
   @media (max-width: 760px) {
     .detail { grid-template: 'head' 'side' 'rest' / 1fr; align-content: start; }
-    .head { padding: 14px 96px 14px 16px; }
-    .rest { padding: 0 16px 30px; }
+    .head { padding: 14px 16px; }
+    /* Leaves room for the buttons in the corner. */
+    .above, .title { padding-right: 80px; }
+    .rest { padding: 14px 16px 30px; }
+    .rest .indent h3:first-child { margin-top: 0; }
     .rest .indent { padding-left: 0; }
     aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 14px 16px; position: static; }
     .added, .held { grid-column: 1 / -1; }

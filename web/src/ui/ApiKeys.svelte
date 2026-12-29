@@ -8,6 +8,7 @@
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
   import Webhooks from './Webhooks.svelte'
+  import Loading from './Loading.svelte'
 
   type Access = 'add' | 'read' | 'write'
   interface Key {
@@ -31,7 +32,8 @@
   const DAY_MS = 86_400_000
 
   let keys = $state<Key[]>()
-  const load = () => api<Key[]>('GET', '/me/keys').then((result) => (keys = result)).catch(showError)
+  let loading = $state(true)
+  const load = () => api<Key[]>('GET', '/me/keys').then((result) => (keys = result)).catch(showError).finally(() => (loading = false))
   load()
 
   let adding = $state(false)
@@ -108,7 +110,7 @@
         </li>
       {/each}
     </ul>
-  {/if}
+  {:else if loading}<Loading small />{/if}
   {#if adding}
     <form onsubmit={create}>
       <label class="stack">Name<input class="field" required maxlength="100" placeholder="What is it for?" bind:value={name} {@attach (element) => element.focus()} /></label>

@@ -27,6 +27,10 @@ test('checks off with subtasks, and back', () => {
   expect(run(before, complete).map((t) => t.completed_at)).toEqual([5, 5, 1])
   const back = applyChanges(before, [complete, { kind: 'reopen', id: 'a', due_date: null }])
   expect(back.tasks.map((t) => t.completed_at)).toEqual([null, null, 1])
+  // Taking that back doesn't move on to the next time.
+  const done = view(task('a', { due_date: '2027-01-05', recurrence: 'FREQ=DAILY', completed_at: 5 }))
+  const [again] = run(done, { kind: 'reopen', id: 'a', due_date: null }, { kind: 'complete', id: 'a', at: 5, due_date: '2027-01-05', again: true })
+  expect(again).toEqual(done.tasks[0])
 })
 
 test('moves on recurring tasks once', () => {

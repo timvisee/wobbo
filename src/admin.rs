@@ -1,6 +1,8 @@
 //! What administrators can see and do: people, statistics, options and jobs.
 //! They get to see how much there is, not what is in it.
 
+use std::{collections::HashMap, sync::Arc};
+
 use axum::{
     Json,
     body::Body,
@@ -11,46 +13,17 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use tokio::sync::Mutex;
+
 use crate::{
     App,
+    audit::{self, Area, containing},
     auth::{self, Admin, User, hash_token},
     config::Webhooks,
-    db::{Conn, DAY_MS, Flag, new_id, now},
+    db::{Conn, DAY_MS, Flag, now},
     error::{Error, Result},
     jobs::Job,
 };
-
-/// Remember what an administrator did.
-pub async fn log(conn: &mut Conn, by: Option<&User>, action: &str) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO admin_log (id, at, user_id, user_name, action) VALUES ($1, $2, $3, $4, $5)",
-    )
-    .bind(new_id())
-    .bind(now())
-    .bind(by.map(|user| &user.id))
-    .bind(by.map_or("Command line", |user| &user.name))
-    .bind(action)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-struct LogEntry {
-    id: String,
-    at: i64,
-    user_id: Option<String>,
-    user_name: String,
-    action: String,
-}
-
-pub async fn show_log(State(app): State<App>, _admin: Admin) -> Result<Json<Value>> {
-    let entries: Vec<LogEntry> =
-        sqlx::query_as("SELECT * FROM admin_log ORDER BY at DESC, id DESC LIMIT 200")
-            .fetch_all(&app.db)
-            .await?;
-    Ok(Json(json!(entries)))
-}
 
 // People.
 
@@ -75,28 +48,126 @@ struct Account {
     completed: i64,
 }
 
-pub async fn overview(State(app): State<App>, _admin: Admin) -> Result<Json<Value>> {
-    let users: Vec<Account> = sqlx::query_as(
+/// What to list, a page at a time, as there can be very many.
+#[derive(Deserialize)]
+pub struct Find {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    sort: String,
+    #[serde(default)]
+    only: String,
+    #[serde(default)]
+    offset: i64,
+    limit: Option<i64>,
+}
+
+const MAX_PAGE: i64 = 100;
+
+pub async fn users(
+    State(app): State<App>,
+    _admin: Admin,
+    Query(find): Query<Find>,
+) -> Result<Json<Value>> {
+    let month = now() - 30 * DAY_MS;
+    // Counts are only made for everyone when they decide the order.
+    let (join, order) = match find.sort.as_str() {
+        "" | "active" => (
+            String::new(),
+            "COALESCE(u.last_active_at, 0) DESC, u.id DESC",
+        ),
+        // In order of creation.
+        "joined" => (String::new(), "u.id DESC"),
+        "name" => (String::new(), "lower(u.name), u.id"),
+        "completed" => (
+            format!(
+                "LEFT JOIN (SELECT user_id, COUNT(*) AS amount FROM completions
+                 WHERE completed_at > {month} GROUP BY user_id) c ON c.user_id = u.id"
+            ),
+            "COALESCE(c.amount, 0) DESC, u.id DESC",
+        ),
+        "tasks" => (
+            "LEFT JOIN (SELECT p.owner_id, COUNT(*) AS amount FROM tasks t
+                 JOIN projects p ON p.id = t.project_id
+                 WHERE t.completed_at IS NULL GROUP BY p.owner_id) c ON c.owner_id = u.id"
+                .to_owned(),
+            "COALESCE(c.amount, 0) DESC, u.id DESC",
+        ),
+        _ => return Err(Error::bad("Unknown order")),
+    };
+    let only = match find.only.as_str() {
+        "" => "1 = 1",
+        "admins" => "u.is_admin = 1",
+        "disabled" => "u.disabled = 1",
+        _ => return Err(Error::bad("Unknown filter")),
+    };
+    let matches = "($1 = '%%' OR lower(u.name) LIKE $1 ESCAPE '\\' OR u.email LIKE $1 ESCAPE '\\')";
+    let pattern = containing(&find.q);
+    let limit = find.limit.unwrap_or(50).clamp(1, MAX_PAGE);
+    let mut tx = app.db.begin().await?;
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM users u WHERE {only} AND {matches}"
+    )))
+    .bind(&pattern)
+    .fetch_one(&mut *tx)
+    .await?;
+    let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT u.id FROM users u {join} WHERE {only} AND {matches}
+         ORDER BY {order} LIMIT $2 OFFSET $3"
+    )))
+    .bind(&pattern)
+    .bind(limit)
+    .bind(find.offset.max(0))
+    .fetch_all(&mut *tx)
+    .await?;
+    let users = accounts(&mut tx, &ids).await?;
+    tx.commit().await?;
+    Ok(Json(json!({
+        "users": users,
+        "total": total,
+        "password_login": app.config.password_login,
+        "admin_by_group": app.config.admin_by_group(),
+    })))
+}
+
+pub async fn show_user(
+    State(app): State<App>,
+    _admin: Admin,
+    Path(id): Path<String>,
+) -> Result<Json<Value>> {
+    let mut conn = app.db.acquire().await?;
+    let user = accounts(&mut conn, &[id]).await?.pop();
+    Ok(Json(json!(user.ok_or_else(Error::not_found)?)))
+}
+
+/// These accounts, in the same order.
+async fn accounts(conn: &mut Conn, ids: &[String]) -> Result<Vec<Account>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let places: Vec<_> = (0..ids.len()).map(|i| format!("${}", i + 3)).collect();
+    let sql = format!(
         "SELECT u.id, u.email, u.name, u.is_admin, u.disabled, u.created_at,
              CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,
              u.last_active_at,
              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > $1) AS sessions,
              (SELECT COUNT(*) FROM projects p WHERE p.owner_id = u.id AND p.is_inbox = 0) AS projects,
-             (SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id = t.project_id
+             (SELECT COUNT(*) FROM projects p JOIN tasks t ON t.project_id = p.id
                 WHERE p.owner_id = u.id AND t.completed_at IS NULL) AS open_tasks,
              (SELECT COUNT(*) FROM completions c
                 WHERE c.user_id = u.id AND c.completed_at > $2) AS completed
-         FROM users u ORDER BY u.created_at, u.id",
-    )
-    .bind(now())
-    .bind(now() - 30 * DAY_MS)
-    .fetch_all(&app.db)
-    .await?;
-    Ok(Json(json!({
-        "users": users,
-        "password_login": app.config.password_login,
-        "admin_by_group": app.config.admin_by_group(),
-    })))
+         FROM users u WHERE u.id IN ({})",
+        places.join(", ")
+    );
+    let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(now())
+        .bind(now() - 30 * DAY_MS);
+    for id in ids {
+        query = query.bind(id);
+    }
+    let mut users: Vec<Account> = query.fetch_all(conn).await?;
+    users.sort_by_key(|user| ids.iter().position(|id| *id == user.id));
+    Ok(users)
 }
 
 /// What to call someone in the log. Fails when there is no such account.
@@ -164,7 +235,13 @@ pub async fn update_user(
         } else {
             "Removed {} as administrator"
         };
-        log(&mut tx, Some(&admin.0), &action.replace("{}", &name)).await?;
+        audit::record(
+            &mut tx,
+            Area::Accounts,
+            &admin.0.id,
+            &action.replace("{}", &name),
+        )
+        .await?;
     }
     if let Some(disabled) = input.disabled {
         sqlx::query("UPDATE users SET disabled = $1 WHERE id = $2")
@@ -177,9 +254,10 @@ pub async fn update_user(
             .execute(&mut *tx)
             .await?;
         let action = if disabled { "Disabled" } else { "Enabled" };
-        log(
+        audit::record(
             &mut tx,
-            Some(&admin.0),
+            Area::Accounts,
+            &admin.0.id,
             &format!("{action} the account of {name}"),
         )
         .await?;
@@ -200,7 +278,7 @@ pub async fn reset_user(
     let name = name_of(&mut tx, &id).await?;
     let token = auth::create_reset(&mut tx, &id).await?;
     let action = format!("Created a password reset link for {name}");
-    log(&mut tx, Some(&admin.0), &action).await?;
+    audit::record(&mut tx, Area::Accounts, &admin.0.id, &action).await?;
     tx.commit().await?;
     Ok(Json(json!({ "token": token })))
 }
@@ -216,7 +294,13 @@ pub async fn sign_out_user(
         .bind(&id)
         .execute(&mut *tx)
         .await?;
-    log(&mut tx, Some(&admin.0), &format!("Signed out {name}")).await?;
+    audit::record(
+        &mut tx,
+        Area::Accounts,
+        &admin.0.id,
+        &format!("Signed out {name}"),
+    )
+    .await?;
     tx.commit().await?;
     app.hub.notify([id]);
     Ok(StatusCode::NO_CONTENT)
@@ -230,14 +314,19 @@ pub async fn sign_out_everyone(
 ) -> Result<StatusCode> {
     let current = auth::cookie(&headers, "session").unwrap_or_default();
     let mut tx = app.write().await?;
-    let users: Vec<String> =
-        sqlx::query_scalar("DELETE FROM sessions WHERE token_hash <> $1 RETURNING user_id")
-            .bind(hash_token(&current))
-            .fetch_all(&mut *tx)
-            .await?;
-    log(&mut tx, Some(&admin.0), "Signed out everyone else").await?;
+    sqlx::query("DELETE FROM sessions WHERE token_hash <> $1")
+        .bind(hash_token(&current))
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        Area::Accounts,
+        &admin.0.id,
+        "Signed out everyone else",
+    )
+    .await?;
     tx.commit().await?;
-    app.hub.notify(users);
+    app.hub.notify_everyone();
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -284,13 +373,49 @@ pub async fn delete_user(
         .execute(&mut *tx)
         .await?;
     let action = format!("Deleted the account of {name}");
-    log(&mut tx, Some(&admin.0), &action).await?;
+    audit::record(&mut tx, Area::Accounts, &admin.0.id, &action).await?;
     tx.commit().await?;
     app.hub.notify(others);
     Ok(StatusCode::NO_CONTENT)
 }
 
 // Statistics.
+
+/// Numbers that took long to compute, which are used again for a while. That
+/// way they are of this moment on a small server, and don't get in the way on
+/// a large one.
+#[derive(Clone, Default)]
+pub struct Cache(Arc<Mutex<HashMap<String, Cached>>>);
+
+struct Cached {
+    value: Value,
+    at: i64,
+    until: i64,
+}
+
+impl Cache {
+    /// Also returns when it was computed. This does one at a time.
+    async fn get(
+        &self,
+        key: String,
+        compute: impl Future<Output = Result<Value>>,
+    ) -> Result<(Value, i64)> {
+        let mut cache = self.0.lock().await;
+        let at = now();
+        cache.retain(|_, cached| cached.until > at);
+        if let Some(cached) = cache.get(&key) {
+            return Ok((cached.value.clone(), cached.at));
+        }
+        let value = compute.await?;
+        let took = now() - at;
+        if took > 500 {
+            let until = now() + (took * 60).min(30 * 60_000);
+            let value = value.clone();
+            cache.insert(key, Cached { value, at, until });
+        }
+        Ok((value, at))
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Since {
@@ -303,6 +428,15 @@ pub async fn statistics(
     _admin: Admin,
     Query(since): Query<Since>,
 ) -> Result<Json<Value>> {
+    let key = format!("statistics {}", since.today);
+    let compute = compute_statistics(&app, since.today);
+    let (mut value, at) = app.cache.get(key, compute).await?;
+    // For when it isn't of this moment.
+    value["at"] = at.into();
+    Ok(Json(value))
+}
+
+async fn compute_statistics(app: &App, today: i64) -> Result<Value> {
     let mut tx = app.db.begin().await?;
     let mut counts = Map::new();
     let now = now();
@@ -320,7 +454,7 @@ pub async fn statistics(
         (
             "active_today",
             "SELECT COUNT(*) FROM users WHERE last_active_at >= $1",
-            since.today,
+            today,
         ),
         (
             "admins",
@@ -334,8 +468,9 @@ pub async fn statistics(
         ),
         (
             "shared",
-            "SELECT COUNT(*) FROM projects WHERE archived = 0 AND created_at < $1
-            AND (SELECT COUNT(*) FROM project_members m WHERE m.project_id = projects.id) > 1",
+            "SELECT COUNT(*) FROM (SELECT project_id FROM project_members
+                GROUP BY project_id HAVING COUNT(*) > 1) shared
+             JOIN projects p ON p.id = shared.project_id WHERE p.archived = 0 AND p.created_at < $1",
             i64::MAX,
         ),
         (
@@ -351,12 +486,12 @@ pub async fn statistics(
         (
             "added_today",
             "SELECT COUNT(*) FROM tasks WHERE created_at >= $1",
-            since.today,
+            today,
         ),
         (
             "completed_today",
             "SELECT COUNT(*) FROM completions WHERE completed_at >= $1",
-            since.today,
+            today,
         ),
         (
             "completed_week",
@@ -409,7 +544,7 @@ pub async fn statistics(
     }
     tx.commit().await?;
     let config = &app.config;
-    Ok(Json(json!({
+    Ok(json!({
         "counts": counts,
         "server": {
             "version": env!("CARGO_PKG_VERSION"),
@@ -421,7 +556,7 @@ pub async fn statistics(
             "sso": config.oidc.as_ref().map(|oidc| &oidc.name),
             "webhooks": app.options().webhooks != Webhooks::Off,
         },
-    })))
+    }))
 }
 
 #[derive(Deserialize)]
@@ -439,26 +574,38 @@ pub async fn activity(
     _admin: Admin,
     Query(of): Query<ActivityOf>,
 ) -> Result<Json<Value>> {
+    let key = format!("activity {}", of.user);
+    let (value, _) = app.cache.get(key, compute_activity(&app, of.user)).await?;
+    Ok(Json(value))
+}
+
+async fn compute_activity(app: &App, user: String) -> Result<Value> {
+    // Only when asked for, so that the indexes are of use.
+    let only = if user.is_empty() {
+        "$2 = ''"
+    } else {
+        "user_id = $2"
+    };
     // Completions outlive tasks, so those are not taken from the activity.
     let sql = format!(
         "SELECT slot, kind, COUNT(*) AS amount FROM (
             SELECT completed_at / {SLOT_MS} AS slot, 'completed' AS kind FROM completions
-            WHERE completed_at > $1 AND ($2 = '' OR user_id = $2)
+            WHERE completed_at > $1 AND {only}
             UNION ALL
             SELECT at / {SLOT_MS}, CASE WHEN kind = 'added' THEN 'added' ELSE 'changed' END FROM activity
-            WHERE at > $1 AND kind <> 'completed' AND ($2 = '' OR user_id = $2)
+            WHERE at > $1 AND kind <> 'completed' AND {only}
          ) things GROUP BY slot, kind ORDER BY slot"
     );
     let rows: Vec<(i64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(now() - 380 * DAY_MS)
-        .bind(of.user)
+        .bind(user)
         .fetch_all(&app.db)
         .await?;
     let rows: Vec<_> = rows
         .into_iter()
         .map(|(slot, kind, count)| json!([slot * SLOT_MS, kind, count]))
         .collect();
-    Ok(Json(json!(rows)))
+    Ok(json!(rows))
 }
 
 // Options and jobs.
@@ -487,7 +634,13 @@ pub async fn run_job(
 ) -> Result<StatusCode> {
     let job = Job::find(&name)?;
     let mut conn = app.db.acquire().await?;
-    log(&mut conn, Some(&admin.0), &format!("Started {name}")).await?;
+    audit::record(
+        &mut conn,
+        Area::Server,
+        &admin.0.id,
+        &format!("Started {name}"),
+    )
+    .await?;
     drop(conn);
     app.start_job(job)?;
     Ok(StatusCode::NO_CONTENT)
@@ -507,7 +660,13 @@ pub async fn download_backup(
     };
     // It has everything of everyone.
     let mut conn = app.db.acquire().await?;
-    log(&mut conn, Some(&admin.0), &format!("Downloaded {name}")).await?;
+    audit::record(
+        &mut conn,
+        Area::Data,
+        &admin.0.id,
+        &format!("Downloaded {name}"),
+    )
+    .await?;
     let headers = [
         (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
         (

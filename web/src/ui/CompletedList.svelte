@@ -6,6 +6,7 @@
   import CompletedRows from './CompletedRows.svelte'
   import Empty from './Empty.svelte'
   import Icon from './Icon.svelte'
+  import Loading from './Loading.svelte'
 
   let { projectId }: { projectId?: string } = $props()
 
@@ -31,7 +32,8 @@
 {:else}
   {#if completed.missing}<Empty icon="offline" title="Not available right now" text="Completed tasks can be seen offline once you have opened this page before." />
   {:else if tasks && search.trim()}<Empty icon="search" title="Nothing found" />
-  {:else if tasks}<Empty icon="done" title="Nothing completed yet" text="Tasks you complete show up here, and can be brought back." />{/if}
+  {:else if tasks}<Empty icon="done" title="Nothing completed yet" text="Tasks you complete show up here, and can be brought back." />
+  {:else}<Loading />{/if}
 {/each}
 {#if completed.hasMore}<button type="button" class="btn more" onclick={completed.more}>Show more</button>{/if}
 

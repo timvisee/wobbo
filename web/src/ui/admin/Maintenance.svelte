@@ -5,7 +5,9 @@
   import { store } from '../../lib/store.svelte'
   import { synchronize } from '../../lib/sync.svelte'
   import { toast } from '../../lib/toasts.svelte'
+  import Modal from '../Modal.svelte'
   import Icon, { type IconName } from '../Icon.svelte'
+  import Loading from '../Loading.svelte'
 
   const ABOUT: Record<Job['name'], { icon: IconName; title: string; text: string }> = {
     'clean-up': { icon: 'trash', title: 'Clean up', text: 'Removes what is past its time: the trash, old activity, and expired sessions and invites.' },
@@ -14,15 +16,22 @@
     webhooks: { icon: 'link', title: 'Send waiting webhooks', text: 'Tries events again now that a service didn’t accept earlier.' },
   }
   let shown = $state.raw<ShownOptions>()
+  let failed = $state(false)
   const options = $derived(shown?.options)
   let data = $state.raw<{ jobs: Job[]; backups: Backup[] }>()
   let message = $state('')
+  /** Whether the dialog to close the server, or to change what others see, is open. */
+  let editing = $state(false)
   let busy = $state(false)
 
   void ask<ShownOptions>('GET', '/admin/options').then((result) => {
     shown = result
-    message = result?.options.maintenance_message ?? ''
+    failed = !result
   })
+  function edit() {
+    message = shown!.options.maintenance_message
+    editing = true
+  }
   const load = async () => { data = (await ask<NonNullable<typeof data>>('GET', '/admin/jobs')) ?? data }
   void load()
   // See when they are done.
@@ -37,14 +46,18 @@
     if (result) shown = result
     return !!result
   }
-  async function toggle() {
-    const on = !shown!.options.maintenance
+  async function change(input: Record<string, unknown>, done: string) {
     busy = true
-    if (await save({ maintenance: on, maintenance_message: message })) {
-      toast(on ? 'The server is closed' : 'The server is open again')
+    if (await save(input)) {
+      editing = false
+      toast(done)
       void synchronize()
     }
     busy = false
+  }
+  function submit(event: SubmitEvent) {
+    event.preventDefault()
+    void change({ maintenance: true, maintenance_message: message }, options!.maintenance ? 'Message saved' : 'The server is closed')
   }
   async function start(name: Job['name']) {
     await ask('POST', `/admin/jobs/${name}`)
@@ -68,14 +81,34 @@
 
 {#if options}
   <section class={['mode', { on: options.maintenance }]}>
-    <h2><Icon name="lock" />Maintenance mode</h2>
-    <p>{#if options.maintenance}<strong>The server is closed.</strong> Only administrators can sign in, and only these pages can change something.
-      {:else}Close the server for everyone but administrators, for example during an upgrade. Apps keep what people change in the meantime, and save it once the server opens again. Webhooks wait too.{/if}</p>
-    <label class="stack">Message for everyone else
-      <textarea class="field" rows="2" maxlength="500" placeholder="This server is being worked on. It will be back soon." bind:value={message} onchange={() => options.maintenance && save({ maintenance_message: message })}></textarea></label>
-    <button type="button" class={['btn', { primary: options.maintenance }]} disabled={busy} onclick={toggle}>{options.maintenance ? 'Open the server' : 'Close the server'}</button>
-    <p class="muted small">Locked out? Run <code>wobbo maintenance off</code> on the server.</p>
+    <div class="grow">
+      <h2><Icon name="lock" />Maintenance mode</h2>
+      {#if options.maintenance}
+        <p><strong>The server is closed.</strong> Only administrators can sign in, and only these pages can change something.</p>
+        {#if options.maintenance_message}<p class="message">“{options.maintenance_message}”</p>{/if}
+      {:else}<p class="muted small">Close the server for everyone but administrators, for example during an upgrade.</p>{/if}
+    </div>
+    {#if options.maintenance}
+      <div class="row buttons">
+        <button type="button" class="btn" onclick={edit}>Change message</button>
+        <button type="button" class="btn primary" disabled={busy} onclick={() => change({ maintenance: false }, 'The server is open again')}>Open the server</button>
+      </div>
+    {:else}<button type="button" class="btn" onclick={edit}>Close the server…</button>{/if}
   </section>
+  {#if editing}
+    <Modal title={options.maintenance ? 'Message during maintenance' : 'Close the server'} onclose={() => (editing = false)}>
+      <form onsubmit={submit}>
+        {#if !options.maintenance}<p>Only administrators can still sign in, to these pages. Apps keep what people change in the meantime, and save it once the server opens again. Webhooks wait too.</p>{/if}
+        <label class="stack">Message for everyone else
+          <textarea class="field" data-autofocus rows="3" maxlength="500" placeholder="This server is being worked on. It will be back soon." bind:value={message}></textarea></label>
+        {#if !options.maintenance}<p class="muted small">Locked out? Run <code>wobbo maintenance off</code> on the server.</p>{/if}
+        <div class="row buttons">
+          <button type="button" class="btn" onclick={() => (editing = false)}>Cancel</button>
+          <button class="btn primary" disabled={busy}>{options.maintenance ? 'Save' : 'Close the server'}</button>
+        </div>
+      </form>
+    </Modal>
+  {/if}
 
   <section>
     <h2><Icon name="repeat" />Jobs</h2>
@@ -115,15 +148,19 @@
       </ul>
     </section>
   {/if}
-{/if}
+{:else}<Loading {failed} />{/if}
 
 <style>
   section { max-width: 720px; margin-bottom: 36px; }
   h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }
   h2 :global(svg) { color: var(--accent); }
-  .mode { display: grid; justify-items: start; gap: 12px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; }
-  .mode.on { border-color: var(--soon); background: color-mix(in srgb, var(--soon) 9%, var(--bg)); }
-  .mode .stack { width: 100%; }
+  .mode { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+  .mode > .grow { flex: 1 1 300px; }
+  .mode.on { padding: 16px 18px; border: 1px solid var(--soon); border-radius: 14px; background: color-mix(in srgb, var(--soon) 9%, var(--bg)); }
+  .message { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  form { display: grid; gap: 14px; padding: 6px 18px 18px; }
+  .buttons { gap: 8px; }
+  form .buttons { justify-content: flex-end; }
   textarea { resize: vertical; }
   li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
   li > :global(svg) { flex: none; color: var(--muted); }

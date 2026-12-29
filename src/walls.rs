@@ -22,6 +22,7 @@ use tokio_stream::Stream;
 
 use crate::{
     App, assets,
+    audit::{self, Area},
     auth::{ClientIp, User, clean_text, random_token},
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
@@ -227,6 +228,13 @@ pub async fn create(
     };
     save(&mut tx, &mut display, input).await?;
     let result = display.describe(&mut tx).await?;
+    audit::record(
+        &mut tx,
+        Area::Apps,
+        &display.user_id,
+        "Created a wall display",
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(result))
 }
@@ -258,11 +266,16 @@ pub async fn delete(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    sqlx::query("DELETE FROM wall_displays WHERE id = $1 AND user_id = $2")
+    let mut conn = app.db.acquire().await?;
+    let done = sqlx::query("DELETE FROM wall_displays WHERE id = $1 AND user_id = $2")
         .bind(&id)
         .bind(&user.id)
-        .execute(&app.db)
+        .execute(&mut *conn)
         .await?;
+    if done.rows_affected() > 0 {
+        audit::record(&mut conn, Area::Apps, &user.id, "Deleted a wall display").await?;
+    }
+    drop(conn);
     app.hub.notify([user.id]);
     Ok(StatusCode::NO_CONTENT)
 }

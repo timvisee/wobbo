@@ -51,6 +51,9 @@ test('shows completed tasks in their section, or below everything', async ({ app
   const section = page.locator('section', { has: page.getByRole('heading', { name: 'Garden' }) })
   const inside = section.getByRole('button', { name: 'Reopen Mow lawn' })
   await expect(inside).toBeVisible()
+  // Below each other, and without a line at the end.
+  const left = async (name: string) => (await section.getByText(name, { exact: true }).boundingBox())?.x ?? NaN
+  await expect.poll(async () => Math.abs((await left('Mow lawn')) - (await left('Rake leaves')))).toBeLessThan(1.5)
   await inside.click()
   await expect(section.getByRole('button', { name: 'Complete Mow lawn' })).toBeVisible()
   await page.getByRole('button', { name: 'Complete Mow lawn' }).click()

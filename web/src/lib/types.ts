@@ -99,6 +99,8 @@ export interface AuthInfo {
   sso_auto: boolean
   /** To sign out at the provider too. */
   sso_logout: string | null
+  /** What administrators want visitors to read. */
+  text: string
   name: string
   theme: 'system' | 'light' | 'dark'
   accent: keyof typeof ACCENTS

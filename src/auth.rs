@@ -23,6 +23,7 @@ use tokio::sync::Semaphore;
 
 use crate::{
     App,
+    audit::{self, Area},
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
     invites, password,
@@ -353,10 +354,10 @@ pub fn clean_text(text: &str, what: &str, max: usize) -> Result<String> {
 }
 
 pub async fn needs_setup(conn: &mut Conn) -> Result<bool> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(conn)
+    let any: Option<String> = sqlx::query_scalar("SELECT id FROM users LIMIT 1")
+        .fetch_optional(conn)
         .await?;
-    Ok(count == 0)
+    Ok(any.is_none())
 }
 
 pub struct NewUser {
@@ -472,6 +473,7 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
         "open_signup": app.options().open_signup,
         "password_login": app.config.password_login,
         "name": options.name,
+        "text": options.sign_in_text,
         "theme": options.theme,
         "accent": options.accent,
         "maintenance": options.closed(),
@@ -542,11 +544,19 @@ pub async fn register(
         invites::consume(&mut tx, invite, &id).await?;
     }
     let cookie = start_session(&app, &mut tx, &headers, &id).await?;
+    let action = match &invite {
+        Some(_) => "Created an account with an invite",
+        None => "Created an account",
+    };
+    audit::record(&mut tx, Area::Accounts, &id, action).await?;
     tx.commit().await?;
-    if let Some(project) = invite.and_then(|invite| invite.project_id) {
-        app.notify_project(&project).await?;
+    // What they came for, to show that first.
+    let project = invite.and_then(|invite| invite.project_id);
+    if let Some(project) = &project {
+        app.notify_project(project).await?;
     }
-    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+    let result = Json(json!({ "project_id": project }));
+    Ok(([(header::SET_COOKIE, cookie)], result).into_response())
 }
 
 #[derive(Deserialize)]
@@ -582,20 +592,32 @@ pub async fn login(
         .await?
     {
         tracing::warn!("failed to sign in as {email:?} from {ip}");
+        let mut conn = app.db.acquire().await?;
+        let action = "Failed to sign in";
+        match &id {
+            Some(id) => audit::record(&mut conn, Area::SignIn, id, action).await?,
+            None => audit::record_other(&mut conn, Area::SignIn, "", &email, action).await?,
+        }
         return Err(wrong());
     }
     let id = id.ok_or_else(wrong)?;
     let mut conn = app.db.acquire().await?;
     let cookie = start_session(&app, &mut conn, &headers, &id).await?;
+    audit::record(&mut conn, Area::SignIn, &id, "Signed in").await?;
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }
 
 pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<Response> {
     if let Some(token) = cookie(&headers, "session") {
-        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
-            .bind(hash_token(&token))
-            .execute(&app.db)
-            .await?;
+        let mut conn = app.db.acquire().await?;
+        let user: Option<String> =
+            sqlx::query_scalar("DELETE FROM sessions WHERE token_hash = $1 RETURNING user_id")
+                .bind(hash_token(&token))
+                .fetch_optional(&mut *conn)
+                .await?;
+        if let Some(user) = user {
+            audit::record(&mut conn, Area::SignIn, &user, "Signed out").await?;
+        }
     }
     let cookie = set_cookie(&app, "session", "", 0);
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
@@ -615,6 +637,10 @@ pub async fn update_me(
 ) -> Result<StatusCode> {
     let name = clean_text(input.name.as_ref().unwrap_or(&user.name), "Name", 100)?;
     let mut tx = app.write().await?;
+    if name != user.name {
+        let action = format!("Changed their name to {name}");
+        audit::record(&mut tx, Area::Accounts, &user.id, &action).await?;
+    }
     sqlx::query("UPDATE users SET name = $1 WHERE id = $2")
         .bind(name)
         .bind(&user.id)
@@ -678,6 +704,8 @@ pub async fn change_email(
             "There already is an account with this email address",
         ));
     }
+    let action = format!("Changed their email address to {email}");
+    audit::record(&mut tx, Area::Accounts, &user.id, &action).await?;
     sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
         .bind(email)
         .bind(&user.id)
@@ -739,6 +767,11 @@ pub async fn change_password(
             .execute(&mut *tx)
             .await?;
     }
+    let action = match input.revoke_keys {
+        true => "Changed their password, and ended access for other apps",
+        false => "Changed their password",
+    };
+    audit::record(&mut tx, Area::Accounts, &user.id, action).await?;
     let cookie = start_session(&app, &mut tx, &headers, &user.id).await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
@@ -813,6 +846,8 @@ pub async fn reset_password(
     }
     set_password(&mut tx, &user_id, &hash).await?;
     let cookie = start_session(&app, &mut tx, &headers, &user_id).await?;
+    let action = "Chose a new password with a reset link";
+    audit::record(&mut tx, Area::Accounts, &user_id, action).await?;
     tx.commit().await?;
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
 }

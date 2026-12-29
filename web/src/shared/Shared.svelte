@@ -5,6 +5,7 @@
   import { newId } from '../lib/id'
   import { isDrawing, tintOf } from '../lib/looks'
   import { parse, type Ignored } from '../lib/quickadd'
+  import { toRestore } from '../lib/reopened'
   import { remembered, store } from '../lib/store.svelte'
   import { color } from '../lib/theme.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -16,8 +17,9 @@
   import Details from './Details.svelte'
   import Edit from './Edit.svelte'
   import Row from './Row.svelte'
-  import type { Details as Input, GuestTask } from './changes'
+  import type { Change, Details as Input, GuestTask } from './changes'
   import { account, change, current, guest, incognito, unlock } from './guest.svelte'
+  import Loading from '../ui/Loading.svelte'
 
   const PROJECT = 'shared'
   const view = $derived(current())
@@ -94,7 +96,13 @@
 
   function toggle(task: GuestTask) {
     const { id, due_date, content } = task
-    if (task.completed_at !== null) return change({ kind: 'reopen', id, due_date: null, by: by() })
+    if (task.completed_at !== null) {
+      const before = toRestore(task, (id) => view!.tasks.find((other) => other.id === id))
+      change({ kind: 'reopen', id, due_date: null, by: by() })
+      return toast(`“${short(content)}” is back on the list`, {
+        undo: () => change(...before.map(({ id, due_date, completed_at }): Change => ({ kind: 'complete', id, at: completed_at!, due_date, again: true, by: by() }))),
+      })
+    }
     change({ kind: 'complete', id, at: Date.now(), due_date, by: by() })
     toast(`Checked off “${short(content)}”`, { icon: 'check', undo: () => change({ kind: 'reopen', id, due_date, by: by() }) })
   }
@@ -158,7 +166,7 @@
   </main>
 {:else if !view}
   <main class="message">
-    {#if guest.online}<p class="muted">Loading…</p>
+    {#if guest.online}<Loading />
     {:else}
       <span class="badge"><Icon name="offline" size={30} /></span>
       <h1>{guest.closed ? 'Taking a short break' : 'No connection'}</h1>

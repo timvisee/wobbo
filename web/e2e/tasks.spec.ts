@@ -138,8 +138,16 @@ test('completed tasks can be reopened', async ({ app }) => {
   await page.getByLabel('Complete Read book').click()
   await app.savedTask('Read book').toBeNull()
   await app.open('/completed', 'Completed')
+  const completed = async () => (await app.api('GET', '/tasks/completed')).map((task: { content: string; completed_at: number }) => [task.content, task.completed_at])
+  const before = await completed()
   await page.getByLabel('Reopen Read book').click()
   await app.savedTask('Read book').not.toBeNull()
+  await expect(page.getByText('Task reopened')).toBeVisible()
+  await app.undo()
+  await app.savedTask('Read book').toBeNull()
+  // At the same time as before, so it counts for the same day.
+  expect(await completed()).toEqual(before)
+  await expect(page.getByLabel('Reopen Read book')).toBeVisible()
 })
 
 test('completing counts when leaving right after, and a second click cancels it', async ({ app }) => {

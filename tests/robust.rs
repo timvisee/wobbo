@@ -112,7 +112,7 @@ async fn only_one_person_can_be_first() {
     });
     let mut statuses = join_all(all).await;
     statuses.sort();
-    assert_eq!(statuses, [204, 403, 403, 403]);
+    assert_eq!(statuses, [200, 403, 403, 403]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -39,6 +39,7 @@
   import Trash from './views/Trash.svelte'
   import Upcoming from './views/Upcoming.svelte'
   import Welcome from './views/Welcome.svelte'
+  import Loading from './ui/Loading.svelte'
 
   startReminders()
 
@@ -244,6 +245,8 @@
   {:else if overlay === 'help'}
     <Help onclose={close} />
   {/if}
+{:else if !store.ready}
+  <div class="start"><Loading /></div>
 {/if}
 {#if store.user && connection.closed && !store.user.is_admin}<Maintenance />{/if}
 {#if !dialogs.length}<Toasts />{/if}
@@ -255,6 +258,7 @@
   .wide { grid-template-columns: 1fr; }
   .wide aside { display: none; }
   .show { position: absolute; top: 10px; left: 10px; z-index: 5; background: var(--bg); }
+  .start { display: grid; place-items: center; height: 100dvh; }
   .failed { padding: 20vh 20px; text-align: center; }
   @media (max-width: 760px) {
     .app { grid-template: 1fr auto / 1fr; }

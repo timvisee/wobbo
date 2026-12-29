@@ -9,6 +9,7 @@
   import CopyLink from './CopyLink.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import Loading from './Loading.svelte'
 
   interface Can { view: boolean; add: boolean; change: boolean; complete: boolean; clear: boolean; done: boolean }
   interface GuestLink {
@@ -51,6 +52,7 @@
   const current = $derived(links.find(({ id }) => id === editing))
   const preset = $derived(PRESETS.find((preset) => same(preset.can, can)))
 
+  let loading = $state(true)
   async function load() {
     try {
       links = await api<GuestLink[]>('GET', `/projects/${project.id}/links`)
@@ -58,6 +60,7 @@
     } catch (failure) {
       error = (failure as Error).message
     }
+    loading = false
   }
   untrack(load)
 
@@ -155,6 +158,7 @@
 
 <section>
   <p class="small muted">For people without an account. Whoever has the link can use this project within the limits you choose.</p>
+  {#if loading}<Loading small />{/if}
   {#if error}<p class="muted" role="alert">The guest links couldn't be loaded: {error}</p>{/if}
   {#if links.length}
     <ul>

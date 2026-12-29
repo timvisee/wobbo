@@ -1,14 +1,22 @@
 <script lang="ts">
   import { ago } from '../../lib/activity'
-  import { ask, formatBytes, type Backup, type Job, type Options, type People, type ShownOptions } from '../../lib/admin'
+  import { ask, formatBytes, type Backup, type Job, type Options, type ShownOptions } from '../../lib/admin'
   import { localDate } from '../../lib/dates'
   import { store } from '../../lib/store.svelte'
   import { DEFAULT_KIND, KINDS, type Kind } from './kinds'
   import Heatmap from '../Heatmap.svelte'
+  import PersonPicker from './PersonPicker.svelte'
+  import type { Person } from './shared.svelte'
   import Icon, { type IconName } from '../Icon.svelte'
+  import Loading from '../Loading.svelte'
+
+  /** From here on, a real database server is worth the effort. */
+  const MANY = 1000
 
   type Count = 'users' | 'active_week' | 'active_today' | 'admins' | 'projects' | 'shared' | 'tasks' | 'open' | 'added_today' | 'completed_today' | 'completed_week' | 'completed' | 'comments' | 'trash' | 'guest_links' | 'api_keys' | 'webhooks' | 'broken_webhooks' | 'waiting_deliveries'
   interface Statistics {
+    /** Not this moment, if they take long to count. */
+    at: number
     counts: Record<Count, number>
     server: { version: string; started_at: number; database: string; database_bytes: number; public_url: string; password_login: boolean; sso: string | null; webhooks: boolean }
   }
@@ -17,21 +25,20 @@
   const server = $derived(statistics?.server)
   let jobs = $state.raw<{ jobs: Job[]; backups: Backup[] }>()
   let options = $state.raw<Options>()
-  let people = $state.raw<People['users']>([])
   let activity = $state.raw<[number, Kind, number][]>()
-  let who = $state('')
+  let who = $state<Person>()
+  let failed = $state(false)
   let kind = $state<Kind | 'all'>(DEFAULT_KIND)
 
   $effect(() => {
     const midnight = new Date(`${store.today}T00:00`).getTime()
-    void ask<Statistics>('GET', `/admin/statistics?today=${midnight}`).then((result) => (statistics = result))
+    void ask<Statistics>('GET', `/admin/statistics?today=${midnight}`).then((result) => { statistics = result ?? statistics; failed = !statistics })
   })
   void ask<typeof jobs>('GET', '/admin/jobs').then((result) => (jobs = result))
   void ask<ShownOptions>('GET', '/admin/options').then((result) => (options = result?.options))
-  void ask<People>('GET', '/admin').then((result) => (people = result?.users ?? []))
   $effect(() => {
-    const wanted = who
-    void ask<typeof activity>('GET', `/admin/activity?user=${wanted}`).then((result) => { if (wanted === who) activity = result })
+    const wanted = who?.id ?? ''
+    void ask<typeof activity>('GET', `/admin/activity?user=${wanted}`).then((result) => { if (wanted === (who?.id ?? '')) activity = result })
   })
 
   const counts = $derived.by(() => {
@@ -56,7 +63,8 @@
     if (!server.public_url.startsWith('https:') && !/^http:\/\/(localhost|127\.)/.test(server.public_url)) found.push({ icon: 'lock', text: 'Connections aren’t encrypted, so others on the network could read passwords and tasks. Put a reverse proxy with HTTPS in front.' })
     for (const { name, last } of jobs.jobs) if (last?.failed) found.push({ icon: 'offline', text: `The last ${name} failed: ${last.message}`, path: '/admin/maintenance', link: 'Have a look' })
     const canBackUp = jobs.jobs.some((job) => job.name === 'backup' && job.available)
-    if (canBackUp && !options.backup_days) found.push({ icon: 'archive', text: 'There are no automatic backups.', path: '/admin/maintenance', link: 'Set them up' })
+    if (canBackUp && !options.backup_days) found.push({ icon: 'archive', text: 'Automatic backups are turned off.', path: '/admin/maintenance', link: 'Turn them on' })
+    if (server.database === 'SQLite' && counts.users > MANY) found.push({ icon: 'users', text: `SQLite does one thing at a time, which can get slow with ${counts.users.toLocaleString()} people. PostgreSQL is a better fit for this many.` })
     if (counts.broken_webhooks) found.push({ icon: 'link', text: `${many(counts.broken_webhooks, 'webhook')} stopped because of problems. Whoever made ${counts.broken_webhooks === 1 ? 'it' : 'them'} can see why.` })
     if (counts.admins === 1 && counts.users > 1) found.push({ icon: 'shield', text: 'You are the only administrator. With a second one, someone can still get in if you can’t.', path: '/admin/people', link: 'People' })
     if (options.open_signup) found.push({ icon: 'users', text: 'Anyone who can reach this server can create an account.', path: '/admin/settings', link: 'Change this' })
@@ -71,6 +79,8 @@
     <div><dt><Icon name="trophy" size={16} />All tasks</dt><dd>{count.tasks.toLocaleString()}</dd><p>Completed {many(count.completed, 'time')} in total</p></div>
     <div><dt><Icon name="users" size={16} />People</dt><dd>{count.users.toLocaleString()}</dd><p>{count.active_today} active today, {count.active_week} this week</p></div>
   </dl>
+
+  {#if Date.now() - statistics!.at > 60_000}<p class="small muted counted">Counted {when(statistics!.at)}, as that takes a while here.</p>{/if}
 
   {#if concerns.length}
     <section>
@@ -90,10 +100,7 @@
         <option value="all">Everything</option>
         {#each Object.entries(KINDS) as [value, name] (value)}<option {value}>{name}</option>{/each}
       </select>
-      <select class="field" aria-label="Whose activity" bind:value={who}>
-        <option value="">Everyone</option>
-        {#each people as { id, name, email } (id)}<option value={id}>{name} ({email})</option>{/each}
-      </select>
+      <PersonPicker label="Whose activity" bind:value={who} />
     </div>
     <Heatmap {counts} title="Activity per day" unit={kind === 'all' ? 'changes' : kind} />
   </section>
@@ -115,13 +122,14 @@
       {#if jobs?.backups.length}<div><dt>Last backup</dt><dd>{when(jobs.backups[0].at)}</dd></div>{/if}
     </dl>
   </section>
-{/if}
+{:else}<Loading {failed} />{/if}
 
 <style>
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 22px 28px; margin: 4px 0 34px; }
   .tiles dt { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
   .tiles dd { margin: 0; font-size: 34px; font-weight: 650; line-height: 1.25; letter-spacing: -0.02em; }
   .tiles p { font-size: 13px; color: var(--muted); }
+  .counted { margin: -20px 0 26px; }
   section { margin-bottom: 38px; }
   h2 { font-size: 17px; }
   .concerns { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; }
@@ -130,7 +138,7 @@
   .concerns :global(svg) { flex: none; color: var(--soon); }
   .concerns a { flex: none; color: var(--accent); font-weight: 600; }
   .head { flex-wrap: wrap; margin-bottom: 14px; }
-  .head .field { width: auto; max-width: 240px; padding: 5px 8px; font-size: 14px; }
+  .head .field, .head :global(.picker-btn) { width: auto; max-width: 240px; padding: 5px 8px; font-size: 14px; }
   .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 36px; margin: 8px 0 0; }
   .facts div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 14.5px; }
   .facts dt { color: var(--muted); }

@@ -52,7 +52,7 @@
       '/': () => (subtask ? [] : sectionsOf(projectId).map(({ name }) => name)),
     }[word[0]]!()
     const query = word.slice(1).toLowerCase()
-    return names.filter((name) => name.toLowerCase().includes(query) && name.toLowerCase() !== query)
+    return names.filter((name) => name.toLowerCase().includes(query) && name.toLowerCase() !== query).slice(0, 50)
   })
   $effect(() => {
     void word

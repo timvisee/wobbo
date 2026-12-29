@@ -199,7 +199,7 @@
   <div class="tasks">
     <TaskList tasks={tasksIn(section_id)} card={board} ordered={view.sort === 'manual'} showWaiting={view.waiting} ondrop={(ids, id) => drop(ids, id, section_id)} />
     <AddTask defaults={{ project_id: project.id, section_id }} />
-    {#if completedBySection.get(section_id)}<div class="inside" role="group" aria-label="Completed"><CompletedRows tasks={completedBySection.get(section_id)!} most={10} /></div>{/if}
+    {#if completedBySection.get(section_id)}<div class="inside" role="group" aria-label="Completed"><CompletedRows tasks={completedBySection.get(section_id)!} most={10} card={board} /></div>{/if}
   </div>
 {/snippet}
 
@@ -323,7 +323,7 @@
   .section-form { margin: 4px 0; }
   .members { display: flex; align-items: center; padding: 2px; }
   .members :global(.avatar) { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
-  .inside { margin-top: 6px; font-size: 14.5px; }
+  .inside { margin-top: 6px; font-size: 13.5px; }
   .completed { max-width: 760px; }
 
   .banner { padding-top: 22px; }

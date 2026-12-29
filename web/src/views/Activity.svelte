@@ -9,6 +9,7 @@
   import { showError } from '../lib/toasts.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import Empty from '../ui/Empty.svelte'
+  import Loading from '../ui/Loading.svelte'
 
   let { projectId = '' }: { projectId?: string } = $props()
 
@@ -102,7 +103,8 @@
     </ul>
   {:else}
     {#if missing}<Empty icon="offline" title="Not available right now" text="Activity can be seen offline once you have opened this page before." />
-    {:else if loaded}<Empty icon="clock" title="No activity yet" text="Shows who adds, changes and completes tasks." />{/if}
+    {:else if loaded}<Empty icon="clock" title="No activity yet" text="Shows who adds, changes and completes tasks." />
+    {:else}<Loading />{/if}
   {/each}
   {#if loaded?.next_cursor && connection.online}<button type="button" class="btn more" disabled={loadingMore} onclick={more}>Show more</button>{/if}
 </div>

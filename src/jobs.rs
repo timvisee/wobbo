@@ -74,10 +74,23 @@ pub struct Backup {
     pub at: i64,
 }
 
+/// How the names of our own backups start. Other servers may keep theirs in the
+/// same place, so this has the name of the database.
+fn prefix_for(database_url: &str) -> String {
+    let path = database_url.split('?').next().unwrap_or_default();
+    let path = path.trim_start_matches("sqlite:").trim_start_matches("//");
+    let name = Path::new(path).file_stem().and_then(|name| name.to_str());
+    let name = name.unwrap_or("database").chars().map(|letter| {
+        let is_plain = letter.is_ascii_alphanumeric() || "-_".contains(letter);
+        if is_plain { letter } else { '_' }
+    });
+    format!("backup-{}-", name.collect::<String>())
+}
+
 /// Only files that we named, as there may be others in the same place.
-fn is_backup(name: &str) -> bool {
+fn is_backup(name: &str, prefix: &str) -> bool {
     let middle = name
-        .strip_prefix("backup-")
+        .strip_prefix(prefix)
         .and_then(|name| name.strip_suffix(".db"));
     middle.is_some_and(|text| {
         text.len() == 15
@@ -89,7 +102,7 @@ fn is_backup(name: &str) -> bool {
 }
 
 /// The backups in a directory, the latest first.
-async fn backups_in(dir: &Path) -> anyhow::Result<Vec<Backup>> {
+async fn backups_in(dir: &Path, prefix: &str) -> anyhow::Result<Vec<Backup>> {
     let mut entries = match tokio::fs::read_dir(dir).await {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         entries => entries?,
@@ -100,7 +113,7 @@ async fn backups_in(dir: &Path) -> anyhow::Result<Vec<Backup>> {
             continue;
         };
         let info = entry.metadata().await?;
-        if is_backup(&name) && info.is_file() {
+        if is_backup(&name, prefix) && info.is_file() {
             let at = info.modified()?.duration_since(std::time::UNIX_EPOCH)?;
             backups.push(Backup {
                 name,
@@ -120,15 +133,21 @@ impl App {
         self.config.backup_dir.as_ref().filter(|_| is_sqlite)
     }
 
+    fn backup_prefix(&self) -> String {
+        prefix_for(&self.config.database_url)
+    }
+
     pub async fn backups(&self) -> Result<Vec<Backup>> {
         match self.backup_dir() {
-            Some(dir) => Ok(backups_in(dir).await?),
+            Some(dir) => Ok(backups_in(dir, &self.backup_prefix()).await?),
             None => Ok(vec![]),
         }
     }
 
     pub fn backup_path(&self, name: &str) -> Result<PathBuf> {
-        let dir = self.backup_dir().filter(|_| is_backup(name));
+        let dir = self
+            .backup_dir()
+            .filter(|_| is_backup(name, &self.backup_prefix()));
         Ok(dir.ok_or_else(Error::not_found)?.join(name))
     }
 
@@ -284,7 +303,10 @@ impl App {
                 "DELETE FROM invites WHERE expires_at < $1 OR uses >= max_uses",
                 now,
             ),
-            ("DELETE FROM admin_log WHERE at < $1", activity_since),
+            (
+                "DELETE FROM audit_log WHERE at < $1",
+                now - options.keep_log_days * DAY_MS,
+            ),
         ] {
             let done = sqlx::query(sql).bind(before).execute(&self.db).await?;
             count += done.rows_affected();
@@ -306,13 +328,20 @@ impl App {
                 .with_context(|| format!("failed to create {}", dir.display()))?;
             only_for_owner(dir, 0o700)?;
         }
-        let name = format!("backup-{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+        let prefix = self.backup_prefix();
+        let name = format!("{prefix}{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
         let path = dir.join(&name);
         ensure!(!path.exists(), "there is a backup of this moment already");
-        self.backup(path.to_str().context("this path can't be used")?)
+        // Only gets its name once it's complete, also when the server stops.
+        let part = dir.join(format!("{prefix}unfinished"));
+        if part.exists() {
+            tokio::fs::remove_file(&part).await?;
+        }
+        self.backup(part.to_str().context("this path can't be used")?)
             .await?;
-        only_for_owner(&path, 0o600)?;
-        let backups = backups_in(dir).await?;
+        only_for_owner(&part, 0o600)?;
+        tokio::fs::rename(&part, &path).await?;
+        let backups = backups_in(dir, &prefix).await?;
         for old in backups.iter().skip(self.options().keep_backups as usize) {
             tokio::fs::remove_file(dir.join(&old.name)).await?;
         }
@@ -370,16 +399,21 @@ mod tests {
 
     #[test]
     fn only_touches_its_own_files() {
-        assert!(is_backup("backup-20261229-153000.db"));
+        let prefix = prefix_for("sqlite:///srv/my data/to.do.db?mode=rwc");
+        assert_eq!(prefix, "backup-to_do-");
+        assert_eq!(prefix_for("sqlite:home.db"), "backup-home-");
+        assert!(is_backup("backup-to_do-20261229-153000.db", &prefix));
         for other in [
             "backup.db",
+            "backup-20261229-153000.db",
+            "backup-home-20261229-153000.db",
+            "backup-to_do-2-20261229-153000.db",
             "wobbo-20261229-153000.db",
-            "backup-20261229-1530.db",
-            "backup-2026-12-29-1530.db",
-            "../backup-20261229-153000.db",
-            "backup-20261229-153000.db.old",
+            "backup-to_do-20261229-1530.db",
+            "../backup-to_do-20261229-153000.db",
+            "backup-to_do-20261229-153000.db.old",
         ] {
-            assert!(!is_backup(other), "{other}");
+            assert!(!is_backup(other, &prefix), "{other}");
         }
     }
 }

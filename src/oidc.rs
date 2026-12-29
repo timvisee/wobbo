@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::{self, NewUser, User, hash_token},
     config::OidcConfig,
     db::now,
@@ -200,6 +201,11 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
         &unverified_claims(&id_token.to_string())?,
     ]);
     if !access.allowed {
+        let mut conn = app.db.acquire().await?;
+        let email = info.email().map(|email| email.to_string());
+        let action = format!("Refused by {}, not in an allowed group", config.name);
+        let email = email.unwrap_or_default();
+        audit::record_other(&mut conn, Area::SignIn, "", &email, &action).await?;
         return Err(Error::forbidden(format!(
             "Your {} account has no access to {}",
             config.name,
@@ -216,20 +222,42 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
             .map(|name| name.to_string())
             .or_else(|| info.preferred_username().map(|name| name.to_string())),
     };
+    let connecting = link_user.is_some();
     let (user_id, joined) = resolve(app, config, identity, link_user, &return_to).await?;
+    let to = match (joined, return_to.strip_prefix("/invite/")) {
+        (Some(path), _) => path,
+        // If this doesn't work, the page of the invite tells why.
+        (None, Some(token)) if !connecting && app.require_open().is_ok() => {
+            match invites::join(app, token, &user_id).await {
+                Ok(project) => format!("/project/{project}"),
+                Err(_) => return_to,
+            }
+        }
+        _ => return_to,
+    };
     let mut conn = app.db.acquire().await?;
     if let Some(is_admin) = access.admin {
-        sqlx::query("UPDATE users SET is_admin = $1 WHERE id = $2")
-            .bind(is_admin as i64)
-            .bind(&user_id)
-            .execute(&mut *conn)
-            .await?;
+        let changed =
+            sqlx::query("UPDATE users SET is_admin = $1 WHERE id = $2 AND is_admin <> $1")
+                .bind(is_admin as i64)
+                .bind(&user_id)
+                .execute(&mut *conn)
+                .await?;
+        if changed.rows_affected() > 0 {
+            let action = match is_admin {
+                true => "Became administrator because of their groups",
+                false => "Is no longer administrator because of their groups",
+            };
+            audit::record(&mut conn, Area::Accounts, &user_id, action).await?;
+        }
     }
     let session = auth::start_session(app, &mut conn, headers, &user_id).await?;
+    let action = format!("Signed in with {}", config.name);
+    audit::record(&mut conn, Area::SignIn, &user_id, &action).await?;
     let clear = auth::set_cookie(app, FLOW_COOKIE, "", 0);
     Ok((
         AppendHeaders([(header::SET_COOKIE, session), (header::SET_COOKIE, clear)]),
-        Redirect::to(if joined { "/" } else { &return_to }),
+        Redirect::to(&to),
     )
         .into_response())
 }
@@ -306,15 +334,15 @@ struct Identity {
     name: Option<String>,
 }
 
-/// Find or create the account for an identity. Also returns whether an invite
-/// was used up along the way.
+/// Find or create the account for an identity. Also returns where to go when an
+/// invite was used up along the way.
 async fn resolve(
     app: &App,
     config: &OidcConfig,
     identity: Identity,
     link_user: Option<String>,
     return_to: &str,
-) -> Result<(String, bool)> {
+) -> Result<(String, Option<String>)> {
     let mut tx = app.write().await?;
     let known: Option<(String, i64)> =
         sqlx::query_as("SELECT id, disabled FROM users WHERE oidc_subject = $1")
@@ -329,14 +357,16 @@ async fn resolve(
             ));
         }
         link(&mut tx, &user_id, &identity.subject).await?;
+        let action = format!("Connected {}", config.name);
+        audit::record(&mut tx, Area::Accounts, &user_id, &action).await?;
         tx.commit().await?;
-        return Ok((user_id, false));
+        return Ok((user_id, None));
     }
     if let Some((id, disabled)) = known {
         if disabled != 0 {
             return Err(Error::forbidden("Your account is disabled"));
         }
-        return Ok((id, false));
+        return Ok((id, None));
     }
 
     let email = identity
@@ -363,8 +393,10 @@ async fn resolve(
             return Err(Error::forbidden("Your account is disabled"));
         }
         link(&mut tx, &id, &identity.subject).await?;
+        let action = format!("Connected {} by email address", config.name);
+        audit::record(&mut tx, Area::Accounts, &id, &action).await?;
         tx.commit().await?;
-        return Ok((id, false));
+        return Ok((id, None));
     }
 
     app.require_open()?;
@@ -393,12 +425,17 @@ async fn resolve(
     if let Some(invite) = &invite {
         invites::consume(&mut tx, invite, &id).await?;
     }
+    let action = format!("Created an account with {}", config.name);
+    audit::record(&mut tx, Area::Accounts, &id, &action).await?;
     tx.commit().await?;
-    let joined = invite.is_some();
-    if let Some(project) = invite.and_then(|invite| invite.project_id) {
-        app.notify_project(&project).await?;
-    }
-    Ok((id, joined))
+    let Some(invite) = invite else {
+        return Ok((id, None));
+    };
+    let Some(project) = invite.project_id else {
+        return Ok((id, Some("/".to_owned())));
+    };
+    app.notify_project(&project).await?;
+    Ok((id, Some(format!("/project/{project}"))))
 }
 
 async fn link(conn: &mut crate::db::Conn, user_id: &str, subject: &str) -> Result<()> {

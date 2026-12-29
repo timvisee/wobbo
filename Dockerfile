@@ -14,7 +14,7 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && cargo 
 COPY build.rs ./
 COPY migrations ./migrations
 COPY src ./src
-COPY docs ./docs
+COPY docs/openapi.json ./docs/
 COPY --from=web /web/dist ./web/dist
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 

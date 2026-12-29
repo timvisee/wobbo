@@ -3,6 +3,7 @@
   import { isFresh } from '../lib/fresh.svelte'
   import { isOverdue } from '../lib/chores'
   import { describeRule, formatSchedule } from '../lib/dates'
+  import { isPressed } from '../lib/pressed'
   import { priorityColor } from '../lib/theme.svelte'
   import Icon from '../ui/Icon.svelte'
   import Linkify from '../ui/Linkify.svelte'
@@ -37,6 +38,11 @@
     checking = false
     if (checked) ontoggle(checked)
   }
+  /** Moves the others, so not while one of those is being clicked. */
+  function settle() {
+    if (isPressed()) timer = setTimeout(settle, 80)
+    else finish()
+  }
   function toggle() {
     if (done) return ontoggle(task)
     if (checking) {
@@ -48,7 +54,7 @@
     checking = true
     target = { ...task }
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
-    else timer = setTimeout(finish, 420)
+    else timer = setTimeout(settle, 420)
   }
   onDestroy(finish)
 

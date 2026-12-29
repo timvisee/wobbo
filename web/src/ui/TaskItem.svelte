@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { isPressed } from '../lib/pressed'
   import { isFresh } from '../lib/fresh.svelte'
   import { onDestroy } from 'svelte'
   import { completeTask, reopenTask, updateTask } from '../lib/actions'
@@ -75,6 +76,11 @@
     stop()
     if (completed) completeTask(completed)
   }
+  /** Moves the others, so not while one of those is being clicked. */
+  function settle() {
+    if (isPressed()) timer = setTimeout(settle, 80)
+    else finish()
+  }
   function toggle() {
     if (done) reopenTask(task)
     else if (completing) stop()
@@ -82,7 +88,7 @@
       completing = true
       target = { ...task }
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
-      else timer = setTimeout(finish, 380)
+      else timer = setTimeout(settle, 380)
     }
   }
   onDestroy(finish)

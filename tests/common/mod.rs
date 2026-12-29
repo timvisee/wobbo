@@ -7,7 +7,7 @@
 use axum::{
     Router,
     body::Body,
-    http::{Request, StatusCode, header},
+    http::{HeaderMap, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -141,6 +141,20 @@ impl Client<'_> {
             let (status, value) = self.call(method, path, body).await;
             assert_eq!(status.as_u16(), expected, "{at}: {value}");
         }
+    }
+
+    /// Fetch something that isn't JSON.
+    pub async fn raw(&mut self, path: &str) -> (StatusCode, HeaderMap, String) {
+        let request = Request::builder()
+            .uri(format!("/api{path}"))
+            .header(header::COOKIE, &self.cookie)
+            .body(Body::empty())
+            .unwrap();
+        let response = self.server.0.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let body = body.collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        (parts.status, parts.headers, text)
     }
 
     pub async fn state(&mut self) -> Value {

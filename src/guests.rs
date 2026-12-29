@@ -28,9 +28,10 @@ use tokio_stream::Stream;
 
 use crate::{
     App,
+    audit::{self, Area},
     auth::{ClientIp, User, clean_text, cookie, hash_token, random_token},
     changes::{self, Write},
-    db::{Conn, DAY_MS, Flag, client_id, happened, id_taken, new_id, now},
+    db::{Conn, DAY_MS, Flag, client_id, happened, happened_ever, id_taken, new_id, now},
     error::{Error, Result},
     options::has_room,
     projects::{self, Project},
@@ -86,6 +87,23 @@ impl Link {
     }
 
     /// For its owner.
+    /// What it allows, in words.
+    fn rights(&self) -> String {
+        let rights = [
+            (self.can_view, "see"),
+            (self.can_add, "add"),
+            (self.can_change, "change"),
+            (self.can_complete, "check off"),
+            (self.can_clear, "delete completed"),
+        ];
+        let rights: Vec<_> = rights
+            .iter()
+            .filter(|(on, _)| on.0)
+            .map(|(_, name)| *name)
+            .collect();
+        format!("{} tasks", rights.join(", "))
+    }
+
     fn describe(&self) -> Value {
         json!({
             "id": self.id, "token": self.token, "name": self.name, "can": self.can(),
@@ -261,6 +279,8 @@ pub async fn create(
     };
     input.apply(&mut link, password)?;
     store(&mut tx, &link).await?;
+    let action = format!("Created a guest link to {}", link.rights());
+    audit::record(&mut tx, Area::Sharing, &link.created_by, &action).await?;
     tx.commit().await?;
     Ok(Json(link.describe()))
 }
@@ -287,6 +307,11 @@ pub async fn update_link(
     let mut link = find_own(&mut tx, &user, &id).await?;
     input.apply(&mut link, password)?;
     store(&mut tx, &link).await?;
+    let action = match link.enabled.0 {
+        true => format!("Changed a guest link to {}", link.rights()),
+        false => "Turned off a guest link".to_owned(),
+    };
+    audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;
     tx.commit().await?;
     // Also reaches guests that have it open.
     app.hub.notify([user.id]);
@@ -304,6 +329,7 @@ pub async fn delete(
         .bind(&link.id)
         .execute(&mut *tx)
         .await?;
+    audit::record(&mut tx, Area::Sharing, &user.id, "Deleted a guest link").await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(StatusCode::NO_CONTENT)
@@ -694,7 +720,7 @@ where
                         tokio::select! {
                             _ = &mut wait => break,
                             change = watch.changes.recv() => match change {
-                                Ok(users) if !users.contains(&owner_id) => continue,
+                                Ok(change) if !change.includes(&owner_id) => continue,
                                 _ => {
                                     // Several often come together.
                                     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -937,6 +963,8 @@ struct GuestComplete {
     /// See `tasks::Complete`.
     due_date: Option<String>,
     at: Option<i64>,
+    #[serde(default)]
+    again: bool,
     by: Option<String>,
 }
 
@@ -959,7 +987,11 @@ async fn complete_task(
     if task.completed_at.is_some() || other_occurrence {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let at = happened(input.at);
+    let (task, at) = if input.again {
+        (task.for_good(), happened_ever(input.at))
+    } else {
+        (task, happened(input.at))
+    };
     let before = tasks::before_moving_on(&mut tx, &task).await?;
     let today = guest.owner.settings.now().date();
     let next = tasks::finish(&mut tx, &task, today, at).await?;

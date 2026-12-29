@@ -59,6 +59,12 @@ test('shares a shopping list without an account', async ({ app, browser }) => {
   await guest.getByRole('button', { name: 'Check off Milk' }).click()
   await guest.getByRole('button', { name: 'Uncheck Milk' }).click()
   await expect(guest.getByRole('button', { name: 'Check off Milk' })).toBeVisible()
+  await expect(guest.getByText('“Milk” is back on the list')).toBeVisible()
+  await guest.getByRole('button', { name: 'Undo' }).last().click()
+  await expect(guest.getByRole('button', { name: 'Uncheck Milk' })).toBeVisible()
+  await expect(app.row('Milk')).toHaveCount(0)
+  await guest.getByRole('button', { name: 'Uncheck Milk' }).click()
+  await expect(app.row('Milk')).toBeVisible()
   await expect(guest.getByRole('button', { name: /^Change/ })).toHaveCount(0)
 
   // Remembers who they are.
@@ -265,6 +271,20 @@ test('deletes what is checked off, if allowed', async ({ app, browser }) => {
   await guest.getByRole('button', { name: 'Delete all' }).click()
   await expect(guest.getByRole('button', { name: /^Uncheck/ })).toHaveCount(0)
   await expect.poll(async () => (await app.api('GET', '/trash')).length).toBe(3)
+  await guest.context().close()
+})
+
+test('does not move a task that is being clicked', async ({ app, browser }) => {
+  const { project, url } = await share(app, { view: true, complete: true })
+  for (const name of ['Milk', 'Bread', 'Eggs']) await app.addTask(name, { project_id: project })
+  const guest = await visit(browser, app, url)
+  await guest.getByRole('button', { name: 'Check off Bread' }).hover()
+  await guest.mouse.down()
+  await guest.getByRole('button', { name: 'Check off Milk' }).dispatchEvent('click')
+  await guest.waitForTimeout(900)
+  await expect(guest.getByRole('button', { name: 'Uncheck Milk' })).toHaveCount(0)
+  await guest.mouse.up()
+  await expect(guest.getByRole('button', { name: /^Uncheck/ })).toHaveCount(2)
   await guest.context().close()
 })
 

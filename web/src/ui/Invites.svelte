@@ -6,6 +6,7 @@
   import { request } from '../lib/sync.svelte'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
+  import Loading from './Loading.svelte'
 
   interface Invite {
     token: string
@@ -18,8 +19,10 @@
     path: string
     /** Whether the form for a new link is shown. */
     adding?: boolean
+    /** Instead of only hiding the form. */
+    oncancel?: () => void
   }
-  let { path, adding = $bindable(false) }: Props = $props()
+  let { path, adding = $bindable(false), oncancel }: Props = $props()
 
   const HOUR = 3_600_000
   const DAY = 24 * HOUR
@@ -37,6 +40,7 @@
   /** What a `datetime-local` field understands. */
   const local = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
+  let loading = $state(true)
   async function load() {
     try {
       invites = await api<Invite[]>('GET', path)
@@ -44,6 +48,7 @@
     } catch (failure) {
       error = (failure as Error).message
     }
+    loading = false
   }
   untrack(load)
 
@@ -81,10 +86,11 @@
     {/if}
     <div class="row wide">
       <button class="btn primary" disabled={busy}>Create link</button>
-      <button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button>
+      <button type="button" class="btn" onclick={() => (oncancel ? oncancel() : (adding = false))}>Cancel</button>
     </div>
   </form>
 {/if}
+{#if loading}<Loading small />{/if}
 {#if error}<p class="muted" role="alert">The invite links couldn't be loaded: {error}</p>{/if}
 {#if invites.length}
   <ul>

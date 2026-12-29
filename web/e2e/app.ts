@@ -63,7 +63,9 @@ export class App {
     await this.page.getByLabel('Email').fill(email)
     await this.page.getByLabel('Password').fill(PASSWORD)
     await this.page.getByRole('button', { name: 'Create account' }).click()
-    await expect(this.page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+    // An invite for a project opens that instead.
+    if (path === '/') await expect(this.page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+    else await expect(this.page.getByLabel('Password')).toHaveCount(0)
   }
 
   async signIn(email = 'anna@example.com', password = PASSWORD) {

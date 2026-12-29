@@ -1,7 +1,9 @@
 <script lang="ts">
   // Assign a task, or let people take turns. That needs a task that repeats, so
   // it's offered to make it do so.
+  import { untrack } from 'svelte'
   import { REPEATS, nextTurn, turnsOf, type Repeat } from '../lib/chores'
+  import { MANY, findPeople } from '../lib/people'
   import { membersOf, store } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
   import Avatar from './Avatar.svelte'
@@ -19,6 +21,7 @@
   let { task, onpick, onturns, onskip, close }: Props = $props()
 
   let repeat = $state<Repeat>('week')
+  let query = $state('')
 
   const members = $derived(membersOf(task.project_id))
   const turns = $derived(turnsOf(task, members))
@@ -29,10 +32,11 @@
   /** Who take part, in order, while setting it up. */
   let chosen = $state<string[]>()
   function setUp() {
-    // Most likely everyone, starting with who does it now.
+    // In a small group most likely everyone, starting with who does it now.
     const everyone = members.map(({ id }) => id).sort((a, b) => Number(b === task.assignee_id) - Number(a === task.assignee_id))
-    chosen = turns.length ? turns.map(({ id }) => id) : everyone
+    chosen = turns.length ? turns.map(({ id }) => id) : members.length > MANY ? everyone.slice(0, 1) : everyone
   }
+  const found = $derived(findPeople(members, query))
   const placeOf = (id: string) => chosen!.indexOf(id) + 1
   const toggle = (id: string) => (chosen = chosen!.includes(id) ? chosen!.filter((other) => other !== id) : [...chosen!, id])
   function save(ids: string[]) {
@@ -44,15 +48,17 @@
 {#if chosen}
   <div class="setup" role="group" aria-label="Take turns">
     <p class="small muted">Completing the task passes it on. Click people in the order they take turns.</p>
+    {#if members.length > MANY}<div class="find"><input class="field" type="search" placeholder="Find someone" aria-label="Find someone" bind:value={query} /></div>{/if}
     <div class="menu">
-      {#each members as { id, name }, i (id)}
+      {#each found.shown as { id, name }, i (id)}
         <button type="button" aria-pressed={placeOf(id) > 0} aria-label={placeOf(id) ? `${name}, number ${placeOf(id)}` : name} onclick={() => toggle(id)}
-          {@attach (element) => { if (i === 0) element.focus() }}>
+          {@attach (element) => { if (i === 0 && untrack(() => !query)) element.focus() }}>
           <Avatar {id} {name} /><span class="truncate">{name}</span>
           <span class={['place', { on: placeOf(id) }]}>{placeOf(id) || ''}</span>
         </button>
       {/each}
     </div>
+    {#if found.more}<p class="small muted">{found.more} more, type to find them</p>{/if}
     {#if !task.recurrence}
       <label class="small">Repeat it
         <select class="field" bind:value={repeat}>{#each Object.entries(REPEATS) as [value, name]}<option {value}>{name}</option>{/each}</select>
@@ -79,6 +85,8 @@
 <style>
   .setup { width: 250px; }
   .setup p { padding: 11px 14px 0; }
+  .find { padding: 9px 14px 0; }
+  .find .field { width: 100%; }
   .setup label { display: flex; align-items: center; gap: 9px; padding: 2px 14px 9px; white-space: nowrap; }
   .setup .field { min-width: 0; padding: 5px 8px; }
   .setup .btn { width: calc(100% - 20px); justify-content: center; margin: 3px 10px 10px; }

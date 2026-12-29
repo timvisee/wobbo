@@ -14,6 +14,7 @@ Commands:
   make-admin <email>      Make someone administrator, and enable their account
   maintenance on [message], maintenance off
                           Close the server for everyone but administrators
+  demo [password]         Fill an empty database with examples to try things out
   backup <file>           Copy an SQLite database to a new file
 
 Configuration is read from environment variables and .env, see .env.example.";
@@ -50,6 +51,20 @@ async fn main() -> Result<()> {
             let app = App::new(Config::from_env()?).await?;
             app.set_maintenance(false, "").await?;
             println!("The server is open again");
+            Ok(())
+        }
+        ["demo", ref password @ ..] if password.len() < 2 => {
+            let app = App::new(Config::from_env()?).await?;
+            // Not a fixed one, as the server may be open to others.
+            let password = (password.first()).map_or_else(
+                || uuid::Uuid::new_v4().to_string(),
+                |chosen| chosen.to_string(),
+            );
+            let people = app.demo(&password).await?;
+            println!("Added examples. Sign in with one of these:");
+            for email in people {
+                println!("  {email}  {password}");
+            }
             Ok(())
         }
         ["backup", file] => {

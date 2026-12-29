@@ -6,6 +6,7 @@
   import { changeView, viewOf } from '../lib/view.svelte'
   import { GROUPS, PAGES, SORTS, changesOf, type Group, type Page, type Sort } from '../lib/views'
   import Icon from './Icon.svelte'
+  import LayoutPicker from './LayoutPicker.svelte'
   import Popover from './Popover.svelte'
 
   let { page, project }: { page: Page; project?: Project } = $props()
@@ -20,7 +21,6 @@
       page !== 'waiting' && view.waiting && 'with waiting tasks', view.completed && 'with completed tasks',
     ].filter(Boolean).join(', '),
   )
-  const layouts = [['list', 'List'], ['board', 'Board']] as const
 </script>
 
 <div class={['view', { changed }]} title={summary ? `View: ${summary}` : undefined}>
@@ -29,11 +29,7 @@
     {#snippet children()}
       <div class="panel">
         {#if project}
-          <div class="layouts" role="group" aria-label="Layout">
-            {#each layouts as [layout, name]}
-              <button type="button" aria-pressed={project.layout === layout} onclick={() => updateProject(project, { layout })}><Icon name={layout} size={18} />{name}</button>
-            {/each}
-          </div>
+          <LayoutPicker value={project.layout} onpick={(layout) => updateProject(project, { layout })} />
         {/if}
         <label>Sort by
           <select class="field" value={view.sort} onchange={(event) => changeView(page, { sort: event.currentTarget.value as Sort }, project)}>
@@ -70,10 +66,6 @@
   .changed :global(.pill) { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
   .mark { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
   .panel { width: 248px; padding: 12px; display: grid; gap: 10px; }
-  .layouts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .layouts button { display: grid; justify-items: center; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; font-size: 13px; font-weight: 600; }
-  .layouts button:hover { background: var(--bg-hover); }
-  .layouts [aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
   label { display: grid; grid-template-columns: 78px 1fr; align-items: center; }
   .field { min-width: 0; padding: 6px 8px; }
   .check { display: flex; gap: 9px; cursor: pointer; }

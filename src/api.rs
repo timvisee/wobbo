@@ -825,6 +825,7 @@ async fn complete_task(
         today: input.today.unwrap_or_else(today),
         due_date: input.due_date,
         at: None,
+        again: false,
     };
     let user = key.user.clone();
     tasks::complete(State(app.clone()), user, Path(id.clone()), Json(input)).await?;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { removeMember } from '../lib/actions'
+  import { MANY, findPeople } from '../lib/people'
   import { membersOf, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -14,7 +15,10 @@
 
   let tab = $state<'people' | 'links'>('people')
   let email = $state('')
+  let query = $state('')
   let inviting = $state(false)
+  const members = $derived(membersOf(project.id))
+  const found = $derived(findPeople(members, query))
   const owner = $derived(project.owner_id === store.user?.id)
 
   async function add(event: SubmitEvent) {
@@ -49,8 +53,9 @@
       {/if}
       <Invites path="/projects/{project.id}/invites" bind:adding={inviting} />
     {/if}
+    {#if members.length > MANY}<input class="field" type="search" placeholder="Find someone among {members.length} people" aria-label="Find someone" bind:value={query} />{/if}
     <ul>
-      {#each membersOf(project.id) as member (member.id)}
+      {#each found.shown as member (member.id)}
         <li class="row">
           <Avatar id={member.id} name={member.name} size={30} />
           <span class="grow truncate">{member.name}<br /><span class="small muted">{member.email}</span></span>
@@ -65,6 +70,7 @@
         </li>
       {/each}
     </ul>
+    {#if found.more}<p class="small muted">{found.more} more, type to find them</p>{/if}
     {#if !owner}<p class="small muted">Only {membersOf(project.id).find(({ id }) => id === project.owner_id)?.name ?? 'the owner'} can add people and create guest links, as the owner of this project.</p>{/if}
     {/if}
   </div>

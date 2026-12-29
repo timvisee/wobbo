@@ -12,6 +12,7 @@
   import Linkify from './Linkify.svelte'
   import Modal from './Modal.svelte'
   import TaskActivity from './TaskActivity.svelte'
+  import Loading from './Loading.svelte'
 
   let { id }: { id: string } = $props()
 
@@ -33,14 +34,10 @@
         openTask(null)
       })
   })
-  function reopen() {
-    reopenTask({ ...task! })
-    toast('Task reopened')
-  }
 </script>
 
-{#if task}
-  <Modal title="Completed task" width={560} onclose={() => openTask(null)}>
+<Modal title="Completed task" width={560} onclose={() => openTask(null)}>
+  {#if task}
     <div class="content">
       <h3>{task.content}</h3>
       <p class="muted small meta">
@@ -57,12 +54,12 @@
       {/each}
       <TaskActivity {id} />
       <div class="row">
-        <button type="button" class="btn" onclick={reopen}><Icon name="repeat" size={16} />Reopen</button>
+        <button type="button" class="btn" onclick={() => reopenTask({ ...task! })}><Icon name="repeat" size={16} />Reopen</button>
         <button type="button" class="btn" onclick={() => { deleteTask({ ...task! }); openTask(null) }}><Icon name="trash" size={16} />Delete</button>
       </div>
     </div>
-  </Modal>
-{/if}
+  {:else}<Loading />{/if}
+</Modal>
 
 <style>
   .content { display: grid; gap: 12px; padding: 6px 18px 18px; }

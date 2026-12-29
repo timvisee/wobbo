@@ -2,6 +2,7 @@
 // the server is going to do. The state is loaded again after, so a prediction
 // only has to be right enough until then.
 
+import { toRestore } from './reopened'
 import { SvelteSet } from 'svelte/reactivity'
 import { markFresh } from './fresh.svelte'
 import { nextTurn, isFlexible, repeating, type Repeat } from './chores'
@@ -313,7 +314,23 @@ const reopenStep = (task: Task): Step => ({
   },
 })
 
-export const reopenTask = (task: Task) => changeAll([reopenStep(task)])
+/** Complete a task again as it was, without moving on when it repeats. */
+const completeAgain = ({ id, content, due_date, completed_at }: Task): Step => ({
+  method: 'POST',
+  path: `/tasks/${id}/complete`,
+  body: { today: store.today, due_date, at: completed_at, again: true },
+  name: content,
+  apply: () => {
+    for (const item of [findTask(id), ...descendantsOf(id)]) if (item) item.completed_at ??= completed_at
+  },
+})
+
+/** Others that are completed may not be part of the state, so pass those that are known. */
+export function reopenTask(task: Task, others: Task[] = []) {
+  const before = toRestore({ ...task }, (id) => findTask(id) ?? others.find((other) => other.id === id))
+  changeAll([reopenStep(task)])
+  toast('Task reopened', { undo: () => changeAll(before.map(completeAgain)) })
+}
 
 /** Order tasks, moving one of them to another section or project if needed. */
 export function reorderTasks(ids: string[], moved?: { task_id: string; project_id: string; section_id: string | null }) {

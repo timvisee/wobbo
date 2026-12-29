@@ -15,6 +15,7 @@ export async function ask<T = true>(method: string, path: string, body?: unknown
 export interface Options {
   name: string
   announcement: string
+  sign_in_text: string
   maintenance: boolean
   maintenance_message: string
   open_signup: boolean
@@ -30,6 +31,7 @@ export interface Options {
   max_guest_links: number
   keep_deleted_days: number
   keep_activity_days: number
+  keep_log_days: number
   backup_days: number
   keep_backups: number
 }
@@ -58,7 +60,7 @@ export interface Account {
   open_tasks: number
   completed: number
 }
-export interface People { users: Account[]; password_login: boolean; admin_by_group: boolean }
+export interface People { users: Account[]; /** Of everyone who matches. */ total: number; password_login: boolean; admin_by_group: boolean }
 
 const UNITS = ['bytes', 'kB', 'MB', 'GB', 'TB']
 export function formatBytes(bytes: number): string {

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     App,
     auth::{User, clean_text},
-    db::{Conn, client_id, happened, id_taken, new_id, now},
+    db::{Conn, client_id, happened, happened_ever, id_taken, new_id, now},
     error::{Error, Result},
     projects::{self, inbox_id, require_member},
     recurrence::Rule,
@@ -999,6 +999,20 @@ pub struct Complete {
     pub due_date: Option<String>,
     /// When the task was completed, in case that was offline.
     pub at: Option<i64>,
+    /// Takes back that it was reopened, so a repeating task is done again instead
+    /// of moving on.
+    #[serde(default)]
+    pub again: bool,
+}
+
+impl Task {
+    /// Without what makes it move on when it's completed.
+    pub fn for_good(self) -> Self {
+        Self {
+            recurrence: None,
+            ..self
+        }
+    }
 }
 
 /// Remember that a task was completed, for statistics.
@@ -1085,7 +1099,11 @@ pub async fn complete(
     if task.completed_at.is_some() || other_occurrence {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let at = happened(input.at);
+    let (task, at) = if input.again {
+        (task.for_good(), happened_ever(input.at))
+    } else {
+        (task, happened(input.at))
+    };
     finish(&mut tx, &task, today, at).await?;
     // Subtasks that were completed along with it don't count separately.
     insert_completion(&mut tx, &user.id, &task, at).await?;

@@ -54,7 +54,8 @@ async fn first_user_is_admin_and_others_need_an_invite() {
         )
         .await;
     bob.err("POST", "/invites", Value::Null, 403).await;
-    bob.err("GET", "/admin", Value::Null, 403).await;
+    bob.err("GET", "/admin/users?sort=joined", Value::Null, 403)
+        .await;
 }
 
 #[tokio::test]
@@ -99,9 +100,11 @@ async fn single_sign_on_settings() {
     let mut anna = server.register("anna", None).await;
     let invite = anna.ok("POST", "/invites", Value::Null).await;
     server.register("ben", invite["token"].as_str()).await;
-    let users = anna.ok("GET", "/admin", Value::Null).await;
+    let users = anna
+        .ok("GET", "/admin/users?sort=joined", Value::Null)
+        .await;
     assert_eq!(users["admin_by_group"], true);
-    let ben = users["users"][1]["id"].as_str().unwrap();
+    let ben = users["users"][0]["id"].as_str().unwrap();
     let input = json!({ "is_admin": true });
     anna.ok("PATCH", &format!("/admin/users/{ben}"), input)
         .await;
@@ -1126,6 +1129,40 @@ async fn import() {
     }
     let state = anna.ok("GET", "/state", Value::Null).await;
     assert_eq!(state["projects"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn takes_back_reopening() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let trip = anna.task(json!({ "content": "Trip" })).await;
+    let input = json!({ "content": "Water plants", "parent_id": trip, "due_date": "2026-01-05", "recurrence": "FREQ=DAILY" });
+    let plants = anna.task(input).await;
+    let complete = format!("/tasks/{trip}/complete");
+    let input = json!({ "today": "2026-01-05", "at": 1_767_600_000_000_i64 });
+    anna.ok("POST", &complete, input).await;
+    let mut done = async |id: &str| {
+        let task = anna.ok("GET", &format!("/tasks/{id}"), Value::Null).await;
+        (task["completed_at"].clone(), task["due_date"].clone())
+    };
+    let before = (done(&trip).await, done(&plants).await);
+    assert_eq!(
+        before.1,
+        (json!(1_767_600_000_000_i64), json!("2026-01-05"))
+    );
+
+    // This would otherwise move on to the next day.
+    let path = format!("/tasks/{plants}/reopen");
+    anna.ok("POST", &path, json!({})).await;
+    let again = json!({ "today": "2026-01-06", "due_date": "2026-01-05", "at": 1_767_600_000_000_i64, "again": true });
+    let path = format!("/tasks/{plants}/complete");
+    anna.ok("POST", &path, again.clone()).await;
+    anna.ok("POST", &complete, again).await;
+    let mut done = async |id: &str| {
+        let task = anna.ok("GET", &format!("/tasks/{id}"), Value::Null).await;
+        (task["completed_at"].clone(), task["due_date"].clone())
+    };
+    assert_eq!((done(&trip).await, done(&plants).await), before);
 }
 
 #[tokio::test]
