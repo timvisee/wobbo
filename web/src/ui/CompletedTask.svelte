@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte'
   import Linkify from './Linkify.svelte'
   import Modal from './Modal.svelte'
+  import TaskActivity from './TaskActivity.svelte'
 
   let { id }: { id: string } = $props()
 
@@ -54,6 +55,7 @@
           <div class="prose"><Linkify text={content} /></div>
         </div>
       {/each}
+      <TaskActivity {id} />
       <button type="button" class="btn" onclick={reopen}><Icon name="repeat" size={16} />Reopen</button>
     </div>
   </Modal>

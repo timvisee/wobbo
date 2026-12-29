@@ -11,6 +11,7 @@
   import { clearSelection } from './lib/selection.svelte'
   import { connection, start } from './lib/sync.svelte'
   import { toast } from './lib/toasts.svelte'
+  import Activity from './views/Activity.svelte'
   import CompletedTask from './ui/CompletedTask.svelte'
   import CompletedList from './ui/CompletedList.svelte'
   import ConnectionStatus from './ui/ConnectionStatus.svelte'
@@ -114,7 +115,7 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', trash: 'Trash', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'People', label: `@${param}`,
+      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'People', label: `@${param}`,
     }
     const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
     document.title = name ? `${name} · Wobbo` : 'Wobbo'
@@ -212,6 +213,8 @@
         <div class="page"><header><h1>Completed</h1></header><CompletedList /></div>
       {:else if page === 'trash'}
         <Trash />
+      {:else if page === 'activity'}
+        {#key param}<Activity projectId={param} />{/key}
       {:else if page === 'settings'}
         <Settings tab={param} />
       {:else if page === 'statistics'}

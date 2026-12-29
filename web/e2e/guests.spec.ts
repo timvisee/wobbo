@@ -146,3 +146,17 @@ test('shows the look of the project', async ({ app, browser }) => {
   await app.api('PUT', `/projects/${project}/look`, { look: null })
   await expect(guest.locator('.banner')).toHaveCount(0)
 })
+
+test('the history says what guests did', async ({ app, browser }) => {
+  const { project, url } = await share(app, { view: true, complete: true })
+  await app.addTask('Milk', { project_id: project })
+  const guest = await visit(browser, app, url)
+  await guest.getByRole('button', { name: 'Add your name' }).click()
+  await guest.getByLabel('Your name').fill('Sam')
+  await guest.keyboard.press('Enter')
+  await expect(guest.getByText('You are Sam')).toBeVisible()
+  await guest.getByRole('checkbox', { name: /Milk/ }).or(guest.getByRole('button', { name: /Complete.*Milk|Check off.*Milk/ })).first().click()
+  await app.page.goto(`${app.url}/activity`)
+  await expect(app.page.getByText('Sam (guest) completed it')).toBeVisible()
+  await expect(app.page.getByText('You added it')).toBeVisible()
+})

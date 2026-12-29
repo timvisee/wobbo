@@ -110,6 +110,7 @@
       {#snippet children(close)}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="menu" onclick={close}>
+          <a href="/activity"><Icon name="clock" size={16} />Activity</a>
           <a href="/settings"><Icon name="settings" size={16} />Settings</a>
           {#if store.user!.is_admin}<a href="/admin"><Icon name="shield" size={16} />People and invites</a>{/if}
           <button type="button" onclick={onhelp}><Icon name="help" size={16} />Tips and shortcuts</button>

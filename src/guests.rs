@@ -29,7 +29,7 @@ use tokio_stream::Stream;
 use crate::{
     App,
     auth::{ClientIp, User, clean_text, cookie, hash_token, random_token},
-    changes::Write,
+    changes::{self, Write},
     db::{Conn, DAY_MS, Flag, client_id, happened, id_taken, new_id, now},
     error::{Error, Result},
     projects::{self, Project},
@@ -702,6 +702,8 @@ struct GuestTask {
     at: Option<i64>,
     /// Who is adding it.
     guest_name: Option<String>,
+    /// Who is changing it.
+    by: Option<String>,
     parent_id: Option<String>,
     labels: Option<Vec<String>>,
     content: Option<String>,
@@ -747,6 +749,16 @@ impl GuestTask {
     }
 }
 
+/// What guests call themselves, if they do.
+fn guest_name(name: Option<String>) -> Result<String> {
+    let name = name.unwrap_or_default();
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    if name.trim().chars().count() > 40 {
+        return Err(Error::bad("Your name is too long"));
+    }
+    Ok(name.trim().to_owned())
+}
+
 async fn add_task(
     State(app): State<App>,
     ClientIp(ip): ClientIp,
@@ -785,14 +797,11 @@ async fn add_task(
     }
     app.guests
         .check(format!("{} add", guest.link.id), 300, 60 * MINUTE_MS)?;
-    let name = input.guest_name.take().unwrap_or_default();
-    let name: String = name.chars().filter(|c| !c.is_control()).collect();
-    if name.trim().chars().count() > 40 {
-        return Err(Error::bad("Your name is too long"));
-    }
+    let name = guest_name(input.guest_name.take())?;
+    changes::set_guest(&name);
     let mut task = Task::new(id, guest.project.id.clone(), &guest.owner.id);
     task.created_by = None;
-    task.guest_name = Some(name.trim().to_owned());
+    task.guest_name = Some(name);
     task.created_at = happened(input.at);
     let input = input.check()?;
     input.apply(&mut tx, &guest.owner.id, &mut task).await?;
@@ -807,7 +816,7 @@ async fn change_task(
     ClientIp(ip): ClientIp,
     Path((token, id)): Path<(String, String)>,
     headers: HeaderMap,
-    Json(input): Json<GuestTask>,
+    Json(mut input): Json<GuestTask>,
 ) -> Result<StatusCode> {
     let mut tx = write(&app, &ip).await?;
     let guest = find(&mut tx, &token, &headers).await?;
@@ -817,6 +826,7 @@ async fn change_task(
     if fixed || input.parent_id.is_some() || input.labels.is_some() {
         return Err(Error::bad("Guests can't change this"));
     }
+    changes::set_guest(&guest_name(input.by.take())?);
     let mut task = guest.task(&mut tx, &id).await?;
     let input = input.check()?;
     input.apply(&mut tx, &guest.owner.id, &mut task).await?;
@@ -831,6 +841,7 @@ struct GuestComplete {
     /// See `tasks::Complete`.
     due_date: Option<String>,
     at: Option<i64>,
+    by: Option<String>,
 }
 
 async fn complete_task(
@@ -844,6 +855,7 @@ async fn complete_task(
     let guest = find(&mut tx, &token, &headers).await?;
     guest.require(guest.link.can_complete, "checking off")?;
     check_writing(&app, &guest.link.id, &ip)?;
+    changes::set_guest(&guest_name(input.by)?);
     let task = guest.task(&mut tx, &id).await?;
     let other_occurrence =
         task.recurrence.is_some() && input.due_date.is_some() && input.due_date != task.due_date;
@@ -882,6 +894,7 @@ async fn complete_task(
 struct GuestReopen {
     /// Go back to this occurrence of a recurring task.
     due_date: Option<String>,
+    by: Option<String>,
 }
 
 async fn reopen_task(
@@ -895,6 +908,7 @@ async fn reopen_task(
     let guest = find(&mut tx, &token, &headers).await?;
     guest.require(guest.link.can_complete, "checking off")?;
     check_writing(&app, &guest.link.id, &ip)?;
+    changes::set_guest(&guest_name(input.by)?);
     let task = guest.task(&mut tx, &id).await?;
     if task.completed_at.is_some() {
         tasks::unfinish(&mut tx, &task).await?;

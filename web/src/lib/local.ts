@@ -11,6 +11,8 @@ export interface Change {
   body?: unknown
   /** What was changed, to mention when the server refuses it. */
   name?: string
+  /** When it was changed. */
+  at?: number
 }
 
 // The browser can close the database at any time, such as when cleaning up. Open

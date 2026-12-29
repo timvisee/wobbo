@@ -52,6 +52,8 @@
   const context = $derived({ today: view?.today ?? store.today, now: new Date().toTimeString().slice(0, 5), sections: store.sections, projectId: PROJECT, ignored, waiting: false })
   const parsed = $derived(parse(text, context))
 
+  const by = () => name.value.trim().slice(0, 40)
+
   function add(event?: SubmitEvent) {
     event?.preventDefault()
     if (!text.trim()) return field?.focus()
@@ -60,7 +62,7 @@
     const content = parsed.content || text.trim()
     const input: Details & { content: string } = { content, due_date, due_time, recurrence, priority, labels, description: note.trim() }
     if (section_id) input.section_id = section_id
-    change({ kind: 'add', id: newId(), at: Date.now(), guest_name: name.value.trim().slice(0, 40), input })
+    change({ kind: 'add', id: newId(), at: Date.now(), guest_name: by(), input })
     added.unshift(content)
     text = note = ''
     ignored = []
@@ -69,9 +71,9 @@
 
   function toggle(task: GuestTask) {
     const { id, due_date, content } = task
-    if (task.completed_at !== null) return change({ kind: 'reopen', id, due_date: null })
-    change({ kind: 'complete', id, at: Date.now(), due_date })
-    toast(`Checked off “${content.length > 40 ? `${content.slice(0, 40)}…` : content}”`, { undo: () => change({ kind: 'reopen', id, due_date }) })
+    if (task.completed_at !== null) return change({ kind: 'reopen', id, due_date: null, by: by() })
+    change({ kind: 'complete', id, at: Date.now(), due_date, by: by() })
+    toast(`Checked off “${content.length > 40 ? `${content.slice(0, 40)}…` : content}”`, { undo: () => change({ kind: 'reopen', id, due_date, by: by() }) })
   }
 
   // The password.
@@ -101,7 +103,7 @@
     </form>
   {:else}
     <button type="button" class="who small" onclick={() => (naming = true)}>
-      <Icon name="user" size={14} />{#if name.value.trim()}<span class="truncate">Adding as <b>{name.value.trim()}</b></span>{:else}<span>Add your name</span>{/if}
+      <Icon name="user" size={14} />{#if name.value.trim()}<span class="truncate">{can.add ? 'Adding as' : 'You are'} <b>{name.value.trim()}</b></span>{:else}<span>Add your name</span>{/if}
     </button>
   {/if}
 {/snippet}
@@ -177,6 +179,8 @@
             <button class="plus" aria-label="Add"><Icon name="plus" size={24} /></button>
           </form>
         </footer>
+      {:else if can.change || can.complete}
+        {@render who()}
       {/if}
     {:else}
       <main>
@@ -196,7 +200,7 @@
     {/if}
     <p class="about muted small">Shared with Wobbo</p>
   </div>
-  {#if edited && can.change}<Edit task={edited} sections={view.sections} today={view.today} onclose={() => (editing = undefined)} onsave={(input) => change({ kind: 'edit', id: edited.id, input })} />{/if}
+  {#if edited && can.change}<Edit task={edited} sections={view.sections} today={view.today} onclose={() => (editing = undefined)} onsave={(input) => change({ kind: 'edit', id: edited.id, input, by: by() })} />{/if}
 {/if}
 {#if !dialogs.length}<Toasts />{/if}
 

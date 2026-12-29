@@ -1,6 +1,7 @@
 pub mod config;
 pub mod db;
 
+mod activity;
 mod admin;
 mod api;
 mod assets;
@@ -117,6 +118,7 @@ impl App {
         ] {
             sqlx::query(sql).bind(before).execute(&self.db).await?;
         }
+        activity::clean_up(&self.db).await?;
         Ok(())
     }
 
@@ -206,6 +208,8 @@ impl App {
                 "/me/webhooks/{id}/deliveries/{delivery}/resend",
                 post(webhooks::resend),
             )
+            .route("/activity", get(activity::list))
+            .route("/tasks/{id}/activity", get(activity::of_task))
             .route("/stats", get(stats::stats))
             .route(
                 "/import",

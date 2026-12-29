@@ -61,7 +61,7 @@ export function changeAll(steps: Step[]) {
   connection.waiting += steps.length
   saving += steps.length
   const user = store.user!.id
-  addChanges(steps.map(({ method, path, body, name }) => ({ user, method, path, body: $state.snapshot(body), name }))).finally(() => {
+  addChanges(steps.map(({ method, path, body, name }) => ({ user, method, path, body: $state.snapshot(body), name, at: Date.now() }))).finally(() => {
     saving -= steps.length
     synchronize()
   })
@@ -189,7 +189,7 @@ async function sendChanges() {
 /** Send a change. Returns whether it is dealt with. */
 async function send(change: Change): Promise<boolean> {
   try {
-    await api(change.method, change.path, change.body, change.user)
+    await api(change.method, change.path, change.body, change.user, undefined, change.at)
   } catch (error) {
     if (await isTemporary(error, change)) return false
     const { status, message } = error as ApiError
@@ -242,7 +242,7 @@ export async function skipStuck() {
 
 /** Keep a new task when the place or person it was meant for is gone. */
 async function rescue(change: Change, { status, message }: ApiError): Promise<boolean | 'later'> {
-  const { method, path, body, user } = change
+  const { method, path, body, user, at } = change
   if (method !== 'POST' || path !== '/tasks') return false
   const { project_id, section_id, parent_id, assignee_id, ...rest } = body as Record<string, unknown>
   const attempts: [Record<string, unknown>, string][] = []
@@ -250,7 +250,7 @@ async function rescue(change: Change, { status, message }: ApiError): Promise<bo
   if (status === 404 || /section|part of|subtask/i.test(message) || assignee_id) attempts.push([rest, 'to your inbox, because its project or section is gone'])
   for (const [input, how] of attempts) {
     try {
-      await api(method, path, input, user)
+      await api(method, path, input, user, undefined, at)
     } catch (error) {
       if (await isTemporary(error, change)) return 'later'
       continue

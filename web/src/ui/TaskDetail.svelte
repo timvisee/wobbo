@@ -26,6 +26,7 @@
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
   import Ripeness from './Ripeness.svelte'
+  import TaskActivity from './TaskActivity.svelte'
   import TaskList from './TaskList.svelte'
   import TaskText from './TaskText.svelte'
   import TurnsMenu from './TurnsMenu.svelte'
@@ -208,6 +209,7 @@
             onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); sendComment() } }}></textarea>
           {#if comment.trim()}<button class="btn primary">Send</button>{/if}
         </form>
+        <TaskActivity id={task.id} />
       </div>
     </div>
 

@@ -31,19 +31,20 @@ export interface View {
 
 export type Details = Partial<Omit<GuestTask, 'id' | 'completed_at' | 'guest_name'>>
 
+/** `by` is the name of the guest. */
 export type Change =
   | { kind: 'add'; id: string; at: number; guest_name: string; input: Details & { content: string } }
-  | { kind: 'edit'; id: string; input: Details }
-  | { kind: 'complete'; id: string; at: number; due_date: string | null }
-  | { kind: 'reopen'; id: string; due_date: string | null }
+  | { kind: 'edit'; id: string; input: Details; by?: string }
+  | { kind: 'complete'; id: string; at: number; due_date: string | null; by?: string }
+  | { kind: 'reopen'; id: string; due_date: string | null; by?: string }
 
 /** How to tell the server. */
 export function toRequest(change: Change): [method: string, path: string, body: unknown] {
   const task = `/tasks/${change.id}`
   if (change.kind === 'add') return ['POST', '/tasks', { ...change.input, id: change.id, at: change.at, guest_name: change.guest_name }]
-  if (change.kind === 'edit') return ['PATCH', task, change.input]
-  if (change.kind === 'complete') return ['POST', `${task}/complete`, { due_date: change.due_date, at: change.at }]
-  return ['POST', `${task}/reopen`, { due_date: change.due_date }]
+  if (change.kind === 'edit') return ['PATCH', task, { ...change.input, by: change.by }]
+  if (change.kind === 'complete') return ['POST', `${task}/complete`, { due_date: change.due_date, at: change.at, by: change.by }]
+  return ['POST', `${task}/reopen`, { due_date: change.due_date, by: change.by }]
 }
 
 export function below(tasks: GuestTask[], id: string): GuestTask[] {
