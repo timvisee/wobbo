@@ -5,7 +5,7 @@ test('asks for a stronger password', async ({ fresh }) => {
   await page.goto(fresh.url)
   await page.getByLabel('Name').fill('Anna')
   await page.getByLabel('Email').fill('anna@example.com')
-  const password = page.getByLabel('Password'), create = page.getByRole('button', { name: 'Create account' })
+  const password = page.getByLabel('Password'), create = page.getByRole('button', { name: 'Create administrator account' })
   await create.click()
   await expect(page.getByText('Choose a password of at least 8 characters')).toBeVisible()
   await expect(password).toBeFocused()
@@ -17,7 +17,7 @@ test('asks for a stronger password', async ({ fresh }) => {
   await expect(create).toBeVisible()
   await password.fill(PASSWORD)
   await create.click()
-  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Set up your server', level: 1 })).toBeVisible()
 })
 
 test('shares a project with an invite link, on a phone', async ({ app, browser, browserName }) => {

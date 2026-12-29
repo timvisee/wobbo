@@ -3,7 +3,7 @@ import { expect, newPerson, PASSWORD, test } from './app'
 test('helps someone new to get started, until there is something to do', async ({ app, browser }) => {
   const { page } = app
   const steps = page.getByRole('region', { name: 'A good place to start' })
-  await expect(steps.getByRole('listitem')).toHaveCount(4)
+  await expect(steps.getByRole('listitem')).toHaveCount(5)
   await steps.getByRole('button', { name: /bigger plan/ }).click()
   await app.dialog.getByLabel('Name').fill('Garden')
   await app.dialog.getByRole('button', { name: 'Create project' }).click()

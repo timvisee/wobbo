@@ -109,6 +109,10 @@ Open <http://localhost:8080> and **create your account right away, as the first 
 becomes administrator**. Others need an invite, which you create under *Administration, People* in the menu under your
 name. You can also allow everyone to sign up, under *Administration, Settings*.
 
+The log says so too, with the address to open. After that you get a page to set up the rest: a
+name, who can join, how it looks, and whether HTTPS, email and backups are fine. You can skip
+it, as all of that is also under *Administration*. It stays available at `/setup`.
+
 To look around first, fill an empty database with examples:
 
 ```sh

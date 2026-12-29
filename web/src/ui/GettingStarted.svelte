@@ -40,6 +40,9 @@
     <button type="button" class="icon-btn" aria-label="Hide these steps" title="Hide" onclick={() => updateSettings({ started: true })}><Icon name="close" size={16} /></button>
   </header>
   <ul>
+    {#if store.user?.is_admin}
+      <li><a href="/setup">{@render about(false, 'Set up your server', 'Its name, who can join, and a check of HTTPS, email and backups')}</a></li>
+    {/if}
     {#if shared}
       <li><a href="/project/{shared.id}">{@render about(false, `Open ${shared.name}`, `${person(shared.id, shared.owner_id)?.name ?? 'Someone'} shares it with you, and changes show up for everyone in it`)}</a></li>
     {/if}

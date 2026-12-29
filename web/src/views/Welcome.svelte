@@ -9,6 +9,7 @@
   import { countChanges } from '../lib/local'
   import { start } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
+  import Icon from '../ui/Icon.svelte'
   import Linkify from '../ui/Linkify.svelte'
   import Loading from '../ui/Loading.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
@@ -132,7 +133,7 @@
     busy = true
     error = ''
     try {
-      type Joined = { project_id: string | null }
+      type Joined = { project_id: string | null; setup?: boolean }
       let joined: Joined | undefined
       if (choosing) {
         await api('POST', '/auth/reset', { token, password })
@@ -145,6 +146,7 @@
         if (isInvite) joined = await api<Joined>('POST', `/invites/${token}/accept`).catch(() => undefined)
       }
       if (joined?.project_id) go(`/project/${joined.project_id}`, true)
+      else if (joined?.setup) go('/setup', true)
       else if (register || !isInvite) go('/', true)
       await start()
     } catch (failure) {
@@ -170,10 +172,14 @@
   <main>
     <img src="/icon.svg" alt="" width="48" height="48" />
     <h1>
-      {#if opening}Opening your {isReset ? 'link' : 'invite'}{:else if isReset && expired}This link no longer works{:else if isReset}Choose a new password{:else if asking}Forgot your password?{:else if auth.needs_setup}Welcome to {serverName()}{:else if register}Create your account{:else}Sign in to {serverName()}{/if}
+      {#if opening}Opening your {isReset ? 'link' : 'invite'}{:else if isReset && expired}This link no longer works{:else if isReset}Choose a new password{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else}Sign in to {serverName()}{/if}
     </h1>
     {#if auth.needs_setup && !isReset}
-      <p class="muted">Create the first account. It will be the administrator of this server.</p>
+      <p class="muted">This server is new, and has no accounts yet.</p>
+      <div class="first" role="note">
+        <Icon name="lock" size={20} />
+        <p><strong>{auth.password_login ? 'You’re creating the administrator account.' : 'Whoever signs in first becomes the administrator.'}</strong> With it you manage this server and invite others. After this, we’ll go through a few settings.</p>
+      </div>
     {:else if invite}
       <p class="muted">{invite.inviter} invited you to <strong>{invite.project ?? serverName()}</strong>. {#if register}It’s a todo app, for your own lists and those you share.{/if}</p>
       {#if !canCreate}<p class="muted">You need an account to join. Don’t have one yet? Ask {invite.inviter} how to get one.</p>{/if}
@@ -213,7 +219,7 @@
         {:else if !asking}
           <label class="stack">Password<input class="field" type="password" required autocomplete="current-password" bind:value={password} /></label>
         {/if}
-        <button class="btn primary" disabled={busy}>{choosing ? 'Save password' : register ? 'Create account' : asking ? 'Send link' : 'Sign in'}</button>
+        <button class="btn primary" disabled={busy}>{choosing ? 'Save password' : auth.needs_setup ? 'Create administrator account' : register ? 'Create account' : asking ? 'Send link' : 'Sign in'}</button>
       </form>
     {/if}
     {#if auth.sso && !isReset && !leaving && !asking}
@@ -237,6 +243,8 @@
 </div>
 
 <style>
+  .first { display: flex; gap: 11px; padding: 11px 13px; border-radius: 11px; background: var(--accent-soft); font-size: 14.5px; line-height: 1.45; }
+  .first :global(svg) { flex: none; margin-top: 1px; color: var(--accent); }
   /* Keeps the form close to the view on very wide screens. */
   .welcome { --side: clamp(24px, 7vw, 110px); position: relative; display: grid; grid-template-columns: 1fr minmax(360px, 420px); align-items: center; gap: 48px; min-height: 100dvh; padding: 40px max(var(--side), (100vw - 1480px) / 2) 40px var(--side); overflow: hidden; }
   .view { align-self: start; }

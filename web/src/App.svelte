@@ -48,6 +48,7 @@
   const Help = () => import('./ui/Help.svelte')
   const Plan = () => import('./views/Plan.svelte')
   const Settings = () => import('./views/Settings.svelte')
+  const Setup = () => import('./views/Setup.svelte')
   const Statistics = () => import('./views/Statistics.svelte')
   const TemplateDialogs = () => import('./ui/TemplateDialogs.svelte')
   const Trash = () => import('./views/Trash.svelte')
@@ -158,7 +159,7 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      today: 'Today', inbox: 'Inbox', invite: 'Invite', upcoming: 'Upcoming', assigned: 'Assigned to me', waiting: 'Waiting', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'Administration', label: `@${param}`,
+      today: 'Today', inbox: 'Inbox', invite: 'Invite', upcoming: 'Upcoming', assigned: 'Assigned to me', waiting: 'Waiting', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'Administration', setup: 'Set up your server', label: `@${param}`,
     }
     const tab = param && [...TABS, ...ADMIN_TABS].find(({ path }) => path === `/${page}/${param}`)
     const name = !store.user ? undefined : tab ? `${tab.title} · ${names[page]}` : (current?.name ?? names[page] ?? 'Not found')
@@ -333,6 +334,8 @@
         <Lazy load={Statistics} />
       {:else if page === 'admin' && store.user.is_admin}
         <Lazy load={Admin} tab={param} />
+      {:else if page === 'setup' && store.user.is_admin}
+        <Lazy load={Setup} />
       {:else if page === 'invite'}
         <Lazy load={AcceptInvite} token={param} />
       {:else}

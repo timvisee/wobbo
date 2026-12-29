@@ -191,11 +191,17 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
             };
             anyhow!(error).context(format!("can't listen on WOBBO_LISTEN={listen}, {hint}"))
         })?;
-    tracing::info!(
-        "Wobbo {} listens on {listen}, open {}",
-        env!("CARGO_PKG_VERSION"),
-        app.config.public_url
-    );
+    let version = env!("CARGO_PKG_VERSION");
+    match app.first_steps().await? {
+        Some(steps) => {
+            tracing::info!("Wobbo {version} listens on {listen}");
+            tracing::info!("There are no accounts yet. To set up Wobbo, {steps}");
+        }
+        None => tracing::info!(
+            "Wobbo {version} listens on {listen}, open {}",
+            app.config.public_url
+        ),
+    }
     if app.config.smtp.is_some() && app.config.public_url.contains("://localhost") {
         tracing::warn!("set WOBBO_PUBLIC_URL, or links in emails only work on this machine");
     }

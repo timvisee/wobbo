@@ -62,7 +62,12 @@ export class App {
     await this.page.getByLabel('Name').fill(name)
     await this.page.getByLabel('Email').fill(email)
     await this.page.getByLabel('Password').fill(PASSWORD)
-    await this.page.getByRole('button', { name: 'Create account' }).click()
+    await this.page.getByRole('button', { name: /^Create (administrator )?account$/ }).click()
+    // The first one sets up the server.
+    if (path === '/') {
+      await expect(this.page.getByRole('heading', { name: /^(Today|Set up your server)/, level: 1 })).toBeVisible()
+      if (this.page.url().endsWith('/setup')) await this.page.getByRole('link', { name: 'Go to my tasks' }).click()
+    }
     // An invite for a project opens that instead.
     if (path === '/') await expect(this.page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
     else await expect(this.page.getByLabel('Password')).toHaveCount(0)

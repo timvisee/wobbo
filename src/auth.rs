@@ -592,7 +592,7 @@ pub async fn register(
     if let Some(project) = &project {
         app.notify_project(project).await?;
     }
-    let result = Json(json!({ "project_id": project }));
+    let result = Json(json!({ "project_id": project, "setup": setup }));
     Ok(([(header::SET_COOKIE, cookie)], result).into_response())
 }
 

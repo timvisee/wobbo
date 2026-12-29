@@ -343,7 +343,7 @@ struct Identity {
 }
 
 /// Find or create the account for an identity. Also returns where to go when an
-/// invite was used up along the way.
+/// invite was used up along the way, or when the server is new.
 async fn resolve(
     app: &App,
     config: &OidcConfig,
@@ -424,13 +424,14 @@ async fn resolve(
         .name
         .and_then(|name| auth::clean_text(&name, "Name", 100).ok())
         .unwrap_or_else(|| email.split('@').next().unwrap_or(&email).to_owned());
+    // Unless groups decide this.
+    let is_admin = setup && config.admin_groups.is_empty();
     let user = NewUser {
         email,
         name,
         password_hash: None,
         oidc_subject: Some(identity.subject),
-        // Unless groups decide this.
-        is_admin: setup && config.admin_groups.is_empty(),
+        is_admin,
     };
     let id = auth::create_user(&mut tx, user).await?;
     if let Some(invite) = &invite {
@@ -440,7 +441,7 @@ async fn resolve(
     audit::record(&mut tx, Area::Accounts, &id, &action).await?;
     tx.commit().await?;
     let Some(invite) = invite else {
-        return Ok((id, None));
+        return Ok((id, is_admin.then(|| "/setup".to_owned())));
     };
     let Some(project) = invite.project_id else {
         return Ok((id, Some("/".to_owned())));
@@ -535,5 +536,62 @@ mod tests {
         assert!(access(&["a"], &[], "realm.roles", nested.clone()).0);
         assert!(access(&["b"], &[], "https://x.org/roles", nested.clone()).0);
         assert!(!access(&["a"], &[], "realm.groups", nested).0);
+    }
+
+    #[tokio::test]
+    async fn first_one_sets_up_the_server() {
+        for (admin_groups, expected) in [(vec![], Some("/setup")), (vec!["boss".to_owned()], None)]
+        {
+            let oidc = OidcConfig {
+                issuer: String::new(),
+                client_id: String::new(),
+                client_secret: String::new(),
+                name: "Login".into(),
+                button: String::new(),
+                auto_redirect: false,
+                logout_url: None,
+                scopes: Vec::new(),
+                groups_claim: "groups".into(),
+                allowed_groups: Vec::new(),
+                admin_groups,
+                auto_register: true,
+                link_by_email: false,
+            };
+            let app = App::new(crate::config::Config {
+                listen: String::new(),
+                database_url: "sqlite::memory:".into(),
+                public_url: "https://todo.example.com".into(),
+                open_signup: false,
+                password_login: false,
+                session_days: 90,
+                webhooks: crate::config::Webhooks::Admins,
+                backup_dir: None,
+                metrics_token: None,
+                oidc: Some(oidc.clone()),
+                smtp: None,
+            })
+            .await
+            .unwrap();
+            let person = |name: &str| Identity {
+                subject: name.into(),
+                email: Some(format!("{name}@example.com")),
+                email_verified: true,
+                name: Some(name.into()),
+            };
+            let steps = app.first_steps().await.unwrap().unwrap();
+            assert!(steps.contains("https://todo.example.com"));
+            assert_eq!(steps.contains("group"), expected.is_none());
+            let join = async |name| {
+                resolve(&app, &oidc, person(name), None, "/")
+                    .await
+                    .unwrap()
+                    .1
+            };
+            assert_eq!(join("anna").await.as_deref(), expected);
+            assert_eq!(join("ben").await, None);
+            // Not when coming back either.
+            assert_eq!(join("anna").await, None);
+            assert_eq!(app.first_steps().await.unwrap(), None);
+        }
     }
 }

@@ -88,6 +88,23 @@ pub struct App {
 }
 
 impl App {
+    /// What to do on a server without accounts, for the log.
+    pub async fn first_steps(&self) -> anyhow::Result<Option<String>> {
+        let mut conn = self.db.acquire().await?;
+        let new = auth::needs_setup(&mut conn)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        if !new {
+            return Ok(None);
+        }
+        let url = &self.config.public_url;
+        let by_group = !self.config.password_login && self.config.admin_by_group();
+        Ok(Some(match by_group {
+            true => format!("sign in at {url} as a member of an administrator group"),
+            false => format!("open {url} and create the administrator account"),
+        }))
+    }
+
     pub async fn new(config: Config) -> anyhow::Result<Self> {
         let app = Self {
             db: db::connect(&config.database_url).await?,
