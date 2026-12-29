@@ -222,6 +222,7 @@ async fn create_project(
         name: input.name,
         color,
         layout: input.layout.unwrap_or_else(|| "list".into()),
+        look: None,
     };
     let Json(created) =
         projects::create(State(app.clone()), key.user.clone(), Json(project)).await?;

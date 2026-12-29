@@ -15,7 +15,7 @@ use crate::{
     auth::{Settings, User, clean_email, clean_text},
     db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
-    labels, tasks, templates,
+    labels, look, tasks, templates,
 };
 
 /// A project as seen by one of its members.
@@ -36,6 +36,8 @@ pub struct Project {
     /// How to sort and group tasks, and such.
     #[sqlx(try_from = "String")]
     pub view: Settings,
+    #[sqlx(try_from = "Option<String>")]
+    pub look: look::Stored,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -46,7 +48,8 @@ pub struct Section {
     pub position: i64,
 }
 
-const SELECT_PROJECT: &str = "SELECT p.id, p.owner_id, p.name, p.color, p.is_inbox, p.archived,
+const SELECT_PROJECT: &str =
+    "SELECT p.id, p.owner_id, p.name, p.color, p.is_inbox, p.archived, p.look,
         m.position, m.favorite, m.layout, m.view
      FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = $1";
 
@@ -196,6 +199,7 @@ pub struct CreateProject {
     pub name: String,
     pub color: String,
     pub layout: String,
+    pub look: Option<look::Look>,
 }
 
 pub async fn create(
@@ -221,6 +225,7 @@ pub async fn create(
         false,
     )
     .await?;
+    look::copy(&mut tx, &id, input.look).await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(Json(json!({ "id": id })))

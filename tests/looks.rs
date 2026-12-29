@@ -1,0 +1,194 @@
+//! How projects look.
+
+mod common;
+
+use axum::{body::Body, http::Request};
+use base64::{Engine, prelude::BASE64_STANDARD};
+use common::{Client, id, server, token};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const NONE: Value = Value::Null;
+
+fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
+/// Just enough of a JPEG, with some bytes for the picture itself.
+fn jpeg(width: u16, bytes: usize) -> Vec<u8> {
+    let [w1, w2] = width.to_be_bytes();
+    let mut data = vec![0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 100, w1, w2, 1];
+    data.extend([0xff, 0xda, 0, 2]);
+    data.extend(vec![7; bytes]);
+    data.extend([0xff, 0xd9]);
+    data
+}
+fn picture() -> String {
+    BASE64_STANDARD.encode(jpeg(1600, 1000))
+}
+
+async fn look(client: &mut Client<'_>, project: &str) -> Value {
+    let state = client.state().await;
+    let projects = state["projects"].as_array().unwrap();
+    projects.iter().find(|p| p["id"] == project).unwrap()["look"].clone()
+}
+
+#[tokio::test]
+async fn everyone_sees_what_the_owner_chose() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let path = format!("/projects/{project}/look");
+    assert_eq!(look(&mut anna, &project).await, NONE);
+
+    let invite = anna
+        .ok("POST", &format!("/projects/{project}/invites"), NONE)
+        .await;
+    let invite = token(&invite);
+    let mut bob = server.register("bob", Some(&invite)).await;
+    bob.call("POST", &format!("/invites/{invite}/accept"), NONE)
+        .await;
+
+    let body = json!({ "look": { "tint": "teal", "header": "hills", "emoji": "🏡", "later": 1 } });
+    anna.ok("PUT", &path, body.clone()).await;
+    anna.ok("PUT", &path, body.clone()).await;
+    let seen = look(&mut bob, &project).await;
+    assert_eq!(seen["tint"], "teal");
+    assert_eq!(seen["header"], "hills");
+    assert_eq!(seen["emoji"], "🏡");
+    bob.err("PUT", &path, body, 403).await;
+
+    // Your own inbox can have one too.
+    let state = anna.state().await;
+    let inbox = state["projects"].as_array().unwrap();
+    let inbox = id(inbox.iter().find(|p| p["is_inbox"] == true).unwrap());
+    let body = json!({ "look": { "tint": "blue" } });
+    anna.ok("PUT", &format!("/projects/{inbox}/look"), body.clone())
+        .await;
+    bob.err("PUT", &format!("/projects/{inbox}/look"), body, 404)
+        .await;
+
+    // Back to how it was.
+    anna.ok("PUT", &path, json!({ "look": {} })).await;
+    assert_eq!(look(&mut bob, &project).await, NONE);
+    for bad in [
+        json!({ "tint": "url(x)" }),
+        json!({ "header": "Hills!" }),
+        json!({ "emoji": "home" }),
+        json!({ "emoji": "🏡 x" }),
+        json!({ "emoji": "🏡".repeat(20) }),
+        json!({ "emoji": "" }),
+    ] {
+        anna.err("PUT", &path, json!({ "look": bad }), 400).await;
+    }
+}
+
+#[tokio::test]
+async fn pictures_are_checked_and_private() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = token(&anna.ok("POST", "/invites", json!({})).await);
+    let mut bob = server.register("bob", Some(&invite)).await;
+    let project = anna.project("Home").await;
+    let path = format!("/projects/{project}/look");
+    let [first, second] = [new_id(), new_id()];
+    let own = |id: &str| json!({ "header": "image", "image": id, "position": 130 });
+    let at = |id: &str| format!("/projects/{project}/images/{id}");
+
+    // Without the picture itself.
+    anna.err("PUT", &path, json!({ "look": own(&first) }), 400)
+        .await;
+    let mut camera = vec![0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 1];
+    camera.extend(&jpeg(100, 10)[2..]);
+    for bad in [
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec(),
+        b"\x89PNG\r\n\x1a\n".to_vec(),
+        vec![],
+        jpeg(100, 600_001),
+        jpeg(3000, 10),
+        jpeg(0, 10),
+        camera,
+    ] {
+        let data = BASE64_STANDARD.encode(bad);
+        let body = json!({ "look": own(&first), "data": data });
+        anna.err("PUT", &path, body, 400).await;
+    }
+    let body = json!({ "look": own(&first), "data": "x".repeat(1_000_000) });
+    anna.err("PUT", &path, body, 413).await;
+
+    let body = json!({ "look": own(&first), "data": picture() });
+    anna.ok("PUT", &path, body.clone()).await;
+    anna.ok("PUT", &path, body).await;
+    assert_eq!(look(&mut anna, &project).await["position"], 100);
+    let request = Request::builder()
+        .uri(format!("/api{}", at(&first)))
+        .header("cookie", &anna.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = server.0.clone().oneshot(request).await.unwrap();
+    let headers = response.headers().clone();
+    assert_eq!(headers["content-type"], "image/jpeg");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(headers["cache-control"], "no-store");
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(bytes, jpeg(1600, 1000));
+
+    // Not for others, also not by using it in a project of their own.
+    bob.err("GET", &at(&first), NONE, 404).await;
+    server.client().err("GET", &at(&first), NONE, 401).await;
+    let theirs = bob.project("Own").await;
+    let own_path = format!("/projects/{theirs}/look");
+    let body = json!({ "look": own(&first), "data": picture() });
+    bob.err("PUT", &own_path, body, 400).await;
+    bob.err(
+        "GET",
+        &format!("/projects/{theirs}/images/{first}"),
+        NONE,
+        404,
+    )
+    .await;
+
+    // Another part of it doesn't need the picture again. A new one replaces it.
+    let mut other = own(&first);
+    other["position"] = json!(20);
+    anna.ok("PUT", &path, json!({ "look": other })).await;
+    assert_eq!(look(&mut anna, &project).await["position"], 20);
+    let body = json!({ "look": own(&second), "data": picture() });
+    anna.ok("PUT", &path, body).await;
+    anna.err("GET", &at(&first), NONE, 404).await;
+    anna.ok("PUT", &path, json!({ "look": { "header": "waves" } }))
+        .await;
+    anna.err("GET", &at(&second), NONE, 404).await;
+}
+
+#[tokio::test]
+async fn new_projects_can_come_with_a_look() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let [created, used, imported] = [new_id(), new_id(), new_id()];
+    // Pictures don't come along.
+    let look_in = json!({ "tint": "pink", "header": "image", "image": new_id(), "emoji": "🎉" });
+    let project = |id: &str| json!({ "id": id, "name": "Party", "color": "pink", "layout": "list", "look": look_in });
+    anna.ok("POST", "/projects", project(&created)).await;
+    let body = json!({ "project": project(&used), "sections": [], "tasks": [] });
+    anna.ok("POST", "/templates/use", body).await;
+    let mut third = project(&imported);
+    for (name, value) in [
+        ("inbox", json!(false)),
+        ("archived", json!(false)),
+        ("sections", json!([])),
+        ("tasks", json!([])),
+    ] {
+        third[name] = value;
+    }
+    anna.ok("POST", "/import", json!({ "projects": [third] }))
+        .await;
+    for id in [created, used, imported] {
+        let look = look(&mut anna, &id).await;
+        assert_eq!(look["tint"], "pink");
+        assert_eq!(look["emoji"], "🎉");
+        assert_eq!(look["header"], NONE);
+        assert_eq!(look["image"], NONE);
+    }
+}

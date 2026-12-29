@@ -16,6 +16,7 @@ use crate::{
     auth::{User, clean_text},
     db::{Conn, client_id, happened, id_taken, now},
     error::{Error, Result},
+    look,
     projects::{self, CreateProject},
     tasks::{self, Task, TaskInput},
     waiting,
@@ -186,6 +187,7 @@ pub async fn use_template(
             false,
         )
         .await?;
+        look::copy(&mut tx, &id, project.look).await?;
         id
     } else {
         let id = input.project_id.unwrap_or_default();

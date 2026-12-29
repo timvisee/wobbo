@@ -14,6 +14,7 @@ mod import;
 mod invites;
 mod keys;
 mod labels;
+mod look;
 mod oidc;
 mod password;
 mod projects;
@@ -215,6 +216,11 @@ impl App {
                 "/projects/{id}",
                 patch(projects::update).delete(projects::delete),
             )
+            .route(
+                "/projects/{id}/look",
+                put(look::update).layer(DefaultBodyLimit::max(look::MAX_BYTES)),
+            )
+            .route("/projects/{id}/images/{image}", get(look::image))
             .route("/projects/{id}/members", post(projects::share))
             .route("/projects/{id}/members/{user}", delete(projects::unshare))
             .route(

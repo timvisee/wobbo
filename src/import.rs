@@ -10,7 +10,7 @@ use crate::{
     auth::{User, clean_text},
     db::{client_id, happened_ever, id_taken, new_id},
     error::{Error, Result},
-    projects,
+    look, projects,
     tasks::{self, Task, TaskInput},
     waiting,
 };
@@ -33,6 +33,7 @@ struct ImportProject {
     name: String,
     color: String,
     layout: String,
+    look: Option<look::Look>,
     archived: bool,
     sections: Vec<String>,
     /// Subtasks come after their parent.
@@ -89,6 +90,7 @@ pub async fn import(
                 false,
             )
             .await?;
+            look::copy(&mut tx, &import_id, project.look).await?;
             sqlx::query("UPDATE projects SET archived = $1 WHERE id = $2")
                 .bind(project.archived as i64)
                 .bind(&import_id)
