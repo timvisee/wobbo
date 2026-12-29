@@ -1,15 +1,44 @@
-# Copy .env.example to .env, set POSTGRES_PASSWORD and WOBBO_PUBLIC_URL, then
-# run: docker compose up -d
+# Wobbo with a PostgreSQL database. In the same directory, run:
+#
+#   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+#   docker compose up -d
+#
+# Then open http://localhost:8080 and create the first account right away, as it
+# becomes the administrator.
+#
+# All settings: https://github.com/timvisee/wobbo/blob/master/docs/configuration.md
 services:
   wobbo:
-    build: .
+    image: docker.io/timvisee/wobbo-test:latest
     restart: unless-stopped
+    # Time to finish what it's doing.
+    stop_grace_period: 30s
     ports:
+      # Only for this machine, such as for a proxy that adds HTTPS. Without the
+      # address in front it's open to the network.
       - "127.0.0.1:8080:8080"
-    env_file: .env
     environment:
       WOBBO_LISTEN: 0.0.0.0:8080
-      WOBBO_DATABASE_URL: postgres://wobbo:${POSTGRES_PASSWORD:?set this in .env}@db/wobbo
+      WOBBO_DATABASE_URL: postgres://wobbo:${POSTGRES_PASSWORD:?put this in .env}@db/wobbo
+
+      # The address that people use. Signing in only works there.
+      WOBBO_PUBLIC_URL: http://localhost:8080
+
+      # Let anyone create an account. Otherwise people need an invite.
+      WOBBO_OPEN_SIGNUP: "false"
+
+      # Send email, for reminders, invites and forgotten passwords.
+      # WOBBO_SMTP_HOST: smtp.example.com
+      # WOBBO_SMTP_PORT: "587"
+      # WOBBO_SMTP_USER: todo@example.com
+      # WOBBO_SMTP_PASSWORD: ${SMTP_PASSWORD:?put this in .env}
+      # WOBBO_SMTP_FROM: Wobbo <todo@example.com>
+
+      # Single sign-on, for example with Authelia.
+      # WOBBO_OIDC_ISSUER: https://auth.example.com
+      # WOBBO_OIDC_CLIENT_ID: wobbo
+      # WOBBO_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?put this in .env}
+      # WOBBO_OIDC_BUTTON: Sign in with Authelia
     depends_on:
       db:
         condition: service_healthy
@@ -19,7 +48,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: wobbo
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set this in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?put this in .env}
     volumes:
       - db:/var/lib/postgresql
     healthcheck:

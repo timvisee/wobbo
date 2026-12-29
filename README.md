@@ -27,6 +27,7 @@ and stays out of the way otherwise.
 - **[Tasks that wait](docs/features.md#waiting-tasks-and-views)** for a day or another task, and stay out of sight until then.
 - **[Share](docs/features.md#sharing)** projects with others, or give out a [guest link](docs/features.md#guest-links) that works without an account.
 - **[Wall display](docs/features.md#wall-display)** for a tablet in the kitchen, with who does what today.
+- **[Reminders](docs/features.md#reminders-and-calendar)** on your phone or computer, also when the app is closed, or by email.
 - **[Works offline](docs/offline.md)**, and catches up by itself.
 - **Connects** to other things with an [API](docs/api.md), [webhooks](docs/webhooks.md) and a calendar feed.
 - **Yours**: one program, PostgreSQL or SQLite, [single sign-on](docs/single-sign-on.md), daily [backups](docs/backups.md), import and export.
@@ -40,19 +41,28 @@ There are [more screenshots](docs/screenshots.md).
 
 ## Try it
 
-With examples to play with, in a container that is gone when you stop it:
-
 ```sh
-docker build -t wobbo .
-docker run --rm -p 127.0.0.1:8080:8080 wobbo sh -c 'wobbo demo && wobbo'
+docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo-test
 ```
 
-It prints three accounts. Open <http://localhost:8080> and sign in with one of them.
+Open <http://localhost:8080> and create an account.
+
+**Nothing is kept:** everything you add is gone once you stop the container. See [Run it](#run-it) to
+use it for real.
+
+To look around with examples instead, load the demo data first. This prints three accounts to sign in with:
+
+```sh
+docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo-test sh -c 'wobbo demo && exec wobbo'
+```
 
 ## Run it
 
+Save [`compose.yaml`](compose.yaml) in a new directory. It runs Wobbo with a PostgreSQL database, and keeps
+everything in a volume. Then choose a password for the database, and start both:
+
 ```sh
-cp .env.example .env   # set POSTGRES_PASSWORD and WOBBO_PUBLIC_URL
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 docker compose up -d
 ```
 

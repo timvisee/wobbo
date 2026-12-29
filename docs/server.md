@@ -8,23 +8,37 @@ PostgreSQL or SQLite.
 | **PostgreSQL** | Any size. Use it from about a thousand accounts. |
 | **SQLite** | A household or small team. Nothing else to run, and backups are automatic. |
 
-There is no tool yet to move from one to the other, so choose with care.
+You can [change from one to the other](#change-to-another-database) later.
 
 ## With containers and PostgreSQL
 
+Save [`compose.yaml`](../compose.yaml) in a new directory. Then choose a password for the
+database, and start both:
+
 ```sh
-cp .env.example .env   # set POSTGRES_PASSWORD and WOBBO_PUBLIC_URL
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 docker compose up -d
 ```
+
+The common settings are in `compose.yaml`. Remove the `#` in front of one to use it, and run
+`docker compose up -d` again. All [other settings](configuration.md) work there as well.
+`docker compose logs wobbo` shows whether it started, and what is wrong otherwise.
+
+The password is only used when the database is created, so changing it later takes more than changing `.env`.
 
 ## With one container and SQLite
 
 ```sh
-docker build -t wobbo .
 docker run -d --name wobbo --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v wobbo:/data \
-  -e WOBBO_PUBLIC_URL=https://todo.example.com wobbo
+  -e WOBBO_PUBLIC_URL=https://todo.example.com docker.io/timvisee/wobbo-test
 ```
+
+Leave out `WOBBO_PUBLIC_URL` until you have [HTTPS](#https), as signing in only works on
+that address. Podman works the same.
+
+To build the image yourself, run `docker build -t wobbo .` in the source code. With `podman build`, add
+`--format docker` if you want it to check the health of the server.
 
 ## Without containers
 
@@ -36,7 +50,13 @@ cargo build --release
 sudo install target/release/wobbo /usr/local/bin/
 ```
 
-With systemd, as `/etc/systemd/system/wobbo.service`:
+To start it with systemd, give it a user first:
+
+```sh
+sudo useradd --system --home-dir /var/lib/wobbo --shell /usr/sbin/nologin wobbo
+```
+
+Then save this as `/etc/systemd/system/wobbo.service`:
 
 ```ini
 [Unit]
@@ -46,14 +66,38 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/wobbo
+User=wobbo
 # Where the database goes, and the settings in a file called .env
 WorkingDirectory=/var/lib/wobbo
 StateDirectory=wobbo
-DynamicUser=yes
+# Keep other users out of the database.
+UMask=0077
 Restart=on-failure
+RestartSec=5
+# It can only write in the directory above. For backups elsewhere, add
+# ReadWritePaths=/that/directory
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
 
 [Install]
 WantedBy=multi-user.target
+```
+
+And start it:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now wobbo
+journalctl -u wobbo   # what it says
+```
+
+Settings go in `/var/lib/wobbo/.env`. Run commands as the same user and in the same
+directory, so that they find the settings and database:
+
+```sh
+cd /var/lib/wobbo && sudo -u wobbo wobbo help
 ```
 
 ## The first account
@@ -91,7 +135,7 @@ With nginx:
 
 ```nginx
 server {
-    listen 443 ssl;
+    listen 443 ssl http2;
     server_name todo.example.com;
     ssl_certificate     /etc/ssl/todo.pem;
     ssl_certificate_key /etc/ssl/todo.key;
@@ -102,16 +146,17 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
-    # Live updates, which shouldn't be held back.
-    location /api/events {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_buffering off;
-        proxy_read_timeout 1h;
-    }
+}
+server {
+    listen 80;
+    server_name todo.example.com;
+    return 301 https://$host$request_uri;
 }
 ```
+
+Newer versions of nginx warn that `http2` has a line of its own now. Both work.
+With another proxy, make sure that it doesn't hold back responses of the type
+`text/event-stream`. Those are the live updates.
 
 `X-Forwarded-For` limits guessing passwords by address. It's used when the proxy is
 on the same machine or a private network.
@@ -119,13 +164,52 @@ on the same machine or a private network.
 ## Upgrade
 
 1. [Make a backup](backups.md).
-2. Get the new version, and build it again. With compose that is
-   `git pull && docker compose up -d --build`.
+2. Get the new version. With compose that is `docker compose pull && docker compose up -d`.
 3. The database is changed when the server starts. An older version can't use
    it after that, so going back means putting back the backup.
 
 Apps that are open update by themselves. To keep people out while you work on it, use
 [maintenance mode](administration.md#maintenance-mode).
+
+## Change to another database
+
+This copies everything from SQLite to PostgreSQL, or the other way around. The new
+database must be empty, and the old one stays as it is.
+
+1. [Upgrade](#upgrade) first. Both databases must be of the same version.
+2. Stop the server, as changes that are made after this are not copied.
+3. Copy everything:
+
+   ```sh
+   wobbo copy-database sqlite://wobbo.db postgres://wobbo:password@localhost/wobbo
+   ```
+
+4. Set `WOBBO_DATABASE_URL` to the new database, and start the server.
+
+It copies everything or nothing, and counts at the end. People stay signed in.
+Daily backups are only made of SQLite, so [arrange those](backups.md#postgresql) for PostgreSQL.
+
+From the single container with SQLite to compose, with a volume called `wobbo`:
+
+```sh
+docker stop wobbo
+docker compose up -d db
+docker compose run --rm -v wobbo:/old wobbo \
+  sh -c 'wobbo copy-database sqlite:///old/wobbo.db "$WOBBO_DATABASE_URL"'
+docker rm wobbo   # the volume stays
+docker compose up -d
+```
+
+## When it doesn't start
+
+The last lines of the log say why. Some things that happen:
+
+- **Can't reach the database yet**: it keeps trying for a minute, as PostgreSQL may still be starting.
+- **Can't use the database**: the directory doesn't exist, belongs to another user, or its disk is full.
+  In the container everything runs as user 1000, so a directory that you mount must be writable for that.
+- **Something else uses this port**: change `WOBBO_LISTEN`, or the first number of `-p` with a container.
+- **The database was used by a newer version**: an upgrade can't be undone without a backup.
+- **A setting does nothing**: it warns about names that it doesn't know, which are often typing mistakes.
 
 ## Good to know
 

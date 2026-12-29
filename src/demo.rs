@@ -130,6 +130,24 @@ fn moment(days: i64, hour: u32) -> i64 {
 
 /// Returns the email addresses of the accounts, which all have this password.
 pub async fn fill(app: &App, password: &str) -> Result<Vec<&'static str>> {
+    // Waiting for the disk after each of the many changes takes a minute on some.
+    // There is only one connection, see db.rs, so this counts for all of it.
+    let is_sqlite = app.config.database_url.starts_with("sqlite");
+    if is_sqlite {
+        sqlx::raw_sql("PRAGMA synchronous = OFF")
+            .execute(&app.db)
+            .await?;
+    }
+    let people = add_all(app, password).await;
+    if is_sqlite {
+        sqlx::raw_sql("PRAGMA synchronous = FULL")
+            .execute(&app.db)
+            .await?;
+    }
+    people
+}
+
+async fn add_all(app: &App, password: &str) -> Result<Vec<&'static str>> {
     let server = app.clone().router();
     let visitor = || Person {
         server: server.clone(),

@@ -94,6 +94,7 @@ async fn main() -> Result<()> {
                 || uuid::Uuid::new_v4().to_string(),
                 |chosen| chosen.to_string(),
             );
+            println!("Adding examples…");
             let people = app.demo(&password).await?;
             println!("Added examples. Sign in with one of these:");
             for email in people {
