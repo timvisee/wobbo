@@ -5,9 +5,9 @@ for (const layout of ['list', 'board'])
     test.setTimeout(90_000)
     const { page } = app
     const long = ' with a name that is a lot longer than the others, so that it needs more than one line in a list'
-    const tasks = Array.from({ length: 700 }, (_, i) => ({ content: `Task ${i}${i % 7 ? '' : long}` }))
-    await app.api('POST', '/import', { projects: [{ name: 'Long', color: 'teal', layout, tasks }] })
-    const project_id = (await app.state()).projects.find(({ name }) => name === 'Long')!.id
+    const tasks = Array.from({ length: 700 }, (_, i) => ({ task: { content: `Task ${i}${i % 7 ? '' : long}` }, comments: [] }))
+    const project_id = crypto.randomUUID()
+    await app.api('POST', '/import', { projects: [{ id: project_id, inbox: false, name: 'Long', color: 'teal', layout, archived: false, sections: [], tasks }] })
     await app.api('PATCH', `/projects/${project_id}`, { view: { completed: true } })
     const today = await page.evaluate(() => new Date().toLocaleDateString('sv'))
     const { id } = await app.addTask('Done before', { project_id })
