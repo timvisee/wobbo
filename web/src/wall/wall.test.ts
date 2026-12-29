@@ -3,10 +3,10 @@ import { type WallTask, type WallView, columns, coming, isDark, late, momentIn }
 
 const TODAY = '2027-01-05'
 const task = (content: string, more: Partial<WallTask> = {}): WallTask => ({
-  id: content, content, person: 0, priority: 4, due_date: TODAY, due_time: null, recurrence: null, completed_at: null, project: '', color: 'gray', ...more,
+  id: content, content, person: 0, priority: 4, due_date: TODAY, due_time: null, recurrence: null, completed_at: null, project: 0, labels: [], ...more,
 })
 const view = (tasks: WallTask[], people = ['Anna', 'Bob']): WallView => ({
-  name: '', theme: 'auto', clock: 'auto', accent: null, timezone: 'Europe/Amsterdam', people, tasks, version: '',
+  name: '', theme: 'auto', clock: 'auto', accent: null, timezone: 'Europe/Amsterdam', people, tasks, version: '', group_by: 'person', only: [], projects: [{ name: 'Home', color: 'teal' }, { name: 'Work', color: 'blue' }], label_colors: {},
 })
 const names = (tasks: WallTask[]) => tasks.map(({ content }) => content)
 
@@ -53,4 +53,16 @@ test('shows flexible chores when it is a good time, never as overdue', () => {
   const [anna] = columns(data, TODAY)
   expect([names(anna.overdue), names(anna.today)]).toEqual([[], ['Cook', 'Oven', 'Fridge']])
   expect(coming(data, TODAY)).toEqual([])
+})
+
+test('groups by something else', () => {
+  const tasks = [task('Cook', { labels: ['kitchen', 'fun'], priority: 1 }), task('Report', { project: 1, person: 1 }), task('Old', { project: 1, due_date: '2027-01-02' })]
+  const by = (group_by: WallView['group_by'], most?: number) => columns({ ...view(tasks), group_by }, TODAY, most).map(({ name, today, overdue }) => [name, ...names(overdue), ...names(today)])
+  expect(by('project')).toEqual([['Home', 'Cook'], ['Work', 'Old', 'Report']])
+  expect(by('label')).toEqual([['fun', 'Cook'], ['kitchen', 'Cook'], ['No label', 'Old', 'Report']])
+  expect(by('priority')).toEqual([['Urgent', 'Cook'], ['No priority', 'Old', 'Report']])
+  expect(by('none')).toEqual([['Today', 'Old', 'Cook', 'Report']])
+  // What doesn't fit is still there, once.
+  expect(by('label', 2)).toEqual([['fun', 'Cook'], ['Other', 'Old', 'Report']])
+  expect(columns({ ...view([]), group_by: 'project' }, TODAY).map(({ name }) => name)).toEqual(['Today'])
 })

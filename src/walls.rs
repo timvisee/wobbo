@@ -26,10 +26,11 @@ use crate::{
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
     guests::{hide_response, watch},
-    projects, tasks, waiting,
+    labels, projects, tasks, waiting,
 };
 
 const MAX_DISPLAYS: i64 = 20;
+const MAX_LABELS: usize = 50;
 /// Days ahead that are sent. A bit more than what is shown, for a display that
 /// lost its connection.
 const DAYS_AHEAD: u64 = 8;
@@ -45,11 +46,19 @@ struct Display {
     clock: String,
     #[sqlx(try_from = "i64")]
     all_projects: Flag,
+    group_by: String,
+    /// As JSON.
+    labels: String,
     created_at: i64,
     last_used_at: Option<i64>,
 }
 
 impl Display {
+    /// Only show tasks with one of these, or everything when empty.
+    fn labels(&self) -> Result<BTreeSet<String>> {
+        Ok(serde_json::from_str(&self.labels)?)
+    }
+
     async fn projects(&self, conn: &mut Conn) -> Result<Option<BTreeSet<String>>> {
         if self.all_projects.0 {
             return Ok(None);
@@ -67,6 +76,7 @@ impl Display {
         Ok(json!({
             "id": self.id, "token": self.token, "name": self.name, "theme": self.theme, "clock": self.clock,
             "project_ids": self.projects(conn).await?, "last_used_at": self.last_used_at,
+            "group_by": self.group_by, "labels": self.labels()?,
         }))
     }
 }
@@ -81,6 +91,15 @@ pub struct DisplayInput {
     clock: String,
     /// All of them if missing.
     project_ids: Option<BTreeSet<String>>,
+    #[serde(default = "by_person")]
+    group_by: String,
+    /// Only tasks with one of these. Shows everything when empty.
+    #[serde(default)]
+    labels: Vec<String>,
+}
+
+fn by_person() -> String {
+    "person".to_owned()
 }
 
 async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Result<()> {
@@ -91,14 +110,25 @@ async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Re
     if !["auto", "12", "24"].contains(&input.clock.as_str()) {
         return Err(Error::bad("Unknown time format"));
     }
+    if !["person", "project", "label", "priority", "none"].contains(&input.group_by.as_str()) {
+        return Err(Error::bad("Unknown grouping"));
+    }
+    if input.labels.len() > MAX_LABELS {
+        return Err(Error::bad("Choose fewer labels"));
+    }
+    let labels: BTreeSet<String> = (input.labels.iter())
+        .map(|label| tasks::clean_label(label))
+        .collect::<Result<_>>()?;
+    let labels = json!(labels).to_string();
     if input.project_ids.as_ref().is_some_and(|ids| ids.is_empty()) {
         return Err(Error::bad("Choose at least one project"));
     }
     sqlx::query(
-        "INSERT INTO wall_displays (id, user_id, token, name, theme, clock, all_projects, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        "INSERT INTO wall_displays (id, user_id, token, name, theme, clock, all_projects, created_at, group_by, labels)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, theme = excluded.theme,
-            clock = excluded.clock, all_projects = excluded.all_projects",
+            clock = excluded.clock, all_projects = excluded.all_projects,
+            group_by = excluded.group_by, labels = excluded.labels",
     )
     .bind(&display.id)
     .bind(&display.user_id)
@@ -108,10 +138,14 @@ async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Re
     .bind(&input.clock)
     .bind(input.project_ids.is_none() as i64)
     .bind(display.created_at)
+    .bind(&input.group_by)
+    .bind(&labels)
     .execute(&mut *conn)
     .await?;
     display.theme = input.theme;
     display.clock = input.clock;
+    display.group_by = input.group_by;
+    display.labels = labels;
     display.all_projects = Flag(input.project_ids.is_none());
     sqlx::query("DELETE FROM wall_display_projects WHERE display_id = $1")
         .bind(&display.id)
@@ -124,6 +158,27 @@ async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Re
             .bind(&id)
             .execute(&mut *conn)
             .await?;
+    }
+    Ok(())
+}
+
+/// Keep showing the same tasks after renaming a label. Deleted labels stay, as
+/// the display would show everything without any.
+pub async fn rename_label(conn: &mut Conn, user_id: &str, from: &str, to: &str) -> Result<()> {
+    let displays: Vec<Display> = sqlx::query_as("SELECT * FROM wall_displays WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    for display in displays {
+        let mut labels = display.labels()?;
+        if labels.remove(from) {
+            labels.insert(to.to_owned());
+            sqlx::query("UPDATE wall_displays SET labels = $1 WHERE id = $2")
+                .bind(json!(labels).to_string())
+                .bind(&display.id)
+                .execute(&mut *conn)
+                .await?;
+        }
     }
     Ok(())
 }
@@ -165,6 +220,8 @@ pub async fn create(
         theme: String::new(),
         clock: String::new(),
         all_projects: Flag(true),
+        group_by: String::new(),
+        labels: String::new(),
         created_at: now(),
         last_used_at: None,
     };
@@ -281,11 +338,15 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
     let until = until.format("%Y-%m-%d").to_string();
     let tasks = tasks::load_due(conn, &owner.id, &until, now() - DAY_MS).await?;
     let hidden = waiting::hidden(conn, &owner.id, &today.to_string()).await?;
+    let only = display.labels()?;
+    let shows = |label: &&String| only.is_empty() || only.contains(*label);
     let tasks: Vec<Value> = tasks
         .iter()
         .filter(|task| !hidden.contains(&task.id))
+        .filter(|task| only.is_empty() || !only.is_disjoint(&task.labels))
         .filter_map(|task| {
-            let project = projects.iter().find(|p| p.id == task.project_id)?;
+            let place = projects.iter().position(|p| p.id == task.project_id)?;
+            let project = &projects[place];
             // In a project of one, everything is up to that person.
             let person = match (&task.assignee_id, members[project.id.as_str()].as_slice()) {
                 (Some(id), _) => index(id),
@@ -295,16 +356,31 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
             Some(json!({
                 "id": task.id, "content": task.content, "person": person, "priority": task.priority,
                 "due_date": task.due_date, "due_time": task.due_time, "recurrence": task.recurrence,
-                "completed_at": task.completed_at, "project": project.name, "color": project.color,
+                "completed_at": task.completed_at, "project": place,
+                "labels": task.labels.iter().filter(shows).collect::<Vec<_>>(),
             }))
         })
+        .collect();
+    // Nothing about those without a task here.
+    let used: BTreeSet<Option<u64>> = tasks.iter().map(|task| task["project"].as_u64()).collect();
+    let projects: Vec<_> = (projects.iter().enumerate())
+        .map(|(i, project)| {
+            let name = used.contains(&Some(i as u64)).then_some(&project.name);
+            json!({ "name": name, "color": project.color })
+        })
+        .collect();
+    let colors = labels::load(conn, &owner.id).await?;
+    let colors: serde_json::Map<String, Value> = (colors.into_iter())
+        .filter(|label| shows(&&label.name))
+        .map(|label| (label.name, json!(label.color)))
         .collect();
     let names: Vec<_> = people.iter().map(|(_, name)| name).collect();
     Ok(json!({
         "name": display.name, "theme": display.theme, "clock": display.clock,
         "accent": owner.settings.text("accent"),
         "timezone": owner.settings.text("timezone").unwrap_or("UTC"),
-        "people": names, "tasks": tasks,
+        "group_by": display.group_by, "only": only,
+        "people": names, "projects": projects, "label_colors": colors, "tasks": tasks,
         // Tells the page to load itself again after an update.
         "version": assets::version("wall.html"),
     }))

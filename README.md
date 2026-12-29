@@ -177,7 +177,7 @@ Guests never see who is in a project, comments, or anything in other projects. A
 
 ### Wall display
 
-Turn a tablet in the kitchen into an overview of who does what today. Create a display under *Settings → Your data* and open its link on the screen. It shows a column for each person, what is overdue and the days ahead, for the projects you choose. It can't change anything, follows along live, and recovers by itself when the server or wifi was gone. Anyone who has the link can see these tasks.
+Turn a tablet in the kitchen into an overview of who does what today. Create a display under *Settings → Your data* and open its link on the screen. It shows what is overdue, what is for today and the days ahead, for the projects you choose. Columns can stand for people, projects, labels or priorities, or everything can be in one list. A display can also be limited to tasks with one of the labels you choose. The screen then gets nothing about other tasks. It can't change anything, follows along live, and recovers by itself when the server or wifi was gone. Anyone who has the link can see these tasks.
 
 Browsers only let the page keep the screen on with HTTPS. Otherwise, change that in the settings of the tablet.
 

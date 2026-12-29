@@ -13,12 +13,13 @@ use crate::{
     error::Result,
     projects::clean_color,
     tasks::clean_label,
+    walls,
 };
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Label {
-    name: String,
-    color: String,
+    pub name: String,
+    pub color: String,
     #[sqlx(try_from = "i64")]
     favorite: Flag,
 }
@@ -96,6 +97,7 @@ pub async fn save(
             .execute(&mut *tx)
             .await?;
         remove(&mut tx, &user.id, &previous).await?;
+        walls::rename_label(&mut tx, &user.id, &previous, &name).await?;
     }
     sqlx::query(
         "INSERT INTO labels (user_id, name, color, favorite) VALUES ($1, $2, $3, $4)

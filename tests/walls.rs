@@ -154,3 +154,61 @@ async fn can_be_removed_with_a_new_password() {
     anna.ok("POST", "/me/password", change(true)).await;
     screen.err("GET", &path, NONE, 404).await;
 }
+
+#[tokio::test]
+async fn shows_only_some_labels() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let home = anna.project("Home").await;
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    for (content, labels) in [
+        ("Cook", json!(["kitchen", "secret-label"])),
+        ("Mow", json!(["garden"])),
+        ("Private", json!(["health"])),
+        ("Plain", json!([])),
+    ] {
+        let task =
+            json!({ "content": content, "project_id": home, "labels": labels, "due_date": today });
+        anna.task(task).await;
+    }
+    let mut chosen = input(NONE);
+    chosen["group_by"] = json!("label");
+    chosen["labels"] = json!(["@kitchen", "garden"]);
+    let display = anna.ok("POST", "/me/walls", chosen.clone()).await;
+    assert_eq!(display["labels"], json!(["garden", "kitchen"]));
+    assert_eq!(display["group_by"], "label");
+    let path = format!("/wall/{}", token(&display));
+    let mut screen = server.client();
+    anna.project("Surprise").await;
+    let names = |view: &Value| -> Vec<String> {
+        let tasks = shown(view).into_iter();
+        tasks.map(|(content, _)| content.to_owned()).collect()
+    };
+    let view = screen.ok("GET", &path, NONE).await;
+    assert_eq!(names(&view), ["Cook", "Mow"]);
+    // Nor what else is on them.
+    assert!(!view.to_string().contains("secret-label"), "{view}");
+    assert!(!view.to_string().contains("Surprise"), "{view}");
+
+    let rename =
+        json!({ "name": "yard", "previous": "garden", "color": "green", "favorite": false });
+    anna.ok("PUT", "/labels", rename).await;
+    let view = screen.ok("GET", &path, NONE).await;
+    assert_eq!(names(&view), ["Cook", "Mow"]);
+    assert_eq!(view["label_colors"], json!({ "yard": "green" }));
+
+    // Without its labels it shows nothing, instead of everything.
+    for name in ["yard", "kitchen"] {
+        anna.ok("DELETE", "/labels", json!({ "name": name })).await;
+    }
+    let view = screen.ok("GET", &path, NONE).await;
+    assert_eq!(names(&view), Vec::<String>::new());
+
+    chosen["labels"] = json!([]);
+    let manage = format!("/me/walls/{}", id(&display));
+    anna.ok("PUT", &manage, chosen.clone()).await;
+    let view = screen.ok("GET", &path, NONE).await;
+    assert_eq!(names(&view).len(), 4);
+    chosen["group_by"] = json!("mood");
+    anna.err("PUT", &manage, chosen, 400).await;
+}

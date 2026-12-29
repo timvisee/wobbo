@@ -3,6 +3,8 @@
 
 import { isFlexible, isGoodTime, isOverdue } from '../lib/chores'
 import { addDays, daysBetween } from '../lib/dates'
+import { color } from '../lib/palette'
+import { PRIORITY_NAMES } from '../lib/priorities'
 
 export interface WallTask {
   id: string
@@ -14,9 +16,14 @@ export interface WallTask {
   due_time: string | null
   recurrence: string | null
   completed_at: number | null
-  project: string
-  color: string
+  /** Position in the list of projects. */
+  project: number
+  /** Leaves out those that the display isn't about. */
+  labels: string[]
 }
+
+export const GROUPINGS = { person: 'Person', project: 'Project', label: 'Label', priority: 'Priority', none: 'One list' }
+export type Grouping = keyof typeof GROUPINGS
 
 export interface WallView {
   name: string
@@ -24,7 +31,14 @@ export interface WallView {
   clock: 'auto' | '12' | '24'
   accent: string | null
   timezone: string
+  /** What the columns stand for. */
+  group_by: Grouping
+  /** Labels to show, or everything when empty. */
+  only: string[]
   people: string[]
+  /** The name is missing for those without a task here. */
+  projects: { name: string | null; color: string }[]
+  label_colors: Record<string, string>
   tasks: WallTask[]
   version: string
 }
@@ -49,27 +63,56 @@ export function momentIn(timezone: string, at: Date | number): Moment {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), minute: Number(parts.minute) }
 }
 
-export interface Column {
-  /** Null for anyone. */
-  person: number | null
+export interface Group {
+  key: string
   name: string
+  color: string
+  /** Shown in front of the name. */
+  sign: string
+  has: (task: WallTask) => boolean
+}
+export interface Column extends Group {
   overdue: WallTask[]
   today: WallTask[]
   done: WallTask[]
 }
 
+const SHADES = ['teal', 'orange', 'purple', 'blue', 'pink', 'green', 'yellow', 'brown']
+
+/** What tasks can be divided in, in order. */
+export function groups(view: WallView): Group[] {
+  switch (view.group_by) {
+    case 'project':
+      return view.projects.map(({ name, color: shade }, i) => ({ key: `${i}`, name: name ?? '', color: color(shade), sign: '', has: (task) => task.project === i }))
+    case 'label': {
+      const names = [...new Set([...view.only, ...view.tasks.flatMap(({ labels }) => labels)])].sort((a, b) => a.localeCompare(b))
+      return [
+        ...names.map((name, i) => ({ key: `@${name}`, name, color: color(view.label_colors[name] ?? SHADES[i % SHADES.length]), sign: '@', has: (task: WallTask) => task.labels.includes(name) })),
+        { key: '', name: 'No label', color: color('gray'), sign: '', has: (task) => !task.labels.length },
+      ]
+    }
+    case 'priority':
+      return [1, 2, 3, 4].map((priority) => ({ key: `${priority}`, name: priority === 4 ? 'No priority' : PRIORITY_NAMES[priority], color: `var(--p${priority})`, sign: '', has: (task) => task.priority === priority }))
+    case 'none':
+      return [{ key: '', name: 'Today', color: 'var(--accent)', sign: '', has: () => true }]
+    default:
+      return [
+        ...view.people.map((name, i) => ({ key: `${i}`, name, color: color(SHADES[i % SHADES.length]), sign: name.slice(0, 1).toUpperCase(), has: (task: WallTask) => task.person === i })),
+        { key: '', name: 'Anyone', color: color('gray'), sign: '?', has: (task) => task.person === null },
+      ]
+  }
+}
+
 const order = (a: WallTask, b: WallTask) =>
   a.due_date.localeCompare(b.due_date) || (a.due_time ?? '99').localeCompare(b.due_time ?? '99') || a.priority - b.priority
 
-/** Everyone who fits on the screen, starting with those who have something to do. */
+/** The groups that fit on the screen. Leaves out those that have nothing to do. */
 export function columns(view: WallView, today: string, most = 6): Column[] {
-  const people = [...view.people.map((name, person) => ({ name, person: person as number | null })), { name: 'Anyone', person: null }]
-  const all = people.map(({ name, person }): Column => {
-    const own = view.tasks.filter((task) => task.person === person).sort(order)
+  const fill = (group: Group): Column => {
+    const own = view.tasks.filter(group.has).sort(order)
     const open = own.filter((task) => task.completed_at === null)
     return {
-      person,
-      name,
+      ...group,
       overdue: open.filter((task) => isOverdue(task, today)),
       today: [
         ...open.filter((task) => task.due_date === today && !isFlexible(task)),
@@ -78,11 +121,17 @@ export function columns(view: WallView, today: string, most = 6): Column[] {
       ],
       done: own.filter((task) => task.completed_at !== null && momentIn(view.timezone, task.completed_at).date === today),
     }
-  })
+  }
   const busy = (column: Column) => column.overdue.length + column.today.length + column.done.length > 0
-  // A few people always have their place. With many, only show who has something.
-  const shown = all.filter((column) => busy(column) || (column.person !== null && view.people.length <= 4))
-  return (shown.length ? shown : all.slice(0, 1)).slice(0, most)
+  const all = groups(view).map(fill)
+  // A few people always have their place.
+  const fixed = view.group_by === 'person' && view.people.length <= 4
+  const shown = all.filter((column) => busy(column) || (fixed && column.key !== ''))
+  if (!shown.length) return [fill({ key: '', name: 'Today', color: 'var(--accent)', sign: '', has: () => false })]
+  if (shown.length <= most) return shown
+  const first = shown.slice(0, most - 1)
+  const rest = shown.slice(most - 1)
+  return [...first, fill({ key: 'rest', name: 'Other', color: color('gray'), sign: '', has: (task) => rest.some((group) => group.has(task)) && !first.some((group) => group.has(task)) })]
 }
 
 /** Days after today that have something. */

@@ -57,7 +57,8 @@
         </li>
       {/each}
     </ul>
-    {#if owner}<GuestLinks {project} />{/if}
+    {#if owner}<GuestLinks {project} />
+    {:else}<p class="small muted">Only {membersOf(project.id).find(({ id }) => id === project.owner_id)?.name ?? 'the owner'} can add people and create guest links, as the owner of this project.</p>{/if}
   </div>
 </Modal>
 

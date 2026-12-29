@@ -2,9 +2,10 @@
   // Screens that show who does what, for the settings.
   import { api } from '../lib/api'
   import { formatDate, localDate } from '../lib/dates'
-  import { activeProjects, project, store } from '../lib/store.svelte'
+  import { activeProjects, allLabels, project, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
+  import { GROUPINGS, type Grouping } from '../wall/wall'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
 
@@ -15,6 +16,9 @@
     theme: string
     clock: string
     project_ids: string[] | null
+    group_by: Grouping
+    /** Everything when empty. */
+    labels: string[]
     last_used_at: number | null
   }
 
@@ -29,6 +33,11 @@
   let clock = $state('auto')
   let limited = $state(false)
   let chosen = $state<string[]>([])
+  let grouping = $state<Grouping>('person')
+  let labeled = $state(false)
+  let labels = $state<string[]>([])
+  /** Also those that are no longer on any task. */
+  let known = $state<string[]>([])
 
   function edit(display?: Display) {
     editing = display?.id ?? 'new'
@@ -36,12 +45,17 @@
     theme = display?.theme ?? 'auto'
     clock = display?.clock ?? 'auto'
     limited = !!display?.project_ids
+    grouping = display?.group_by ?? 'person'
+    labels = [...(display?.labels ?? [])]
+    labeled = labels.length > 0
+    known = [...new Set([...labels, ...allLabels()])].sort((a, b) => a.localeCompare(b))
     chosen = display?.project_ids?.filter((id) => project(id)) ?? []
   }
   async function save(event: SubmitEvent) {
     event.preventDefault()
     if (limited && !chosen.length) return toast('Choose at least one project', { error: true })
-    const input = { name: name.trim() || 'Kitchen', theme, clock, project_ids: limited ? chosen : null }
+    if (labeled && !labels.length) return toast('Choose at least one label', { error: true })
+    const input = { name: name.trim() || 'Kitchen', theme, clock, project_ids: limited ? chosen : null, group_by: grouping, labels: labeled ? labels : [] }
     const saved = editing === 'new' ? await request('POST', '/me/walls', input) : await request('PUT', `/me/walls/${editing}`, input)
     if (!saved) return
     editing = null
@@ -52,6 +66,7 @@
     if (await request('DELETE', `/me/walls/${display.id}`)) await load()
   }
   const address = ({ token }: Display) => `${location.origin}/wall/${token}`
+  const details = (display: Display) => [scope(display), display.labels.map((label) => `@${label}`).join(' '), display.group_by === 'none' ? 'one list' : `by ${GROUPINGS[display.group_by].toLowerCase()}`].filter(Boolean).join(' · ')
   const scope = ({ project_ids }: Display) => (project_ids ? project_ids.map((id) => project(id)?.name).filter(Boolean).join(', ') || 'Projects that are gone' : 'All projects')
 </script>
 
@@ -59,13 +74,24 @@
   <form onsubmit={save}>
     <label class="stack">Name<input class="field" maxlength="100" placeholder="Kitchen" bind:value={name} {@attach (element) => element.focus()} /></label>
     <fieldset>
-      <legend>Show</legend>
+      <legend>Projects</legend>
       <label class="row"><input type="radio" name="wall-scope" value={false} bind:group={limited} />All projects, also new ones</label>
       <label class="row"><input type="radio" name="wall-scope" value={true} bind:group={limited} />Only these</label>
       {#if limited}
         <div class="projects">{#each activeProjects() as { id, name } (id)}<label class="row"><input type="checkbox" value={id} bind:group={chosen} />{name}</label>{/each}</div>
       {/if}
     </fieldset>
+    <fieldset>
+      <legend>Tasks</legend>
+      <label class="row"><input type="radio" name="wall-labels" value={false} bind:group={labeled} />All tasks</label>
+      <label class="row"><input type="radio" name="wall-labels" value={true} bind:group={labeled} disabled={!known.length} />Only with one of these labels</label>
+      {#if labeled}
+        <div class="projects">{#each known as label (label)}<label class="row"><input type="checkbox" value={label} bind:group={labels} />@{label}</label>{/each}</div>
+      {:else if !known.length}<p class="small muted">You have no labels yet.</p>{/if}
+    </fieldset>
+    <label class="stack">Columns
+      <select class="field" bind:value={grouping}>{#each Object.entries(GROUPINGS) as [value, title] (value)}<option {value}>{title}</option>{/each}</select>
+    </label>
     <div class="pair">
       <label class="stack">Theme
         <select class="field" bind:value={theme}><option value="auto">Dark in the evening</option><option value="light">Light</option><option value="dark">Dark</option></select>
@@ -91,7 +117,7 @@
             <div class="row">
               <div class="grow">
                 <strong>{display.name}</strong>
-                <p class="small muted">{scope(display)} · {display.last_used_at ? `Last used ${formatDate(localDate(display.last_used_at), store.today).toLowerCase()}` : 'Not used yet'}</p>
+                <p class="small muted">{details(display)} · {display.last_used_at ? `Last used ${formatDate(localDate(display.last_used_at), store.today).toLowerCase()}` : 'Not used yet'}</p>
               </div>
               <a class="btn" href={address(display)} target="_blank">Preview</a>
               <button type="button" class="icon-btn" title="Change" aria-label="Change {display.name}" onclick={() => edit(display)}><Icon name="edit" size={17} /></button>

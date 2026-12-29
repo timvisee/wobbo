@@ -160,3 +160,27 @@ test('the history says what guests did', async ({ app, browser }) => {
   await expect(app.page.getByText('Sam (guest) completed it')).toBeVisible()
   await expect(app.page.getByText('You added it')).toBeVisible()
 })
+
+test('can be found in a project that is shared already', async ({ app, browser }) => {
+  const { page } = app
+  const { id } = await app.api('POST', '/projects', { name: 'Home', color: 'teal', layout: 'list' })
+  const invite = await app.api('POST', `/projects/${id}/invites`)
+  const ben = await newPerson(browser, app.url)
+  await ben.signUp('Ben', 'ben@example.com', `/invite/${invite.token}`).catch(() => {})
+  await expect.poll(async () => (await app.state()).members[id]?.length).toBe(2)
+  await app.open(`/project/${id}`, 'Home')
+  await expect(page.getByLabel('People in this project')).toBeVisible()
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'New guest link' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize(PHONE.viewport)
+  await page.screenshot({ path: 'test-results/share-phone.png' })
+  await page.getByRole('button', { name: 'Project actions' }).click()
+  await page.getByRole('button', { name: 'Share and guest links' }).click()
+  await expect(page.getByRole('button', { name: 'New guest link' })).toBeVisible()
+  // Others learn who can.
+  await ben.open(`/project/${id}`, 'Home')
+  await ben.page.getByRole('button', { name: 'Share', exact: true }).click()
+  await expect(ben.page.getByText('Only Anna can add people and create guest links')).toBeVisible()
+  await ben.page.context().close()
+})

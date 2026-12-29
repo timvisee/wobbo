@@ -2,9 +2,8 @@
   import { tick } from 'svelte'
   import { ApiError, api } from '../lib/api'
   import { format, formatTime } from '../lib/dates'
-  import { color } from '../lib/theme.svelte'
   import Icon from '../ui/Icon.svelte'
-  import { type WallTask, type WallView, columns, coming, isDark, late, momentIn } from './wall'
+  import { type WallTask, type WallView, columns, coming, groups, isDark, late, momentIn } from './wall'
 
   const token = location.pathname.split('/')[2] ?? ''
   const base = `/wall/${encodeURIComponent(token)}`
@@ -83,8 +82,10 @@
 
   const people = $derived(view ? columns(view, today) : [])
   const days = $derived(view ? coming(view, today) : [])
-  const COLORS = ['teal', 'orange', 'purple', 'blue', 'pink', 'green', 'yellow', 'brown']
-  const personColor = (person: number | null) => (person === null ? color('gray') : color(COLORS[person % COLORS.length]))
+  const all = $derived(view ? groups(view) : [])
+  const colorOf = (task: WallTask) => all.find((group) => group.has(task))?.color
+  /** Who it's for, when the columns don't say so. */
+  const who = ({ person }: WallTask) => (view && view.group_by !== 'person' && view.people.length > 1 && person !== null ? view.people[person] : '')
 
   // Moves everything a little now and then, so nothing burns in.
   const shift = $derived([[0, 0], [4, 2], [6, 6], [2, 8], [-3, 6], [-6, 2], [-5, -3], [-1, -6]][Math.floor(minute / 3) % 8])
@@ -131,6 +132,7 @@
     <span class="what"><span class="content">{task.content}</span>
       {#if kind === 'overdue'}<span class="when">{late(task.due_date, today)}</span>
       {:else if kind === 'today' && task.due_time}<span class="when">{formatTime(task.due_time, hour12(view?.clock))}</span>{/if}
+      {#if who(task)}<span class="who">{who(task)}</span>{/if}
     </span>
   </li>
 {/snippet}
@@ -149,12 +151,13 @@
         <strong>{format(today, { weekday: 'long' })}</strong>
         <span class="muted">{format(today, { day: 'numeric', month: 'long' })}</span>
       </div>
+      {#if view.only.length && view.group_by !== 'label'}<p class="only muted">{view.only.map((label) => `@${label}`).join(' ')}</p>{/if}
       {#if !online}<p class="offline" role="status"><Icon name="offline" size={18} />No connection</p>{/if}
     </header>
     <main class="people" style:--count={people.length}>
-      {#each people as { person, name, overdue, today, done } (person)}
-        <section style:--person={personColor(person)}>
-          <h2><span class="avatar" aria-hidden="true">{person === null ? '?' : name.slice(0, 1).toUpperCase()}</span><span class="truncate">{name}</span>
+      {#each people as { key, name, color, sign, overdue, today, done } (key)}
+        <section style:--person={color}>
+          <h2>{#if sign}<span class="avatar" aria-hidden="true">{sign}</span>{/if}<span class="truncate">{name}</span>
             {#if overdue.length + today.length}<span class="count">{overdue.length + today.length}</span>{/if}</h2>
           <ul {@attach fit}>
             {#each overdue as task (task.id)}{@render item(task, 'overdue')}{/each}
@@ -172,7 +175,7 @@
           <section>
             <h3>{format(date, { weekday: 'long' })}<span class="muted">{format(date, { day: 'numeric' })}</span></h3>
             <ul {@attach fit}>
-              {#each tasks as task (task.id)}<li data-item><span class="dot" style:background={personColor(task.person)}></span><span class="truncate">{task.content}</span></li>{/each}
+              {#each tasks as task (task.id)}<li data-item><span class="dot" style:background={colorOf(task)}></span><span class="truncate">{task.content}</span></li>{/each}
               <li class="more" data-more hidden></li>
             </ul>
           </section>
@@ -192,6 +195,7 @@
   .clock { font-size: 5.2rem; font-weight: 300; line-height: 0.95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .date { display: grid; font-size: 1.55rem; line-height: 1.25; }
   .date strong { font-weight: 600; }
+  .only { max-width: 40%; font-size: 1.15rem; overflow-wrap: anywhere; }
   .offline { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; padding: 0.35rem 0.9rem; border-radius: 99px; background: var(--bg-hover); font-size: 0.95rem; }
 
   .people { display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: 1rem; min-height: 0; }
@@ -200,12 +204,16 @@
   .avatar { display: grid; place-items: center; flex: none; width: 2.1rem; height: 2.1rem; border-radius: 50%; background: var(--person); color: #fff; font-size: 1.15rem; }
   .count { margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
   .people ul { flex: 1; min-height: 0; overflow: hidden; }
+  /* Uses the width when there is a single list. */
+  .people section:only-child ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr)); align-content: start; column-gap: 1.6rem; }
   .people li { display: flex; align-items: flex-start; gap: 0.65rem; padding: 0.42rem 0; font-size: 1.3rem; line-height: 1.3; }
   li[hidden] { display: none !important; }
   .mark { display: grid; place-items: center; flex: none; width: 1.15rem; height: 1.15rem; margin-top: 0.27rem; border: 0.13rem solid var(--color); border-radius: 50%; }
   .what { min-width: 0; overflow-wrap: anywhere; }
   .content { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .when { font-size: 1rem; color: var(--muted); }
+  .who { font-size: 1rem; color: var(--muted); }
+  .when + .who::before { content: '· '; }
   .today .when { color: var(--accent); font-weight: 600; }
   .overdue .when { color: var(--danger); }
   .done { color: var(--muted); }

@@ -200,7 +200,8 @@
         {#each members.slice(0, 4) as member (member.id)}<Avatar id={member.id} name={member.name} size={26} />{/each}
         {#if members.length > 4}<span class="small muted">+{members.length - 4}</span>{/if}
       </button>
-    {:else if !project.is_inbox}
+    {/if}
+    {#if !project.is_inbox}
       <button type="button" class="pill" onclick={() => (dialog = 'share')}><Icon name="users" size={16} />Share</button>
     {/if}
     <ViewMenu page="project" {project} />
@@ -211,6 +212,7 @@
           <button type="button" onclick={() => { close(); if (view.group !== 'section') changeView('project', { group: 'section' }, project); addingSection = true }}><Icon name="plus" size={16} />Add section</button>
           <button type="button" onclick={() => { close(); go(`/activity/${project.id}`) }}><Icon name="clock" size={16} />Activity</button>
           {#if !project.is_inbox}
+            <button type="button" onclick={() => { close(); dialog = 'share' }}><Icon name="users" size={16} />{owner ? 'Share and guest links…' : 'People…'}</button>
             <button type="button" onclick={() => { close(); update({ favorite: !project.favorite }) }}>
               <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}
             </button>
@@ -320,5 +322,5 @@
   .board .new { background: none; }
   .new button { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 10px 4px; }
   .new button:hover { color: var(--accent); }
-  @media (max-width: 760px) { .banner { padding-top: 14px; } .badge { margin-top: -44px; font-size: 38px; } .board.banner { min-height: calc(100% - 92px); } .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
+  @media (max-width: 760px) { .members { display: none; } .banner { padding-top: 14px; } .badge { margin-top: -44px; font-size: 38px; } .board.banner { min-height: calc(100% - 92px); } .board header { padding-right: 16px; } .board section { width: min(290px, 84vw); } }
 </style>

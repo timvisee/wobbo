@@ -96,6 +96,9 @@ test('a task becomes a template, which is added to a project while offline', asy
   await page.getByRole('dialog', { name: 'Save as template' }).getByRole('button', { name: 'Save template' }).click()
   await app.saved((state) => state.templates[0]?.data.kind).toBe('task')
   await page.keyboard.press('Escape')
+  // Closing goes back in the history, which takes a moment.
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL(/\/inbox$/)
 
   await app.open('/settings/templates', 'Settings')
   await expect(page.getByLabel('Use Make soup')).toBeVisible()
