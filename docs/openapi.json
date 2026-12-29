@@ -224,6 +224,84 @@
         }
       }
     },
+    "/activity": {
+      "get": {
+        "operationId": "listActivity",
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List activity",
+        "description": "What happened to tasks, the latest first, kept for a year. Needs read access.",
+        "x-access": "read",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "description": "Only in this project.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "description": "Only about this task. Includes what is part of a larger change, such as an import.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Entries per page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Continue after the previous page, with its `next_cursor`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of activity, the latest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/sections": {
       "get": {
         "operationId": "listSections",
@@ -1893,6 +1971,118 @@
           "task_count": {
             "type": "integer",
             "description": "With `project.changed`, how many tasks changed."
+          }
+        }
+      },
+      "Activity": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "time",
+          "user",
+          "project_id",
+          "task_id",
+          "content",
+          "changes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "What happened. `moved_here` and `moved_away` are about moving to another project, `summary` about many tasks at once. New ones can be added.",
+            "examples": [
+              "added",
+              "changed",
+              "completed",
+              "reopened",
+              "deleted",
+              "restored",
+              "commented",
+              "moved_here",
+              "moved_away",
+              "summary"
+            ]
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Who did it, if known.",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "None for someone without an account."
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Where the task was at the time."
+          },
+          "task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The task, which can be deleted by now. None for a summary."
+          },
+          "content": {
+            "type": "string",
+            "description": "What the task was called."
+          },
+          "changes": {
+            "type": "object",
+            "description": "Details that depend on what happened. For most fields this has what it was as `from` and what it became as `to`. Long texts are only `true`.",
+            "additionalProperties": true,
+            "example": {
+              "priority": {
+                "from": 4,
+                "to": 1
+              }
+            }
+          }
+        }
+      },
+      "ActivityList": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Activity"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page. Null on the last one."
           }
         }
       }

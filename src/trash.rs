@@ -8,9 +8,9 @@ use axum::{
 use serde::Serialize;
 
 use crate::{
-    App,
+    App, activity,
     auth::User,
-    db::now,
+    db::{Conn, now},
     error::Result,
     tasks::{Deleted, KEEP_DELETED_MS, Task},
 };
@@ -53,15 +53,20 @@ pub async fn delete(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
-    let project_id: Option<String> = sqlx::query_scalar(
+    let mut tx = app.write().await?;
+    let deleted: Option<(String, String)> = sqlx::query_as(
         "DELETE FROM deleted_tasks WHERE id = $1 AND project_id IN
-         (SELECT project_id FROM project_members WHERE user_id = $2) RETURNING project_id",
+         (SELECT project_id FROM project_members WHERE user_id = $2) RETURNING project_id, data",
     )
     .bind(id)
     .bind(&user.id)
-    .fetch_optional(&app.db)
+    .fetch_optional(&mut *tx)
     .await?;
-    if let Some(project_id) = project_id {
+    if let Some((_, data)) = &deleted {
+        forget(&mut tx, data).await?;
+    }
+    tx.commit().await?;
+    if let Some((project_id, _)) = deleted {
         app.notify_project(&project_id).await?;
     }
     Ok(StatusCode::NO_CONTENT)
@@ -69,17 +74,35 @@ pub async fn delete(
 
 /// Delete everything in the trash for good.
 pub async fn empty(State(app): State<App>, user: User) -> Result<StatusCode> {
-    let mut project_ids: Vec<String> = sqlx::query_scalar(
+    let mut tx = app.write().await?;
+    let deleted: Vec<(String, String)> = sqlx::query_as(
         "DELETE FROM deleted_tasks WHERE project_id IN
-         (SELECT project_id FROM project_members WHERE user_id = $1) RETURNING project_id",
+         (SELECT project_id FROM project_members WHERE user_id = $1) RETURNING project_id, data",
     )
     .bind(&user.id)
-    .fetch_all(&app.db)
+    .fetch_all(&mut *tx)
     .await?;
+    for (_, data) in &deleted {
+        forget(&mut tx, data).await?;
+    }
+    tx.commit().await?;
+    let mut project_ids: Vec<_> = deleted.into_iter().map(|(id, _)| id).collect();
     project_ids.sort();
     project_ids.dedup();
     for project_id in project_ids {
         app.notify_project(&project_id).await?;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What is gone for good leaves nothing behind.
+async fn forget(conn: &mut Conn, data: &str) -> Result<()> {
+    // Without being able to read it there is nothing to go by.
+    let Ok(Deleted { tasks, .. }) = serde_json::from_str(data) else {
+        return Ok(());
+    };
+    for task in tasks {
+        activity::forget(conn, &task.id).await?;
+    }
+    Ok(())
 }

@@ -223,6 +223,13 @@ async fn everything_in_the_spec() {
     }
     api.fails(400, "PATCH", &path, json!({ "recurrence": "sometimes" }))
         .await;
+    let task_id = path.trim_start_matches("/tasks/");
+    let query = format!("/activity?project_id={project}&task_id={task_id}&limit=200");
+    let activity = api.ok("GET", &query, NONE).await;
+    let items = activity["items"].as_array().unwrap();
+    assert_eq!(items.last().unwrap()["kind"], "added");
+    assert_eq!(items[0]["user"]["name"], "anna");
+    api.fails(400, "GET", "/activity?limit=0", NONE).await;
     api.ok("DELETE", &path, NONE).await;
     for path in [path, child] {
         api.fails(404, "GET", &path, NONE).await;

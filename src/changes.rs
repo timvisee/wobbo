@@ -1,7 +1,6 @@
 //! Notices every change to a task, whichever code makes it. Triggers in the
-//! database record what is touched, and `Write::commit` turns that into events
-//! for webhooks within the same transaction. Nothing is recorded while there
-//! are no webhooks.
+//! database record what is touched, and `Write::commit` turns that into activity
+//! and events for webhooks within the same transaction.
 //!
 //! PostgreSQL and SQLite have different syntax for triggers, so these are not
 //! part of the migrations. They include all columns, also those added later.
@@ -18,8 +17,8 @@ use serde_json::{Value, json};
 use sqlx::Connection;
 
 use crate::{
-    App,
-    db::{Conn, Db},
+    App, activity,
+    db::{Conn, Db, now},
     error::Result,
     tasks::{self, Task},
     turns::Turns,
@@ -48,7 +47,6 @@ pub async fn install(db: &Db, postgres: bool) -> anyhow::Result<()> {
                  changed JSONB := to_jsonb(CASE WHEN TG_OP = 'INSERT' THEN NEW ELSE OLD END);
              BEGIN
                  IF changed ->> TG_ARGV[0] IS NOT NULL
-                     AND EXISTS (SELECT 1 FROM webhooks WHERE enabled = 1)
                      AND (TG_OP <> 'UPDATE' OR to_jsonb(OLD) - 'position' <> to_jsonb(NEW) - 'position')
                  THEN
                      INSERT INTO task_changes (seq, task_id, kind, data)
@@ -81,9 +79,7 @@ pub async fn install(db: &Db, postgres: bool) -> anyhow::Result<()> {
                     .iter()
                     .map(|name| format!("'{name}', {row}.\"{name}\""))
                     .collect();
-                let mut when = format!(
-                    "{row}.{id} IS NOT NULL AND EXISTS (SELECT 1 FROM webhooks WHERE enabled = 1)"
-                );
+                let mut when = format!("{row}.{id} IS NOT NULL");
                 if *operation == "UPDATE" {
                     let differs: Vec<_> = columns
                         .iter()
@@ -112,20 +108,42 @@ pub async fn install(db: &Db, postgres: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Who makes the current request.
+#[derive(Clone, Default)]
+pub struct Actor {
+    pub user_id: Option<String>,
+    /// The name of someone without an account.
+    pub guest: Option<String>,
+    /// When it was done, in case that was offline.
+    pub at: Option<i64>,
+}
+
 tokio::task_local! {
-    /// Who makes the current request.
-    static ACTOR: RefCell<Option<String>>;
+    static ACTOR: RefCell<Actor>;
 }
 
 /// Lets each request remember who makes it.
 pub async fn with_actor(request: Request, next: Next) -> Response {
-    ACTOR.scope(RefCell::new(None), next.run(request)).await
+    // How long ago in milliseconds, as the clock of a device can be wrong.
+    let ago = request.headers().get("x-wobbo-ago");
+    let ago = ago.and_then(|ago| ago.to_str().ok()?.parse::<i64>().ok());
+    let actor = Actor {
+        at: ago.map(|ago| now().saturating_sub(ago)),
+        ..Default::default()
+    };
+    ACTOR.scope(RefCell::new(actor), next.run(request)).await
 }
 
 /// Changes from here on are made by this user.
 pub fn set_actor(user_id: &str) {
     // There is none outside of requests.
-    let _ = ACTOR.try_with(|actor| actor.replace(Some(user_id.to_owned())));
+    let _ = ACTOR.try_with(|actor| actor.borrow_mut().user_id = Some(user_id.to_owned()));
+}
+
+/// Changes from here on are made by someone without an account.
+#[allow(dead_code)] // For guest links.
+pub fn set_guest(name: &str) {
+    let _ = ACTOR.try_with(|actor| actor.borrow_mut().guest = Some(name.to_owned()));
 }
 
 /// A transaction that changes something, see `App::write`.
@@ -161,9 +179,30 @@ impl Write {
             return self.tx.commit().await;
         }
         let actor = ACTOR.try_with(|actor| actor.borrow().clone());
-        // A problem here should not keep people from changing tasks.
+        let actor = actor.unwrap_or_default();
+        // A problem with any of this should not keep people from changing tasks.
         let mut nested = self.tx.begin().await?;
-        match queue(&self.app, &mut nested, actor.ok().flatten()).await {
+        let changes = match collect(&mut nested).await {
+            Ok(changes) => {
+                nested.commit().await?;
+                changes
+            }
+            Err(error) => {
+                nested.rollback().await?;
+                tracing::error!("failed to read what changed: {error:?}");
+                vec![]
+            }
+        };
+        let mut nested = self.tx.begin().await?;
+        match activity::record(&mut nested, &actor, &changes).await {
+            Ok(()) => nested.commit().await?,
+            Err(error) => {
+                nested.rollback().await?;
+                tracing::error!("failed to record activity: {error:?}");
+            }
+        }
+        let mut nested = self.tx.begin().await?;
+        match queue(&self.app, &mut nested, actor.user_id, &changes).await {
             Ok(()) => nested.commit().await?,
             Err(error) => {
                 nested.rollback().await?;
@@ -189,38 +228,29 @@ struct Record {
     labels: Vec<(bool, String)>,
     comments: Vec<Value>,
     comments_deleted: i64,
-    completed: bool,
+    completed: Option<i64>,
     completion_undone: bool,
 }
 
 /// A task that changed. It was added when there is no task before, and deleted
 /// when there is none after.
 pub struct Change {
+    pub id: String,
     pub before: Option<Task>,
     pub after: Option<Task>,
     /// Those that were added, as they are in the database.
     pub comments: Vec<Value>,
-    /// Also when it repeats, and moved on to the next date.
-    pub completed: bool,
+    /// When it was completed, also if it repeats and moved on to the next date.
+    pub completed: Option<i64>,
     pub completion_undone: bool,
 }
 
-async fn queue(app: &App, conn: &mut Conn, actor: Option<String>) -> Result<()> {
-    let watched = webhooks::watched(conn).await?;
-    if watched.is_empty() {
-        return Ok(());
-    }
+/// Everything that changed in this transaction, in order.
+async fn collect(conn: &mut Conn) -> Result<Vec<Change>> {
     let rows: Vec<(String, String, String)> =
         sqlx::query_as("SELECT task_id, kind, data FROM task_changes ORDER BY seq")
             .fetch_all(&mut *conn)
             .await?;
-    let projects: Vec<(String, String)> = sqlx::query_as(
-        "SELECT id, project_id FROM tasks WHERE id IN (SELECT task_id FROM task_changes)",
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-    let projects: HashMap<_, _> = projects.into_iter().collect();
-
     let mut order: Vec<String> = vec![];
     let mut records: HashMap<String, Record> = HashMap::new();
     for (task_id, kind, data) in rows {
@@ -239,51 +269,68 @@ async fn queue(app: &App, conn: &mut Conn, actor: Option<String>) -> Result<()> 
             "task_labels DELETE" => record.labels.push((false, name())),
             "comments INSERT" => record.comments.push(data),
             "comments DELETE" => record.comments_deleted += 1,
-            "completions INSERT" => record.completed = true,
+            "completions INSERT" => record.completed = data["completed_at"].as_i64(),
             "completions DELETE" => record.completion_undone = true,
             _ => {}
         }
     }
 
-    // Group by where the task is now, or was.
-    let mut by_project: HashMap<String, BTreeSet<&str>> = HashMap::new();
-    for id in &order {
-        let old = records[id].old.as_ref();
-        let old = old.and_then(|old| old["project_id"].as_str());
-        for project_id in projects.get(id).map(String::as_str).into_iter().chain(old) {
-            if watched.contains_key(project_id) {
-                by_project.entry(project_id.into()).or_default().insert(id);
-            }
-        }
-    }
-    let mut queue = webhooks::Queue::new(app, watched, conn, actor).await?;
-    let mut summarized = BTreeSet::new();
-    for (project_id, ids) in &by_project {
-        if ids.len() > webhooks::MAX_EVENTS {
-            queue.add_summary(conn, project_id, ids.len()).await?;
-            summarized.extend(ids.iter().map(|id| id.to_string()));
-        }
-    }
-    let each: BTreeSet<&str> = by_project.values().flatten().copied().collect();
-    for id in &order {
-        if summarized.contains(id) || !each.contains(id.as_str()) {
-            continue;
-        }
-        let record = records.remove(id).unwrap_or_default();
-        let after = tasks::find_changed(conn, id).await?;
+    let mut tasks = tasks::load_changed(conn).await?;
+    let mut changes = Vec::with_capacity(order.len());
+    for id in order {
+        let record = records.remove(&id).unwrap_or_default();
+        let after = tasks.remove(&id);
         let before = if record.created {
             None
         } else {
             before(&record, after.as_ref())?
         };
-        let change = Change {
+        changes.push(Change {
+            id,
             before,
             after,
             comments: record.comments,
             completed: record.completed,
             completion_undone: record.completion_undone,
-        };
-        queue.add(conn, &change).await?;
+        });
+    }
+    Ok(changes)
+}
+
+async fn queue(
+    app: &App,
+    conn: &mut Conn,
+    actor: Option<String>,
+    changes: &[Change],
+) -> Result<()> {
+    let watched = webhooks::watched(conn).await?;
+    if watched.is_empty() {
+        return Ok(());
+    }
+    // Group by where the task is now, or was.
+    let mut by_project: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    for change in changes {
+        for task in [&change.before, &change.after].into_iter().flatten() {
+            if watched.contains_key(&task.project_id) {
+                let ids = by_project.entry(&task.project_id).or_default();
+                ids.insert(&change.id);
+            }
+        }
+    }
+    let mut queue = webhooks::Queue::new(app, watched, conn, actor).await?;
+    let mut summarized: BTreeSet<&str> = BTreeSet::new();
+    for (project_id, ids) in &by_project {
+        if ids.len() > webhooks::MAX_EVENTS {
+            queue.add_summary(conn, project_id, ids.len()).await?;
+            summarized.extend(ids);
+        }
+    }
+    let each: BTreeSet<&str> = by_project.values().flatten().copied().collect();
+    for change in changes {
+        let id = change.id.as_str();
+        if each.contains(id) && !summarized.contains(id) {
+            queue.add(conn, change).await?;
+        }
     }
     Ok(())
 }

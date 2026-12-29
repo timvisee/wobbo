@@ -159,7 +159,7 @@ impl<'a> Queue<'a> {
         };
         if let Some(before) = before {
             let changes = differences(self.app, before, after);
-            let event = if change.completed
+            let event = if change.completed.is_some()
                 || (before.completed_at.is_none() && after.completed_at.is_some())
             {
                 Some("task.completed")

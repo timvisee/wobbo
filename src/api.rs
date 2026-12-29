@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    App,
+    App, activity,
     auth::clean_text,
     db::{client_id, id_taken},
     error::{Error, Result},
@@ -42,6 +42,7 @@ pub fn router() -> Router<App> {
         .route("/projects", get(list_projects).post(create_project))
         .route("/projects/{id}", get(show_project))
         .route("/projects/{id}/members", get(list_members))
+        .route("/activity", get(list_activity))
         .route("/sections", get(list_sections).post(create_section))
         .route("/tasks", get(list_tasks).post(create_task))
         .route(
@@ -437,6 +438,65 @@ async fn list_tasks(
     Ok(Json(Page {
         items: items.collect(),
         next_cursor,
+    }))
+}
+
+#[derive(Deserialize)]
+struct ActivityFilter {
+    project_id: Option<String>,
+    task_id: Option<String>,
+    limit: Option<usize>,
+    cursor: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ActivityOut {
+    id: String,
+    kind: String,
+    time: String,
+    user: Option<activity::Person>,
+    project_id: String,
+    task_id: Option<String>,
+    content: String,
+    changes: serde_json::Map<String, Value>,
+}
+
+async fn list_activity(
+    State(app): State<App>,
+    key: Key,
+    Query(filter): Query<ActivityFilter>,
+) -> Items<ActivityOut> {
+    key.require_read()?;
+    let limit = filter.limit.unwrap_or(50);
+    if !(1..=MAX_PAGE).contains(&limit) {
+        return Err(Error::bad(format!("limit must be from 1 to {MAX_PAGE}")));
+    }
+    if let Some(project_id) = &filter.project_id {
+        find_project(&app, &key, project_id).await?;
+    }
+    let filter = activity::Filter {
+        projects: key.projects.clone(),
+        project_id: filter.project_id,
+        task_id: filter.task_id,
+        user_id: None,
+        cursor: filter.cursor,
+        limit,
+    };
+    let mut tx = app.db.begin().await?;
+    let page = activity::load(&mut tx, &key.user.id, filter).await?;
+    let items = page.items.into_iter().map(|entry| ActivityOut {
+        id: entry.id,
+        kind: entry.kind,
+        time: timestamp(entry.at),
+        user: entry.user,
+        project_id: entry.project_id,
+        task_id: entry.task_id,
+        content: entry.content,
+        changes: entry.changes,
+    });
+    Ok(Json(Page {
+        items: items.collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 

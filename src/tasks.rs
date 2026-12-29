@@ -328,25 +328,28 @@ pub async fn find(conn: &mut Conn, user_id: &str, id: &str) -> Result<Task> {
         .ok_or_else(Error::not_found)
 }
 
-/// Load a task that was just changed, whoever has access to it. See `changes.rs`.
-pub async fn find_changed(conn: &mut Conn, id: &str) -> Result<Option<Task>> {
-    let task: Option<Task> = sqlx::query_as(
+/// All tasks that changed in this transaction and still exist, see `changes`.
+pub async fn load_changed(conn: &mut Conn) -> Result<HashMap<String, Task>> {
+    let tasks: Vec<Task> = sqlx::query_as(
         "SELECT t.*, (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id) AS comment_count,
             (SELECT MAX(d.completed_at) FROM completions d WHERE d.task_id = t.id) AS last_done_at
-         FROM tasks t WHERE t.id = $1",
+         FROM tasks t WHERE t.id IN (SELECT task_id FROM task_changes)",
     )
-    .bind(id)
-    .fetch_optional(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
-    let Some(mut task) = task else {
-        return Ok(None);
-    };
-    let labels: Vec<String> = sqlx::query_scalar("SELECT name FROM task_labels WHERE task_id = $1")
-        .bind(id)
-        .fetch_all(conn)
-        .await?;
-    task.labels = labels.into_iter().collect();
-    Ok(Some(task))
+    let labels: Vec<(String, String)> = sqlx::query_as(
+        "SELECT task_id, name FROM task_labels
+         WHERE task_id IN (SELECT task_id FROM task_changes)",
+    )
+    .fetch_all(conn)
+    .await?;
+    let mut tasks: HashMap<_, _> = tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
+    for (id, name) in labels {
+        if let Some(task) = tasks.get_mut(&id) {
+            task.labels.insert(name);
+        }
+    }
+    Ok(tasks)
 }
 
 /// Distinguish a missing field from an explicit null.
