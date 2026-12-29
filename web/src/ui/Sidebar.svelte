@@ -5,7 +5,7 @@
   import { route } from '../lib/router.svelte'
   import { reorderProjects } from '../lib/actions'
   import { settings } from '../lib/settings.svelte'
-  import { activeProjects, allLabels, inbox, isShared, labelSettings, openTasks, store } from '../lib/store.svelte'
+  import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
   import { applyTheme, color, theme, labelColor } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
@@ -20,7 +20,7 @@
   let creating = $state(false)
   let showArchived = $state(false)
 
-  const open = $derived(openTasks())
+  const open = $derived(availableTasks())
   const mine = $derived(open.filter((task) => task.assignee_id === store.user?.id).length)
   const counts = $derived.by(() => {
     const counts: Record<string, number> = {}

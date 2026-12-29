@@ -2,7 +2,7 @@
 
 import { localDate } from './dates'
 import { openTask } from './router.svelte'
-import { activeProjects, openTasks, remembered, store } from './store.svelte'
+import { activeProjects, availableTasks, remembered, store } from './store.svelte'
 import { toast } from './toasts.svelte'
 import type { Task } from './types'
 
@@ -43,7 +43,7 @@ function check() {
   const earliest = minute(now - LATE_MS)
   const since = last && last > earliest ? last : last ? earliest : minute(now - 60_000)
   const projects = new Set(activeProjects().map(({ id }) => id))
-  const tasks = openTasks().filter((task) => projects.has(task.project_id))
+  const tasks = availableTasks().filter((task) => projects.has(task.project_id))
   for (const task of dueBetween(tasks, store.user.id, since, until)) remind(task)
 }
 

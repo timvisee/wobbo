@@ -2,17 +2,22 @@
   import { updateTask } from '../lib/actions'
   import { addDays, format, formatDate, weekday } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
-  import { byDate, openTasks, store, task } from '../lib/store.svelte'
+  import { byDate, isWaiting, openTasks, store, task } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
+  import { COMPARE, viewOf } from '../lib/view.svelte'
   import Icon from '../ui/Icon.svelte'
   import TaskEditor from '../ui/TaskEditor.svelte'
   import TaskList from '../ui/TaskList.svelte'
+  import ViewMenu from '../ui/ViewMenu.svelte'
+  import WaitingHint from '../ui/WaitingHint.svelte'
 
   let count = $state(14)
   /** The day that a task is being added to. */
   let adding = $state<string>()
   const days = $derived(Array.from({ length: count }, (_, i) => addDays(store.today, i)))
-  const dated = $derived(openTasks().filter((task) => task.due_date).sort(byDate))
+  const view = $derived(viewOf('upcoming'))
+  const all = $derived(openTasks().filter((task) => task.due_date).sort(byDate))
+  const dated = $derived((view.waiting ? all : all.filter((task) => !isWaiting(task))).toSorted(COMPARE[view.sort]))
   const byDay = $derived.by(() => {
     const groups: Record<string, Task[]> = {}
     for (const task of dated) (groups[task.due_date!] ??= []).push(task)
@@ -29,7 +34,7 @@
 </script>
 
 <div class="page">
-  <header><h1>Upcoming</h1></header>
+  <header><h1>Upcoming</h1><ViewMenu page="upcoming" /></header>
   <div class="strip" role="group" aria-label="Go to day">
     {#each days.slice(0, 14) as day (day)}
       <button type="button" class={{ today: day === store.today, weekend: weekday(day) > 4 }} aria-label={format(day, { dateStyle: 'full' })} onclick={() => jump(day)}>
@@ -42,7 +47,7 @@
   {#if overdue.length}
     <section>
       <div class="day"><h2 class="overdue">Overdue</h2></div>
-      <TaskList tasks={overdue} showProject ondrop={() => {}} />
+      <TaskList tasks={overdue} showProject showWaiting={view.waiting} ondrop={() => {}} />
     </section>
   {/if}
   {#each days as day, i (day)}
@@ -54,13 +59,14 @@
         </h2>
         <button type="button" class="icon-btn" title="Add task" aria-label="Add task on {format(day, { dateStyle: 'full' })}" onclick={() => (adding = day)}><Icon name="plus" /></button>
       </div>
-      <TaskList tasks={byDay[day] ?? []} showProject hideDate ondrop={(_, id) => move(id, day)} />
+      <TaskList tasks={byDay[day] ?? []} showProject hideDate showWaiting={view.waiting} ondrop={(_, id) => move(id, day)} />
       {#if adding === day}<TaskEditor defaults={{ due_date: day }} onclose={() => (adding = undefined)} />{/if}
     </section>
   {/each}
   <button type="button" class="btn" onclick={() => (count += 14)}>
     Show two more weeks{later ? ` (${later} later)` : ''}
   </button>
+  <div><WaitingHint page="upcoming" count={all.length - dated.length} /></div>
 </div>
 
 <style>

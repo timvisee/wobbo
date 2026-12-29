@@ -16,8 +16,10 @@
     showProject?: boolean
     hideDate?: boolean
     card?: boolean
+    /** Include subtasks that wait. */
+    showWaiting?: boolean
   }
-  let { tasks, ondrop, ordered = false, showProject, hideDate, card = false }: Props = $props()
+  let { tasks, ondrop, ordered = false, showProject, hideDate, card = false, showWaiting = false }: Props = $props()
 
   // Long lists are shown bit by bit, while scrolling.
   const PORTION = 100
@@ -61,12 +63,12 @@
     {@attach fromAction(dndzone, () => ({ items, type: 'task', flipDurationMs: 0, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, delayTouchStart: 250 }))}
     {onconsider} {onfinalize}>
     {#each items as task (task.id)}
-      <div class="item"><TaskItem {task} {showProject} {hideDate} {card} /></div>
+      <div class="item"><TaskItem {task} {showProject} {hideDate} {card} {showWaiting} /></div>
     {/each}
   </div>
 {:else}
   <div class={['list', { card }]}>
-    {#each shown as task (task.id)}<div><TaskItem {task} {showProject} {hideDate} {card} /></div>{/each}
+    {#each shown as task (task.id)}<div><TaskItem {task} {showProject} {hideDate} {card} {showWaiting} /></div>{/each}
   </div>
 {/if}
 {#if tasks.length > limit}

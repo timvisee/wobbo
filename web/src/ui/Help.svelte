@@ -16,6 +16,7 @@
     ['tomorrow 17:00, next friday, 5 jan, in 2 weeks', 'Date and time'],
     ['every day, every 2 weeks on mon, every last day', 'Repeat'],
     ['every! 3 days', 'Repeat, counting from when you complete it'],
+    ['wait until monday', 'Hide it until then'],
     ['#project /section', 'Where it goes'], ['@label', 'Label'], ['+name', 'Assign'], ['p1, p2, p3', 'Priority'],
   ]
 </script>

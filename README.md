@@ -105,6 +105,18 @@ you close the app, and are sent in order once the server can be reached.
 - Inviting people, changes to your account and signing in or out need a connection.
 - Signing out removes everything from the device.
 
+### Waiting tasks and views
+
+Hide a task until it matters: choose **Wait until…** in its menu, or type
+`wait until monday` in its name. It can wait for a day, for another task in the
+same project, or both, and comes back by itself. Each page mentions how many
+tasks are waiting, and search still finds them. A repeating task hides again
+for as long before its next date. Anything that waits for a repeating task
+comes back when that is completed once.
+
+**View**, at the top of a page, sorts and groups tasks and shows those that wait.
+This is personal, and the same on all of your devices.
+
 ### Import
 
 Choose files under settings, *Your data*. You see what was found before anything

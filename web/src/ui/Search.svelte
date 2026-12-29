@@ -1,6 +1,6 @@
 <script lang="ts">
   import { go, openTask } from '../lib/router.svelte'
-  import { activeProjects, allLabels, byDate, openTasks, project } from '../lib/store.svelte'
+  import { activeProjects, allLabels, byDate, isWaiting, openTasks, project } from '../lib/store.svelte'
   import { color } from '../lib/theme.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -37,7 +37,7 @@
     const tasks = openTasks()
       .filter((task) => matches(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`))
       .sort(byDate)
-      .map((task) => ({ key: task.id, icon: 'done' as const, name: task.content, hint: project(task.project_id)?.name, run: () => openTask(task.id) }))
+      .map((task) => ({ key: task.id, icon: 'done' as const, name: task.content, hint: `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}`, run: () => openTask(task.id) }))
     const text = query.trim()
     return [
       ...places.filter(({ name }) => matches(name)).slice(0, 6),

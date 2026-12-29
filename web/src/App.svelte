@@ -185,7 +185,7 @@
       {:else if current}
         {#key current.id}<ProjectView project={current} />{/key}
       {:else if page === 'label'}
-        <TaskQuery title="@{param}" tasks={openTasks().filter((task) => task.labels.includes(param))} defaults={{ labels: [param] }} icon="label" empty="No open tasks have this label. Type @{param} when adding a task to use it.">
+        <TaskQuery page="label" title="@{param}" tasks={openTasks().filter((task) => task.labels.includes(param))} defaults={{ labels: [param] }} icon="label" empty="No open tasks have this label. Type @{param} when adding a task to use it.">
           {#snippet actions()}
             <button type="button" class="icon-btn" title="Edit label" aria-label="Edit label" onclick={() => (editingLabel = true)}><Icon name="edit" /></button>
             <button type="button" class="icon-btn" title="Delete label" aria-label="Delete label" onclick={() => confirmDeleteLabel(param) && go('/', true)}><Icon name="trash" /></button>
@@ -193,7 +193,7 @@
         </TaskQuery>
         {#if editingLabel}<LabelDialog name={param} onclose={() => (editingLabel = false)} onsaved={(name) => go(`/label/${encodeURIComponent(name)}`, true)} />{/if}
       {:else if page === 'assigned'}
-        <TaskQuery title="Assigned to me" tasks={openTasks().filter((task) => task.assignee_id === store.user?.id)} icon="user" empty="Tasks that others assign to you in shared projects show up here." />
+        <TaskQuery page="assigned" title="Assigned to me" tasks={openTasks().filter((task) => task.assignee_id === store.user?.id)} icon="user" empty="Tasks that others assign to you in shared projects show up here." />
       {:else if page === 'completed'}
         <div class="page"><header><h1>Completed</h1></header><CompletedList /></div>
       {:else if page === 'trash'}

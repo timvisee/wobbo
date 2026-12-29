@@ -4,6 +4,7 @@
 import { formatting } from './dates'
 import { store } from './store.svelte'
 import { change } from './sync.svelte'
+import type { View } from './views'
 
 export const ACCENTS = {
   green: 'Green',
@@ -25,6 +26,8 @@ export interface Settings {
   goal: number
   /** Tells the API what "tomorrow" is. Follows the browser, not chosen. */
   timezone?: string
+  /** How the user wants to see pages, apart from projects. */
+  views?: Record<string, Partial<View>>
 }
 
 const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5 }

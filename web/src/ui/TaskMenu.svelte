@@ -9,10 +9,12 @@
   import type { Task } from '../lib/types'
   import Icon from './Icon.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
+  import WaitMenu from './WaitMenu.svelte'
 
   let { task, close }: { task: Task; close: () => void } = $props()
 
   let moving = $state(false)
+  let waiting = $state(false)
   const targets = $derived(targetsOf(task))
   const several = $derived(targets.length > 1)
   const { today } = store
@@ -39,6 +41,8 @@
 {#if moving}
   <ProjectMenu projectId={task.project_id} sectionId={task.section_id}
     onpick={(project_id, section_id) => update({ project_id, section_id })} />
+{:else if waiting}
+  <WaitMenu tasks={targets} close={() => { close(); clearSelection() }} />
 {:else}
   <div class="menu">
     {#if several}
@@ -61,6 +65,7 @@
       {/each}
     </div>
     <hr />
+    <button type="button" onclick={() => (waiting = true)}><Icon name="wait" size={16} />Wait until…</button>
     <button type="button" onclick={() => (moving = true)}><Icon name="move" size={16} />Move to…</button>
     {#if !several}<button type="button" onclick={() => run(duplicate)}><Icon name="copy" size={16} />Duplicate</button>{/if}
     <hr />

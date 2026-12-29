@@ -4,6 +4,7 @@
 
 import { formatDate } from './dates'
 import { nextOccurrence } from './recurrence'
+import { formatWait, movedAlong } from './waiting'
 import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
 import { toast } from './toasts.svelte'
@@ -59,6 +60,8 @@ function newTask(input: NewTask, added: Task[], position: number): Task {
     due_time: null,
     recurrence: null,
     assignee_id: null,
+    wait_until: null,
+    waits_for: null,
     labels: [],
     section_id: null,
     parent_id: null,
@@ -76,10 +79,15 @@ function newTask(input: NewTask, added: Task[], position: number): Task {
 
 /** Copy a task along with its open subtasks. */
 export function duplicateTask(task: Task): Task {
-  const copy = ({ id: original, content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, labels }: Task, parent_id: string | null): NewTask[] => {
+  const copies = new Map<string, string>()
+  const within = new Set(descendantsOf(task.id).map(({ id }) => id))
+  /** Copied subtasks wait for each other, as far as those are added before. */
+  const other = (id: string | null) => (id && within.has(id) ? (copies.get(id) ?? null) : id)
+  const copy = ({ id: original, content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, labels, wait_until, waits_for }: Task, parent_id: string | null): NewTask[] => {
     const id = newId()
+    copies.set(original, id)
     const children = subtasksOf(original).filter((child) => child.completed_at === null)
-    return [{ id, content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels: [...labels] }, ...children.flatMap((child) => copy(child, id))]
+    return [{ id, content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels: [...labels], wait_until, waits_for: other(waits_for) }, ...children.flatMap((child) => copy(child, id))]
   }
   return addTasks(copy(task, task.parent_id))[0]
 }
@@ -95,6 +103,10 @@ function applyInput(task: Task, input: TaskInput) {
     }
     if (task.parent_id && !input.parent_id) task.parent_id = null
     if (task.assignee_id && !person(task.project_id, task.assignee_id)) task.assignee_id = null
+    for (const each of store.tasks) {
+      const other = each.waits_for && findTask(each.waits_for)
+      if (other && other.project_id !== each.project_id) each.waits_for = null
+    }
   }
 }
 
@@ -126,16 +138,39 @@ export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, don
   const moves = steps.some(({ input }) => input.project_id)
   const included = moves ? withoutSubtasks(tasks) : tasks
   const undo = tasks.map((task) => {
-    const { due_date, due_time, recurrence, priority } = task
-    return updateStep({ ...task }, { due_date, due_time, recurrence, priority })
+    const { due_date, due_time, recurrence, priority, wait_until = null, waits_for = null } = task
+    const waited = steps.some(({ input }) => input.wait_until !== undefined || input.waits_for !== undefined)
+    return updateStep({ ...task }, { due_date, due_time, recurrence, priority, ...(waited && { wait_until, waits_for }) })
   })
   const chosen = new Set(included)
   changeAll(steps.filter(({ task }) => chosen.has(task)).map(({ task, input }) => updateStep(task, input)))
   if (done) toast(`${count(tasks)} ${done}`, { undo: () => changeAll(undo) })
 }
 
+/** Hide tasks until a day, until another task is done, or both. */
+export function waitTasks(tasks: Task[], input: Pick<TaskInput, 'wait_until' | 'waits_for'>) {
+  const until = formatWait({ wait_until: input.wait_until ?? null, waits_for: input.waits_for ?? null }, store.today, (id) => findTask(id)?.content)
+  updateTasks(tasks, () => input, until ? `hidden ${until}` : 'no longer waiting')
+}
+
+/** Which other tasks wait for one of these. */
+const waitersOf = (ids: Set<string>) =>
+  store.tasks.flatMap(({ id, waits_for }) => (waits_for && ids.has(waits_for) && !ids.has(id) ? [[id, waits_for] as [string, string]] : []))
+const release = (waiters: [string, string][]) => {
+  for (const [id] of waiters) {
+    const task = findTask(id)
+    if (task) task.waits_for = null
+  }
+}
+const waitAgain = (waiters: [string, string][]) => {
+  for (const [id, other] of waiters) {
+    const task = findTask(id)
+    if (task) task.waits_for ??= other
+  }
+}
+
 /** Bring back a task along with its subtasks. */
-const restoreStep = (tasks: Task[], id: string): Step => ({
+const restoreStep = (tasks: Task[], id: string, waiters: [string, string][] = []): Step => ({
   method: 'POST',
   path: `/tasks/${id}/restore`,
   name: tasks.find((task) => task.id === id)?.content,
@@ -145,6 +180,7 @@ const restoreStep = (tasks: Task[], id: string): Step => ({
       if (findTask(task.id)) continue
       store.tasks.push({ ...task, section_id: exists(store.sections, task.section_id), parent_id: exists(store.tasks, task.parent_id) })
     }
+    waitAgain(waiters)
   },
 })
 
@@ -156,15 +192,17 @@ export const deleteTask = (task: Task) => deleteTasks([task])
 export function deleteTasks(tasks: Task[]) {
   const steps = withoutSubtasks(tasks).map(({ id }) => {
     const deleted = [...store.tasks.filter((task) => task.id === id), ...descendantsOf(id)]
+    const waiters = waitersOf(new Set(deleted.map((task) => task.id)))
     const remove: Step = {
       method: 'DELETE',
       path: `/tasks/${id}`,
       apply: () => {
         const gone = new Set([id, ...descendantsOf(id).map((task) => task.id)])
         store.tasks = store.tasks.filter((task) => !gone.has(task.id))
+        release(waiters)
       },
     }
-    const restore = restoreStep(deleted, id)
+    const restore = restoreStep(deleted, id, waiters)
     return { remove, restore }
   })
   const text = `${count(tasks)} deleted`
@@ -180,11 +218,14 @@ export function completeTasks(tasks: Task[]) {
   const included = withoutSubtasks(tasks).map((task) => {
     const { recurrence, due_date } = task
     const done = descendantsOf(task.id).flatMap(({ id, completed_at }) => (completed_at ? [{ id, completed_at }] : []))
-    return { task: { ...task }, done, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null }
+    const waiters = waitersOf(new Set([task.id, ...descendantsOf(task.id).map(({ id }) => id)]))
+    return { task: { ...task }, done, waiters, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null }
   })
-  const text = `${count(tasks)} completed`
+  const ready = included.flatMap(({ waiters }) => waiters).map(([id]) => findTask(id)!).filter(({ wait_until }) => (wait_until ?? '') <= today)
+  const follows = !ready.length ? '' : ready.length === 1 ? `, “${ready[0].content}” is up next` : `, ${ready.length} more tasks are up next`
+  const text = `${count(tasks)} completed${follows}`
   changeAll(
-    included.map(({ task: { id, content, due_date }, next }) => ({
+    included.map(({ task: { id, content, due_date }, next, waiters }) => ({
       method: 'POST',
       path: `/tasks/${id}/complete`,
       body: { today, due_date, at },
@@ -192,7 +233,9 @@ export function completeTasks(tasks: Task[]) {
       apply: () => {
         const local = findTask(id)
         if (local && next) {
+          local.wait_until = movedAlong(local.wait_until, local.due_date!, next)
           local.due_date = next
+          release(waiters)
           for (const child of descendantsOf(id)) child.completed_at = null
         } else {
           for (const item of [local, ...descendantsOf(id)]) if (item) item.completed_at ??= at
@@ -201,20 +244,21 @@ export function completeTasks(tasks: Task[]) {
     })),
   )
   const [{ next }] = included
-  toast(tasks.length === 1 && next ? `Done, next up ${formatDate(next, today)}` : text, {
-    undo: () => changeAll(included.map(({ task, done, next }) => (next ? undoOccurrence(task, done) : reopenStep({ ...task, completed_at: at })))),
+  toast(tasks.length === 1 && next ? `Done, next up ${formatDate(next, today)}${follows}` : text, {
+    undo: () => changeAll(included.map(({ task, done, next, waiters }) => (next ? undoOccurrence(task, done, waiters) : reopenStep({ ...task, completed_at: at })))),
   })
 }
 
 /** Take back completing an occurrence of a recurring task. */
-const undoOccurrence = ({ id, content, due_date }: Task, done: { id: string; completed_at: number }[]): Step => ({
+const undoOccurrence = ({ id, content, due_date, wait_until }: Task, done: { id: string; completed_at: number }[], released: [string, string][]): Step => ({
   method: 'POST',
   path: `/tasks/${id}/reopen?due_date=${due_date}`,
-  body: { done },
+  body: { done, wait_until, released },
   name: content,
   apply: () => {
     const task = findTask(id)
-    if (task) task.due_date = due_date
+    if (task) Object.assign(task, { due_date, wait_until })
+    waitAgain(released)
     // Its subtasks were reopened for the next time.
     for (const { id, completed_at } of done) {
       const child = findTask(id)

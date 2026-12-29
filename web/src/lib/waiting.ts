@@ -1,0 +1,38 @@
+// Tasks that wait for a day, or for another task in their project to be done.
+
+import { addDays, daysBetween, formatDate } from './dates'
+import type { Task } from './types'
+
+type Wait = Pick<Task, 'wait_until' | 'waits_for'>
+
+/** Such as “until Friday” and “until “Buy paint” is done”. Leaves out what is over. */
+export function formatWait({ wait_until, waits_for }: Wait, today: string, name: (id: string) => string | undefined): string {
+  const other = waits_for && name(waits_for)
+  const date = (wait_until ?? '') > today && formatDate(wait_until!, today)
+  return [date && `until ${date}`, other && `until “${other}” is done`].filter(Boolean).join(' and ')
+}
+
+/**
+ * Until when the next occurrence of a repeating task waits: as long before its
+ * date as this one did. Waiting past the date was for this time only.
+ */
+export const movedAlong = (wait_until: string | null | undefined, due: string, next: string) =>
+  wait_until && wait_until <= due ? addDays(next, -daysBetween(wait_until, due)) : null
+
+/** The tasks that a task can wait for, so without going in circles. */
+export function candidates(tasks: Task[], task: Task): Task[] {
+  const byId = new Map(tasks.map((each) => [each.id, each]))
+  /** Whether following a reference leads to a task. */
+  const leads = (from: Task | undefined, key: 'parent_id' | 'waits_for', to: string) => {
+    for (const seen = new Set<string>(); from && !seen.has(from.id); from = byId.get(from[key] ?? '')) {
+      if (from.id === to) return true
+      seen.add(from.id)
+    }
+    return false
+  }
+  return tasks.filter(
+    (other) =>
+      other.project_id === task.project_id && other.completed_at === null &&
+      !leads(other, 'waits_for', task.id) && !leads(other, 'parent_id', task.id) && !leads(task, 'parent_id', other.id),
+  )
+}

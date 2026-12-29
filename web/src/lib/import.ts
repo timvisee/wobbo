@@ -9,11 +9,13 @@ import { parse } from './quickadd'
 import { MAX_LEVELS, type Data, type Schedule, type Task } from './types'
 
 interface ImportTask {
-  task: Partial<Schedule> & { content: string; description?: string; priority?: number; labels?: string[]; at?: number }
+  task: Partial<Schedule> & { content: string; description?: string; priority?: number; labels?: string[]; at?: number; wait_until?: string | null }
   /** Position in the list of sections. */
   section?: number
   /** Position in the list of tasks. */
   parent?: number
+  /** Position in the list of tasks. */
+  waits_for?: number
   completed_at?: number
   comments: { content: string; at?: number }[]
 }
@@ -180,10 +182,11 @@ function readExport(text: string, newId: () => string): ImportProject[] {
     const read = (task: Task): ImportTask => ({
       task: {
         content: task.content, description: task.description, priority: task.priority, labels: task.labels, at: task.created_at,
-        due_date: task.due_date, due_time: task.due_time, recurrence: task.recurrence,
+        due_date: task.due_date, due_time: task.due_time, recurrence: task.recurrence, wait_until: task.wait_until,
       },
       section: index(sections, task.section_id),
       parent: index(tasks, task.parent_id),
+      waits_for: index(tasks, task.waits_for),
       completed_at: task.completed_at ?? undefined,
       comments: (comments.get(task.id) ?? []).map(({ user_name, content, created_at }) => ({
         // Comments become yours, so say who wrote those of others.
