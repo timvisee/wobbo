@@ -49,6 +49,7 @@ pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
         password_login: true,
         session_days: 90,
         webhooks: Webhooks::Admins,
+        backup_dir: None,
         oidc: None,
     };
     change(&mut config);

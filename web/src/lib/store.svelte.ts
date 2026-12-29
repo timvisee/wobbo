@@ -3,7 +3,10 @@
 
 import { localDate } from './dates'
 import type { Context } from './quickadd'
-import type { AuthInfo, Data, Schedule, Task } from './types'
+import type { AuthInfo, Data, Schedule, Server, Task } from './types'
+
+/** Until we know better. */
+export const SERVER: Server = { name: 'Wobbo', announcement: '', guest_links: true, theme: 'system', accent: 'green', keep_deleted_days: 30, maintenance: null }
 
 export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; today: string }>({
   ready: false,
@@ -16,6 +19,7 @@ export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; toda
   tasks: [],
   labels: [],
   templates: [],
+  server: SERVER,
   comments: {},
 })
 
@@ -24,6 +28,9 @@ setInterval(updateToday, 15_000)
 document.addEventListener('visibilitychange', updateToday)
 
 // Lookups.
+
+/** What this server is called. */
+export const serverName = () => (store.user ? store.server.name : store.auth?.name) ?? 'Wobbo'
 
 export const project = (id: string) => store.projects.find((project) => project.id === id)
 export const task = (id: string | null) => store.tasks.find((task) => task.id === id)

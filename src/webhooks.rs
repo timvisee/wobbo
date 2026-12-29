@@ -24,6 +24,7 @@ use crate::{
     db::{Conn, DAY_MS, Flag, new_id, now},
     delivery::{self, Outcome},
     error::{Error, Result},
+    options::has_room,
     projects::require_member,
     tasks::{Task, nullable},
 };
@@ -41,7 +42,6 @@ const EVENTS: [&str; 7] = [
 const SUMMARY: &str = "project.changed";
 pub const MAX_EVENTS: usize = 100;
 
-const MAX_WEBHOOKS: i64 = 20;
 /// Events that can wait for a service that doesn't respond.
 const MAX_WAITING: i64 = 1000;
 /// How long deliveries are kept, whether they arrived or not.
@@ -348,7 +348,7 @@ async fn find(conn: &mut Conn, user: &User, id: &str) -> Result<Row> {
 }
 
 fn require_enabled(app: &App) -> Result<()> {
-    if app.config.webhooks == Webhooks::Off {
+    if app.options().webhooks == Webhooks::Off {
         return Err(Error::forbidden("Webhooks are turned off on this server"));
     }
     Ok(())
@@ -389,7 +389,7 @@ pub async fn list(State(app): State<App>, user: User) -> Result<Json<Value>> {
         }));
     }
     Ok(Json(json!({
-        "allowed": app.config.webhooks != Webhooks::Off,
+        "allowed": app.options().webhooks != Webhooks::Off,
         // Whether addresses on the network of the server are fine.
         "local": delivery::allows_local(&app, user.is_admin.0),
         "webhooks": webhooks,
@@ -505,7 +505,7 @@ pub async fn create(
         .bind(&user.id)
         .fetch_one(&mut *tx)
         .await?;
-    if count >= MAX_WEBHOOKS {
+    if !has_room(count, 1, app.options().max_webhooks) {
         return Err(Error::bad("You have too many webhooks, delete some first"));
     }
     let (id, secret) = (new_id(), new_secret());

@@ -5,6 +5,7 @@ import { formatting } from './dates'
 import type { Look } from './appearance'
 import { applyLook } from './appearance.svelte'
 import { store } from './store.svelte'
+import { followTheme } from './theme.svelte'
 import { change } from './sync.svelte'
 import type { View } from './views'
 
@@ -46,7 +47,9 @@ export interface Settings {
 
 const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, completed_in: 'section' }
 
-export const settings = (): Settings => ({ ...DEFAULTS, ...store.user?.settings })
+/** The user's own, or else what is usual on this server. */
+export const settings = (): Settings => ({ ...DEFAULTS, accent: usual().accent, ...store.user?.settings })
+const usual = () => (store.user ? store.server : store.auth) ?? { accent: DEFAULTS.accent, theme: 'system' as const }
 
 export function updateSettings(input: Partial<Settings>) {
   change('PATCH', '/me', { settings: input }, () => {
@@ -64,6 +67,7 @@ export function shareTimezone() {
 export function applySettings() {
   // Until then the page looks like the last time, see public/look.js.
   if (!store.ready) return
+  followTheme(usual().theme)
   const { accent, time_format } = settings()
   applyLook(accent)
   formatting.hour12 = time_format === 'auto' ? undefined : time_format === '12'

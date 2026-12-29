@@ -9,6 +9,7 @@
   const base = `/wall/${encodeURIComponent(token)}`
 
   let view = $state.raw<WallView | null>(null)
+  let closed = $state(false)
   let gone = $state(false)
   let online = $state(true)
   let now = $state(Date.now())
@@ -22,6 +23,7 @@
     if (view && next.version !== view.version) return location.reload()
     view = next
     online = true
+    closed = false
     gone = false
   }
   async function load() {
@@ -31,6 +33,7 @@
     } catch (error) {
       // Keep trying, as it could be turned on again.
       if (error instanceof ApiError && error.status === 404) gone = true
+      closed = error instanceof ApiError && error.status === 503
       online = false
       events?.close()
       events = undefined
@@ -152,7 +155,7 @@
         <span class="muted">{format(today, { day: 'numeric', month: 'long' })}</span>
       </div>
       {#if view.only.length && view.group_by !== 'label'}<p class="only muted">{view.only.map((label) => `@${label}`).join(' ')}</p>{/if}
-      {#if !online}<p class="offline" role="status"><Icon name="offline" size={18} />No connection</p>{/if}
+      {#if !online}<p class="offline" role="status"><Icon name="offline" size={18} />{closed ? 'Paused for maintenance' : 'No connection'}</p>{/if}
     </header>
     <main class="people" style:--count={people.length}>
       {#each people as { key, name, color, sign, overdue, today, done } (key)}

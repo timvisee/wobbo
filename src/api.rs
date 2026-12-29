@@ -13,7 +13,7 @@ use axum::{
     body::{Body, to_bytes},
     extract::{Path, Query, State},
     http::{HeaderValue, StatusCode, header},
-    middleware::map_response,
+    middleware::{from_fn_with_state, map_response},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -27,6 +27,7 @@ use crate::{
     db::{client_id, id_taken},
     error::{Error, Result},
     keys::{Access, Key},
+    options,
     projects::{self, Project},
     quickadd::{self, Named, Parsed},
     tasks::{self, Complete, PageFilter, Reopen, Task, TaskInput, nullable},
@@ -35,7 +36,7 @@ use crate::{
 const SPEC: &str = include_str!("../docs/openapi.json");
 const MAX_PAGE: usize = 200;
 
-pub fn router() -> Router<App> {
+pub fn router(app: &App) -> Router<App> {
     Router::new()
         .route("/openapi.json", get(spec))
         .route("/key", get(key))
@@ -56,6 +57,10 @@ pub fn router() -> Router<App> {
             get(list_comments).post(create_comment),
         )
         .fallback(async || Error::not_found())
+        .layer(from_fn_with_state(
+            app.clone(),
+            options::during_maintenance_api,
+        ))
         .layer(map_response(format_error))
 }
 
@@ -80,6 +85,7 @@ async fn format_error(response: Response) -> Response {
         StatusCode::CONFLICT => "conflict",
         StatusCode::PAYLOAD_TOO_LARGE => "too_large",
         StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+        StatusCode::SERVICE_UNAVAILABLE => "unavailable",
         _ => "internal_error",
     };
     let (mut parts, body) = response.into_parts();

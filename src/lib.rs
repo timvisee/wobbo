@@ -14,10 +14,12 @@ mod events;
 mod guests;
 mod import;
 mod invites;
+mod jobs;
 mod keys;
 mod labels;
 mod look;
 mod oidc;
+mod options;
 mod password;
 mod projects;
 mod quickadd;
@@ -32,7 +34,7 @@ mod waiting;
 mod walls;
 mod webhooks;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use axum::{
@@ -45,7 +47,8 @@ use axum::{
 };
 use tokio_util::sync::CancellationToken;
 use tower_http::{
-    compression::CompressionLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer,
+    classify::ServerErrorsFailureClass, compression::CompressionLayer,
+    set_header::SetResponseHeaderLayer, trace::TraceLayer,
 };
 
 use crate::{
@@ -64,19 +67,29 @@ pub struct App {
     passwords: auth::Passwords,
     webhooks: delivery::Deliveries,
     guests: guests::Limits,
+    options: options::Current,
+    jobs: jobs::Running,
+    started_at: i64,
 }
 
 impl App {
     pub async fn new(config: Config) -> anyhow::Result<Self> {
-        Ok(Self {
+        let app = Self {
             db: db::connect(&config.database_url).await?,
+            options: options::Current::new(&config),
+            jobs: Default::default(),
+            started_at: db::now(),
             config: Arc::new(config),
             shutdown: CancellationToken::new(),
             hub: Default::default(),
             passwords: Default::default(),
             webhooks: Default::default(),
             guests: Default::default(),
-        })
+        };
+        app.refresh_options()
+            .await
+            .map_err(|error| anyhow::anyhow!("failed to read the options: {error:?}"))?;
+        Ok(app)
     }
 
     /// Start a transaction that changes something. Only one of these runs at a
@@ -96,30 +109,17 @@ impl App {
         Ok(changes::Write::new(tx, self.clone()))
     }
 
-    /// Delete what is no longer needed.
-    pub async fn clean_up(&self) -> anyhow::Result<()> {
-        let now = db::now();
-        for (sql, before) in [
-            (
-                "DELETE FROM deleted_tasks WHERE deleted_at < $1",
-                now - tasks::KEEP_DELETED_MS,
-            ),
-            (
-                "DELETE FROM webhook_deliveries WHERE created_at < $1",
-                now - webhooks::KEEP_DELIVERIES_MS,
-            ),
-            ("DELETE FROM sessions WHERE expires_at < $1", now),
-            ("DELETE FROM password_resets WHERE expires_at < $1", now),
-            ("DELETE FROM oidc_flows WHERE expires_at < $1", now),
-            (
-                "DELETE FROM invites WHERE expires_at < $1 OR uses >= max_uses",
-                now,
-            ),
-        ] {
-            sqlx::query(sql).bind(before).execute(&self.db).await?;
+    /// Close or open the server from the command line. A server that is running
+    /// notices this within seconds.
+    pub async fn set_maintenance(&self, on: bool, message: &str) -> anyhow::Result<()> {
+        let mut input = serde_json::Map::new();
+        input.insert("maintenance".into(), on.into());
+        if !message.is_empty() {
+            input.insert("maintenance_message".into(), message.into());
         }
-        activity::clean_up(&self.db).await?;
-        Ok(())
+        self.change_options(input, None)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error:?}"))
     }
 
     /// Make someone administrator, for when nobody is anymore.
@@ -243,7 +243,7 @@ impl App {
                 "/links/{id}",
                 patch(guests::update_link).delete(guests::delete),
             )
-            .nest("/shared/{token}", guests::router())
+            .nest("/shared/{token}", guests::router(&self))
             .route("/me/walls", get(walls::list).post(walls::create))
             .route("/me/walls/{id}", put(walls::update).delete(walls::delete))
             .nest("/wall/{token}", walls::router())
@@ -295,8 +295,27 @@ impl App {
             )
             .route("/invites/{token}/accept", post(invites::accept))
             .route("/admin", get(admin::overview))
-            .route("/admin/users/{id}", patch(admin::update_user))
+            .route("/admin/statistics", get(admin::statistics))
+            .route("/admin/activity", get(admin::activity))
+            .route(
+                "/admin/options",
+                get(admin::show_options).patch(admin::change_options),
+            )
+            .route("/admin/log", get(admin::show_log))
+            .route("/admin/jobs", get(admin::show_jobs))
+            .route("/admin/jobs/{name}", post(admin::run_job))
+            .route("/admin/backups/{name}", get(admin::download_backup))
+            .route("/admin/sign-out", post(admin::sign_out_everyone))
+            .route(
+                "/admin/users/{id}",
+                patch(admin::update_user).delete(admin::delete_user),
+            )
+            .route("/admin/users/{id}/sign-out", post(admin::sign_out_user))
             .route("/admin/users/{id}/reset", post(admin::reset_user))
+            .layer(middleware::from_fn_with_state(
+                self.clone(),
+                options::during_maintenance,
+            ))
             .layer(middleware::from_fn(same_origin))
             // Lets clients tell our responses from those of a proxy in between,
             // such as an error page while the server is down.
@@ -304,7 +323,7 @@ impl App {
             .layer(no_store());
 
         Router::new()
-            .nest("/api/v1", api::router().layer(no_store()))
+            .nest("/api/v1", api::router(&self).layer(no_store()))
             .nest("/api", api)
             .route("/healthz", get(health))
             .fallback(assets::serve)
@@ -319,9 +338,19 @@ impl App {
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
                  frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             ))
-            .layer(TraceLayer::new_for_http())
+            .layer(TraceLayer::new_for_http().on_failure(log_failure))
             .layer(middleware::from_fn(changes::with_actor))
             .with_state(self)
+    }
+}
+
+/// Being closed for maintenance is no failure.
+fn log_failure(failure: ServerErrorsFailureClass, latency: Duration, _: &tracing::Span) {
+    if !matches!(failure, ServerErrorsFailureClass::StatusCode(status) if status == 503) {
+        tracing::error!(
+            "response failed: {failure} after {} ms",
+            latency.as_millis()
+        );
     }
 }
 

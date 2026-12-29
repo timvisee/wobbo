@@ -109,7 +109,7 @@ impl FromRequestParts<App> for User {
         .await?
         .ok_or_else(expired)?;
         // Precise enough, without writing for every request.
-        sqlx::query(
+        let used = sqlx::query(
             "UPDATE sessions SET last_used_at = $1, user_agent = $2
              WHERE token_hash = $3 AND last_used_at < $4",
         )
@@ -119,6 +119,9 @@ impl FromRequestParts<App> for User {
         .bind(now() - 60_000)
         .execute(&app.db)
         .await?;
+        if used.rows_affected() > 0 {
+            set_active(&mut *app.db.acquire().await?, &user.id).await?;
+        }
         // Changes made offline say whose they are, as someone else may have
         // signed in to the same browser since.
         match parts.headers.get("x-wobbo-user") {
@@ -400,6 +403,15 @@ fn user_agent(headers: &HeaderMap) -> String {
     value.unwrap_or_default().chars().take(300).collect()
 }
 
+async fn set_active(conn: &mut Conn, user_id: &str) -> Result<()> {
+    sqlx::query("UPDATE users SET last_active_at = $1 WHERE id = $2")
+        .bind(now())
+        .bind(user_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// Start a session and return the cookie for it.
 pub async fn start_session(
     app: &App,
@@ -411,6 +423,16 @@ pub async fn start_session(
         .bind(now())
         .execute(&mut *conn)
         .await?;
+    set_active(conn, user_id).await?;
+    if app.options().maintenance {
+        let is_admin: i64 = sqlx::query_scalar("SELECT is_admin FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *conn)
+            .await?;
+        if is_admin == 0 {
+            app.require_open()?;
+        }
+    }
     let token = random_token();
     sqlx::query(
         "INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, created_at, last_used_at)
@@ -418,7 +440,7 @@ pub async fn start_session(
     )
         .bind(hash_token(&token))
         .bind(user_id)
-        .bind(now() + app.config.session_days * DAY_MS)
+        .bind(now() + app.options().session_days * DAY_MS)
         .bind(user_agent(headers))
         .bind(now())
         .execute(conn)
@@ -427,7 +449,7 @@ pub async fn start_session(
         app,
         "session",
         &token,
-        app.config.session_days * 24 * 60 * 60,
+        app.options().session_days * 24 * 60 * 60,
     ))
 }
 
@@ -443,11 +465,16 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
     let mut conn = app.db.acquire().await?;
     let sso = app.config.oidc.as_ref();
     // With only single sign-on, groups can decide who the administrator is.
+    let options = app.options();
     let by_group = !app.config.password_login && app.config.admin_by_group();
     Ok(Json(json!({
         "needs_setup": !by_group && needs_setup(&mut conn).await?,
-        "open_signup": app.config.open_signup,
+        "open_signup": app.options().open_signup,
         "password_login": app.config.password_login,
+        "name": options.name,
+        "theme": options.theme,
+        "accent": options.accent,
+        "maintenance": options.closed(),
         "sso": sso.map(|oidc| &oidc.name),
         "sso_button": sso.map(|oidc| &oidc.button),
         "sso_auto": sso.is_some_and(|oidc| oidc.auto_redirect),
@@ -476,7 +503,7 @@ async fn may_register(
         None => None,
     };
     let invited = invite.as_ref().is_some_and(|invite| invite.allow_signup.0);
-    if !(setup || app.config.open_signup || invited) {
+    if !(setup || app.options().open_signup || invited) {
         return Err(Error::forbidden("You need an invite to create an account"));
     }
     Ok((setup, invite))

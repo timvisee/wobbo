@@ -188,7 +188,7 @@ pub async fn show(State(app): State<App>, Path(token): Path<String>) -> Result<J
     Ok(Json(json!({
         "inviter": inviter,
         "project": project,
-        "allow_signup": invite.allow_signup.0 || app.config.open_signup,
+        "allow_signup": invite.allow_signup.0 || app.options().open_signup,
     })))
 }
 

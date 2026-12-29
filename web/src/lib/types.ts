@@ -1,3 +1,4 @@
+import type { ACCENTS } from './settings.svelte'
 import type { Look } from './looks'
 import type { Settings } from './settings.svelte'
 import type { TemplateData } from './templates'
@@ -98,6 +99,22 @@ export interface AuthInfo {
   sso_auto: boolean
   /** To sign out at the provider too. */
   sso_logout: string | null
+  name: string
+  theme: 'system' | 'light' | 'dark'
+  accent: keyof typeof ACCENTS
+  /** What people should know while it is closed for maintenance. */
+  maintenance: string | null
+}
+
+/** What administrators chose for everyone. */
+export interface Server {
+  name: string
+  announcement: string
+  guest_links: boolean
+  theme: 'system' | 'light' | 'dark'
+  accent: keyof typeof ACCENTS
+  keep_deleted_days: number
+  maintenance: string | null
 }
 
 /** Everything that is kept in the browser. */
@@ -125,6 +142,7 @@ export interface Data {
   /** Only those with settings, tasks can name others. */
   labels: Label[]
   templates: Template[]
+  server: Server
   /** By task. */
   comments: Record<string, Comment[]>
 }

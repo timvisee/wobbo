@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { go, route } from '../lib/router.svelte'
-  import { store } from '../lib/store.svelte'
+  import { serverName, store } from '../lib/store.svelte'
   import { format } from '../lib/dates'
   import type { AuthInfo } from '../lib/types'
   import { start } from '../lib/sync.svelte'
@@ -21,7 +21,7 @@
   const greeting = $derived(hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening')
 
   // Not loaded for someone who is signed in, and opens a link to reset the password.
-  const auth = $derived<AuthInfo>(store.auth ?? { needs_setup: false, open_signup: false, password_login: true, sso: null, sso_button: null, sso_auto: false, sso_logout: null })
+  const auth = $derived<AuthInfo>(store.auth ?? { needs_setup: false, open_signup: false, password_login: true, sso: null, sso_button: null, sso_auto: false, sso_logout: null, name: 'Wobbo', theme: 'system', accent: 'green', maintenance: null })
   const token = $derived(route.path.split('/')[2])
   const isInvite = $derived(route.path.startsWith('/invite/'))
   const isReset = $derived(route.path.startsWith('/reset/'))
@@ -43,6 +43,13 @@
         creating = result!.allow_signup
       })
       .catch((failure) => untrack(() => (error = failure.message)))
+  })
+
+  // People who are signed in already get back in by themselves.
+  $effect(() => {
+    if (!auth.maintenance) return
+    const timer = setInterval(() => api<AuthInfo>('GET', '/auth').then((next) => (next.maintenance ? undefined : start())).catch(() => {}), 10_000)
+    return () => clearInterval(timer)
   })
 
   const canCreate = $derived(auth.open_signup || !!invite?.allow_signup)
@@ -90,13 +97,14 @@
   <main>
     <img src="/icon.svg" alt="" width="48" height="48" />
     <h1>
-      {#if isReset}Choose a new password{:else if auth.needs_setup}Welcome to Wobbo{:else if register}Create your account{:else}Sign in to Wobbo{/if}
+      {#if isReset}Choose a new password{:else if auth.needs_setup}Welcome to {serverName()}{:else if register}Create your account{:else}Sign in to {serverName()}{/if}
     </h1>
     {#if auth.needs_setup && !isReset}
       <p class="muted">Create the first account. It will be the administrator of this server.</p>
     {:else if invite}
       <p class="muted">{invite.inviter} invited you{#if invite.project}{' to '}<strong>{invite.project}</strong>{/if}.</p>
     {/if}
+    {#if auth.maintenance}<p class="closed"><strong>Closed for maintenance.</strong> {auth.maintenance} Only administrators can sign in until then.</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
     {#if leaving}
@@ -141,6 +149,7 @@
   .btn { padding: 11px; }
   form .btn { margin-top: 6px; }
   .sso:not(.primary) { border: 1px solid var(--line); }
+  .closed { padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--soon) 14%, var(--bg)); font-size: 14px; white-space: pre-wrap; }
   .or { text-align: center; }
   .link { justify-self: center; }
   @media (max-width: 860px) {

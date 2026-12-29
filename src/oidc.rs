@@ -201,8 +201,9 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
     ]);
     if !access.allowed {
         return Err(Error::forbidden(format!(
-            "Your {} account has no access to Wobbo",
-            config.name
+            "Your {} account has no access to {}",
+            config.name,
+            app.options().name
         )));
     }
     let identity = Identity {
@@ -366,13 +367,14 @@ async fn resolve(
         return Ok((id, false));
     }
 
+    app.require_open()?;
     let invite = match return_to.strip_prefix("/invite/") {
         Some(token) => invites::find(&mut tx, token).await.ok(),
         None => None,
     };
     let invited = invite.as_ref().is_some_and(|invite| invite.allow_signup.0);
     let setup = auth::needs_setup(&mut tx).await?;
-    if !(setup || config.auto_register || app.config.open_signup || invited) {
+    if !(setup || config.auto_register || app.options().open_signup || invited) {
         return Err(Error::forbidden("You need an invite to create an account"));
     }
     let name = identity

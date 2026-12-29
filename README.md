@@ -295,10 +295,30 @@ automation:
         data: { content: "Empty the dryer today @home" }
 ```
 
+### Administration
+
+Administrators have their own pages, in the menu under their name:
+
+- **Overview**: how much there is and happens, and things worth a look, such as a
+  missing backup. It shows numbers, never what is in tasks.
+- **People**: invites and accounts. Sign someone out, disable an account, or delete
+  one that is disabled. Shared projects then go to someone else in them.
+- **Settings**: name, announcement, open sign-up, guest links, webhooks, default
+  theme and color, limits, and how long history is kept. These are stored in the
+  database. The environment variables are what they start out as.
+- **Maintenance**: close the server for everyone else, run jobs, and make backups.
+- **Log**: what administrators did.
+
+During maintenance the server answers with status 503, except for `/healthz`. Apps
+keep what people change on their device, and send it once the server is open. From
+the command line this is `wobbo maintenance on "Back at noon"` and
+`wobbo maintenance off`, also while the server is running.
+
 ### Maintenance
 
-- **Backup**: run `wobbo backup backup.db` for SQLite, also while the server is
-  running. Use `pg_dump` for PostgreSQL.
+- **Backup**: for SQLite, administrators can turn on automatic backups. They go to
+  `backups` next to the database, or `WOBBO_BACKUP_DIR`. Copy them elsewhere too.
+  Or run `wobbo backup backup.db`, also while the server is running. Use `pg_dump` for PostgreSQL.
 - **Export**: everyone can download their own data as JSON, under settings, and import it elsewhere.
 - **Upgrade**: make a backup first. The database is migrated when the server
   starts, and an older version can't use it after that.

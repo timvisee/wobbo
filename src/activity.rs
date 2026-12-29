@@ -18,10 +18,10 @@ use crate::{
     App,
     auth::User,
     changes::{Actor, Change},
-    db::{Conn, DAY_MS, Db, happened, new_id, now},
+    db::{Conn, Db, happened, new_id, now},
     error::{Error, Result},
     projects::require_member,
-    tasks::{KEEP_DELETED_MS, Task},
+    tasks::Task,
 };
 
 const MINUTE_MS: i64 = 60 * 1000;
@@ -31,8 +31,6 @@ const MERGE_MS: i64 = 5 * MINUTE_MS;
 const UNDO_MS: i64 = 10 * MINUTE_MS;
 /// Summarize when more tasks than this change at once, such as with an import.
 const MAX_ENTRIES: usize = 20;
-/// How long to remember what happened, except for adding tasks that still exist.
-const KEEP_MS: i64 = 365 * DAY_MS;
 
 struct Entry<'a> {
     project_id: &'a str,
@@ -458,22 +456,23 @@ pub async fn forget(conn: &mut Conn, task_id: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn clean_up(db: &Db) -> anyhow::Result<()> {
+/// Forget what is old. Returns how much that was.
+pub async fn clean_up(db: &Db, deleted_before: i64, before: i64) -> anyhow::Result<u64> {
     // Nobody can bring these tasks back anymore.
-    sqlx::query(
+    let gone = sqlx::query(
         "DELETE FROM activity WHERE task_id IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = activity.task_id)
          AND NOT EXISTS (SELECT 1 FROM activity d
             WHERE d.task_id = activity.task_id AND d.kind = 'deleted' AND d.at >= $1)",
     )
-    .bind(now() - KEEP_DELETED_MS)
+    .bind(deleted_before)
     .execute(db)
     .await?;
-    sqlx::query("DELETE FROM activity WHERE at < $1 AND kind <> 'added'")
-        .bind(now() - KEEP_MS)
+    let old = sqlx::query("DELETE FROM activity WHERE at < $1 AND kind <> 'added'")
+        .bind(before)
         .execute(db)
         .await?;
-    Ok(())
+    Ok(gone.rows_affected() + old.rows_affected())
 }
 
 // Showing it.
@@ -584,9 +583,7 @@ pub async fn load(conn: &mut Conn, user_id: &str, filter: Filter) -> Result<Page
          LEFT JOIN tasks t ON t.id = a.task_id
             AND t.project_id IN (SELECT project_id FROM project_members WHERE user_id = $1)
          LEFT JOIN deleted_tasks d ON d.id = a.task_id AND d.project_id = a.project_id
-            AND d.deleted_at >= {}
          WHERE {} ORDER BY a.at DESC, a.id DESC LIMIT {}",
-        now() - KEEP_DELETED_MS,
         conditions.join(" AND "),
         filter.limit + 1,
     );

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { go, openTask } from '../lib/router.svelte'
   import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, store } from '../lib/store.svelte'
-  import { TABS } from '../lib/tabs'
+  import { ADMIN_TABS, TABS } from '../lib/tabs'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { EXAMPLES } from '../lib/templates'
   import { color } from '../lib/theme.svelte'
@@ -44,7 +44,7 @@
       ...TABS.map(({ path, title, words }) => ({
         key: `tab ${path}`, icon: path.endsWith('templates') ? ('template' as const) : ('settings' as const), name: title, hint: 'Settings', words, run: () => go(path),
       })),
-      ...(store.user?.is_admin ? [{ key: '/admin', icon: 'shield' as const, name: 'People and invites', words: 'users accounts admin', run: () => go('/admin') }] : []),
+      ...(store.user?.is_admin ? ADMIN_TABS.map(({ path, title, words }) => ({ key: path, icon: 'shield' as const, name: title, hint: 'Administration', words, run: () => go(path) })) : []),
     ]
     if (!words.length) return places.slice(0, 12)
     const tasks = openTasks()

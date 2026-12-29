@@ -1,0 +1,102 @@
+<script lang="ts">
+  import { ask, type Options, type ShownOptions } from '../../lib/admin'
+  import { ACCENTS } from '../../lib/settings.svelte'
+  import { toast } from '../../lib/toasts.svelte'
+  import Icon from '../Icon.svelte'
+
+  type Key = keyof Options
+  let shown = $state.raw<ShownOptions>()
+  void ask<ShownOptions>('GET', '/admin/options').then((result) => (shown = result))
+
+  /** Null goes back to the default. */
+  async function save(key: Key, value: unknown, input?: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
+    const result = await ask<ShownOptions>('PATCH', '/admin/options', { [key]: value })
+    if (result) {
+      shown = result
+      toast('Saved')
+    } else if (input && shown) {
+      // What is on screen is what counts.
+      if (input.type === 'checkbox') (input as HTMLInputElement).checked = !!shown.options[key]
+      else input.value = `${shown.options[key]}`
+    }
+  }
+  const defaultText = (value: unknown) => (value === true ? 'on' : value === false ? 'off' : value === '' ? 'empty' : `${value}`)
+</script>
+
+{#snippet about(key: Key, title: string, text: string)}
+  <span class="about">
+    <strong>{title}</strong>
+    <span class="muted small">{text}
+      {#if shown!.changed.includes(key)}
+        <button type="button" class="link" aria-label="Reset {title}" onclick={(event) => { event.preventDefault(); void save(key, null) }}>Reset to {defaultText(shown!.defaults[key])}</button>
+      {/if}</span>
+  </span>
+{/snippet}
+{#snippet toggle(key: Key, title: string, text: string)}
+  <label class="setting">{@render about(key, title, text)}<input type="checkbox" checked={shown!.options[key] as boolean} onchange={(event) => save(key, event.currentTarget.checked, event.currentTarget)} /></label>
+{/snippet}
+{#snippet number(key: Key, title: string, text: string, min: number, max: number)}
+  <label class="setting">{@render about(key, title, text)}<input class="field" type="number" {min} {max} required value={shown!.options[key]} onchange={(event) => event.currentTarget.reportValidity() && save(key, event.currentTarget.valueAsNumber, event.currentTarget)} /></label>
+{/snippet}
+{#snippet choice(key: Key, title: string, text: string, choices: Record<string, string>)}
+  <label class="setting">{@render about(key, title, text)}
+    <select class="field" value={shown!.options[key]} onchange={(event) => save(key, event.currentTarget.value, event.currentTarget)}>
+      {#each Object.entries(choices) as [value, name] (value)}<option {value}>{name}</option>{/each}
+    </select>
+  </label>
+{/snippet}
+
+{#if shown}
+  <p class="muted small intro">These apply to everyone right away. They start out as what the configuration of the server says.</p>
+  <section>
+    <h2><Icon name="edit" />General</h2>
+    <label class="setting">{@render about('name', 'Name', 'Shown on the sign-in page and in the title of the window.')}
+      <input class="field" maxlength="60" required value={shown.options.name} onchange={(event) => event.currentTarget.reportValidity() && save('name', event.currentTarget.value, event.currentTarget)} /></label>
+    <label class="setting tall">{@render about('announcement', 'Announcement', 'Shown at the top to everyone who is signed in, until they dismiss it. Leave it empty for none.')}
+      <textarea class="field" rows="2" maxlength="500" value={shown.options.announcement} onchange={(event) => save('announcement', event.currentTarget.value, event.currentTarget)}></textarea></label>
+  </section>
+  <section>
+    <h2><Icon name="lock" />Access</h2>
+    {@render toggle('open_signup', 'Open sign-up', 'Let anyone create an account. Otherwise people need an invite.')}
+    {@render toggle('guest_links', 'Guest links', 'Let people share a project with a link that works without an account. Turning this off stops all existing links.')}
+    {@render choice('webhooks', 'Webhooks', 'Who can send changes to addresses on the network of this server. Public addresses are fine for everyone.', { off: 'Nobody, turn them off', public: 'Nobody, only public addresses', admins: 'Administrators', everyone: 'Everyone' })}
+    {@render number('session_days', 'Days to stay signed in', 'For people who sign in from now on.', 1, 3650)}
+  </section>
+  <section>
+    <h2><Icon name="palette" />Appearance</h2>
+    <p class="muted small">For people who didn’t choose these themselves, and the sign-in page.</p>
+    {@render choice('theme', 'Theme', 'Automatic follows the device.', { system: 'Automatic', light: 'Light', dark: 'Dark' })}
+    {@render choice('accent', 'Color', '', ACCENTS)}
+  </section>
+  <section>
+    <h2><Icon name="goal" />Limits</h2>
+    <p class="muted small">Use 0 for no limit. What exists already stays when you lower one.</p>
+    {@render number('max_projects', 'Projects per person', 'That they own. Projects of others don’t count.', 0, 1_000_000)}
+    {@render number('max_tasks', 'Open tasks per project', '', 0, 1_000_000)}
+    {@render number('max_guest_links', 'Guest links per project', '', 0, 1_000_000)}
+    {@render number('max_keys', 'API keys per person', '', 0, 1_000_000)}
+    {@render number('max_webhooks', 'Webhooks per person', '', 0, 1_000_000)}
+  </section>
+  <section>
+    <h2><Icon name="archive" />History</h2>
+    {@render number('keep_deleted_days', 'Days in the trash', 'After this, deleted tasks are gone for good.', 1, 3650)}
+    {@render number('keep_activity_days', 'Days of activity', 'How long the activity of tasks and the log of administrators are kept.', 7, 3650)}
+  </section>
+{/if}
+
+<style>
+  .intro { margin-bottom: 22px; }
+  section { max-width: 720px; margin-bottom: 34px; }
+  h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }
+  h2 :global(svg) { color: var(--accent); }
+  .setting { display: flex; align-items: center; justify-content: space-between; gap: 10px 24px; min-height: 58px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+  .about strong { display: block; font-weight: 500; }
+  .field { width: 230px; flex: none; }
+  textarea { resize: vertical; }
+  [type='checkbox'] { width: 20px; height: 20px; flex: none; }
+  [type='number'] { width: 110px; }
+  @media (max-width: 760px) {
+    .setting:has(select, textarea, input:not([type='checkbox'], [type='number'])) { flex-direction: column; align-items: stretch; }
+    .setting :is(select, textarea, input:not([type='checkbox'], [type='number'])) { width: 100%; }
+  }
+</style>

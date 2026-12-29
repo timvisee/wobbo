@@ -39,6 +39,8 @@ pub async fn stats(State(app): State<App>, user: User) -> Result<Json<Value>> {
 /// Everything the user has access to, as a file.
 pub async fn export(State(app): State<App>, user: User) -> Result<impl IntoResponse> {
     let Json(mut data) = projects::state(State(app.clone()), user.clone()).await?;
+    // About this server rather than the user.
+    data.as_object_mut().map(|data| data.remove("server"));
     let mut tx = app.db.begin().await?;
     data["tasks"] = json!(tasks::load_all(&mut tx, &user.id).await?);
     data["comments"] = json!(tasks::load_all_comments(&mut tx, &user.id).await?);

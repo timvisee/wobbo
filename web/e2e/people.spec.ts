@@ -53,7 +53,7 @@ test('shares a project with an invite link, on a phone', async ({ app, browser, 
 })
 
 test('invites someone from the admin page', async ({ app }) => {
-  await app.page.goto(app.url + '/admin')
+  await app.page.goto(app.url + '/admin/people')
   await app.page.getByRole('button', { name: 'Invite someone' }).click()
   await app.page.getByRole('button', { name: 'Create link' }).click()
   await expect(app.page.getByText('Works once')).toBeVisible()

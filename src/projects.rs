@@ -190,6 +190,7 @@ pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "tasks": tasks,
         "labels": labels,
         "templates": templates,
+        "server": app.options().public(),
     })))
 }
 
@@ -215,6 +216,7 @@ pub async fn create(
         require_member(&mut tx, &user.id, &id).await?;
         return Ok(Json(json!({ "id": id })));
     }
+    app.require_room_for_project(&mut tx, &user.id).await?;
     insert(
         &mut tx,
         id.clone(),

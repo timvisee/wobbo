@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
-  import { inbox, openTasks, project, remembered, store, waitingTasks } from './lib/store.svelte'
+  import { inbox, openTasks, project, remembered, serverName, store, waitingTasks } from './lib/store.svelte'
   import { tintOf } from './lib/looks'
   import { keepImages, lookOf } from './lib/looks.svelte'
   import { onTaskKey } from './lib/keys'
@@ -28,6 +28,7 @@
   import TemplateDialogs from './ui/TemplateDialogs.svelte'
   import Toasts from './ui/Toasts.svelte'
   import AcceptInvite from './views/AcceptInvite.svelte'
+  import Maintenance from './ui/Maintenance.svelte'
   import Admin from './views/Admin.svelte'
   import Plan from './views/Plan.svelte'
   import ProjectView from './views/ProjectView.svelte'
@@ -115,10 +116,10 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', waiting: 'Waiting', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'People', label: `@${param}`,
+      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', waiting: 'Waiting', completed: 'Completed', trash: 'Trash', activity: 'Activity', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'Administration', label: `@${param}`,
     }
     const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
-    document.title = name ? `${name} · Wobbo` : 'Wobbo'
+    document.title = name ? `${name} · ${serverName()}` : serverName()
   })
 
   // Quick add starts from what is on screen.
@@ -222,7 +223,7 @@
       {:else if page === 'statistics'}
         <Statistics />
       {:else if page === 'admin' && store.user.is_admin}
-        <Admin />
+        <Admin tab={param} />
       {:else if page === 'invite'}
         <AcceptInvite token={param} />
       {:else}
@@ -244,6 +245,7 @@
     <Help onclose={close} />
   {/if}
 {/if}
+{#if store.user && connection.closed && !store.user.is_admin}<Maintenance />{/if}
 {#if !dialogs.length}<Toasts />{/if}
 
 <style>

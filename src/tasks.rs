@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::{
     App,
     auth::{User, clean_text},
-    db::{Conn, DAY_MS, client_id, happened, id_taken, new_id, now},
+    db::{Conn, client_id, happened, id_taken, new_id, now},
     error::{Error, Result},
     projects::{self, inbox_id, require_member},
     recurrence::Rule,
@@ -734,6 +734,7 @@ pub async fn create(
     let mut task = Task::new(id, project_id, &user.id);
     task.created_at = happened(input.at);
     input.apply(&mut tx, &user.id, &mut task).await?;
+    app.require_room(&mut tx, &task.project_id, 1).await?;
     append(&mut tx, &mut task).await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
@@ -789,9 +790,6 @@ pub struct DeletedComment {
     created_at: i64,
 }
 
-/// How long deleted tasks stay in the trash.
-pub const KEEP_DELETED_MS: i64 = 30 * DAY_MS;
-
 pub async fn delete(
     State(app): State<App>,
     user: User,
@@ -845,9 +843,8 @@ pub async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result
         completions,
         waiting: waiting::outside(conn, &id).await?,
     };
-    sqlx::query("DELETE FROM deleted_tasks WHERE id = $1 OR deleted_at < $2")
+    sqlx::query("DELETE FROM deleted_tasks WHERE id = $1")
         .bind(&id)
-        .bind(now() - KEEP_DELETED_MS)
         .execute(&mut *conn)
         .await?;
     sqlx::query(
@@ -875,11 +872,10 @@ pub async fn find_deleted(
     let row: Option<(String, String)> = sqlx::query_as(
         "SELECT d.project_id, d.data FROM deleted_tasks d
          JOIN project_members m ON m.project_id = d.project_id AND m.user_id = $1
-         WHERE d.id = $2 AND d.deleted_at >= $3",
+         WHERE d.id = $2",
     )
     .bind(user_id)
     .bind(id)
-    .bind(now() - KEEP_DELETED_MS)
     .fetch_optional(conn)
     .await?;
     let Some((project_id, data)) = row else {

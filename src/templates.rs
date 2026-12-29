@@ -175,6 +175,7 @@ pub async fn use_template(
             projects::require_member(&mut tx, &user.id, &id).await?;
             return Ok(StatusCode::NO_CONTENT);
         }
+        app.require_room_for_project(&mut tx, &user.id).await?;
         let name = clean_text(&project.name, "Project name", 120)?;
         let color = projects::clean_color(&project.color)?;
         projects::insert(
@@ -202,6 +203,8 @@ pub async fn use_template(
         let name = clean_text(&section.name, "Section name", 120)?;
         projects::insert_section(&mut tx, id, &project_id, &name).await?;
     }
+    app.require_room(&mut tx, &project_id, input.tasks.len())
+        .await?;
     let mut position: i64 =
         sqlx::query_scalar("SELECT COALESCE(MAX(position), 0) FROM tasks WHERE project_id = $1")
             .bind(&project_id)

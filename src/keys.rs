@@ -16,10 +16,10 @@ use crate::{
     auth::{User, clean_text, hash_token, random_token},
     db::{Conn, Flag, new_id, now},
     error::{Error, Result},
+    options::has_room,
     projects::require_member,
 };
 
-const MAX_KEYS: i64 = 100;
 /// Recognizable, for tools that look for leaked secrets.
 const PREFIX: &str = "wobbo_";
 
@@ -224,7 +224,7 @@ pub async fn create(
         .bind(&user.id)
         .fetch_one(&mut *tx)
         .await?;
-    if count >= MAX_KEYS {
+    if !has_room(count, 1, app.options().max_keys) {
         return Err(Error::bad("You have too many keys, delete some first"));
     }
     let token = format!("{PREFIX}{}", random_token());

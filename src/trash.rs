@@ -10,9 +10,9 @@ use serde::Serialize;
 use crate::{
     App, activity,
     auth::User,
-    db::{Conn, now},
+    db::Conn,
     error::Result,
-    tasks::{Deleted, KEEP_DELETED_MS, Task},
+    tasks::{Deleted, Task},
 };
 
 #[derive(Serialize)]
@@ -31,7 +31,7 @@ pub async fn list(State(app): State<App>, user: User) -> Result<Json<Vec<Trashed
          WHERE d.deleted_at >= $2 ORDER BY d.deleted_at DESC, d.id LIMIT 500",
     )
     .bind(&user.id)
-    .bind(now() - KEEP_DELETED_MS)
+    .bind(app.options().deleted_before())
     .fetch_all(&app.db)
     .await?;
     let mut trash = Vec::with_capacity(rows.len());

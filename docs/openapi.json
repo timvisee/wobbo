@@ -1757,6 +1757,7 @@
                   "conflict",
                   "too_large",
                   "unsupported_media_type",
+                  "unavailable",
                   "internal_error"
                 ]
               },

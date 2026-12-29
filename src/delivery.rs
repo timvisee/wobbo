@@ -173,7 +173,7 @@ fn sign(secret: &str, id: &str, timestamp: i64, payload: &str) -> String {
 
 /// Whether someone may use addresses on the network of the server.
 pub fn allows_local(app: &App, is_admin: bool) -> bool {
-    match app.config.webhooks {
+    match app.options().webhooks {
         Webhooks::Off | Webhooks::Public => false,
         Webhooks::Admins => is_admin,
         Webhooks::Everyone => true,
@@ -301,9 +301,6 @@ struct Next {
 impl App {
     /// Send events until the server stops.
     pub async fn send_webhooks(self) {
-        if self.config.webhooks == Webhooks::Off {
-            return;
-        }
         let mut sending = JoinSet::new();
         // The webhooks that are busy, with their user.
         let mut busy: HashMap<String, String> = HashMap::new();
@@ -343,6 +340,10 @@ impl App {
         sending: &mut JoinSet<String>,
         busy: &mut HashMap<String, String>,
     ) -> Result<Option<i64>> {
+        let options = self.options();
+        if options.webhooks == Webhooks::Off || options.maintenance {
+            return Ok(None);
+        }
         let queue: Vec<Next> = sqlx::query_as(
             "SELECT d.id, d.event_id, d.webhook_id, w.url, w.secret, w.user_id, u.is_admin,
                 d.attempts, d.next_at

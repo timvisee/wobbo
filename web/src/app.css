@@ -198,6 +198,11 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 .page > header { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 18px; }
 .page > header h1 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
+.tabs { display: flex; gap: 22px; margin-bottom: 28px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs a { padding: 7px 1px 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); white-space: nowrap; }
+.tabs a:hover { color: var(--text); }
+.tabs [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+
 @media (max-width: 760px) {
   .page { padding: 18px 16px 40px; }
   /* Keeps iOS from zooming in on focus. */

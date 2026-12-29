@@ -13,9 +13,9 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, FromRequestParts, Path, State},
+    extract::{DefaultBodyLimit, FromRequestParts, Path, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
-    middleware,
+    middleware::{self, Next},
     response::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
@@ -32,12 +32,12 @@ use crate::{
     changes::{self, Write},
     db::{Conn, DAY_MS, Flag, client_id, happened, id_taken, new_id, now},
     error::{Error, Result},
+    options::has_room,
     projects::{self, Project},
     tasks::{self, Task, TaskInput, nullable},
     waiting,
 };
 
-const MAX_LINKS: i64 = 50;
 /// How long completed tasks stay in view.
 const SHOW_DONE_MS: i64 = 2 * DAY_MS;
 /// Repeating tasks show when they were last done.
@@ -221,6 +221,11 @@ pub async fn create(
     Json(input): Json<LinkInput>,
 ) -> Result<Json<Value>> {
     let password = input.hash_password(&app).await?;
+    if !app.options().guest_links {
+        return Err(Error::forbidden(
+            "Guest links are turned off on this server",
+        ));
+    }
     let mut tx = app.write().await?;
     let project = projects::require_owner(&mut tx, &user.id, &project_id).await?;
     if project.is_inbox.0 {
@@ -230,9 +235,10 @@ pub async fn create(
         .bind(&project_id)
         .fetch_one(&mut *tx)
         .await?;
-    if count >= MAX_LINKS {
+    if !has_room(count, 1, app.options().max_guest_links) {
         return Err(Error::bad(format!(
-            "A project can have at most {MAX_LINKS} guest links"
+            "A project can have at most {} guest links",
+            app.options().max_guest_links
         )));
     }
     let mut link = Link {
@@ -384,7 +390,15 @@ pub async fn hide_response(mut response: Response) -> Response {
 
 // Using a link.
 
-pub fn router() -> Router<App> {
+/// Answers as if links don't exist when they are turned off.
+async fn when_allowed(State(app): State<App>, request: Request, next: Next) -> Result<Response> {
+    if !app.options().guest_links {
+        return Err(gone());
+    }
+    Ok(next.run(request).await)
+}
+
+pub fn router(app: &App) -> Router<App> {
     Router::new()
         .route("/", get(show))
         .route("/password", post(enter_password))
@@ -395,6 +409,7 @@ pub fn router() -> Router<App> {
         .route("/tasks/{id}/complete", post(complete_task))
         .route("/tasks/{id}/reopen", post(reopen_task))
         .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(middleware::from_fn_with_state(app.clone(), when_allowed))
         .layer(middleware::map_response(hide_response))
 }
 
@@ -868,6 +883,7 @@ async fn add_task(
     if open >= MAX_OPEN {
         return Err(Error::bad("Guests can't add more tasks to this for now"));
     }
+    app.require_room(&mut tx, &guest.project.id, 1).await?;
     app.guests
         .check(format!("{} add", guest.link.id), 300, 60 * MINUTE_MS)?;
     let name = set_author(&user, input.guest_name.take())?;

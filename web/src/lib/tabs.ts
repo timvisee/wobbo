@@ -7,3 +7,11 @@ export const TABS: { path: string; title: string; words: string }[] = [
   { path: '/settings/data', title: 'Your data', words: 'import export backup calendar feed wall display' },
   { path: '/settings/api', title: 'API', words: 'keys tokens webhooks' },
 ]
+
+export const ADMIN_TABS: typeof TABS = [
+  { path: '/admin', title: 'Overview', words: 'admin server statistics activity version' },
+  { path: '/admin/people', title: 'People and invites', words: 'admin users accounts members sign up' },
+  { path: '/admin/settings', title: 'Server settings', words: 'admin limits announcement name open sign-up default theme' },
+  { path: '/admin/maintenance', title: 'Maintenance', words: 'admin backup jobs clean up database close upgrade' },
+  { path: '/admin/log', title: 'Log', words: 'admin audit history' },
+]

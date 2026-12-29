@@ -9,7 +9,7 @@
   import { settings } from '../lib/settings.svelte'
   import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store, waitingTasks } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
-  import { applyTheme, theme, labelColor } from '../lib/theme.svelte'
+  import { chooseTheme, theme, labelColor } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import Icon, { type IconName } from './Icon.svelte'
@@ -116,11 +116,11 @@
           <a href="/activity"><Icon name="clock" size={16} />Activity</a>
           <a href="/settings/templates"><Icon name="template" size={16} />Templates</a>
           <a href="/settings"><Icon name="settings" size={16} />Settings</a>
-          {#if store.user!.is_admin}<a href="/admin"><Icon name="shield" size={16} />People and invites</a>{/if}
+          {#if store.user!.is_admin}<a href="/admin"><Icon name="shield" size={16} />Administration</a>{/if}
           <button type="button" onclick={onhelp}><Icon name="help" size={16} />Tips and shortcuts</button>
           <hr />
           {#each [['system', 'Automatic theme'], ['light', 'Light theme'], ['dark', 'Dark theme']] as const as [value, name]}
-            <button type="button" onclick={() => applyTheme(value)}>{name}{#if theme.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>
+            <button type="button" onclick={() => chooseTheme(value)}>{name}{#if theme.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>
           {/each}
           <hr />
           <button type="button" onclick={logout}><Icon name="logout" size={16} />Sign out</button>

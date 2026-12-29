@@ -161,8 +161,8 @@
     {#if guest.online}<p class="muted">Loading…</p>
     {:else}
       <span class="badge"><Icon name="offline" size={30} /></span>
-      <h1>No connection</h1>
-      <p class="muted">This opens as soon as there is one.</p>
+      <h1>{guest.closed ? 'Taking a short break' : 'No connection'}</h1>
+      <p class="muted">{guest.closed || 'This opens as soon as there is one.'}</p>
     {/if}
   </main>
 {:else}
@@ -183,7 +183,7 @@
       {/if}
       {#if !guest.online || guest.waiting.length > 1}
         <p class="offline small" role="status" transition:fly={{ y: -8, duration: 150 }}>
-          <Icon name="offline" size={15} />{guest.online ? 'Saving' : 'No connection'}{#if guest.waiting.length}, {guest.waiting.length === 1 ? '1 change is' : `${guest.waiting.length} changes are`} waiting{/if}
+          <Icon name="offline" size={15} />{guest.online ? 'Saving' : guest.closed ? 'Closed for maintenance' : 'No connection'}{#if guest.waiting.length}, {guest.waiting.length === 1 ? '1 change is' : `${guest.waiting.length} changes are`} waiting{/if}
         </p>
       {/if}
     </header>

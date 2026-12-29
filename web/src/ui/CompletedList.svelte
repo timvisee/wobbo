@@ -17,7 +17,7 @@
   function removeAll() {
     const all = $state.snapshot(tasks!)
     const what = all.length === 1 ? 'this completed task' : `these ${all.length} completed tasks`
-    if (confirm(`Delete ${what}? You can restore them from the trash for 30 days. Your statistics stay the same.`)) deleteTasks(all)
+    if (confirm(`Delete ${what}? You can restore them from the trash for a while. Your statistics stay the same.`)) deleteTasks(all)
   }
 </script>
 

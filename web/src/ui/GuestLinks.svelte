@@ -175,7 +175,11 @@
       {/each}
     </ul>
   {/if}
+  {#if !store.server.guest_links}
+    <p class="muted small">Guest links are turned off on this server, so these don’t work now.</p>
+  {:else}
   <button type="button" class="btn new" onclick={() => edit()}><Icon name="plus" size={16} />New guest link</button>
+  {/if}
 </section>
 {#if editing}
   <Modal title={current ? `Change “${current.name}”` : 'New guest link'} onclose={() => (editing = null)}>{@render form()}</Modal>

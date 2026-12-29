@@ -1,6 +1,9 @@
 //! Configuration from environment variables. See `.env.example` for docs.
 
+use std::path::{Path, PathBuf};
+
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -13,12 +16,15 @@ pub struct Config {
     /// How long people stay signed in.
     pub session_days: i64,
     pub webhooks: Webhooks,
+    /// Where backups go, only for SQLite.
+    pub backup_dir: Option<PathBuf>,
     pub oidc: Option<OidcConfig>,
 }
 
 /// Who can have webhooks for addresses on the network of the server. Everyone
 /// can use public ones, unless these are off.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Webhooks {
     Off,
     /// Nobody.
@@ -85,6 +91,17 @@ fn flag(name: &str, default: bool) -> Result<bool> {
     }
 }
 
+/// A place for backups in the directory of an SQLite database.
+fn next_to(database_url: &str) -> Option<PathBuf> {
+    let path = database_url.strip_prefix("sqlite:")?;
+    let path = path.strip_prefix("//").unwrap_or(path);
+    let (path, options) = path.split_once('?').unwrap_or((path, ""));
+    if path == ":memory:" || path.is_empty() || options.contains("mode=memory") {
+        return None;
+    }
+    Some(Path::new(path).parent()?.join("backups"))
+}
+
 impl Config {
     pub fn from_env() -> Result<Self> {
         let listen = var("LISTEN")?.unwrap_or_else(|| "127.0.0.1:8080".into());
@@ -109,9 +126,14 @@ impl Config {
                 bail!("WOBBO_WEBHOOKS must be admins, everyone, public or off, not {other:?}")
             }
         };
+        let database_url =
+            var("DATABASE_URL")?.unwrap_or_else(|| "sqlite://wobbo.db?mode=rwc".into());
         let config = Self {
-            database_url: var("DATABASE_URL")?
-                .unwrap_or_else(|| "sqlite://wobbo.db?mode=rwc".into()),
+            backup_dir: match var("BACKUP_DIR")? {
+                Some(dir) => Some(dir.into()),
+                None => next_to(&database_url),
+            },
+            database_url,
             public_url: var("PUBLIC_URL")?
                 .unwrap_or_else(|| "http://localhost:8080".into())
                 .trim_end_matches('/')
@@ -174,5 +196,23 @@ impl OidcConfig {
             auto_register: flag("OIDC_AUTO_REGISTER", true)?,
             link_by_email: flag("OIDC_LINK_BY_EMAIL", false)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backups_go_next_to_the_database() {
+        let place = |url| next_to(url).map(|path| path.to_str().unwrap().to_owned());
+        assert_eq!(
+            place("sqlite://data/a.db?mode=rwc").unwrap(),
+            "data/backups"
+        );
+        assert_eq!(place("sqlite:///srv/a.db").unwrap(), "/srv/backups");
+        assert_eq!(place("sqlite://a.db").unwrap(), "backups");
+        assert_eq!(place("sqlite::memory:"), None);
+        assert_eq!(place("postgres://localhost/a"), None);
     }
 }

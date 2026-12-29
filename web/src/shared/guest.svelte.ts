@@ -21,6 +21,8 @@ function stored(): Change[] {
 export const guest = $state({
   status: 'loading' as 'loading' | 'locked' | 'gone' | 'ready',
   online: true,
+  /** What to know while the server is closed for maintenance. */
+  closed: '',
   /** Who is signed in to this browser. */
   user: null as { id: string; name: string } | null,
   /** What the server sent last. */
@@ -64,6 +66,7 @@ function failed(error: unknown): boolean {
     return false
   }
   guest.online = false
+  guest.closed = status === 503 ? (error as ApiError).message : ''
   retry()
   return true
 }
@@ -106,6 +109,7 @@ function show(next: View, seen: number) {
   guest.server = next
   guest.sent.splice(0, seen)
   guest.status = 'ready'
+  guest.closed = ''
   guest.online = true
 }
 

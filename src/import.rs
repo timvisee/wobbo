@@ -78,6 +78,7 @@ pub async fn import(
             if id_taken(&mut tx, "projects", &import_id).await? {
                 continue;
             }
+            app.require_room_for_project(&mut tx, &user.id).await?;
             let name = clean_text(&project.name, "Project name", 120)?;
             let color = projects::clean_color(&project.color)?;
             projects::insert(
@@ -102,6 +103,8 @@ pub async fn import(
             continue;
         }
 
+        let open = project.tasks.iter().filter(|t| t.completed_at.is_none());
+        app.require_room(&mut tx, &project_id, open.count()).await?;
         let mut sections = vec![];
         for name in &project.sections {
             let name = clean_text(name, "Section name", 120)?;

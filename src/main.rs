@@ -12,6 +12,8 @@ Commands:
   serve                   Run the server (default)
   reset-password <email>  Print a link to choose a new password
   make-admin <email>      Make someone administrator, and enable their account
+  maintenance on [message], maintenance off
+                          Close the server for everyone but administrators
   backup <file>           Copy an SQLite database to a new file
 
 Configuration is read from environment variables and .env, see .env.example.";
@@ -36,6 +38,18 @@ async fn main() -> Result<()> {
                 .make_admin(email)
                 .await?;
             println!("{email} is an administrator now");
+            Ok(())
+        }
+        ["maintenance", "on", ref message @ ..] => {
+            let app = App::new(Config::from_env()?).await?;
+            app.set_maintenance(true, &message.join(" ")).await?;
+            println!("The server is closed, also when it's running already");
+            Ok(())
+        }
+        ["maintenance", "off"] => {
+            let app = App::new(Config::from_env()?).await?;
+            app.set_maintenance(false, "").await?;
+            println!("The server is open again");
             Ok(())
         }
         ["backup", file] => {
@@ -74,15 +88,17 @@ async fn serve() -> Result<()> {
     tokio::spawn({
         let app = app.clone();
         async move {
-            let mut daily = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+            // They can also be changed from the command line.
+            let mut often = tokio::time::interval(Duration::from_secs(3));
             loop {
-                daily.tick().await;
-                if let Err(error) = app.clean_up().await {
-                    tracing::warn!("failed to clean up: {error:#}");
+                often.tick().await;
+                if let Err(error) = app.refresh_options().await {
+                    tracing::warn!("failed to read the options: {error:?}");
                 }
             }
         }
     });
+    let jobs = tokio::spawn(app.clone().run_jobs());
     let webhooks = tokio::spawn(app.clone().send_webhooks());
     let service = app
         .router()
@@ -96,5 +112,9 @@ async fn serve() -> Result<()> {
     }
     // Finishes what is being sent, which has a time limit.
     webhooks.await.ok();
+    // A backup that is halfway is of no use, but don't wait forever.
+    tokio::time::timeout(Duration::from_secs(5), jobs)
+        .await
+        .ok();
     Ok(())
 }

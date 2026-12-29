@@ -51,6 +51,8 @@
     if (!confirm("Delete everything in the trash for good? This includes what others deleted in projects you share, and can't be undone.")) return
     if (await request('DELETE', '/trash')) refresh()
   }
+
+  const days = $derived(store.server.keep_deleted_days === 1 ? '1 day' : `${store.server.keep_deleted_days} days`)
 </script>
 
 <div class="page">
@@ -58,7 +60,7 @@
     <h1>Trash</h1>
     {#if trash?.length}<button type="button" class="btn danger" onclick={empty}>Empty trash</button>{/if}
   </header>
-  {#if trash?.length}<p class="muted small">Deleted tasks are kept for 30 days, along with their subtasks and comments.</p>{/if}
+  {#if trash?.length}<p class="muted small">Deleted tasks are kept for {days}, along with their subtasks and comments.</p>{/if}
   {#each groups as [day, list] (day)}
     <h2>{formatDate(day, store.today)}</h2>
     <ul>
@@ -68,7 +70,7 @@
     </ul>
   {:else}
     {#if missing}<Empty icon="offline" title="Not available right now" text="The trash can be seen offline once you have opened this page before." />
-    {:else if trash}<Empty icon="trash" title="The trash is empty" text="Tasks you delete are kept here for 30 days, so you can bring them back." />{/if}
+    {:else if trash}<Empty icon="trash" title="The trash is empty" text="Tasks you delete are kept here for {days}, so you can bring them back." />{/if}
   {/each}
 </div>
 

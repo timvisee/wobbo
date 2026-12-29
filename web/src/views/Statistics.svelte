@@ -7,6 +7,7 @@
   import { load } from '../lib/sync.svelte'
   import { color } from '../lib/theme.svelte'
   import { showError } from '../lib/toasts.svelte'
+  import Heatmap from '../ui/Heatmap.svelte'
   import Columns from '../ui/Columns.svelte'
   import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -103,6 +104,10 @@
         <h2>Completed per {unit}</h2>
         <p class="small muted">{inRange.length} in total{active > 1 ? `, ${(inRange.length / active).toLocaleString(undefined, { maximumFractionDigits: 1 })} a day on average` : ''}</p>
         <Columns {columns} title="Completed tasks per {unit}" unit="completed" target={unit === 'day' && goal ? { name: 'Goal', value: goal } : undefined} />
+      </section>
+      <section>
+        <h2>Past year</h2>
+        <Heatmap counts={byDay} title="Completed tasks per day" unit="completed" />
       </section>
       {#if projects.length}
         <section>

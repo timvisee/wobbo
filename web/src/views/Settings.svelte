@@ -7,7 +7,7 @@
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { TABS } from '../lib/tabs'
-  import { applyTheme, theme, type Theme } from '../lib/theme.svelte'
+  import { chooseTheme, theme, type Theme } from '../lib/theme.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import type { AuthInfo } from '../lib/types'
   import Avatar from '../ui/Avatar.svelte'
@@ -95,7 +95,7 @@
 
 <div class="page">
   <header><h1>Settings</h1></header>
-  <nav aria-label="Settings">
+  <nav class="tabs" aria-label="Settings">
     {#each TABS as { path, title } (path)}
       <a href={path} aria-current={path === `/settings${tab && `/${tab}`}` ? 'page' : undefined}>{title}</a>
     {/each}
@@ -195,7 +195,7 @@
         <div><strong id="theme">Theme</strong><p class="muted small">Only on this device</p></div>
         <div class="choices" role="radiogroup" aria-labelledby="theme">
           {#each [['system', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']] as [value, title] (value)}
-            <label><input type="radio" name="theme" checked={theme.value === value} onchange={() => applyTheme(value as Theme)} />{title}</label>
+            <label><input type="radio" name="theme" checked={theme.value === value} onchange={() => chooseTheme(value as Theme)} />{title}</label>
           {/each}
         </div>
       </div>
@@ -268,10 +268,6 @@
 
 <style>
   .page { max-width: 680px; }
-  nav { display: flex; gap: 22px; margin-bottom: 28px; border-bottom: 1px solid var(--line); overflow-x: auto; }
-  nav a { padding: 7px 1px 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); white-space: nowrap; }
-  nav a:hover { color: var(--text); }
-  nav [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
   section { margin-bottom: 34px; }
   h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }
   h2 :global(svg) { color: var(--accent); }

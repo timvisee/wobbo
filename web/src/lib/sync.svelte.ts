@@ -8,12 +8,15 @@
 import { ApiError, api, isUnreachable } from './api'
 import { addChanges, clearData, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change } from './local'
 import { addNotice, clearNotices } from './notices.svelte'
-import { store } from './store.svelte'
+import { SERVER, store } from './store.svelte'
 import { showError, toast } from './toasts.svelte'
 import type { AuthInfo, Comment, Data } from './types'
 
 const RETRY_MS = 5000
 const MAX_RETRY_MS = 60_000
+/** The status that the server has during maintenance. */
+const CLOSED = 503
+const CLOSED_RETRY_MS = 15_000
 
 export const connection = $state({
   online: true,
@@ -23,6 +26,8 @@ export const connection = $state({
   loaded: false,
   /** The server can be reached, but fails to save this change. */
   stuck: undefined as { change: Change; attempts: number } | undefined,
+  /** What people should know while the server is closed for maintenance. */
+  closed: undefined as string | undefined,
 })
 
 /** Changes that are being stored. */
@@ -32,11 +37,11 @@ let revision = 0
 let dragging = false
 let events: EventSource | undefined
 
-const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], templates: [], comments: {} }
+const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], templates: [], server: SERVER, comments: {} }
 
 function localData(): Data {
-  const { user, projects, sections, members, tasks, labels, templates, comments } = store
-  return $state.snapshot({ user, projects, sections, members, tasks, labels, templates, comments }) as Data
+  const { user, projects, sections, members, tasks, labels, templates, server, comments } = store
+  return $state.snapshot({ user, projects, sections, members, tasks, labels, templates, server, comments }) as Data
 }
 
 export interface Step {
@@ -99,6 +104,7 @@ export async function request<T = true>(method: string, path: string, body?: unk
   // It may build on earlier changes.
   await synchronize()
   try {
+    if (connection.closed && connection.waiting) throw new ApiError(connection.closed, CLOSED)
     if (connection.stuck) throw new ApiError("Earlier changes have to be saved first, but the server can't right now", 500)
     if (connection.waiting) throw new ApiError("This isn't possible while offline", 0)
     const result = await api<T>(method, path, body)
@@ -122,8 +128,9 @@ export async function load<T>(path: string): Promise<T | undefined> {
     saveValue(path, result).catch(() => {})
     return result
   } catch (error) {
-    if (!isUnreachable(error)) throw error
-    disconnected()
+    if ((error as ApiError).status === CLOSED) closed(error as ApiError)
+    else if (isUnreachable(error)) disconnected()
+    else throw error
     return loadValue<T>(path).catch(() => undefined)
   }
 }
@@ -216,6 +223,10 @@ async function isTemporary(error: unknown, change: Change): Promise<boolean> {
     await signedOut()
     return true
   }
+  if (status === CLOSED) {
+    closed(error as ApiError)
+    return true
+  }
   if (status < 500 && status !== 408 && status !== 429) return false
   const attempts = connection.stuck?.change.id === change.id ? connection.stuck!.attempts : 0
   connection.stuck = { change, attempts: attempts + 1 }
@@ -271,6 +282,7 @@ async function loadState() {
   } catch (error) {
     if ((error as ApiError).status === 401) await signedOut()
     else if (isUnreachable(error)) disconnected()
+    else if ((error as ApiError).status === CLOSED) closed(error as ApiError)
     else retry()
     return
   }
@@ -357,8 +369,16 @@ function disconnected() {
   retry()
 }
 
+/** Changes stay here until the server opens again, and says so. */
+function closed({ message }: ApiError) {
+  connected()
+  connection.closed = message
+  retry(CLOSED_RETRY_MS)
+}
+
 function connected() {
   connection.online = true
+  connection.closed = undefined
   if (!events && !(document.hidden && resting)) listen()
 }
 
@@ -435,7 +455,7 @@ export async function start() {
       Object.assign(store, EMPTY, await api<Data>('GET', '/state'))
       await saveData(localData()).catch(() => {})
     } catch (error) {
-      if ((error as ApiError).status !== 401) throw error
+      if (![401, CLOSED].includes((error as ApiError).status)) throw error
       store.auth = await api<AuthInfo>('GET', '/auth')
       Object.assign(store, EMPTY)
     }
