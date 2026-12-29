@@ -1310,6 +1310,13 @@
             ],
             "format": "uuid"
           },
+          "guest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who added the task through a guest link, empty if they didn't say. Null for other tasks."
+          },
           "comment_count": {
             "type": "integer"
           },

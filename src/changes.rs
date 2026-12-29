@@ -27,11 +27,12 @@ use crate::{
 };
 
 /// Tables with the column that has the ID of the task, and what to notice.
-const WATCHED: [(&str, &str, &[&str]); 4] = [
+const WATCHED: [(&str, &str, &[&str]); 5] = [
     ("tasks", "id", &["INSERT", "UPDATE", "DELETE"]),
     ("task_labels", "task_id", &["INSERT", "DELETE"]),
     ("comments", "task_id", &["INSERT", "DELETE"]),
     ("completions", "task_id", &["INSERT", "DELETE"]),
+    ("guest_completions", "task_id", &["INSERT", "DELETE"]),
 ];
 
 /// Create the triggers, or replace them in case the tables changed.
@@ -239,8 +240,8 @@ async fn queue(app: &App, conn: &mut Conn, actor: Option<String>) -> Result<()> 
             "task_labels DELETE" => record.labels.push((false, name())),
             "comments INSERT" => record.comments.push(data),
             "comments DELETE" => record.comments_deleted += 1,
-            "completions INSERT" => record.completed = true,
-            "completions DELETE" => record.completion_undone = true,
+            "completions INSERT" | "guest_completions INSERT" => record.completed = true,
+            "completions DELETE" | "guest_completions DELETE" => record.completion_undone = true,
             _ => {}
         }
     }

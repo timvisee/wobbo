@@ -38,6 +38,8 @@
     onclose: () => void
     /** Called when it closes with text that wasn't added. */
     onunfinished?: (text: string) => void
+    /** Without a border, for when it has a window of its own. */
+    plain?: boolean
   }
   let { defaults = {}, onclose, onunfinished, plain = false }: Props = $props()
 

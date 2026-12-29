@@ -10,6 +10,7 @@ mod changes;
 mod delivery;
 mod error;
 mod events;
+mod guests;
 mod import;
 mod invites;
 mod keys;
@@ -26,6 +27,7 @@ mod templates;
 mod trash;
 mod turns;
 mod waiting;
+mod walls;
 mod webhooks;
 
 use std::sync::Arc;
@@ -59,6 +61,7 @@ pub struct App {
     hub: events::Hub,
     passwords: auth::Passwords,
     webhooks: delivery::Deliveries,
+    guests: guests::Limits,
 }
 
 impl App {
@@ -70,6 +73,7 @@ impl App {
             hub: Default::default(),
             passwords: Default::default(),
             webhooks: Default::default(),
+            guests: Default::default(),
         })
     }
 
@@ -221,6 +225,18 @@ impl App {
                 "/projects/{id}/invites",
                 get(invites::list_for_project).post(invites::create_for_project),
             )
+            .route(
+                "/projects/{id}/links",
+                get(guests::list).post(guests::create),
+            )
+            .route(
+                "/links/{id}",
+                patch(guests::update_link).delete(guests::delete),
+            )
+            .nest("/shared/{token}", guests::router())
+            .route("/me/walls", get(walls::list).post(walls::create))
+            .route("/me/walls/{id}", put(walls::update).delete(walls::delete))
+            .nest("/wall/{token}", walls::router())
             .route("/projects/{id}/sections", post(projects::create_section))
             .route(
                 "/projects/{id}/sections/reorder",
@@ -284,7 +300,10 @@ impl App {
             .fallback(assets::serve)
             .layer(CompressionLayer::new())
             .layer(response_header("x-content-type-options", "nosniff"))
-            .layer(response_header("referrer-policy", "same-origin"))
+            .layer(SetResponseHeaderLayer::if_not_present(
+                header::REFERRER_POLICY,
+                HeaderValue::from_static("same-origin"),
+            ))
             .layer(response_header(
                 "content-security-policy",
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \

@@ -45,3 +45,15 @@ test('subtasks count, and completing one can be undone', async ({ app }) => {
   await app.undo()
   await expect(dialog.getByText('0/2')).toBeVisible()
 })
+
+test('the form for a subtask stands apart from the task around it', async ({ app }) => {
+  await app.addTask('Plan a trip')
+  await app.open('/inbox', 'Inbox')
+  await app.nameOf('Plan a trip').click()
+  await app.dialog.getByRole('button', { name: 'Add subtask' }).click()
+  const form = app.dialog.locator('form').filter({ has: app.page.getByLabel('Task name') }).last()
+  await expect(form).toHaveCSS('border-top-width', '1px')
+  const [inside, outside] = await Promise.all([form, app.dialog].map((part) => part.evaluate((element) => getComputedStyle(element).backgroundColor)))
+  expect(inside).not.toBe(outside)
+  await app.dialog.screenshot({ path: process.env.SHOT ?? 'test-results/subtask.png' })
+})

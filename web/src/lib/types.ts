@@ -72,6 +72,8 @@ export interface Task extends Schedule {
   turns: string[]
   /** When it was last completed, also when it repeats. */
   last_done_at: number | null
+  /** Who added it through a guest link. Empty if they didn't say. */
+  guest_name: string | null
 }
 
 export interface Comment {

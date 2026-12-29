@@ -1,6 +1,8 @@
 //! Tasks that wait until another one in the same project is done. Those that
 //! wait until a date need nothing from the server.
 
+use std::collections::HashSet;
+
 use crate::{
     db::Conn,
     error::Result,
@@ -141,4 +143,23 @@ pub fn moved_along(wait_until: Option<&str>, due: &str, next: &str) -> Option<St
         .checked_sub_signed(due - wait)
         .filter(|_| wait <= due)?;
     Some(date.format("%Y-%m-%d").to_string())
+}
+
+/// Everything someone can see that waits, along with what is below it. The app
+/// works this out by itself, this is for pages that only get what they show.
+pub async fn hidden(conn: &mut Conn, user_id: &str, today: &str) -> Result<HashSet<String>> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "WITH RECURSIVE waiting (id) AS (
+            SELECT t.id FROM tasks t
+            JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+            LEFT JOIN tasks other ON other.id = t.waits_for AND other.completed_at IS NULL
+            WHERE t.completed_at IS NULL AND (t.wait_until > $2 OR other.id IS NOT NULL)
+            UNION SELECT child.id FROM tasks child JOIN waiting ON child.parent_id = waiting.id
+         ) SELECT id FROM waiting",
+    )
+    .bind(user_id)
+    .bind(today)
+    .fetch_all(conn)
+    .await?;
+    Ok(ids.into_iter().collect())
 }

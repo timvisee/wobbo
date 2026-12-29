@@ -17,6 +17,7 @@
   import Labels from '../ui/Labels.svelte'
   import Sessions from '../ui/Sessions.svelte'
   import Templates from '../ui/Templates.svelte'
+  import WallDisplays from '../ui/WallDisplays.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
 
   let { tab }: { tab: string } = $props()
@@ -134,7 +135,7 @@
             <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" bind:value={currentPassword} /></label>
           {/if}
           <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
-          <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks and calendar link</label>
+          <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks, calendar link and wall displays</label>
           <button class="btn primary">Save password</button>
         </form>
       </section>
@@ -175,6 +176,7 @@
         {#if user.has_calendar}<button type="button" class="btn" onclick={deleteCalendar}>Remove link</button>{/if}
       </div>
     </section>
+    <WallDisplays />
     <section>
       <h2><Icon name="download" />Export</h2>
       <p class="muted">Download all projects, tasks and comments you have access to, including completed tasks, as a JSON file.</p>

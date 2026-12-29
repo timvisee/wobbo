@@ -747,3 +747,28 @@ async fn includes_turns_and_waiting() {
     assert_eq!(done["wait_until"], "2027-01-05");
     assert!(done["last_completed_at"].is_string());
 }
+
+#[tokio::test]
+async fn tells_what_guests_do() {
+    let (_app, server) = start(Webhooks::Admins).await;
+    let receiver = Receiver::start().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let plants = json!({ "content": "Plants", "project_id": project, "due_date": "2027-01-05", "recurrence": "FREQ=DAILY" });
+    let plants = anna.task(plants).await;
+    let can = json!({ "name": "Sitter", "view": true, "add": true, "complete": true });
+    let link = anna
+        .ok("POST", &format!("/projects/{project}/links"), can)
+        .await;
+    let path = format!("/shared/{}", token(&link));
+    hook(&mut anna, &receiver, json!([project])).await;
+    let mut guest = server.client();
+    let due = json!({ "due_date": "2027-01-05" });
+    let url = format!("{path}/tasks/{plants}/complete");
+    guest.ok("POST", &url, due).await;
+    let task = json!({ "content": "Buy soil", "guest_name": "Sam" });
+    guest.ok("POST", &format!("{path}/tasks"), task).await;
+    let events = receiver.take(2).await;
+    assert_eq!(types(&events), ["task.completed", "task.added"]);
+    assert_eq!(events[0]["user"], NONE);
+}

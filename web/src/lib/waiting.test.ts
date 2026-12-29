@@ -6,7 +6,7 @@ import { candidates, formatWait, movedAlong } from './waiting'
 const today = '2026-01-07' // A Wednesday.
 const task = (id: string, details: Partial<Task> = {}): Task => ({
   id, content: id, description: '', project_id: 'p', section_id: null, parent_id: null, priority: 4, due_date: null, due_time: null, recurrence: null,
-  assignee_id: null, created_by: null, position: 0, completed_at: null, created_at: 0, wait_until: null, waits_for: null, labels: [], turns: [], last_done_at: null, comment_count: 0, ...details,
+  assignee_id: null, created_by: null, position: 0, completed_at: null, created_at: 0, wait_until: null, waits_for: null, labels: [], turns: [], last_done_at: null, guest_name: null, comment_count: 0, ...details,
 })
 
 describe('waiting', () => {

@@ -292,7 +292,7 @@
           {#snippet children()}<LabelMenu value={task.labels} onchange={(labels) => updateTask(task, { labels })} />{/snippet}
         </Popover>
       </div>
-      <p class="small muted added">Added {formatMoment(task.created_at)}{author && isShared(task.project_id) ? ` by ${author.name}` : ''}</p>
+      <p class="small muted added">Added {formatMoment(task.created_at)}{task.guest_name != null ? ` by ${task.guest_name ? `${task.guest_name} (guest)` : 'a guest'}` : author && isShared(task.project_id) ? ` by ${author.name}` : ''}</p>
     </aside>
   </div>
 </Modal>

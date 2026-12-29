@@ -11,6 +11,8 @@ interface Named {
 }
 
 export interface Context {
+  /** Whether tasks can be told to wait, on by default. */
+  waiting?: boolean
   today: string
   /** Current time as `HH:MM`, to move times that have passed to tomorrow. */
   now?: string
@@ -199,7 +201,7 @@ export function parse(text: string, context: Context): Parsed {
   }
 
   // Before other dates, which it contains.
-  DATES.some(([pattern, resolve]) =>
+  if (context.waiting !== false) DATES.some(([pattern, resolve]) =>
     scan(`(?:wait|hide) (?:until|till) (?:on )?${pattern}`, (groups, from, to) => {
       const date = resolve(groups, today)
       if (!date || date <= today || !claim('wait', from, to)) return false

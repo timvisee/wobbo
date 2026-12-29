@@ -1,0 +1,153 @@
+// Loads what a link gives access to, and sends what the guest does. Changes are
+// kept on the device until they are sent, for a shop without reception.
+
+import { ApiError, api } from '../lib/api'
+import { toast } from '../lib/toasts.svelte'
+import { type Change, type View, applyChanges, toRequest } from './changes'
+
+const token = location.pathname.split('/')[2] ?? ''
+const base = `/shared/${encodeURIComponent(token)}`
+const KEY = `guest-changes ${token.slice(0, 16)}`
+
+function stored(): Change[] {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? '[]')
+  } catch {
+    return []
+  }
+}
+
+export const guest = $state({
+  status: 'loading' as 'loading' | 'locked' | 'gone' | 'ready',
+  online: true,
+  /** What the server sent last. */
+  server: null as View | null,
+  /** Not sent yet. */
+  waiting: stored(),
+  /** Sent, but maybe not part of what we have from the server. */
+  sent: [] as Change[],
+})
+
+const view = $derived(guest.server && applyChanges(guest.server, [...guest.sent, ...guest.waiting]))
+export const current = () => view
+
+function keep() {
+  try {
+    if (guest.waiting.length) localStorage.setItem(KEY, JSON.stringify(guest.waiting))
+    else localStorage.removeItem(KEY)
+  } catch {
+    // They are still sent, as long as the page stays open.
+  }
+}
+
+export function change(...changes: Change[]) {
+  guest.waiting.push(...changes)
+  keep()
+  void send()
+}
+
+/** What an error means for the page. Returns whether it's just the connection. */
+function failed(error: unknown): boolean {
+  const status = error instanceof ApiError ? error.status : 0
+  if (status === 401 || status === 404) {
+    guest.status = status === 401 ? 'locked' : 'gone'
+    close()
+    return false
+  }
+  guest.online = false
+  retry()
+  return true
+}
+
+let attempts = 0
+let timer: ReturnType<typeof setTimeout> | undefined
+function retry() {
+  clearTimeout(timer)
+  timer = setTimeout(load, Math.min(1000 * 2 ** attempts++, 30_000))
+}
+
+let sending = false
+async function send() {
+  if (sending || guest.status !== 'ready') return
+  sending = true
+  try {
+    while (guest.waiting.length) {
+      const next = $state.snapshot(guest.waiting[0]) as Change
+      const [method, path, body] = toRequest(next)
+      try {
+        await api(method, base + path, body)
+        guest.sent.push(next)
+      } catch (error) {
+        const status = (error as ApiError).status
+        if (!status || status >= 500 || status === 408 || status === 429 || status === 401) return void failed(error)
+        // The link itself may be gone. Then there is no point in going on.
+        if (status === 404 && !(await load())) return
+        toast(`${(error as Error).message}, so this wasn’t saved`, { error: true })
+      }
+      guest.waiting.shift()
+      keep()
+    }
+  } finally {
+    sending = false
+  }
+  if (guest.sent.length) await load()
+}
+
+function show(next: View, seen: number) {
+  guest.server = next
+  guest.sent.splice(0, seen)
+  guest.status = 'ready'
+  guest.online = true
+}
+
+/** Get everything again. Returns whether the link works. */
+export async function load(): Promise<boolean> {
+  clearTimeout(timer)
+  const seen = guest.sent.length
+  try {
+    show(await api<View>('GET', base), seen)
+  } catch (error) {
+    failed(error)
+    return false
+  }
+  listen()
+  if (guest.waiting.length) void send()
+  return true
+}
+
+let events: EventSource | undefined
+function close() {
+  events?.close()
+  events = undefined
+}
+function listen() {
+  if (events && events.readyState !== EventSource.CLOSED) return
+  events = new EventSource(`/api${base}/events`)
+  events.onmessage = ({ data }) => {
+    attempts = 0
+    show(JSON.parse(data), 0)
+  }
+  events.addEventListener('ended', () => {
+    close()
+    void load()
+  })
+  events.onerror = () => {
+    close()
+    // Which tells whether there is a connection. Waits longer each time, in case
+    // events never work but the rest does.
+    retry()
+  }
+}
+
+export async function unlock(password: string) {
+  await api('POST', `${base}/password`, { password })
+  guest.status = 'loading'
+  await load()
+}
+
+// Phones stop pages in the background, so what we have may be old.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && guest.status !== 'locked') void load()
+})
+addEventListener('online', () => void load())
+void load()

@@ -1,0 +1,76 @@
+// What a guest did. These are applied to what the server sent last, until the
+// server knows about them too. Applying one twice does no harm.
+
+import { nextOccurrence } from '../lib/recurrence'
+import type { Schedule } from '../lib/types'
+
+export interface GuestTask extends Schedule {
+  id: string
+  section_id: string | null
+  parent_id: string | null
+  content: string
+  description: string
+  priority: number
+  labels: string[]
+  completed_at: number | null
+  guest_name: string | null
+}
+
+export interface View {
+  title: string
+  can: { view: boolean; add: boolean; change: boolean; complete: boolean }
+  /** For the owner, who may be in another time zone. */
+  today: string
+  accent: string | null
+  sections: { id: string; name: string }[]
+  tasks: GuestTask[]
+}
+
+export type Details = Partial<Omit<GuestTask, 'id' | 'completed_at' | 'guest_name'>>
+
+export type Change =
+  | { kind: 'add'; id: string; at: number; guest_name: string; input: Details & { content: string } }
+  | { kind: 'edit'; id: string; input: Details }
+  | { kind: 'complete'; id: string; at: number; due_date: string | null }
+  | { kind: 'reopen'; id: string; due_date: string | null }
+
+/** How to tell the server. */
+export function toRequest(change: Change): [method: string, path: string, body: unknown] {
+  const task = `/tasks/${change.id}`
+  if (change.kind === 'add') return ['POST', '/tasks', { ...change.input, id: change.id, at: change.at, guest_name: change.guest_name }]
+  if (change.kind === 'edit') return ['PATCH', task, change.input]
+  if (change.kind === 'complete') return ['POST', `${task}/complete`, { due_date: change.due_date, at: change.at }]
+  return ['POST', `${task}/reopen`, { due_date: change.due_date }]
+}
+
+export function below(tasks: GuestTask[], id: string): GuestTask[] {
+  return tasks.filter((task) => task.parent_id === id).flatMap((task) => [task, ...below(tasks, task.id)])
+}
+
+export function applyChanges(view: View, changes: Change[]): View {
+  const tasks = view.tasks.map((task) => ({ ...task }))
+  for (const change of changes) {
+    const task = tasks.find(({ id }) => id === change.id)
+    if (change.kind === 'add') {
+      const { id, guest_name, input } = change
+      if (!task) tasks.push({ section_id: null, parent_id: null, description: '', priority: 4, due_date: null, due_time: null, recurrence: null, labels: [], ...input, id, guest_name, completed_at: null })
+    } else if (!task) {
+      continue
+    } else if (change.kind === 'edit') {
+      Object.assign(task, change.input)
+      if (!task.due_date) task.due_time = task.recurrence = null
+    } else if (change.kind === 'complete') {
+      if (task.completed_at !== null || task.due_date !== change.due_date) continue
+      const next = task.recurrence && task.due_date ? nextOccurrence(task.recurrence, task.due_date, view.today) : null
+      if (next) task.due_date = next
+      else for (const item of [task, ...below(tasks, task.id)]) item.completed_at ??= change.at
+    } else if (task.completed_at !== null) {
+      const at = task.completed_at
+      for (const item of [task, ...below(tasks, task.id)]) if (item.completed_at === at) item.completed_at = null
+      for (let up = tasks.find(({ id }) => id === task.parent_id); up; up = tasks.find(({ id }) => id === up!.parent_id)) up.completed_at = null
+    } else if (change.due_date) {
+      task.due_date = change.due_date
+    }
+  }
+  return { ...view, tasks }
+}
