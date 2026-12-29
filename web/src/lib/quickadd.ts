@@ -233,7 +233,7 @@ export function parse(text: string, context: Context): Parsed {
     return true
   })
   scan('@([^\\s@]+)', ([label], from, to) => {
-    if (claim('label', from, to) && !parsed.labels.includes(label)) parsed.labels.push(label)
+    if ([...label].length <= 60 && claim('label', from, to) && !parsed.labels.includes(label)) parsed.labels.push(label)
     return false
   })
 

@@ -1,12 +1,36 @@
 // Control the tasks on screen with the keyboard.
 
-import { completeTasks, deleteTasks, updateTasks } from './actions'
+import { tick } from 'svelte'
+import { completeTasks, deleteTasks, reorderTasks, updateTasks } from './actions'
 import { clearSelection, selectRange, selectedTasks, taskRows } from './selection.svelte'
-import { task as findTask } from './store.svelte'
+import { subtasksOf, task as findTask } from './store.svelte'
 
 const focus = (row?: HTMLElement) => {
   row?.querySelector<HTMLElement>('[data-open]')?.focus()
   row?.scrollIntoView({ block: 'nearest' })
+}
+
+/** Move a task up or down in its list, if that has an order of its own. */
+export function moveTask(row: HTMLElement, by: number): boolean {
+  const task = findTask(row.dataset.task!)
+  if (!task || !by) return false
+  let ids: string[]
+  const list = row.closest('[data-ordered]')
+  if (task.parent_id && row.parentElement?.parentElement?.classList.contains('children')) {
+    ids = subtasksOf(task.parent_id).map(({ id }) => id)
+  } else {
+    if (!list) return false
+    ids = [...list.querySelectorAll<HTMLElement>(':scope > .item > .collapse > [data-task]')].map((row) => row.dataset.task!)
+  }
+  const index = ids.indexOf(task.id)
+  const to = index + by
+  if (to >= 0 && to < ids.length) {
+    ids.splice(to, 0, ...ids.splice(index, 1))
+    reorderTasks(ids)
+  }
+  // Moving it takes the focus away.
+  tick().then(() => focus(taskRows().find((row) => row.dataset.task === task.id)))
+  return true
 }
 
 /** Handle a key, returning whether it meant something. */
@@ -16,6 +40,12 @@ export function onTaskKey(event: KeyboardEvent): boolean {
   const index = row ? all.indexOf(row) : -1
   const { key } = event
   const selection = selectedTasks()
+
+  if (event.altKey) {
+    if (!row || !moveTask(row, key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0)) return false
+    event.preventDefault()
+    return true
+  }
 
   const down = key === 'j' || key === 'ArrowDown'
   if (down || key === 'k' || key === 'ArrowUp') {

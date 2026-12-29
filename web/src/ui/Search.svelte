@@ -70,11 +70,11 @@
 <Modal title="Search" bare width={560} {onclose}>
   <div class="search row">
     <Icon name="search" />
-    <input data-autofocus placeholder="Search tasks, projects and labels" aria-label="Search" bind:value={query} {onkeydown} />
+    <input data-autofocus placeholder="Search tasks, projects and labels" aria-label="Search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="results" aria-activedescendant="result-{active}" bind:value={query} {onkeydown} />
   </div>
-  <div class="menu results">
+  <div class="menu results" id="results" role="listbox" aria-label="Results">
     {#each results as result, i (result.key)}
-      <button type="button" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
+      <button type="button" role="option" aria-selected={i === active} tabindex="-1" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
         {#if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
         <span class="grow truncate">{result.name}</span><span class="small muted">{result.hint}</span>
       </button>

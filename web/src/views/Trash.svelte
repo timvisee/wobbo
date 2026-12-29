@@ -13,6 +13,7 @@
   interface Trashed { id: string; deleted_at: number; tasks: Task[] }
 
   let loaded = $state.raw<Trashed[]>()
+  let missing = $state(false)
   // What was restored on this device may not have reached the server yet.
   const present = $derived(new Set(store.tasks.map(({ id }) => id)))
   const trash = $derived(
@@ -24,8 +25,14 @@
 
   const refresh = () =>
     load<Trashed[]>('/trash')
-      .then((result) => (loaded = result ?? []))
-      .catch(showError)
+      .then((result) => {
+        if (result) loaded = result
+        missing = !result && !loaded
+      })
+      .catch((error) => {
+        missing = !loaded
+        showError(error)
+      })
   $effect(() => {
     // Load again whenever anything changes.
     void store.tasks
@@ -60,7 +67,8 @@
       {/each}
     </ul>
   {:else}
-    {#if trash}<Empty icon="trash" title="The trash is empty" text="Tasks you delete are kept here for 30 days, so you can bring them back." />{/if}
+    {#if missing}<Empty icon="offline" title="Not available right now" text="The trash can be seen offline once you have opened this page before." />
+    {:else if trash}<Empty icon="trash" title="The trash is empty" text="Tasks you delete are kept here for 30 days, so you can bring them back." />{/if}
   {/each}
 </div>
 

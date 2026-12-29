@@ -2,13 +2,21 @@
   import {
     DAY_CODES, DAY_NAMES, addDays, addMonths, daysInMonth, describeRule, format, formatDate, formatTime, ordinal, weekday,
   } from '../lib/dates'
-  import { parse } from '../lib/quickadd'
+  import { parse, reschedule } from '../lib/quickadd'
   import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import type { Schedule } from '../lib/types'
   import Icon from './Icon.svelte'
 
-  let { value, onchange, close }: { value: Schedule; onchange: (value: Schedule) => void; close: () => void } = $props()
+  interface Props {
+    value: Schedule
+    /** Called with what to do to a schedule. This may be used for several tasks, which keep what isn't picked. */
+    onchange: (change: (current: Schedule) => Schedule) => void
+    close: () => void
+    /** Offer to remove the date, by default when there is one. */
+    removable?: boolean
+  }
+  let { value, onchange, close, removable = !!value.due_date }: Props = $props()
 
   const today = $derived(store.today)
   // svelte-ignore state_referenced_locally
@@ -16,7 +24,7 @@
   let text = $state('')
   const weekStart = $derived(settings().week_start)
   const names = $derived(DAY_NAMES.map((_, i) => DAY_NAMES[(i + weekStart) % 7]))
-  const typed = $derived(parse(text, { today }))
+  const typed = $derived(parse(text, { today, now: new Date().toTimeString().slice(0, 5) }))
 
   const shortcuts = $derived(([
     ['Today', today, 'today'],
@@ -43,19 +51,18 @@
     return options
   })
 
+  const preview = $derived(reschedule(value, typed, today))
+
   function pick(date: string | null) {
-    onchange(date ? { ...value, due_date: date } : { due_date: null, due_time: null, recurrence: null })
+    onchange((current) => (date ? { ...current, due_date: date } : { due_date: null, due_time: null, recurrence: null }))
     close()
   }
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
     if (typed.due_date) {
-      onchange({
-        due_date: typed.due_date,
-        due_time: typed.due_time ?? null,
-        recurrence: typed.recurrence ?? null,
-      })
+      const parsed = typed
+      onchange((current) => reschedule(current, parsed, today))
     }
     if (typed.due_date || !text) close()
   }
@@ -67,7 +74,7 @@
     {#if text}
       <p class="small muted">
         {#if typed.due_date}
-          ↵ {formatDate(typed.due_date, today)} {typed.due_time ? formatTime(typed.due_time) : ''} {typed.recurrence ? `· ${describeRule(typed.recurrence)}` : ''}
+          ↵ {formatDate(preview.due_date ?? typed.due_date, today)} {preview.due_time ? formatTime(preview.due_time) : ''} {preview.recurrence ? `· ${describeRule(preview.recurrence)}` : ''}
         {:else}
           Try “tomorrow 17:00” or “every 2 weeks”
         {/if}
@@ -105,18 +112,18 @@
     <label>
       <span>Time</span>
       <input class="field" type="time" value={value.due_time ?? ''}
-        onchange={(event) => onchange({ ...value, due_date: value.due_date ?? today, due_time: event.currentTarget.value || null })} />
+        onchange={(event) => { const due_time = event.currentTarget.value || null; onchange((current) => ({ ...current, due_date: current.due_date ?? today, due_time })) }} />
     </label>
     <label>
       <span>Repeat</span>
       <select class="field" value={value.recurrence ?? ''}
-        onchange={(event) => onchange({ ...value, due_date: value.due_date ?? today, recurrence: event.currentTarget.value || null })}>
+        onchange={(event) => { const recurrence = event.currentTarget.value || null; onchange((current) => ({ ...current, due_date: current.due_date ?? today, recurrence })) }}>
         <option value="">Never</option>
         {#each repeats as [rule, name] (rule)}<option value={rule}>{name}</option>{/each}
       </select>
     </label>
   </div>
-  {#if value.due_date}
+  {#if removable}
     <button type="button" class="btn danger clear" onclick={() => pick(null)}>Remove date</button>
   {/if}
 </div>

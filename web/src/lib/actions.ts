@@ -31,11 +31,28 @@ export type TaskInput = Partial<
   Omit<Task, 'id' | 'created_by' | 'position' | 'completed_at' | 'created_at' | 'comment_count'>
 >
 
-export function addTask(input: TaskInput & { content: string }): Task {
+export const addTask = (input: TaskInput & { content: string }) => addTasks([input])[0]
+
+/** Add several tasks at once, given parents first. */
+export function addTasks(inputs: NewTask[]): Task[] {
+  const added: Task[] = []
+  let position = last(store.tasks)
+  const steps = inputs.map((input): Step => {
+    const task = newTask(input, added, position++)
+    added.push(task)
+    return { method: 'POST', path: '/tasks', body: { ...input, id: task.id, at: task.created_at }, name: input.content, apply: () => store.tasks.push(task) }
+  })
+  changeAll(steps)
+  return added
+}
+
+type NewTask = TaskInput & { content: string; id?: string }
+
+function newTask(input: NewTask, added: Task[], position: number): Task {
   const at = Date.now()
-  const id = newId()
-  const parent = findTask(input.parent_id ?? null)
-  const task: Task = {
+  const { parent_id = null } = input
+  const parent = findTask(parent_id) ?? added.find((task) => task.id === parent_id)
+  return {
     description: '',
     priority: 4,
     due_date: null,
@@ -48,31 +65,30 @@ export function addTask(input: TaskInput & { content: string }): Task {
     project_id: inbox().id,
     ...input,
     ...(parent && { project_id: parent.project_id, section_id: parent.section_id }),
-    id,
+    id: input.id ?? newId(),
     created_by: store.user!.id,
-    position: 0,
+    position,
     completed_at: null,
     created_at: at,
     comment_count: 0,
   }
-  task.position = last(store.tasks.filter(({ project_id }) => project_id === task.project_id))
-  change('POST', '/tasks', { ...input, id, at }, () => store.tasks.push(task), input.content)
-  return task
 }
 
 /** Copy a task along with its open subtasks. */
-export function duplicateTask(task: Task, parent_id = task.parent_id): Task {
-  const { content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, labels } = task
-  const children = subtasksOf(task.id).filter((child) => child.completed_at === null)
-  const copy = addTask({ content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels: [...labels] })
-  for (const child of children) duplicateTask(child, copy.id)
-  return copy
+export function duplicateTask(task: Task): Task {
+  const copy = ({ id: original, content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, labels }: Task, parent_id: string | null): NewTask[] => {
+    const id = newId()
+    const children = subtasksOf(original).filter((child) => child.completed_at === null)
+    return [{ id, content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, labels: [...labels] }, ...children.flatMap((child) => copy(child, id))]
+  }
+  return addTasks(copy(task, task.parent_id))[0]
 }
 
 function applyInput(task: Task, input: TaskInput) {
+  const moves = (input.project_id ?? task.project_id) !== task.project_id || (input.section_id !== undefined && input.section_id !== task.section_id)
   Object.assign(task, input)
   if (!task.due_date) task.due_time = task.recurrence = null
-  if (input.project_id || input.section_id !== undefined) {
+  if (moves) {
     for (const child of descendantsOf(task.id)) {
       child.project_id = task.project_id
       child.section_id = task.section_id
@@ -113,7 +129,8 @@ export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, don
     const { due_date, due_time, recurrence, priority } = task
     return updateStep({ ...task }, { due_date, due_time, recurrence, priority })
   })
-  changeAll(steps.filter(({ task }) => included.includes(task)).map(({ task, input }) => updateStep(task, input)))
+  const chosen = new Set(included)
+  changeAll(steps.filter(({ task }) => chosen.has(task)).map(({ task, input }) => updateStep(task, input)))
   if (done) toast(`${count(tasks)} ${done}`, { undo: () => changeAll(undo) })
 }
 
@@ -162,7 +179,8 @@ export function completeTasks(tasks: Task[]) {
   const at = Date.now()
   const included = withoutSubtasks(tasks).map((task) => {
     const { recurrence, due_date } = task
-    return { task: { ...task }, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null }
+    const done = descendantsOf(task.id).flatMap(({ id, completed_at }) => (completed_at ? [{ id, completed_at }] : []))
+    return { task: { ...task }, done, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null }
   })
   const text = `${count(tasks)} completed`
   changeAll(
@@ -184,18 +202,24 @@ export function completeTasks(tasks: Task[]) {
   )
   const [{ next }] = included
   toast(tasks.length === 1 && next ? `Done, next up ${formatDate(next, today)}` : text, {
-    undo: () => changeAll(included.map(({ task, next }) => (next ? undoOccurrence(task) : reopenStep({ ...task, completed_at: at })))),
+    undo: () => changeAll(included.map(({ task, done, next }) => (next ? undoOccurrence(task, done) : reopenStep({ ...task, completed_at: at })))),
   })
 }
 
 /** Take back completing an occurrence of a recurring task. */
-const undoOccurrence = ({ id, content, due_date }: Task): Step => ({
+const undoOccurrence = ({ id, content, due_date }: Task, done: { id: string; completed_at: number }[]): Step => ({
   method: 'POST',
   path: `/tasks/${id}/reopen?due_date=${due_date}`,
+  body: { done },
   name: content,
   apply: () => {
     const task = findTask(id)
     if (task) task.due_date = due_date
+    // Its subtasks were reopened for the next time.
+    for (const { id, completed_at } of done) {
+      const child = findTask(id)
+      if (child) child.completed_at = completed_at
+    }
   },
 })
 
@@ -220,10 +244,8 @@ export function reorderTasks(ids: string[], moved?: { task_id: string; project_i
   const target = stays ? undefined : moved
   change('POST', '/tasks/reorder', { ids, target }, () => {
     if (target && from) applyInput(from, { project_id: target.project_id, section_id: target.section_id })
-    ids.forEach((id, position) => {
-      const task = findTask(id)
-      if (task) task.position = position
-    })
+    const positions = new Map(ids.map((id, position) => [id, position]))
+    for (const task of store.tasks) task.position = positions.get(task.id) ?? task.position
   })
 }
 

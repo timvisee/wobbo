@@ -7,8 +7,9 @@
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection } from './lib/selection.svelte'
-  import { start } from './lib/sync.svelte'
+  import { connection, start } from './lib/sync.svelte'
   import { toast } from './lib/toasts.svelte'
+  import CompletedTask from './ui/CompletedTask.svelte'
   import CompletedList from './ui/CompletedList.svelte'
   import ConnectionStatus from './ui/ConnectionStatus.svelte'
   import Help from './ui/Help.svelte'
@@ -56,7 +57,14 @@
   const toggleSidebar = () => (sidebar.value = sidebar.value === 'shown' ? 'hidden' : 'shown')
 
   const page = $derived(route.path.split('/')[1] || settings().home)
-  const param = $derived(decodeURIComponent(route.path.split('/')[2] ?? ''))
+  const param = $derived.by(() => {
+    const text = route.path.split('/')[2] ?? ''
+    try {
+      return decodeURIComponent(text)
+    } catch {
+      return text // A percent sign that means just that.
+    }
+  })
   const task = $derived(route.task ? store.tasks.find(({ id }) => id === route.task) : undefined)
   const current = $derived(page === 'project' ? project(param) : undefined)
 
@@ -72,11 +80,25 @@
   $effect(() => {
     void route.path
     menuOpen = false
+    shown = undefined
     clearSelection()
   })
-  // The open task was completed, deleted or is no longer shared.
+  // The open task was completed, deleted or is no longer shared. Otherwise it is
+  // a link to one that we don't have, or not yet.
+  let shown: string | undefined
+  let elsewhere = $state<string>()
   $effect(() => {
-    if (store.user && route.task && !task) openTask(null)
+    if (task) {
+      // What we have may be outdated until then.
+      if (connection.loaded) shown = task.id
+      elsewhere = undefined
+    } else if (!store.user || !route.task) {
+      elsewhere = undefined
+    } else if (shown === route.task) {
+      untrack(() => openTask(null))
+    } else if (connection.loaded || !connection.online) {
+      elsewhere = route.task
+    }
   })
   $effect(() => {
     const names: Record<string, string> = {
@@ -97,12 +119,17 @@
   let chord = 0
   function onkeydown(event: KeyboardEvent) {
     if (!store.user || event.defaultPrevented) return
+    if (event.key === 'Escape' && menuOpen && !document.querySelector('dialog[open], [popover]:popover-open:not([role=status])')) {
+      menuOpen = false
+      return
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault()
       if (!document.querySelector('dialog[open]')) overlay = 'search'
       return
     }
-    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.ctrlKey || event.metaKey) return
+    if (event.altKey && !event.key.startsWith('Arrow')) return
     if ((event.target as Element).closest('input, textarea, select, dialog, [popover]')) return
     const afterG = Date.now() - chord < 1000
     chord = 0
@@ -125,6 +152,8 @@
     overlay = null
     typed = ''
   }
+  const onunfinished = (text: string) =>
+    toast('That task wasn’t added', { action: { label: 'Continue', run: () => { typed = text; overlay = 'add' } } })
 </script>
 
 <svelte:window {onkeydown} />
@@ -132,11 +161,13 @@
 
 {#if failed}
   <p class="failed">{failed}. <button type="button" class="link" onclick={() => location.reload()}>Try again</button></p>
+{:else if store.ready && page === 'reset' && param}
+  <Welcome />
 {:else if store.ready && !store.user && store.auth}
   <Welcome />
 {:else if store.ready && store.user}
   <div class={['app', { wide: sidebar.value === 'hidden' }]}>
-    <aside class={{ open: menuOpen }}>
+    <aside class={{ open: menuOpen }} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
       <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={() => (menuOpen = false)}></button>{/if}
@@ -184,8 +215,9 @@
   </div>
 
   {#if task}{#key task.id}<TaskDetail {task} />{/key}{/if}
+  {#if elsewhere}{#key elsewhere}<CompletedTask id={elsewhere} />{/key}{/if}
   {#if overlay === 'add'}
-    <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} /></Modal>
+    <Modal title="Add task" bare width={560} onclose={close}><TaskEditor defaults={{ ...defaults, text: typed }} onclose={close} {onunfinished} /></Modal>
   {:else if overlay === 'search'}
     <Search onclose={close} onadd={(text) => { typed = text; overlay = 'add' }} />
   {:else if overlay === 'help'}

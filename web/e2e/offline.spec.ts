@@ -4,7 +4,7 @@ import { App, expect, newPerson, test as base } from './app'
 
 /** Sits between browser and server, to break the connection in several ways. */
 class Proxy {
-  mode: 'up' | 'dead' | 'not found' | 'lossy' = 'up'
+  mode: 'up' | 'dead' | 'not found' | 'lossy' | 'failing' = 'up'
   private sockets = new Set<Socket>()
   private server: http.Server
   url = ''
@@ -14,6 +14,7 @@ class Proxy {
     this.server = http.createServer((request, response) => {
       if (this.mode === 'dead') return request.socket.destroy()
       if (this.mode === 'not found') return response.writeHead(404, { 'content-type': 'text/plain' }).end('404 page not found')
+      if (this.mode === 'failing' && request.method !== 'GET') return response.writeHead(500, { 'x-wobbo': '1', 'content-type': 'application/json' }).end('{"error":"Disk full"}')
       // The server gets the request, but the browser never hears back.
       const lose = this.mode === 'lossy' && request.method !== 'GET'
       const upstream = http.request({ host: '127.0.0.1', port, path: request.url, method: request.method, headers: request.headers }, (answer) => {
@@ -46,6 +47,8 @@ const test = base.extend<{ connection: Proxy; app: App }>({
     const app = new App(page, connection.url)
     page.on('dialog', (dialog) => dialog.accept().catch(() => {}))
     await app.signUp()
+    // The app shares this right after signing in.
+    await app.saved((state) => state.user.settings?.timezone).toBeTruthy()
     await use(app)
   },
 })
@@ -135,4 +138,86 @@ test('changes wait when the session ended, and signing out clears the device', a
       transaction.oncomplete = () => done(counts.map((count) => count.result))
     }
   }))).toEqual([0, 0])
+})
+
+test('never drops changes when the server keeps failing', async ({ app, connection }) => {
+  test.setTimeout(60_000)
+  const { page } = app
+  connection.set('failing')
+  await app.quickAdd('One', 'Two', 'Three')
+  await expect(page.getByText('The server has a problem.')).toBeVisible({ timeout: 12_000 })
+  // Every sign of life leads to another attempt.
+  for (let i = 0; i < 6; i++) await page.evaluate(() => dispatchEvent(new Event('online'))).then(() => page.waitForTimeout(250))
+  await expect(page.getByText('3 changes are saved')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Skip “One”' })).toBeVisible()
+  connection.set('up')
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await app.saved((state) => state.tasks.map((task) => task.content).sort()).toEqual(['One', 'Three', 'Two'])
+  await expect(page.getByText('The server has a problem.')).toHaveCount(0)
+})
+
+test('can skip a change that the server fails on', async ({ app, connection }) => {
+  const { page } = app
+  connection.set('failing')
+  await app.quickAdd('Poison', 'Fine')
+  for (let i = 0; i < 6; i++) await page.evaluate(() => dispatchEvent(new Event('online'))).then(() => page.waitForTimeout(250))
+  await page.getByRole('button', { name: 'Skip “Poison”' }).click()
+  await expect(page.getByText(/Couldn't save “Poison”/)).toBeVisible()
+  connection.set('up')
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await app.savedTask('Fine').not.toBeNull()
+  expect(await app.task('Poison')).toBeUndefined()
+  // Stays until it is dismissed.
+  await page.reload()
+  await page.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(page.getByText(/Couldn't save/)).toHaveCount(0)
+})
+
+test('keeps changes when they can not be stored', async ({ app, connection }) => {
+  const { page } = app
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction
+    IDBDatabase.prototype.transaction = function (stores, mode, ...rest) {
+      if (mode === 'readwrite') throw new DOMException('Full', 'QuotaExceededError')
+      return transaction.call(this, stores, mode, ...rest)
+    }
+  })
+  connection.set('dead')
+  await isOffline(app)
+  await app.quickAdd('Parent', 'Second')
+  await expect(page.getByText('2 changes are saved')).toBeVisible()
+  connection.set('up')
+  await isOnline(app)
+  await app.saved((state) => state.tasks.map((task) => task.content).sort()).toEqual(['Parent', 'Second'])
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('change:')))).toEqual([])
+})
+
+test('only leaves out the person when they left the project meanwhile', async ({ app, connection, server, browser }) => {
+  const { page } = app
+  const project = await app.api('POST', '/projects', { name: 'Garden', color: 'green', layout: 'list' })
+  const invite = await app.api('POST', `/projects/${project.id}/invites`, {})
+  const ben = await newPerson(browser, server.url)
+  await ben.signUp('Ben', 'ben@example.com', '/invite/' + invite.token).catch(() => {})
+  await expect.poll(async () => (await app.state()).members[project.id].length).toBe(2)
+  await app.open('/project/' + project.id, 'Garden')
+  await expect(page.getByLabel('People in this project')).toBeVisible()
+  connection.set('dead')
+  await isOffline(app)
+  await app.quickAdd('Rake leaves +Ben')
+  const { id } = await ben.api('GET', '/state').then((state) => state.user)
+  await ben.api('DELETE', `/projects/${project.id}/members/${id}`)
+  connection.set('up')
+  await expect(page.getByText(/Rake leaves.* was added without assigning it/)).toBeVisible({ timeout: 12_000 })
+  expect(await app.task('Rake leaves')).toMatchObject({ project_id: project.id, assignee_id: null })
+  await ben.page.context().close()
+})
+
+test('says so when a page was not loaded before', async ({ app, connection }) => {
+  const { page } = app
+  connection.set('dead')
+  await isOffline(app)
+  await page.getByRole('link', { name: 'Trash' }).click()
+  await expect(page.getByText('Not available right now')).toBeVisible()
+  await page.getByRole('link', { name: 'Completed' }).click()
+  await expect(page.getByText('Not available right now')).toBeVisible()
 })

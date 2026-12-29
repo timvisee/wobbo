@@ -28,6 +28,7 @@
   }: Props = $props()
 
   let input: HTMLTextAreaElement
+  const listId = $props.id()
   export const focus = () => input.focus()
   export const blur = () => input.blur()
 
@@ -152,13 +153,14 @@
   <!-- Shows the text, as a text field can't style parts of it. -->
   <div class="shown" aria-hidden="true">{#each pieces as { text, match }}{#if match}<mark style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else}{text}{/if}{/each}&#8203;</div>
   <textarea rows="1" maxlength="2000" data-autofocus={autofocus || undefined} bind:this={input} bind:value {placeholder} aria-label="Task name"
+    aria-autocomplete="list" aria-controls={suggestions.length ? listId : undefined} aria-activedescendant={suggestions.length ? `${listId}-${active}` : undefined}
     {onkeydown} {onpaste} {onfocus} {onblur} {onclick} oninput={track} onkeyup={track}
     {@attach (element) => { if (autofocus) element.focus() }}></textarea>
   {#if suggestions.length}
     <!-- On top of everything, as a dialog around this would cut it off. -->
-    <div class="menu suggestions" role="listbox" popover="manual" {@attach show}>
+    <div class="menu suggestions" id={listId} role="listbox" aria-label="Suggestions" popover="manual" {@attach show}>
       {#each suggestions as name, i (name)}
-        <button type="button" role="option" aria-selected={i === active} class={{ active: i === active }} {@attach (element) => { if (i === active) element.scrollIntoView({ block: 'nearest' }) }}
+        <button type="button" role="option" id="{listId}-{i}" tabindex="-1" aria-selected={i === active} class={{ active: i === active }} {@attach (element) => { if (i === active) element.scrollIntoView({ block: 'nearest' }) }}
           onmousedown={(event) => { event.preventDefault(); accept(name) }}>
           <span class="muted">{word[0]}</span>{name}
         </button>

@@ -5,6 +5,7 @@
   import { go, route } from '../lib/router.svelte'
   import { store } from '../lib/store.svelte'
   import { format } from '../lib/dates'
+  import type { AuthInfo } from '../lib/types'
   import { start } from '../lib/sync.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
   import Landscape, { groundOf, inkOf, lightAt } from '../ui/Landscape.svelte'
@@ -19,7 +20,8 @@
   const light = $derived(lightAt(hour))
   const greeting = $derived(hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening')
 
-  const auth = $derived(store.auth!)
+  // Not loaded for someone who is signed in, and opens a link to reset the password.
+  const auth = $derived<AuthInfo>(store.auth ?? { needs_setup: false, open_signup: false, password_login: true, sso: null, sso_button: null, sso_auto: false, sso_logout: null })
   const token = $derived(route.path.split('/')[2])
   const isInvite = $derived(route.path.startsWith('/invite/'))
   const isReset = $derived(route.path.startsWith('/reset/'))

@@ -8,7 +8,7 @@
   import { completeTask, reopenTask, updateTask } from '../lib/actions'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
-  import { clearSelection, isSelected, selectRange, toggleSelected } from '../lib/selection.svelte'
+  import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
   import { person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
   import { color, labelColor, priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
@@ -76,12 +76,14 @@
   }
   onDestroy(finish)
 
+  // On a touch screen, tapping selects more tasks once there is a selection.
+  const tapSelects = () => matchMedia('(hover: none)').matches && selectedTasks().length > 0
   // Holding Ctrl or Shift selects tasks. Not in the details of a task, where
   // the subtasks are not part of the page.
   const selected = $derived(isSelected(task.id))
   const selects = (event: MouseEvent) => {
     const target = event.target as Element
-    return !done && event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey) && !target.closest('a, [popover]') && !!target.closest('main')
+    return !done && event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey || tapSelects()) && !target.closest('a, [popover]') && !!target.closest('main')
   }
   function onmousedowncapture(event: MouseEvent) {
     if (!selects(event)) return
@@ -115,7 +117,11 @@
     event.preventDefault()
     if (!selected) clearSelection()
     menuAt = { x: event.clientX, y: event.clientY }
-    menuOpen = true
+    const show = () => (menuOpen = true)
+    // Some systems do this while the button is still down. Releasing it would
+    // close the menu again in Firefox.
+    if (event.buttons & 2) addEventListener('mouseup', () => setTimeout(show), { once: true })
+    else show()
   }
 </script>
 
@@ -150,7 +156,7 @@
       <div class="actions">
         <Popover label="Schedule">
           {#snippet button()}<Icon name="calendar" />{/snippet}
-          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(value) => updateTask(task, value)} {close} />{/snippet}
+          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTask(task, change(schedule(task)))} {close} />{/snippet}
         </Popover>
         <Popover label="More actions" bind:open={menuOpen} bind:at={menuAt}>
           {#snippet button()}<Icon name="more" />{/snippet}

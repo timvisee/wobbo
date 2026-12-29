@@ -157,7 +157,7 @@
 
 {#snippet content(section_id: string | null)}
   <div class="tasks">
-    <TaskList tasks={tasksIn(section_id)} card={board}
+    <TaskList tasks={tasksIn(section_id)} card={board} ordered={sorting.value === 'manual'}
       ondrop={sorting.value === 'manual' ? (ids, task_id) => reorderTasks(ids, { task_id, project_id: project.id, section_id }) : undefined} />
     <AddTask defaults={{ project_id: project.id, section_id }} />
   </div>

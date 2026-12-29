@@ -23,6 +23,8 @@ async function store(response) {
 async function page(event) {
   const cached = await caches.match('/')
   const network = fetch(event.request).then((response) => {
+    // Such as to a login page of a proxy, which only works when followed.
+    if (response.type === 'opaqueredirect') return response
     if (!response.ok || response.redirected) return cached ?? response
     event.waitUntil(store(response.clone()).catch(() => {}))
     return response

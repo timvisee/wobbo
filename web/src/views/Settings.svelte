@@ -32,6 +32,7 @@
   let emailPassword = $state('')
   let currentPassword = $state('')
   let password = $state('')
+  let revokeKeys = $state(false)
   let newPassword = $state<NewPassword>()
 
   async function saveName(event: SubmitEvent) {
@@ -49,8 +50,9 @@
   async function savePassword(event: SubmitEvent) {
     event.preventDefault()
     if (!newPassword?.check()) return
-    if (await request('POST', '/me/password', { current: currentPassword, password })) {
+    if (await request('POST', '/me/password', { current: currentPassword, password, revoke_keys: revokeKeys })) {
       currentPassword = ''
+      revokeKeys = false
       newPassword.reset()
       toast('Password saved, other devices are signed out')
     }
@@ -131,6 +133,7 @@
             <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" bind:value={currentPassword} /></label>
           {/if}
           <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
+          <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys and calendar link</label>
           <button class="btn primary">Save password</button>
         </form>
       </section>

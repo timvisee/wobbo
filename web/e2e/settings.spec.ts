@@ -1,3 +1,4 @@
+import { buffer } from 'node:stream/consumers'
 import { day, expect, test } from './app'
 
 test('settings are saved and apply', async ({ app }) => {
@@ -45,7 +46,7 @@ test('downloads an export, and imports it again', async ({ app }) => {
   await app.open('/settings/data', 'Settings')
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download export' }).click()])
   expect(download.suggestedFilename()).toMatch(/\.json$/)
-  await page.getByLabel('Files to import').setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: await import('node:fs/promises').then(async (fs) => fs.readFile(await download.path())) })
+  await page.getByLabel('Files to import').setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: await buffer(await download.createReadStream()) })
   await page.getByRole('button', { name: 'Import 2 tasks' }).click()
   await expect(page.getByText('2 tasks imported')).toBeVisible()
   await app.saved((state) => state.tasks.filter((task) => task.content === 'Child' && task.parent_id).length).toBe(2)

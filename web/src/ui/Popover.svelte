@@ -15,13 +15,14 @@
   let { class: className = 'icon-btn', label, button, children, open = $bindable(false), at = $bindable() }: Props = $props()
 
   let anchor: HTMLButtonElement
-  let closedAt = 0
+  /** Whether it was open when a press started, which already closes it. */
+  let wasOpen = false
   let shown: HTMLElement | undefined
 
   function toggle() {
     at = undefined
-    // Clicking the button while open already closes the popover.
-    if (Date.now() - closedAt > 250) open = !open
+    open = !open && !wasOpen
+    wasOpen = false
   }
 
   function show(panel: HTMLElement) {
@@ -41,14 +42,14 @@
     place()
     const observer = new ResizeObserver(place)
     observer.observe(panel)
-    panel.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    // Continue from here with the keyboard.
+    panel.querySelector<HTMLElement>('[data-autofocus], .menu button, .menu a')?.focus({ preventScroll: true })
     return () => observer.disconnect()
   }
 
   function onToggle(event: ToggleEvent) {
     if (event.newState !== 'closed') return
     open = false
-    closedAt = Date.now()
   }
 
   /** Move through the options of a menu with the arrow keys. */
@@ -65,7 +66,7 @@
   }
 </script>
 
-<button type="button" class={className} bind:this={anchor} onclick={toggle} aria-label={label} title={label} aria-expanded={open}>
+<button type="button" class={className} bind:this={anchor} onpointerdown={() => (wasOpen = open)} onclick={toggle} aria-label={label} title={label} aria-expanded={open}>
   {@render button()}
 </button>
 {#if open}

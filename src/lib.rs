@@ -210,7 +210,10 @@ impl App {
             .route("/trash", get(trash::list).delete(trash::empty))
             .route("/trash/{id}", delete(trash::delete))
             .route("/tasks/completed", get(tasks::completed))
-            .route("/tasks/{id}", patch(tasks::update).delete(tasks::delete))
+            .route(
+                "/tasks/{id}",
+                get(tasks::get).patch(tasks::update).delete(tasks::delete),
+            )
             .route("/tasks/{id}/complete", post(tasks::complete))
             .route("/tasks/{id}/restore", post(tasks::restore))
             .route("/tasks/{id}/reopen", post(tasks::reopen))
@@ -218,6 +221,7 @@ impl App {
                 "/tasks/{id}/comments",
                 get(tasks::comments).post(tasks::create_comment),
             )
+            .route("/comments", get(tasks::all_comments))
             .route("/comments/{id}", delete(tasks::delete_comment))
             .route(
                 "/invites",

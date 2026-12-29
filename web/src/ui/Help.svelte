@@ -9,7 +9,7 @@
     ['Esc', 'Close'], ['?', 'Show this help'],
   ]
   const taskKeys = [
-    ['↑ ↓ or j k', 'Go to a task'], ['Enter', 'Open it'], ['e', 'Complete it'], ['d', 'Change the date'], ['1 to 4', 'Set the priority'], ['Delete', 'Delete it'],
+    ['↑ ↓ or j k', 'Go to a task'], ['Enter', 'Open it'], ['e', 'Complete it'], ['d', 'Change the date'], ['1 to 4', 'Set the priority'], ['Delete', 'Delete it'], ['Alt ↑ ↓', 'Move it up or down'],
     ['Ctrl click', 'Select several'], ['Shift click, Shift ↑ ↓', 'Select a range'], ['Esc', 'Clear the selection'],
   ]
   const examples = [

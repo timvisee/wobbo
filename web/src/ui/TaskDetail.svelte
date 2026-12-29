@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { describeRule, formatMoment, formatSchedule } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { addComment, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, updateTask, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule } from '../lib/quickadd'
-  import { ancestorsOf, isShared, parseContext, person, project, schedule, store, subtasksOf } from '../lib/store.svelte'
+  import { toggleSelected } from '../lib/selection.svelte'
+  import { ancestorsOf, isShared, parseContext, person, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
   import { loadComments } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
@@ -24,7 +25,16 @@
   import TaskList from './TaskList.svelte'
   import TaskText from './TaskText.svelte'
 
-  let { task }: { task: Task } = $props()
+  let { task: given }: { task: Task } = $props()
+
+  // Stays the same task while closing, when it isn't passed in anymore, so that
+  // what was typed can still be saved.
+  let latest = untrack(() => given)
+  const { id: taskId } = latest
+  const task = $derived.by(() => {
+    if (given?.id === taskId) latest = given
+    return latest
+  })
 
   const context = $derived(parseContext(task.project_id, !!task.parent_id))
   // Only what is typed from now on has a meaning, not what was there already.
@@ -59,7 +69,9 @@
     ignored = []
   }
   function saveContent() {
+    if (focused !== 'content') return
     focused = null
+    if (!findTask(taskId)) return
     const { content: next, matches, priority, labels, project_id, section_id, assignee_id } = parsed
     const input: TaskInput = {}
     // Typing only details, over the name, keeps the name.
@@ -74,8 +86,9 @@
     showContent(next || task.content)
   }
   function saveDescription() {
+    if (focused !== 'description') return
     focused = null
-    if (description.trim() !== task.description) updateTask(task, { description: description.trim() })
+    if (findTask(taskId) && description.trim() !== task.description) updateTask(task, { description: description.trim() })
   }
   const editDescription = (element: HTMLTextAreaElement) => {
     element.focus()
@@ -90,12 +103,18 @@
     toast('Task duplicated', { action: { label: 'Open', run: () => openTask(copy.id) } })
   }
 
-  function close() {
+  const close = () => openTask(null)
+  // However it closes, also with the back button or because the task is gone.
+  onDestroy(() => {
+    if (!store.user) return
     // Closing with the keyboard doesn't blur what is being edited.
     if (focused === 'content') saveContent()
     if (focused === 'description') saveDescription()
     sendComment()
-    openTask(null)
+  })
+  const select = () => {
+    close()
+    toggleSelected(taskId)
   }
 
   const comments = $derived(store.comments[task.id] ?? [])
@@ -151,7 +170,7 @@
       <div class="indent">
         {#if subtasks.length}
           <h3>Subtasks <span class="muted">{subtasks.filter((child) => child.completed_at).length}/{subtasks.length}</span></h3>
-          <TaskList tasks={subtasks} ondrop={(ids) => reorderTasks(ids)} />
+          <TaskList tasks={subtasks} ordered ondrop={(ids) => reorderTasks(ids)} />
         {/if}
         {#if above.length + 1 < MAX_LEVELS}
           <AddTask label="Add subtask" small defaults={{ parent_id: task.id, project_id: task.project_id }} />
@@ -188,6 +207,7 @@
             <div class="menu" onclick={close}>
               <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
               <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
+              {#if !task.completed_at}<button type="button" onclick={select}><Icon name="check" size={16} />Select</button>{/if}
               {#if task.parent_id}
                 <button type="button" onclick={() => updateTask(task, { parent_id: null })}><Icon name="subtasks" size={16} />Make a task of its own</button>
               {/if}
@@ -215,7 +235,7 @@
             <Icon name="calendar" size={16} />
             {#if task.due_date}<span>{formatSchedule(task, store.today)}{#if task.recurrence}<br /><span class="muted small">{describeRule(task.recurrence)}</span>{/if}</span>{:else}<span class="muted">Add date</span>{/if}
           {/snippet}
-          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(value) => updateTask(task, value)} {close} />{/snippet}
+          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTask(task, change(schedule(task)))} {close} />{/snippet}
         </Popover>
       </div>
       {#if isShared(task.project_id)}

@@ -9,15 +9,32 @@ const read = () => ({
 export const route = $state(read())
 
 const update = () => Object.assign(route, read())
-addEventListener('popstate', update)
+/** What to do once going back is finished, which takes a moment. */
+let afterBack: (() => void) | undefined
+addEventListener('popstate', () => {
+  const next = afterBack
+  afterBack = undefined
+  if (next) next()
+  else update()
+})
 
-export function go(path: string, replace = false) {
-  history[replace ? 'replaceState' : 'pushState'](null, '', path)
+export function go(path: string, replace = false, state: unknown = null) {
+  if (afterBack) {
+    afterBack = () => go(path, replace, state)
+    return
+  }
+  history[replace ? 'replaceState' : 'pushState'](state, '', path)
   update()
 }
 
 export function openTask(id: string | null) {
-  go(id ? `${route.path}?task=${id}` : route.path, route.task !== null)
+  if (id) return go(`${route.path}?task=${id}`, route.task !== null, route.task === null ? 'task' : history.state)
+  if (route.task === null) return
+  if (history.state !== 'task') return go(route.path, true)
+  // Opening it added a step, take that back.
+  route.task = null
+  afterBack = update
+  history.back()
 }
 
 /** Handle clicks on links to other pages of the app. */

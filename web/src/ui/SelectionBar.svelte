@@ -2,6 +2,7 @@
   // What can be done with the selected tasks.
   import { completeTasks, deleteTasks, updateTasks } from '../lib/actions'
   import { clearSelection, selectedTasks } from '../lib/selection.svelte'
+  import { schedule as scheduleOf } from '../lib/store.svelte'
   import type { Schedule, Task } from '../lib/types'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
@@ -17,11 +18,7 @@
   const schedule = $derived<Schedule>({ due_date: common('due_date'), due_time: common('due_time'), recurrence: common('recurrence') })
   const labels = $derived(tasks.length ? tasks[0].labels.filter((label) => tasks.every((task) => task.labels.includes(label))) : [])
 
-  function reschedule(value: Schedule) {
-    // Only change what was picked, so that times and repeats that differ stay.
-    const changed = Object.entries(value).filter(([key, part]) => !value.due_date || part !== schedule[key as keyof Schedule])
-    if (changed.length) updateTasks(tasks, () => Object.fromEntries(changed), 'rescheduled')
-  }
+  const reschedule = (change: (current: Schedule) => Schedule) => updateTasks(tasks, (task) => change(scheduleOf(task)), 'rescheduled')
   function relabel(next: string[]) {
     const added = next.filter((label) => !labels.includes(label))
     const removed = labels.filter((label) => !next.includes(label))
@@ -40,7 +37,7 @@
     <button type="button" class="icon-btn" aria-label="Complete" title="Complete (e)" onclick={() => finish(() => completeTasks(tasks))}><Icon name="check" /></button>
     <Popover label="Schedule">
       {#snippet button()}<Icon name="calendar" />{/snippet}
-      {#snippet children(close)}<DatePicker value={schedule} onchange={reschedule} close={() => { close(); clearSelection() }} />{/snippet}
+      {#snippet children(close)}<DatePicker value={schedule} onchange={reschedule} removable={tasks.some((task) => task.due_date)} close={() => { close(); clearSelection() }} />{/snippet}
     </Popover>
     <Popover label="Priority">
       {#snippet button()}<Icon name="flag" />{/snippet}

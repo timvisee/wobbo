@@ -1,6 +1,6 @@
 <script lang="ts">
   // A list of tasks that can be reordered, also between lists of the same type.
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
   import { setDragging } from '../lib/sync.svelte'
@@ -11,11 +11,13 @@
     tasks: Task[]
     /** Enables dragging. Called with the new order after a drop in this list. */
     ondrop?: (ids: string[], moved: string) => void
+    /** The user decides on the order, which can be changed with the keyboard too. */
+    ordered?: boolean
     showProject?: boolean
     hideDate?: boolean
     card?: boolean
   }
-  let { tasks, ondrop, showProject, hideDate, card = false }: Props = $props()
+  let { tasks, ondrop, ordered = false, showProject, hideDate, card = false }: Props = $props()
 
   // Long lists are shown bit by bit, while scrolling.
   const PORTION = 100
@@ -49,11 +51,13 @@
       const ids = detail.items.map(({ id }) => id)
       ondrop?.([...ids, ...tasks.slice(limit).map(({ id }) => id)], detail.info.id)
     }
+    // Not every drop changes something.
+    tick().then(() => { if (!active) items = shown })
   }
 </script>
 
 {#if ondrop}
-  <div class={['list', { card }]}
+  <div class={['list', { card }]} data-ordered={ordered || undefined}
     {@attach fromAction(dndzone, () => ({ items, type: 'task', flipDurationMs: 0, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, delayTouchStart: 250 }))}
     {onconsider} {onfinalize}>
     {#each items as task (task.id)}

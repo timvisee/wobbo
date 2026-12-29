@@ -22,7 +22,7 @@
 </script>
 
 <div class="menu">
-  <input class="field" data-autofocus placeholder="Find or create a label" aria-label="Find or create a label" bind:value={text} {onkeydown} />
+  <input class="field" data-autofocus placeholder="Find or create a label" aria-label="Find or create a label" maxlength="60" bind:value={text} {onkeydown} />
   <div class="options">
     {#each options as label (label)}
       <button type="button" onclick={() => toggle(label)}>

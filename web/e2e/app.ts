@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test as base, expect, type Browser, type Locator, type Page } from '@playwright/test'
-import type { State, Task } from '../src/lib/types'
+import type { Data as State, Task } from '../src/lib/types'
 
 export { expect }
 export const PASSWORD = 'correct horse'

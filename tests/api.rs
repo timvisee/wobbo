@@ -1126,3 +1126,101 @@ async fn import() {
     let state = anna.ok("GET", "/state", Value::Null).await;
     assert_eq!(state["projects"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn completed_tasks_and_comments() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", Value::Null).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let milk = anna.task(json!({ "content": "Buy 100% milk" })).await;
+    let eggs = anna.task(json!({ "content": "Buy eggs" })).await;
+    let open = anna.task(json!({ "content": "Open" })).await;
+    for id in [&milk, &open] {
+        anna.ok(
+            "POST",
+            &format!("/tasks/{id}/comments"),
+            json!({ "content": "Hi" }),
+        )
+        .await;
+    }
+    for id in [&milk, &eggs] {
+        anna.ok(
+            "POST",
+            &format!("/tasks/{id}/complete"),
+            json!({ "today": "2030-01-01" }),
+        )
+        .await;
+    }
+    let list = anna
+        .ok("GET", "/tasks/completed?search=0%25%20MILK", Value::Null)
+        .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let list = anna
+        .ok("GET", "/tasks/completed?search=%25", Value::Null)
+        .await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "not a wildcard");
+    let list = anna
+        .ok("GET", "/tasks/completed?limit=1", Value::Null)
+        .await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    let task = anna.ok("GET", &format!("/tasks/{milk}"), Value::Null).await;
+    assert_eq!(task["content"], "Buy 100% milk");
+    ben.err("GET", &format!("/tasks/{milk}"), Value::Null, 404)
+        .await;
+
+    // Those of completed tasks are left out.
+    let comments = anna.ok("GET", "/comments", Value::Null).await;
+    assert_eq!(comments.as_object().unwrap().len(), 1);
+    assert_eq!(comments[&open][0]["content"], "Hi");
+    assert_eq!(comments[&open][0]["user_name"], "anna");
+    assert_eq!(ben.ok("GET", "/comments", Value::Null).await, json!({}));
+}
+
+#[tokio::test]
+async fn undoing_an_occurrence_keeps_the_progress() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let week = anna
+        .task(json!({ "content": "Clean", "due_date": "2030-01-01", "recurrence": "FREQ=DAILY" }))
+        .await;
+    let done = anna
+        .task(json!({ "content": "Kitchen", "parent_id": week }))
+        .await;
+    let other = anna
+        .task(json!({ "content": "Hall", "parent_id": week }))
+        .await;
+    let stranger = anna.task(json!({ "content": "Unrelated" })).await;
+    let complete = json!({ "today": "2030-01-01", "due_date": "2030-01-01" });
+    anna.ok(
+        "POST",
+        &format!("/tasks/{done}/complete"),
+        json!({ "today": "2030-01-01" }),
+    )
+    .await;
+    anna.ok("POST", &format!("/tasks/{week}/complete"), complete)
+        .await;
+    let body = json!({ "done": [
+        { "id": done, "completed_at": 1_700_000_000_000_i64 },
+        { "id": stranger, "completed_at": 1_700_000_000_000_i64 },
+    ] });
+    let undo = format!("/tasks/{week}/reopen?due_date=2030-01-01");
+    for _ in 0..2 {
+        anna.ok("POST", &undo, body.clone()).await;
+    }
+    for (id, completed) in [
+        (&week, false),
+        (&done, true),
+        (&other, false),
+        (&stranger, false),
+    ] {
+        let task = anna.ok("GET", &format!("/tasks/{id}"), Value::Null).await;
+        assert_eq!(
+            !task["completed_at"].is_null(),
+            completed,
+            "{}",
+            task["content"]
+        );
+    }
+}

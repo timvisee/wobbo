@@ -735,7 +735,14 @@ async fn reopen_task(
     key.require_write()?;
     find_task(&app, &key, &id).await?;
     let (user, input) = (key.user.clone(), Reopen { due_date: None });
-    tasks::reopen(State(app.clone()), user, Path(id.clone()), Query(input)).await?;
+    tasks::reopen(
+        State(app.clone()),
+        user,
+        Path(id.clone()),
+        Query(input),
+        None,
+    )
+    .await?;
     respond(&app, &key, &id).await
 }
 

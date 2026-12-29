@@ -261,15 +261,16 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
     Ok(tasks)
 }
 
-/// Open tasks, plus everything below those.
-pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
-    let condition = "t.id IN (WITH RECURSIVE shown (id) AS (
+/// Selects open tasks of user `$1`, plus everything below those.
+const OPEN: &str = "t.id IN (WITH RECURSIVE shown (id) AS (
             SELECT o.id FROM tasks o
             JOIN project_members om ON om.project_id = o.project_id AND om.user_id = $1
             WHERE o.completed_at IS NULL
             UNION SELECT child.id FROM tasks child JOIN shown ON child.parent_id = shown.id
          ) SELECT id FROM shown)";
-    load(conn, user_id, condition, "").await
+
+pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
+    load(conn, user_id, OPEN, "").await
 }
 
 /// All tasks, including completed ones.
@@ -936,12 +937,26 @@ pub struct Reopen {
     pub due_date: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct ReopenDetails {
+    /// Subtasks that were done in that occurrence.
+    #[serde(default)]
+    done: Vec<Done>,
+}
+
+#[derive(Deserialize)]
+struct Done {
+    id: String,
+    completed_at: i64,
+}
+
 /// Undo a completion, including subtasks that were completed along with it.
 pub async fn reopen(
     State(app): State<App>,
     user: User,
     Path(id): Path<String>,
     Query(input): Query<Reopen>,
+    body: Option<Json<ReopenDetails>>,
 ) -> Result<StatusCode> {
     let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &id).await?;
@@ -957,6 +972,20 @@ pub async fn reopen(
                 .bind(&id)
                 .execute(&mut *tx)
                 .await?;
+            // Moving on reopened its subtasks.
+            let sql = format!(
+                "UPDATE tasks SET completed_at = $1
+                 WHERE id = $2 AND completed_at IS NULL AND id <> $3 AND id IN {}",
+                tree("$3")
+            );
+            for done in body.map(|Json(body)| body.done).unwrap_or_default() {
+                sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                    .bind(happened(Some(done.completed_at)))
+                    .bind(&done.id)
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         tx.commit().await?;
         app.notify_project(&task.project_id).await?;
@@ -1061,9 +1090,12 @@ pub async fn reorder(
 #[derive(Deserialize)]
 pub struct Completed {
     project_id: Option<String>,
+    /// Only tasks with this in their name.
+    search: Option<String>,
+    limit: Option<i64>,
 }
 
-/// The most recently completed tasks.
+/// The most recently completed tasks, 200 of them by default.
 pub async fn completed(
     State(app): State<App>,
     user: User,
@@ -1071,15 +1103,65 @@ pub async fn completed(
 ) -> Result<Json<Vec<Task>>> {
     let sql = format!(
         "{SELECT_TASK} WHERE t.completed_at IS NOT NULL AND ($2 = '' OR t.project_id = $2)
-         ORDER BY t.completed_at DESC, t.id LIMIT 200"
+         AND ($3 = '' OR LOWER(t.content) LIKE $3 ESCAPE '!')
+         ORDER BY t.completed_at DESC, t.id LIMIT {}",
+        query.limit.unwrap_or(200).clamp(1, 10_000)
     );
+    let search = query.search.unwrap_or_default().to_lowercase();
+    let search = match search.trim() {
+        "" => String::new(),
+        text => format!("%{}%", like_escape(text)),
+    };
     Ok(Json(
         sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(user.id)
             .bind(query.project_id.unwrap_or_default())
+            .bind(search)
             .fetch_all(&app.db)
             .await?,
     ))
+}
+
+/// Text to find literally in a `LIKE` pattern, with `!` as the escape character.
+fn like_escape(text: &str) -> String {
+    text.replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_")
+}
+
+/// A single task, which may be completed.
+pub async fn get(State(app): State<App>, user: User, Path(id): Path<String>) -> Result<Json<Task>> {
+    let mut tx = app.db.begin().await?;
+    Ok(Json(find(&mut tx, &user.id, &id).await?))
+}
+
+/// The comments on all open tasks and what is below those, by task.
+pub async fn all_comments(
+    State(app): State<App>,
+    user: User,
+) -> Result<Json<HashMap<String, Vec<Comment>>>> {
+    let mut tx = app.db.begin().await?;
+    let sql = format!(
+        "SELECT c.task_id, c.id, c.user_id, u.name AS user_name, c.content, c.created_at
+         FROM comments c JOIN tasks t ON t.id = c.task_id LEFT JOIN users u ON u.id = c.user_id
+         WHERE {OPEN} ORDER BY c.created_at, c.id"
+    );
+    let rows: Vec<TaskComment> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(&user.id)
+        .fetch_all(&mut *tx)
+        .await?;
+    let mut comments: HashMap<String, Vec<Comment>> = HashMap::new();
+    for row in rows {
+        comments.entry(row.task_id).or_default().push(row.comment);
+    }
+    Ok(Json(comments))
+}
+
+#[derive(sqlx::FromRow)]
+struct TaskComment {
+    task_id: String,
+    #[sqlx(flatten)]
+    comment: Comment,
 }
 
 #[derive(Serialize, sqlx::FromRow)]

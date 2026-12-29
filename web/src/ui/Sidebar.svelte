@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
   import { route } from '../lib/router.svelte'
@@ -56,6 +57,21 @@
     setDragging(false)
     items = detail.items
     reorderProjects(items)
+  }
+
+  /** Move a project up or down with the keyboard. */
+  function onkeydown(event: KeyboardEvent) {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    const link = (event.target as Element).closest('a')
+    const index = items.findIndex(({ id }) => link?.pathname === `/project/${id}`)
+    const to = index + (event.key === 'ArrowUp' ? -1 : 1)
+    event.preventDefault()
+    event.stopPropagation()
+    if (index < 0 || to < 0 || to >= items.length) return
+    const next = [...items]
+    next.splice(to, 0, ...next.splice(index, 1))
+    reorderProjects(next)
+    tick().then(() => link?.focus())
   }
 
   const favoriteLabels = $derived(allLabels().filter((label) => labelSettings(label)?.favorite))
@@ -126,7 +142,8 @@
     <h2 class="grow">Projects</h2>
     <button type="button" class="icon-btn" title="New project" aria-label="New project" onclick={() => (creating = true)}><Icon name="plus" size={16} /></button>
   </div>
-  <div class="projects"
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="projects" {onkeydown}
     {@attach fromAction(dndzone, () => ({ items, type: 'project', flipDurationMs: 0, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, delayTouchStart: 250 }))}
     {onconsider} {onfinalize}>
     {#each items as project (project.id)}<div>{@render projectLink(project)}</div>{/each}

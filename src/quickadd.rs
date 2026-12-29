@@ -471,7 +471,12 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
     if context.priority {
         parsed.priority = parser.first(&PRIORITY, |groups| groups.number(1).map(i64::from));
     }
-    for label in parser.scan(&LABEL, |groups| groups.get(1).map(str::to_owned)) {
+    for label in parser.scan(&LABEL, |groups| {
+        groups
+            .get(1)
+            .filter(|label| label.chars().count() <= 60)
+            .map(str::to_owned)
+    }) {
         if !parsed.labels.contains(&label) {
             parsed.labels.push(label);
         }

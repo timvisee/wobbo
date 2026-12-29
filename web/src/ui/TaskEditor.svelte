@@ -13,10 +13,10 @@
 
 <script lang="ts">
   // Add a task. Details can be typed as text or picked with the buttons.
-  import { untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { describeRule, formatSchedule } from '../lib/dates'
   import { parse } from '../lib/quickadd'
-  import { addTask } from '../lib/actions'
+  import { addTask, addTasks } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
   import { inbox, isShared, parseContext, person, project, store } from '../lib/store.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -32,12 +32,18 @@
   import ProjectMenu from './ProjectMenu.svelte'
   import TaskText from './TaskText.svelte'
 
-  let { defaults = {}, onclose }: { defaults?: Defaults; onclose: () => void } = $props()
+  interface Props {
+    defaults?: Defaults
+    onclose: () => void
+    /** Called when it closes with text that wasn't added. */
+    onunfinished?: (text: string) => void
+  }
+  let { defaults = {}, onclose, onunfinished }: Props = $props()
 
   let text = $state(untrack(() => defaults.text ?? ''))
   let description = $state('')
   let ignored = $state<string[]>([])
-  let input: TaskText
+  let field: TaskText
 
   // Choices made with the buttons, which win over what was typed.
   let picked = $state<{
@@ -73,9 +79,12 @@
   const where = $derived(project(location.project_id))
   const section = $derived(store.sections.find(({ id }) => id === location.section_id))
 
-  function submit(quiet = false) {
-    if (!parsed.content) return
-    const task = addTask({
+  onDestroy(() => {
+    if (text.trim()) onunfinished?.(text)
+  })
+
+  /** The task as it is now. */
+  const input = () => ({
       content: parsed.content,
       description,
       ...when,
@@ -83,54 +92,68 @@
       labels,
       assignee_id: assignee?.id ?? null,
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
-    })
-    if (!quiet && !defaults.parent_id) {
-      // Say where it went when that isn't obvious.
-      const message = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
-      toast(message, { action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
-    }
+  })
+  function reset() {
     // Stay open for the next one.
     text = description = ''
     ignored = []
     picked = picked.location ? { location: picked.location } : {}
-    input.focus()
+    field.focus()
+  }
+
+  function submit() {
+    if (!parsed.content) return
+    const task = addTask(input())
+    if (!defaults.parent_id) {
+      // Say where it went when that isn't obvious.
+      const message = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
+      toast(message, { action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
+    }
+    reset()
   }
 
   // Pasting a list offers to add every line as a task.
 
+  const MAX_PASTED = 500
   let pasted = $state<string[]>([])
   function onpaste(event: ClipboardEvent) {
     const lines = (event.clipboardData?.getData('text/plain') ?? '')
       .split('\n')
       // Without bullets, numbers and checkboxes.
-      .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])?\s*(?:\[[ x]?\]\s+)?/i, '').trim())
+      .map((line) => line.replace(/^\s*(?:(?:[-*•]|\d+[.)])\s+)?(?:\[[ x]?\]\s+)?/i, '').trim())
       .filter(Boolean)
-    pasted = lines.length > 1 && !text.trim() ? lines.slice(0, 100) : []
+    pasted = lines.length > 1 && !text.trim() ? lines.slice(0, MAX_PASTED) : []
   }
   function addPasted() {
     const lines = pasted
     pasted = []
-    for (const line of lines) {
+    const inputs = lines.map((line) => {
       text = line
-      submit(true)
-    }
-    toast(`${lines.length} tasks added`)
+      const task = input()
+      // Such as a line that is only a date.
+      if (!task.content) task.content = line
+      return task.content.length > 2000 ? { ...task, content: `${task.content.slice(0, 1990)}…`, description: task.content } : task
+    })
+    addTasks(inputs)
+    reset()
+    toast(`${inputs.length} tasks added`)
   }
 </script>
 
 <form class="editor" onsubmit={(event) => { event.preventDefault(); submit() }}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="body" onkeydown={(event) => {
-    if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onclose() }
+    // Not when it closes something on top of this.
+    if (event.key === 'Escape' && !event.defaultPrevented && !(event.target as Element).closest('[popover]')) { event.preventDefault(); onclose() }
   }}>
     <div class="name">
-      <TaskText bind:this={input} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id}
+      <TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id}
         placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} autofocus onsubmit={() => submit()} {onpaste} />
     </div>
     {#if pasted.length && text}
       <p class="pasted small">
         <button type="button" class="link" onclick={addPasted}>Add {pasted.length} separate tasks</button>
-        <button type="button" class="muted" onclick={() => { pasted = []; input.focus() }}>Keep as one</button>
+        <button type="button" class="muted" onclick={() => { pasted = []; field.focus() }}>Keep as one</button>
       </p>
     {/if}
     <textarea class="description" rows="1" maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
@@ -141,7 +164,7 @@
           <Icon name={when.recurrence ? 'repeat' : 'calendar'} size={15} />
           <span title={when.recurrence ? describeRule(when.recurrence) : undefined}>{formatSchedule(when, store.today) || 'Date'}</span>
         {/snippet}
-        {#snippet children(close)}<DatePicker value={when} onchange={(value) => (picked.schedule = value)} {close} />{/snippet}
+        {#snippet children(close)}<DatePicker value={when} onchange={(change) => (picked.schedule = change(when))} {close} />{/snippet}
       </Popover>
       <Popover class="pill {priority < 4 ? 'set' : ''}">
         {#snippet button()}

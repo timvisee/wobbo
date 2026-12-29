@@ -19,6 +19,8 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
+    input.name = input.name.trim()
+    if (!input.name) return
     if (project) updateProject(project, { ...input })
     const id = project?.id ?? addProject({ ...input })
     onclose()

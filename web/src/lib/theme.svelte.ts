@@ -25,7 +25,8 @@ export const color = (name: string) => COLORS[name as keyof typeof COLORS] ?? CO
 /** Dark or light enough to read, also for text. */
 export function labelColor(name: string) {
   const settings = labelSettings(name)
-  return settings ? `color-mix(in srgb, ${color(settings.color)} 78%, var(--text))` : 'var(--accent)'
+  const mixed = (part: number) => `color-mix(in srgb, ${color(settings!.color)} ${part}%, var(--text))`
+  return settings ? `light-dark(${mixed(62)}, ${mixed(74)})` : 'var(--accent)'
 }
 
 export const PRIORITY_NAMES = ['', 'Urgent', 'High', 'Medium', 'None']

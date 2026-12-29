@@ -1,7 +1,7 @@
 <script lang="ts">
   import { format } from '../lib/dates'
-  import { updateTask } from '../lib/actions'
-  import { byDate, openTasks, store } from '../lib/store.svelte'
+  import { updateTasks } from '../lib/actions'
+  import { byDate, openTasks, schedule, store } from '../lib/store.svelte'
   import AddTask from '../ui/AddTask.svelte'
   import DatePicker from '../ui/DatePicker.svelte'
   import Empty from '../ui/Empty.svelte'
@@ -24,7 +24,7 @@
         {#snippet button()}Reschedule all{/snippet}
         {#snippet children(close)}
           <DatePicker value={{ due_date: null, due_time: null, recurrence: null }} {close}
-            onchange={({ due_date }) => { if (due_date) for (const task of overdue) updateTask(task, { due_date }) }} />
+            onchange={(change) => updateTasks(overdue, (task) => change(schedule(task)), 'rescheduled')} />
         {/snippet}
       </Popover>
     </div>
