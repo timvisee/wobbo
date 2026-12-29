@@ -105,6 +105,10 @@ you close the app, and are sent in order once the server can be reached.
 - Inviting people, changes to your account and signing in or out need a connection.
 - Signing out removes everything from the device.
 
+### Your own look
+Below the theme and color in the settings, **Advanced** has more to choose: colors for the background, sidebar, tasks, text and accent, the font, text size, spacing, corners and how tasks in lists are set apart. Start from a ready-made look, or paste one that someone shared as text.
+Dark mode follows the colors for light mode until you choose its own, and the other way around. Everything else, such as lines and dialogs, follows from your colors. Text that would be hard to read is shown in a clearer shade.
+
 ### Plan my day
 Open it with the sun on Today, or press `g` then `p`. It shows what is overdue, what is due today and a few suggestions, one at a time: do it today, tomorrow, another day, or let it go. Repeating tasks can skip a turn instead. Dots show how full the day gets next to what you usually finish, once there are two weeks of history. You end with a list to put in order, and Today keeps that order for the day.
 

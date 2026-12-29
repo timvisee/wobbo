@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test'
+import { PRESETS } from '../src/lib/appearance'
 import { expect, newPerson, test, type App } from './app'
 
 const look = async (app: App, name: string) => (await app.state()).projects.find((project) => project.name === name)?.look ?? null
@@ -136,6 +138,33 @@ test('uses a picture, also without a connection', async ({ app, context, browser
   expect(await stored()).toEqual([])
 })
 
+/** Colors in a project with too little contrast. */
+const hardToRead = (page: Page, theme: string) => page.evaluate((theme) => {
+  const before = document.documentElement.dataset.theme
+  document.documentElement.dataset.theme = theme
+  const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!
+  const probe = document.querySelector('main')!.appendChild(document.createElement('i'))
+  const light = (name: string) => {
+    probe.style.color = `var(${name})`
+    context.fillStyle = getComputedStyle(probe).color
+    context.fillRect(0, 0, 1, 1)
+    const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const contrast = (a: string, b: string) => { const [low, high] = [light(a), light(b)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05) }
+  const found = []
+  for (const behind of ['--bg', '--bg-row', '--bg-column']) {
+    for (const [text, least] of [['--text', 7], ['--muted', 4.5], ['--accent', 4.3], ['--danger', 4], ['--soon', 3]] as const) {
+      const ratio = contrast(text, behind)
+      if (ratio < least) found.push(`${text} on ${behind}: ${ratio.toFixed(2)}`)
+    }
+  }
+  probe.remove()
+  if (before) document.documentElement.dataset.theme = before
+  else delete document.documentElement.dataset.theme
+  return found
+}, theme)
+
 test('keeps text readable on every background', async ({ app }) => {
   const { page } = app
   const { id } = await app.api('POST', '/projects', { name: 'Colors', color: 'blue', layout: 'list' })
@@ -144,32 +173,37 @@ test('keeps text readable on every background', async ({ app }) => {
     await app.api('PUT', `/projects/${id}/look`, { look: { tint } })
     await expect(page.locator('main')).toHaveAttribute('data-tint', tint)
     for (const theme of ['light', 'dark']) {
-      const low = await page.evaluate((theme) => {
-        const before = document.documentElement.dataset.theme
-        document.documentElement.dataset.theme = theme
-        const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!
-        const probe = document.querySelector('main')!.appendChild(document.createElement('i'))
-        const light = (name: string) => {
-          probe.style.color = `var(${name})`
-          context.fillStyle = getComputedStyle(probe).color
-          context.fillRect(0, 0, 1, 1)
-          const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4))
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b
-        }
-        const contrast = (a: string, b: string) => { const [low, high] = [light(a), light(b)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05) }
-        const found = []
-        for (const behind of ['--bg', '--bg-row', '--bg-column']) {
-          for (const [text, least] of [['--text', 7], ['--muted', 4.5], ['--accent', 4.3], ['--danger', 4], ['--soon', 3]] as const) {
-            const ratio = contrast(text, behind)
-            if (ratio < least) found.push(`${text} on ${behind}: ${ratio.toFixed(2)}`)
-          }
-        }
-        probe.remove()
-        if (before) document.documentElement.dataset.theme = before
-        else delete document.documentElement.dataset.theme
-        return found
-      }, theme)
+      const low = await hardToRead(page, theme)
       expect.soft(low, `${tint}, ${theme}`).toEqual([])
+    }
+  }
+})
+
+test('goes together with personal colors', async ({ app }) => {
+  const { id } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
+  await app.addTask('Paint', { project_id: id })
+  await app.api('PUT', `/projects/${id}/look`, { look: { tint: 'green' } })
+  // A dark background in light mode, which the tint has to follow.
+  await app.api('PATCH', '/me', { settings: { look: { light: { background: '#101418', tasks: '#3a1f32' } } } })
+  await app.open(`/project/${id}`, 'House')
+  const brightness = (selector: string, property: string) => app.page.locator(selector).first().evaluate((element, property) => {
+    const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!
+    context.fillStyle = getComputedStyle(element).getPropertyValue(property)
+    context.fillRect(0, 0, 1, 1)
+    return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).reduce((a, b) => a + b) / 3
+  }, property)
+  await expect.poll(() => brightness('main', 'background-color')).toBeLessThan(80)
+  expect(await brightness('main h1', 'color')).toBeGreaterThan(180)
+  await expect(app.page.locator('main .task').first()).toHaveCSS('background-color', 'rgb(58, 31, 50)')
+
+  // The ready-made looks, in both modes.
+  for (const [name, look] of Object.entries(PRESETS)) {
+    await app.api('PATCH', '/me', { settings: { look } })
+    for (const theme of ['light', 'dark']) {
+      await app.page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
+      await app.open(`/project/${id}`, 'House')
+      await expect(app.page.locator('html')).toHaveAttribute('data-scheme', theme)
+      expect.soft(await hardToRead(app.page, theme), `${name}, ${theme}`).toEqual([])
     }
   }
 })
