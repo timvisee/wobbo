@@ -1,0 +1,121 @@
+// Going through the tasks of today one by one, see `Plan.svelte`.
+
+import { completeTasks, updateTask } from './actions'
+import { nextOccurrence } from './recurrence'
+import { SUGGESTIONS, arrange, isSuggestion, toPlan, type Reason } from './plan'
+import { settings, updateSettings } from './settings.svelte'
+import { byDate, openTasks, schedule, store, task as findTask } from './store.svelte'
+import type { Schedule, Task } from './types'
+
+interface Decision {
+  id: string
+  reason: Reason
+  /** What it was before, to go back. */
+  before: Schedule
+  completed?: boolean
+}
+
+/** This visit. The choices themselves are saved right away, in the tasks. */
+const session = $state<{ date: string; decisions: Decision[]; finished: boolean }>({ date: '', decisions: [], finished: false })
+/** How to take back completing a task, by task. */
+const uncomplete = new Map<string, () => void>()
+
+const owned = () => new Set(store.projects.filter((project) => project.owner_id === store.user?.id).map(({ id }) => id))
+/** Everything that is worth a look today. */
+export const candidates = () => toPlan(openTasks(), store.today, store.user!.id, owned())
+
+/** Start, or continue when that was today. */
+export function openPlan() {
+  if (session.date === store.today) return
+  session.date = store.today
+  session.decisions = []
+  session.finished = isPlanned()
+}
+
+/** Completing it was undone in the message about it. */
+const takenBack = ({ id, completed, before }: Decision) => {
+  const task = findTask(id)
+  return !!completed && task?.completed_at === null && task.due_date === before.due_date
+}
+
+export function progress() {
+  const made = session.decisions.filter((decision) => !takenBack(decision))
+  const decided = new Set(made.map(({ id }) => id))
+  const left = candidates().filter(({ task }) => !decided.has(task.id))
+  const due = left.filter(({ reason }) => !isSuggestion(reason))
+  const suggestions = left.filter(({ reason }) => isSuggestion(reason))
+    .slice(0, Math.max(0, SUGGESTIONS - made.filter(({ reason }) => isSuggestion(reason)).length))
+  const todo = session.finished ? [] : [...due, ...suggestions]
+  return { current: todo.at(0), next: todo.length - 1, number: made.length + 1, total: made.length + todo.length, canGoBack: made.length > 0 }
+}
+
+/** Tasks that were chosen for today so far, or all of them in the end. */
+export function chosen(): Task[] {
+  const undecided = new Set(session.finished ? [] : candidates().map(({ task }) => task.id))
+  for (const { id } of session.decisions) undecided.delete(id)
+  return myDay().filter((task) => !undecided.has(task.id))
+}
+
+function decide(task: Task, reason: Reason, completed = false) {
+  session.decisions = [...session.decisions.filter(({ id }) => id !== task.id), { id: task.id, reason, before: schedule(task), completed }]
+}
+const proceed = () => { if (!progress().current) finishPlan() }
+
+/** Change the date of a task, or keep what it has. */
+export function choose(task: Task, reason: Reason, to: Partial<Schedule> = {}) {
+  decide(task, reason)
+  const changed = (Object.keys(to) as (keyof Schedule)[]).some((key) => to[key] !== task[key])
+  if (changed) updateTask(task, to)
+  proceed()
+}
+
+/** Not this time: leave out this occurrence, or take off the date. */
+export function letGo(task: Task, reason: Reason) {
+  const next = skipTo(task)
+  choose(task, reason, next ? { due_date: next } : { due_date: null, due_time: null, recurrence: null })
+}
+export const skipTo = ({ recurrence, due_date }: Task) => (recurrence && due_date ? nextOccurrence(recurrence, due_date, store.today) : null)
+
+export function completeNow(task: Task, reason: Reason) {
+  decide(task, reason, true)
+  uncomplete.set(task.id, completeTasks([task]))
+  proceed()
+}
+
+/** Take back the last choice. */
+export function goBack() {
+  session.finished = false
+  const last = session.decisions.findLast((decision) => !takenBack(decision))
+  session.decisions = session.decisions.slice(0, last ? session.decisions.indexOf(last) : 0)
+  if (!last) return
+  const task = findTask(last.id)
+  if (last.completed) uncomplete.get(last.id)?.()
+  else if (task && (Object.keys(last.before) as (keyof Schedule)[]).some((key) => last.before[key] !== task[key])) updateTask(task, last.before)
+}
+
+export function finishPlan() {
+  session.finished = true
+  saveOrder(myDay().map(({ id }) => id))
+}
+export function planAgain() {
+  session.decisions = []
+  session.finished = false
+}
+
+// The order of today. It's only kept for the day itself.
+
+/** As many as fit with the other settings. More than that is hardly a plan. */
+const MAX_ORDERED = 50
+const plannedOrder = () => { const { planned } = settings(); return planned?.date === store.today ? planned.ids : null }
+export const isPlanned = () => plannedOrder() !== null
+export const saveOrder = (ids: string[]) => updateSettings({ planned: { date: store.today, ids: ids.slice(0, MAX_ORDERED) } })
+
+/** What is due today, in the chosen order if there is one. */
+export function todaysTasks(): Task[] {
+  const tasks = openTasks().filter((task) => task.due_date === store.today).sort(byDate)
+  const ids = plannedOrder()
+  return ids ? arrange(tasks, ids) : tasks
+}
+
+/** The same, without what others are going to do. */
+export const myDay = () => todaysTasks().filter(({ assignee_id }) => !assignee_id || assignee_id === store.user!.id)

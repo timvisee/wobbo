@@ -25,6 +25,7 @@
   import Toasts from './ui/Toasts.svelte'
   import AcceptInvite from './views/AcceptInvite.svelte'
   import Admin from './views/Admin.svelte'
+  import Plan from './views/Plan.svelte'
   import ProjectView from './views/ProjectView.svelte'
   import Settings from './views/Settings.svelte'
   import Statistics from './views/Statistics.svelte'
@@ -102,7 +103,7 @@
   })
   $effect(() => {
     const names: Record<string, string> = {
-      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', trash: 'Trash', statistics: 'Statistics', settings: 'Settings', admin: 'People', label: `@${param}`,
+      inbox: 'Inbox', upcoming: 'Upcoming', assigned: 'Assigned to me', completed: 'Completed', trash: 'Trash', statistics: 'Statistics', plan: 'Plan my day', settings: 'Settings', admin: 'People', label: `@${param}`,
     }
     const name = store.user ? (current?.name ?? names[page] ?? 'Today') : undefined
     document.title = name ? `${name} · Wobbo` : 'Wobbo'
@@ -111,7 +112,7 @@
   // Quick add starts from what is on screen.
   const defaults = $derived.by<Defaults>(() => {
     if (page === 'project' && current) return { project_id: current.id }
-    if (page === 'today') return { due_date: store.today }
+    if (page === 'today' || page === 'plan') return { due_date: store.today }
     if (page === 'label') return { labels: [param] }
     return {}
   })
@@ -134,7 +135,7 @@
     const afterG = Date.now() - chord < 1000
     chord = 0
     const actions: Record<string, () => void> = afterG
-      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming'), s: () => go('/settings') }
+      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming'), p: () => go('/plan'), s: () => go('/settings') }
       : {
           q: () => (overlay = 'add'),
           '/': () => (overlay = 'search'),
@@ -180,6 +181,8 @@
         <Today />
       {:else if page === 'inbox'}
         <ProjectView project={inbox()} />
+      {:else if page === 'plan'}
+        <Plan />
       {:else if page === 'upcoming'}
         <Upcoming />
       {:else if current}

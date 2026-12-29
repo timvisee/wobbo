@@ -25,9 +25,15 @@ export interface Settings {
   goal: number
   /** Tells the API what "tomorrow" is. Follows the browser, not chosen. */
   timezone?: string
+  /** Suggest to plan the day. */
+  plan_hint: boolean
+  /** The day that this was put off. */
+  plan_later?: string
+  /** The last day that was planned, and the order of its tasks. */
+  planned?: { date: string; ids: string[] }
 }
 
-const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5 }
+const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true }
 
 export const settings = (): Settings => ({ ...DEFAULTS, ...store.user?.settings })
 

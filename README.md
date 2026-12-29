@@ -105,6 +105,11 @@ you close the app, and are sent in order once the server can be reached.
 - Inviting people, changes to your account and signing in or out need a connection.
 - Signing out removes everything from the device.
 
+### Plan my day
+Open it with the sun on Today, or press `g` then `p`. It shows what is overdue, what is due today and a few suggestions, one at a time: do it today, tomorrow, another day, or let it go. Repeating tasks can skip a turn instead. Dots show how full the day gets next to what you usually finish, once there are two weeks of history. You end with a list to put in order, and Today keeps that order for the day.
+
+Only your own tasks come up: those assigned to you, and unassigned ones in projects that you own. The suggestion on Today can be turned off in the settings.
+
 ### Import
 
 Choose files under settings, *Your data*. You see what was found before anything

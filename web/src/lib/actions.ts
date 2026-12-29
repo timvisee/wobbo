@@ -174,6 +174,7 @@ export function deleteTasks(tasks: Task[]) {
 
 export const completeTask = (task: Task) => completeTasks([task])
 
+/** Returns how to undo it, which is offered in a message too. */
 export function completeTasks(tasks: Task[]) {
   const { today } = store
   const at = Date.now()
@@ -201,9 +202,9 @@ export function completeTasks(tasks: Task[]) {
     })),
   )
   const [{ next }] = included
-  toast(tasks.length === 1 && next ? `Done, next up ${formatDate(next, today)}` : text, {
-    undo: () => changeAll(included.map(({ task, done, next }) => (next ? undoOccurrence(task, done) : reopenStep({ ...task, completed_at: at })))),
-  })
+  const undo = () => changeAll(included.map(({ task, done, next }) => (next ? undoOccurrence(task, done) : reopenStep({ ...task, completed_at: at }))))
+  toast(tasks.length === 1 && next ? `Done, next up ${formatDate(next, today)}` : text, { undo })
+  return undo
 }
 
 /** Take back completing an occurrence of a recurring task. */

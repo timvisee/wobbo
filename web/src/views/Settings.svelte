@@ -215,6 +215,10 @@
         <input class="field" type="number" min="0" max="99" required value={current.goal}
           onchange={(event) => { if (event.currentTarget.reportValidity()) updateSettings({ goal: event.currentTarget.valueAsNumber }) }} />
       </label>
+      <label class="setting">
+        <span><strong>Suggest to plan my day</strong><span class="muted small">On Today, as long as you haven't planned it</span></span>
+        <input type="checkbox" checked={current.plan_hint} onchange={(event) => updateSettings({ plan_hint: event.currentTarget.checked })} />
+      </label>
     </section>
     <section>
       <h2><Icon name="bell" />Reminders</h2>

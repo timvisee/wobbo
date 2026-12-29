@@ -20,7 +20,7 @@
   let active = $state(0)
 
   const pages: [string, string, IconName][] = [
-    ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'],
+    ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'], ['Plan my day', '/plan', 'sun'],
     ['Assigned to me', '/assigned', 'user'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Trash', '/trash', 'trash'], ['Settings', '/settings', 'settings'],
   ]
   const results = $derived.by<Result[]>(() => {

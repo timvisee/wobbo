@@ -18,7 +18,8 @@
 </script>
 
 <script lang="ts">
-  let { hour }: { hour: number } = $props()
+  /** `high` is how far the sun climbs, for when there is less sky to show. */
+  let { hour, high = 190 }: { hour: number; high?: number } = $props()
 
   const light = $derived(lightAt(hour))
   const { sky, hills, sun, window, wall, roof } = $derived(LIGHT[light])
@@ -26,7 +27,7 @@
   // greeting above and the form on the right.
   const progress = $derived(light === 'night' ? ((hour + 3) % 24) / 9 : (hour - 6) / 15)
   const x = $derived(330 + progress * 520)
-  const y = $derived(570 - Math.sin(progress * Math.PI) * 190)
+  const y = $derived(570 - Math.sin(progress * Math.PI) * high)
   /** Trees on the front hill: where they stand, and their size. */
   const trees = [[150, 806, 1], [212, 800, 0.68], [668, 815, 0.95], [728, 818, 0.64], [1180, 806, 0.8]]
   const stars = [[140, 90, 2], [300, 210, 1.5], [420, 70, 2.5], [560, 160, 1.5], [690, 60, 2], [830, 190, 2], [960, 90, 1.5], [1090, 230, 2.5], [1210, 70, 2], [1330, 170, 1.5], [1470, 100, 2.5], [1540, 260, 1.5], [220, 330, 1.5], [1010, 330, 1.5], [620, 300, 1.5]]
