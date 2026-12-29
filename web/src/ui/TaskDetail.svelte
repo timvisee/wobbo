@@ -233,7 +233,7 @@
       <div class="title">
         <button type="button" class={['check', { done: task.completed_at, waiting: isWaiting(task) }]} style:--color={priorityColor(task.priority)}
           aria-label={task.completed_at ? 'Reopen task' : 'Complete task'} onclick={complete}><Icon name="check" size={15} /></button>
-        <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id}
+        <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} links
           onfocus={() => (focused = 'content')} onblur={saveContent} onsubmit={() => name.blur()} />
       </div>
       {#if isWaiting(task)}

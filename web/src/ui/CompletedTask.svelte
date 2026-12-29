@@ -10,6 +10,7 @@
   import type { Comment, Task } from '../lib/types'
   import Icon from './Icon.svelte'
   import Linkify from './Linkify.svelte'
+  import Links from './Links.svelte'
   import Modal from './Modal.svelte'
   import TaskActivity from './TaskActivity.svelte'
   import Loading from './Loading.svelte'
@@ -39,7 +40,7 @@
 <Modal title="Completed task" width={560} onclose={() => openTask(null)}>
   {#if task}
     <div class="content">
-      <h3>{task.content}</h3>
+      <h3><Links text={task.content} /></h3>
       <p class="muted small meta">
         <span>Completed {formatMoment(task.completed_at!)}</span>
         {#if where}<span><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}

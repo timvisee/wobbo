@@ -9,6 +9,7 @@
   import type { Task } from '../lib/types'
   import Empty from '../ui/Empty.svelte'
   import Icon from '../ui/Icon.svelte'
+  import Links from '../ui/Links.svelte'
   import Loading from '../ui/Loading.svelte'
 
   /** A deleted task, followed by its subtasks. */
@@ -82,7 +83,7 @@
 {#snippet row({ task, subtasks, where, ...item }: NonNullable<typeof trash>[number])}
   <li class="row">
     <div class="grow">
-      <span class={['content', { done: task.completed_at }]}>{task.content}</span>
+      <span class={['content', { done: task.completed_at }]}><Links text={task.content} /></span>
       <span class="small muted meta">
         {#if where}<span class="dot" style:background={color(where.color)}></span>{where.name}{/if}
         {#if subtasks}<Icon name="subtasks" size={13} />{subtasks} {subtasks === 1 ? 'subtask' : 'subtasks'}{/if}

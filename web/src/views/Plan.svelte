@@ -18,6 +18,7 @@
   import DatePicker from '../ui/DatePicker.svelte'
   import Icon, { type IconName } from '../ui/Icon.svelte'
   import Landscape, { inkOf, lightAt } from '../ui/Landscape.svelte'
+  import Links from '../ui/Links.svelte'
   import Popover from '../ui/Popover.svelte'
   import TaskList from '../ui/TaskList.svelte'
 
@@ -164,7 +165,7 @@
           <article aria-label="Task {number} of {total}" in:arrive|global out:leave>
             <p class="top"><span class={['why', current!.reason]}>{why}</span><span class="muted count">{number} of {total}</span></p>
             <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{task.content}</button></h2>
-            {#if task.description}<p class="description muted">{task.description}</p>{/if}
+            {#if task.description}<p class="description muted"><Links text={task.description} /></p>{/if}
             <p class="details muted">
               <span><i class="dot" style:background={color(project(task.project_id)?.color ?? '')}></i>{project(task.project_id)?.name}</span>
               {#if task.parent_id && findTask(task.parent_id)}<span><Icon name="subtasks" size={15} />{findTask(task.parent_id)!.content}</span>{/if}

@@ -3,6 +3,7 @@
   // drawn as labels, and names of projects and such are suggested.
   import { flushSync } from 'svelte'
   import { moveIgnored, type Ignored, type Match, type Parsed } from '../lib/quickadd'
+  import { partsOf } from '../lib/prose'
   import { activeProjects, allLabels, membersOf, sectionsOf } from '../lib/store.svelte'
   import { priorityColor } from '../lib/theme.svelte'
 
@@ -18,17 +19,21 @@
     subtask?: boolean
     placeholder?: string
     autofocus?: boolean
+    /** Makes links in the text work, as long as it isn't being changed. */
+    links?: boolean
     onsubmit: () => void
     onpaste?: (event: ClipboardEvent) => void
     onfocus?: () => void
     onblur?: () => void
   }
   let {
-    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, placeholder, autofocus = false, onsubmit, onpaste, onfocus, onblur,
+    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, placeholder, autofocus = false, links = false, onsubmit, onpaste, onfocus, onblur,
   }: Props = $props()
 
   let input: HTMLTextAreaElement
   const listId = $props.id()
+  let editing = $state(false)
+  const linked = $derived(links && !editing)
   export const focus = () => input.focus()
   export const blur = () => input.blur()
 
@@ -139,6 +144,8 @@
     return [...pieces, { text: value.slice(end) }]
   })
 
+  const hasLinks = $derived(linked && partsOf(value).length > 1)
+
   let shown: HTMLElement
   /**
    * Clicking a recognized word makes it plain text, so that one before it can
@@ -160,10 +167,10 @@
 <!-- Already while adding a task, or text would jump at the first label. -->
 <div class={['text', { roomy: autofocus || parsed.matches.length }]}>
   <!-- Shows the text, as a text field can't style parts of it. -->
-  <div class="shown" aria-hidden="true" bind:this={shown}>{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else}{text}{/if}{/each}&#8203;</div>
+  <div class={['shown', { above: hasLinks }]} aria-hidden={!hasLinks} bind:this={shown}>{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else if linked}{#each partsOf(text) as part, j}{#if j % 2}<a href={part} target="_blank" rel="noopener noreferrer">{part}</a>{:else if hasLinks}<span aria-hidden="true">{part}</span>{:else}{part}{/if}{/each}{:else}{text}{/if}{/each}&#8203;</div>
   <textarea rows="1" maxlength="2000" enterkeyhint="done" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"
     aria-autocomplete="list" aria-controls={suggestions.length ? listId : undefined} aria-activedescendant={suggestions.length ? `${listId}-${active}` : undefined}
-    {onkeydown} {onpaste} {onfocus} {onblur} {onclick} oninput={track} onkeyup={track}
+    {onkeydown} {onpaste} onfocus={() => { editing = true; onfocus?.() }} onblur={() => { editing = false; onblur?.() }} {onclick} oninput={track} onkeyup={track}
     {@attach (element) => { if (autofocus) element.focus() }}></textarea>
   {#if suggestions.length}
     <!-- On top of everything, as a dialog around this would cut it off. -->
@@ -188,6 +195,9 @@
     position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; outline: none; resize: none; overflow: hidden;
     field-sizing: content; font-size: inherit !important; color: transparent; caret-color: var(--text);
   }
+  /* Only the links are in the way of the field, to click on. */
+  .above { position: relative; z-index: 1; pointer-events: none; }
+  .above a { pointer-events: auto; color: var(--accent); text-decoration: underline; font-weight: 500; }
   textarea::placeholder { color: var(--muted); font-weight: 400; }
   textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
   /* Drawn around the word without taking space, to stay aligned with the field. */

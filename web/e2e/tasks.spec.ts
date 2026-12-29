@@ -324,3 +324,40 @@ test('completed tasks can be deleted', async ({ app }) => {
   await expect(page.getByText('Nothing completed yet')).toBeVisible()
   await expect.poll(async () => (await app.api('GET', '/trash')).length).toBe(3)
 })
+
+test('opens links in names and descriptions', async ({ app }) => {
+  const { page } = app
+  await page.context().route('https://example.com/**', (route) => route.fulfill({ body: 'Elsewhere' }))
+  await app.addTask('Read https://example.com/news today', { description: 'Or https://example.com/old' })
+  await app.addTask('Milk')
+  await app.open('/inbox', 'Inbox')
+  const follow = async (name: string, within = page.locator('body')) => {
+    const [opened] = await Promise.all([page.context().waitForEvent('page'), within.getByRole('link', { name }).click()])
+    await expect(opened).toHaveURL(name)
+    await opened.close()
+  }
+  const row = app.row('Read')
+  await follow('https://example.com/news', row)
+  await follow('https://example.com/old', row)
+  await expect(app.dialog).toHaveCount(0)
+  // The rest of it still opens the task, also with the keyboard.
+  await row.getByText('Read').click({ position: { x: 5, y: 8 } })
+  await expect(app.dialog).toBeVisible()
+  const name = app.dialog.getByLabel('Task name')
+  await expect(name).not.toBeFocused()
+  await follow('https://example.com/news', app.dialog)
+  await expect(name).not.toBeFocused()
+  // While changing it, it's text like any other.
+  await name.click({ position: { x: 5, y: 8 } })
+  await expect(name).toBeFocused()
+  await expect(app.dialog.getByRole('link', { name: 'https://example.com/news' })).toHaveCount(0)
+  await name.fill('Read https://example.com/more')
+  await name.press('Enter')
+  await follow('https://example.com/more', app.dialog)
+  await app.dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(app.dialog).toHaveCount(0)
+  await app.nameOf('https://example.com/more').focus()
+  await page.keyboard.press('Enter')
+  await expect(name).toHaveValue('Read https://example.com/more')
+  expect(await app.task('Milk')).toBeTruthy()
+})

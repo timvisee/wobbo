@@ -7,7 +7,9 @@
   import { isPressed } from '../lib/pressed'
   import { priorityColor } from '../lib/theme.svelte'
   import Icon from '../ui/Icon.svelte'
+  import { hasLink } from '../lib/prose'
   import Linkify from '../ui/Linkify.svelte'
+  import Links from '../ui/Links.svelte'
   import Self from './Row.svelte'
   import type { GuestTask, View } from './changes'
 
@@ -70,6 +72,7 @@
   }
   onDestroy(finish)
 
+  const opens = $derived(`${can.change && !done ? 'Change' : 'Show'} ${task.content}`)
   // The whole row opens it. Only the circle checks it off, so that never happens
   // by accident.
   function onclick(event: MouseEvent) {
@@ -89,7 +92,10 @@
       <span class="bullet" style:background={priorityColor(task.priority)}>{#if done}<Icon name="check" size={13} />{/if}</span>
     {/if}
     <div class="grow">
-      <button type="button" class="name" aria-label="{can.change && !done ? 'Change' : 'Show'} {task.content}" onclick={() => onopen(task)}><span class="content">{task.content}</span></button>
+      {#if hasLink(task.content)}
+        <!-- A button can't have links in it, so this one is behind the text. -->
+        <div class="linked"><button type="button" class="cover" aria-label={opens} onclick={() => onopen(task)}></button><span class="content"><Links text={task.content} /></span></div>
+      {:else}<button type="button" class="name" aria-label={opens} onclick={() => onopen(task)}><span class="content">{task.content}</span></button>{/if}
       {#if task.description && !done}<p class="description muted small prose"><Linkify text={task.description} /></p>{/if}
       {#if !done && (task.due_date || task.labels.length || task.guest_name)}
         <p class="meta muted">
@@ -124,6 +130,9 @@
   .done .content { color: var(--muted); text-decoration: line-through; }
   .delete { margin: -4px -4px -4px 0; color: var(--muted); }
   .name { display: block; width: 100%; }
+  .linked { position: relative; }
+  .cover { position: absolute; inset: 0; }
+  .linked .content { position: relative; }
   /* The rest shows when opening it. */
   .description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
   .meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; }

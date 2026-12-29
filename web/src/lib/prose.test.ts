@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { blocksOf, continueList, shortUrl, toggleBox } from './prose'
+import { blocksOf, continueList, hasLink, partsOf, shortUrl, toggleBox } from './prose'
 
 test('finds lists in text', () => {
   expect(blocksOf('Bring:\n\n- tent\n  * pegs\n- [ ] map\n- [x] stove\n1. Go\n\nThanks')).toEqual([
@@ -33,4 +33,10 @@ test('continues and ends lists', () => {
 test('shortens only long addresses', () => {
   expect(shortUrl('https://example.com/boxes')).toBe('https://example.com/boxes')
   expect(shortUrl(`https://www.example.com/${'a'.repeat(80)}`)).toBe(`example.com/${'a'.repeat(33)}…`)
+})
+
+test('finds addresses in text', () => {
+  expect(partsOf('Read https://example.com/a?b=1, then (http://example.org).')).toEqual(['Read ', 'https://example.com/a?b=1', ', then (', 'http://example.org', ').'])
+  expect(hasLink('https://example.com')).toBe(true)
+  for (const plain of ['Call mom', 'javascript:alert(1)', 'http:// is not one', '']) expect(hasLink(plain)).toBe(false)
 })

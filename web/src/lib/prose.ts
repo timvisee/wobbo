@@ -27,6 +27,12 @@ export function blocksOf(text: string): Block[] {
 export const toggleBox = (text: string, line: number): string =>
   text.split('\n').map((content, i) => (i === line ? content.replace(/\[([ xX])\]/, (_, box) => (box === ' ' ? '[x]' : '[ ]')) : content)).join('\n')
 
+const URLS = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'])/g
+
+/** Cuts text up around the addresses in it, which are the odd parts. */
+export const partsOf = (text: string): string[] => text.split(URLS)
+export const hasLink = (text: string): boolean => partsOf(text).length > 1
+
 /** Long addresses are mostly noise. The start tells where it goes. */
 export const shortUrl = (url: string): string => (url.length > 60 ? `${url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 45)}…` : url)
 

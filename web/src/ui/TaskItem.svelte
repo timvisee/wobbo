@@ -10,7 +10,7 @@
   import { completeTask, reopenTask, updateTask } from '../lib/actions'
   import { describeRipeness, isFlexible, nextTurn, ripeness } from '../lib/chores'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
-  import { blocksOf } from '../lib/prose'
+  import { blocksOf, hasLink } from '../lib/prose'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
   import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
@@ -21,6 +21,7 @@
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
+  import Links from './Links.svelte'
   import Popover from './Popover.svelte'
   import Ripeness from './Ripeness.svelte'
   import Self from './TaskItem.svelte'
@@ -37,7 +38,10 @@
   }
   let { task, showProject = false, hideDate = false, card = false, showWaiting = false }: Props = $props()
 
+  const textId = $props.id()
   const done = $derived(task.completed_at !== null)
+  /** The first line of the description. */
+  const summary = $derived(task.description && blocksOf(task.description.split('\n')[0])[0].text)
   /** The circle only shows this as a color. Svelte doesn't know this attribute yet. */
   const priorityNote = $derived(task.priority < 4 ? { 'aria-description': `Priority: ${PRIORITY_NAMES[task.priority]}` } : {})
   const children = $derived(subtasksOf(task.id))
@@ -159,7 +163,7 @@
   let menuAt = $state<{ x: number; y: number }>()
   function oncontextmenu(event: MouseEvent) {
     // A long press on a touch screen is for dragging.
-    if (done || !matchMedia('(hover: hover)').matches || (event.target as Element).closest('[popover]')) return
+    if (done || !matchMedia('(hover: hover)').matches || (event.target as Element).closest('[popover], a[target]')) return
     event.preventDefault()
     if (!selected) clearSelection()
     menuAt = { x: event.clientX, y: event.clientY }
@@ -173,22 +177,10 @@
 
 <svelte:window onpagehide={finish} />
 
-<div class={['collapse', { completing }]}>
-  {#if swipe || away}
-    <div class={['behind', { left: swipe && swipe.x < 0, armed: away || swipe?.armed }]} aria-hidden="true">
-      {#if swipe && swipe.x < 0}Schedule<Icon name="calendar" size={20} />{:else}<Icon name="check" size={20} />Complete{/if}
-    </div>
-  {/if}
-  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class={['task', { card, done, completing, selected, waiting, swiping: swipe, away, fresh: isFresh(task.id) }]} style:translate={swipe ? `${swipe.x}px` : undefined} data-task={task.id} bind:this={row} {@attach swipes(canSwipe, (next) => (swipe = next), swiped)} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
-    <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
-      aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={tapped}>
-      <Icon name="check" size={13} />
-    </button>
-    <button type="button" class="main" data-open {...priorityNote} onclick={view}>
+{#snippet text()}
       {#if selected}<span class="visually-hidden">Selected:</span>{/if}
-      <span class="content">{task.content}</span>
-      {#if task.description}<span class="description truncate">{blocksOf(task.description.split('\n')[0])[0].text}</span>{/if}
+      <span class="content"><Links text={task.content} /></span>
+      {#if summary}<span class="description truncate"><Links text={summary} /></span>{/if}
       {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where || until || held}
         <span class="meta">
           {#if until}<span class="until"><Icon name="wait" size={13} /><span>Waiting {until}</span></span>{/if}
@@ -206,7 +198,27 @@
           {#if where}<span class="narrow"><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}
         </span>
       {/if}
+{/snippet}
+
+<div class={['collapse', { completing }]}>
+  {#if swipe || away}
+    <div class={['behind', { left: swipe && swipe.x < 0, armed: away || swipe?.armed }]} aria-hidden="true">
+      {#if swipe && swipe.x < 0}Schedule<Icon name="calendar" size={20} />{:else}<Icon name="check" size={20} />Complete{/if}
+    </div>
+  {/if}
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  <div class={['task', { card, done, completing, selected, waiting, swiping: swipe, away, fresh: isFresh(task.id) }]} style:translate={swipe ? `${swipe.x}px` : undefined} data-task={task.id} bind:this={row} {@attach swipes(canSwipe, (next) => (swipe = next), swiped)} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
+    <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
+      aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={tapped}>
+      <Icon name="check" size={13} />
     </button>
+    {#if hasLink(task.content) || hasLink(summary)}
+      <!-- A button can't have links in it, so this one is behind the text. -->
+      <div class="main linked">
+        <button type="button" class="cover" data-open aria-labelledby={textId} {...priorityNote} onclick={view}></button>
+        <span class="over" id={textId}>{@render text()}</span>
+      </div>
+    {:else}<button type="button" class="main" data-open {...priorityNote} onclick={view}>{@render text()}</button>{/if}
     {#if !done}
       <div class="actions">
         <Popover label="Date" bind:open={scheduling} bind:at={scheduleAt}>
@@ -266,8 +278,8 @@
   }
   .task.selected, .task.selected:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
   .card.selected, .card.selected:hover { border-color: var(--accent); }
-  .task:has(.main:focus-visible) { background: var(--bg-row); outline: 2px solid var(--accent); outline-offset: -2px; }
-  .main:focus-visible { outline: none; }
+  .task:has([data-open]:focus-visible) { background: var(--bg-row); outline: 2px solid var(--accent); outline-offset: -2px; }
+  [data-open]:focus-visible { outline: none; }
   .children { padding-left: 29px; }
   .check {
     display: grid; place-items: center; width: 19px; height: 19px; margin-top: 1px; flex: none;
@@ -280,7 +292,10 @@
   .done .check, .completing .check { background: var(--color); color: var(--bg); }
   .completing .check { animation: pop 0.25s ease-out; }
   .done .content, .completing .content { text-decoration: line-through; color: var(--muted); }
-  .main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .main, .over { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .linked { position: relative; }
+  .cover { position: absolute; inset: 0; }
+  .over { position: relative; }
   .content { overflow-wrap: anywhere; }
   .description { color: var(--muted); font-size: 13px; }
   /* Not see-through, which would make the text hard to read. */
