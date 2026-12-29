@@ -15,6 +15,7 @@ export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; toda
   members: {},
   tasks: [],
   labels: [],
+  templates: [],
   comments: {},
 })
 

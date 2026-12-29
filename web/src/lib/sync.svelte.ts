@@ -32,11 +32,11 @@ let revision = 0
 let dragging = false
 let events: EventSource | undefined
 
-const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], comments: {} }
+const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], templates: [], comments: {} }
 
 function localData(): Data {
-  const { user, projects, sections, members, tasks, labels, comments } = store
-  return $state.snapshot({ user, projects, sections, members, tasks, labels, comments }) as Data
+  const { user, projects, sections, members, tasks, labels, templates, comments } = store
+  return $state.snapshot({ user, projects, sections, members, tasks, labels, templates, comments }) as Data
 }
 
 export interface Step {

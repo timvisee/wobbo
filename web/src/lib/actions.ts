@@ -23,7 +23,7 @@ export function newId(): string {
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
 }
 
-const last = (items: { position: number }[]) => Math.max(0, ...items.map(({ position }) => position)) + 1
+export const last = (items: { position: number }[]) => Math.max(0, ...items.map(({ position }) => position)) + 1
 
 // Tasks.
 
@@ -46,9 +46,9 @@ export function addTasks(inputs: NewTask[]): Task[] {
   return added
 }
 
-type NewTask = TaskInput & { content: string; id?: string }
+export type NewTask = TaskInput & { content: string; id?: string }
 
-function newTask(input: NewTask, added: Task[], position: number): Task {
+export function newTask(input: NewTask, added: Task[], position: number): Task {
   const at = Date.now()
   const { parent_id = null } = input
   const parent = findTask(parent_id) ?? added.find((task) => task.id === parent_id)

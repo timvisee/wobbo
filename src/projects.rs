@@ -15,7 +15,7 @@ use crate::{
     auth::{User, clean_email, clean_text},
     db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
-    labels, tasks,
+    labels, tasks, templates,
 };
 
 /// A project as seen by one of its members.
@@ -168,6 +168,7 @@ pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
     .await?;
     let tasks = tasks::load_open(&mut tx, &user.id).await?;
     let labels = labels::load(&mut tx, &user.id).await?;
+    let templates = templates::load(&mut tx, &user.id).await?;
     tx.commit().await?;
 
     let mut by_project: HashMap<String, Vec<Value>> = HashMap::new();
@@ -182,6 +183,7 @@ pub async fn state(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "members": by_project,
         "tasks": tasks,
         "labels": labels,
+        "templates": templates,
     })))
 }
 

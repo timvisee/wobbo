@@ -1,4 +1,5 @@
 import type { Settings } from './settings.svelte'
+import type { TemplateData } from './templates'
 
 export interface User {
   id: string
@@ -91,6 +92,13 @@ export interface Label {
   favorite: boolean
 }
 
+/** A project or task to use again, see `templates.ts`. */
+export interface Template {
+  id: string
+  name: string
+  data: TemplateData
+}
+
 export interface Data {
   user: User | null
   projects: Project[]
@@ -100,6 +108,7 @@ export interface Data {
   tasks: Task[]
   /** Only those with settings, tasks can name others. */
   labels: Label[]
+  templates: Template[]
   /** By task. */
   comments: Record<string, Comment[]>
 }

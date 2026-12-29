@@ -1,0 +1,149 @@
+// Saving and using templates. Like other changes, these work offline.
+
+import { last, newId, newTask } from './actions'
+import { go } from './router.svelte'
+import { isShared, membersOf, project as findProject, sectionsOf, store } from './store.svelte'
+import { change, changeAll, type Step } from './sync.svelte'
+import { expand, type TemplateData } from './templates'
+import { toast } from './toasts.svelte'
+import type { Project, Task, Template } from './types'
+
+/** The dialog that is open. There is one, as it can be opened from menus that close. */
+export const templateDialog = $state<{ open: { use: true; template?: Pick<Template, 'name' | 'data'> & { id?: string } } | { save: Project | Task } | null }>({ open: null })
+
+export const findTemplate = (id: string | undefined) => store.templates.find((template) => template.id === id)
+
+/** Which template a project was made from, and for which day. Remembered on this device. */
+interface Origin {
+  template: string
+  day: string
+  /** The project is only there to change the template. */
+  editing?: boolean
+}
+const origins = $state<Record<string, Origin>>(JSON.parse(localStorage.getItem('template-origins') ?? '{}'))
+const saveOrigins = () => localStorage.setItem('template-origins', JSON.stringify(origins))
+export const originOf = (projectId: string): Origin | undefined => origins[projectId]
+export function forgetOrigin(projectId: string) {
+  delete origins[projectId]
+  saveOrigins()
+}
+
+const saveStep = ({ id, name, data }: Template): Step => ({
+  method: 'PUT',
+  path: `/templates/${id}`,
+  body: { name, data },
+  name,
+  apply: () => {
+    store.templates = [...store.templates.filter((other) => other.id !== id), { id, name, data }].sort((a, b) => a.name.localeCompare(b.name))
+  },
+})
+const deleteStep = (id: string): Step => ({
+  method: 'DELETE',
+  path: `/templates/${id}`,
+  apply: () => (store.templates = store.templates.filter((template) => template.id !== id)),
+})
+
+/** Save a new template, or over the one with this ID. */
+export function saveTemplate(name: string, data: TemplateData, id?: string) {
+  const previous = findTemplate(id)
+  const template = { id: previous?.id ?? newId(), name, data }
+  const undo = previous ? saveStep($state.snapshot(previous) as Template) : deleteStep(template.id)
+  changeAll([saveStep(template)])
+  toast(previous ? `Template “${name}” updated` : `Template “${name}” saved`, { undo: () => changeAll([undo]) })
+}
+
+export const renameTemplate = (template: Template, name: string) => changeAll([saveStep({ ...($state.snapshot(template) as Template), name })])
+
+export function deleteTemplate(template: Template) {
+  if (!confirm(`Delete the template “${template.name}”? Projects made from it stay.`)) return
+  const undo = saveStep($state.snapshot(template) as Template)
+  changeAll([deleteStep(template.id)])
+  toast('Template deleted', { undo: () => changeAll([undo]) })
+}
+
+interface Options {
+  /** The project to add it to, or a new one with a name. */
+  to: { project_id: string } | { name: string }
+  day: string
+  template?: string
+  editing?: boolean
+}
+
+/** Add what is in a template. Goes to the project it ends up in. */
+export function applyTemplate(saved: TemplateData, { to, day, template, editing }: Options) {
+  const data = $state.snapshot(saved) as TemplateData
+  const user = store.user!
+  const project = 'name' in to ? { id: newId(), name: to.name, color: data.color, layout: data.layout } : undefined
+  const project_id = project?.id ?? (to as { project_id: string }).project_id
+  // Join sections that are there already.
+  const existing = project ? [] : sectionsOf(project_id)
+  const newSections: { id: string; name: string }[] = []
+  const sections = data.sections.map((name) => {
+    const found = existing.find((section) => section.name.toLowerCase() === name.toLowerCase())
+    if (found) return found.id
+    const id = newId()
+    newSections.push({ id, name })
+    return id
+  })
+  const people = !project && isShared(project_id) ? membersOf(project_id).map(({ id }) => id) : []
+  const inputs = expand(data, day, { project_id, sections, people }, newId)
+  const at = Date.now()
+  const start = last(store.tasks)
+
+  change('POST', '/templates/use', { project, project_id, sections: newSections, tasks: inputs.map(({ project_id, ...input }) => ({ ...input, at })) }, () => {
+    if (project) {
+      store.projects.push({ ...project, owner_id: user.id, position: last(store.projects), is_inbox: false, archived: false, favorite: false })
+      store.members[project.id] = [{ id: user.id, name: user.name, email: user.email }]
+    }
+    for (const section of newSections) store.sections.push({ ...section, project_id, position: last(sectionsOf(project_id)) })
+    const added: Task[] = []
+    for (const input of inputs) added.push(newTask(input, added, start + added.length))
+    store.tasks.push(...added)
+  }, project?.name ?? data.tasks[0]?.content)
+
+  if (template) {
+    if (project) origins[project_id] = { template, day, editing }
+    // Projects can also be deleted elsewhere.
+    for (const id of Object.keys(origins)) if (!findProject(id)) delete origins[id]
+    saveOrigins()
+  }
+  const { is_inbox } = findProject(project_id)!
+  go(is_inbox ? '/inbox' : `/project/${project_id}`)
+  if (editing) return
+
+  const top = inputs.filter((input) => !('parent_id' in input)).map(({ id }) => id)
+  const all = new Set(inputs.map(({ id }) => id))
+  const undo: Step[] = project
+    ? [{
+        method: 'DELETE',
+        path: `/projects/${project_id}`,
+        apply: () => {
+          store.projects = store.projects.filter(({ id }) => id !== project_id)
+          store.sections = store.sections.filter((section) => section.project_id !== project_id)
+          store.tasks = store.tasks.filter((task) => task.project_id !== project_id)
+        },
+      }]
+    : [
+        ...top.map((id): Step => ({
+          method: 'DELETE',
+          path: `/tasks/${id}`,
+          apply: () => (store.tasks = store.tasks.filter((task) => !all.has(task.id))),
+        })),
+        ...newSections.map(({ id }): Step => ({
+          method: 'DELETE',
+          path: `/sections/${id}`,
+          apply: () => (store.sections = store.sections.filter((section) => section.id !== id)),
+        })),
+      ]
+  toast(project ? `“${project.name}” created` : `${inputs.length === 1 ? 'Task' : `${inputs.length} tasks`} added`, {
+    undo: () => {
+      changeAll(undo)
+      if (project) go('/', true)
+    },
+  })
+}
+
+/** Make a project of a template, to change it and save it again. */
+export const editTemplate = (template: Template, day: string) =>
+  applyTemplate(template.data, { to: { name: `${template.name} (template)`.slice(0, 120) }, day, template: template.id, editing: true })
+
