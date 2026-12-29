@@ -1,0 +1,308 @@
+//! Tasks that wait until a date or for another task, and how lists are shown.
+
+mod common;
+
+use common::{Client, server, token};
+use serde_json::{Value, json};
+
+const NONE: Value = Value::Null;
+
+async fn waits(client: &mut Client<'_>, task: &str) -> Value {
+    client.find(task).await.unwrap()["waits_for"].clone()
+}
+
+async fn wait(client: &mut Client<'_>, task: &str, other: &str) {
+    let path = format!("/tasks/{task}");
+    client
+        .ok("PATCH", &path, json!({ "waits_for": other }))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn waits_for_a_date() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let task = json!({ "content": "Taxes", "wait_until": "2027-03-01" });
+    let task = anna.task(task).await;
+    assert_eq!(anna.find(&task).await.unwrap()["wait_until"], "2027-03-01");
+    let path = format!("/tasks/{task}");
+    // Other changes leave it alone.
+    anna.ok("PATCH", &path, json!({ "priority": 1 })).await;
+    assert_eq!(anna.find(&task).await.unwrap()["wait_until"], "2027-03-01");
+    anna.err("PATCH", &path, json!({ "wait_until": "2027-3-1" }), 400)
+        .await;
+    anna.ok("PATCH", &path, json!({ "wait_until": null })).await;
+    assert_eq!(anna.find(&task).await.unwrap()["wait_until"], NONE);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn repeating_tasks_wait_again_the_next_time() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let task = json!({ "content": "Taxes", "due_date": "2027-04-30", "recurrence": "FREQ=YEARLY", "wait_until": "2027-04-01" });
+    let task = anna.task(task).await;
+    let path = format!("/tasks/{task}");
+    let complete = json!({ "today": "2027-04-20", "due_date": "2027-04-30" });
+    anna.ok("POST", &format!("{path}/complete"), complete.clone())
+        .await;
+    // Sent again, which changes nothing.
+    anna.ok("POST", &format!("{path}/complete"), complete).await;
+    let next = anna.find(&task).await.unwrap();
+    assert_eq!(
+        [&next["due_date"], &next["wait_until"]],
+        ["2028-04-30", "2028-04-01"]
+    );
+    // An older client says nothing about waiting when undoing this.
+    let undo = format!("{path}/reopen?due_date=2027-04-30");
+    anna.ok("POST", &undo, NONE).await;
+    let back = anna.find(&task).await.unwrap();
+    assert_eq!(
+        [&back["due_date"], &back["wait_until"]],
+        ["2027-04-30", "2027-04-01"]
+    );
+
+    // Put off until after its date, which is just for this time.
+    anna.ok("PATCH", &path, json!({ "wait_until": "2027-05-10" }))
+        .await;
+    let complete = json!({ "today": "2027-05-11", "due_date": "2027-04-30" });
+    anna.ok("POST", &format!("{path}/complete"), complete).await;
+    assert_eq!(anna.find(&task).await.unwrap()["wait_until"], NONE);
+    anna.ok("POST", &undo, json!({ "wait_until": "2027-05-10" }))
+        .await;
+    assert_eq!(anna.find(&task).await.unwrap()["wait_until"], "2027-05-10");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn waits_for_another_task() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let first = anna.task(json!({ "content": "Buy paint" })).await;
+    let second = anna
+        .task(json!({ "content": "Paint", "waits_for": first }))
+        .await;
+    let third = anna
+        .task(json!({ "content": "Clean brushes", "waits_for": second }))
+        .await;
+    assert_eq!(waits(&mut anna, &second).await, first);
+
+    // Not in circles, however long, and not for itself.
+    let path = format!("/tasks/{first}");
+    for other in [&first, &second, &third] {
+        anna.err("PATCH", &path, json!({ "waits_for": other }), 400)
+            .await;
+    }
+    // Nor for something it is part of, or that is part of it.
+    let child = anna
+        .task(json!({ "content": "White", "parent_id": first }))
+        .await;
+    let grandchild = anna
+        .task(json!({ "content": "Matte", "parent_id": child }))
+        .await;
+    anna.err("PATCH", &path, json!({ "waits_for": grandchild }), 400)
+        .await;
+    let below = format!("/tasks/{grandchild}");
+    anna.err("PATCH", &below, json!({ "waits_for": first }), 400)
+        .await;
+    // Other tasks can wait for a subtask.
+    wait(&mut anna, &third, &grandchild).await;
+    assert_eq!(waits(&mut anna, &third).await, grandchild);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn completing_deleting_and_restoring() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let first = anna.task(json!({ "content": "Buy paint" })).await;
+    let child = anna
+        .task(json!({ "content": "White", "parent_id": first }))
+        .await;
+    let second = anna
+        .task(json!({ "content": "Paint", "waits_for": child }))
+        .await;
+    let within = anna
+        .task(json!({ "content": "Blue", "parent_id": first, "waits_for": child }))
+        .await;
+    let path = format!("/tasks/{first}");
+
+    // The other task goes, along with what it waits for.
+    anna.ok("DELETE", &path, NONE).await;
+    assert_eq!(waits(&mut anna, &second).await, NONE);
+    for _ in 0..2 {
+        anna.ok("POST", &format!("{path}/restore"), NONE).await;
+    }
+    assert_eq!(waits(&mut anna, &second).await, child);
+    assert_eq!(waits(&mut anna, &within).await, child);
+
+    // Unless something else was chosen since.
+    let other = anna.task(json!({ "content": "Other" })).await;
+    anna.ok("DELETE", &path, NONE).await;
+    wait(&mut anna, &second, &other).await;
+    anna.ok("POST", &format!("{path}/restore"), NONE).await;
+    assert_eq!(waits(&mut anna, &second).await, other);
+
+    // A task that waits comes back waiting, unless that would be a circle.
+    anna.ok("DELETE", &format!("/tasks/{second}"), NONE).await;
+    anna.ok("POST", &format!("/tasks/{second}/restore"), NONE)
+        .await;
+    assert_eq!(waits(&mut anna, &second).await, other);
+    anna.ok("DELETE", &format!("/tasks/{second}"), NONE).await;
+    anna.ok("DELETE", &format!("/tasks/{other}"), NONE).await;
+    anna.ok("POST", &format!("/tasks/{second}/restore"), NONE)
+        .await;
+    assert_eq!(waits(&mut anna, &second).await, NONE);
+
+    // Something that was deleted while offline is no reason to refuse.
+    let late = anna
+        .task(json!({ "content": "Late", "waits_for": other }))
+        .await;
+    assert_eq!(waits(&mut anna, &late).await, NONE);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn completing_a_repeating_task_lets_go() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let shop =
+        json!({ "content": "Groceries", "due_date": "2027-01-05", "recurrence": "FREQ=WEEKLY" });
+    let shop = anna.task(shop).await;
+    let list = anna
+        .task(json!({ "content": "List", "parent_id": shop }))
+        .await;
+    let pay = anna
+        .task(json!({ "content": "Pay", "parent_id": shop, "waits_for": list }))
+        .await;
+    let cook = anna
+        .task(json!({ "content": "Cook", "waits_for": shop }))
+        .await;
+    let share = anna
+        .task(json!({ "content": "Share the list", "waits_for": list }))
+        .await;
+
+    let complete = json!({ "today": "2027-01-05", "due_date": "2027-01-05" });
+    anna.ok("POST", &format!("/tasks/{shop}/complete"), complete)
+        .await;
+    assert_eq!(waits(&mut anna, &cook).await, NONE);
+    assert_eq!(waits(&mut anna, &share).await, NONE);
+    // Between subtasks it is the same every time.
+    assert_eq!(waits(&mut anna, &pay).await, list);
+
+    let undo = format!("/tasks/{shop}/reopen?due_date=2027-01-05");
+    let released = json!({ "released": [[cook, shop], [share, list]] });
+    for _ in 0..2 {
+        anna.ok("POST", &undo, released.clone()).await;
+    }
+    assert_eq!(waits(&mut anna, &cook).await, shop);
+    assert_eq!(waits(&mut anna, &share).await, list);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_within_a_project() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let secret = anna.task(json!({ "content": "Secret" })).await;
+    let first = anna
+        .task(json!({ "content": "First", "project_id": project }))
+        .await;
+    let second = json!({ "content": "Second", "project_id": project, "waits_for": first });
+    let second = anna.task(second).await;
+    let path = format!("/tasks/{second}");
+    anna.err("PATCH", &path, json!({ "waits_for": secret }), 400)
+        .await;
+
+    // Someone without access can't tell whether a task exists.
+    let link = anna.ok("POST", "/invites", NONE).await;
+    let mut ben = server.register("ben", Some(&token(&link))).await;
+    let members = format!("/projects/{project}/members");
+    anna.ok("POST", &members, json!({ "email": "ben@example.com" }))
+        .await;
+    for other in [secret.as_str(), &uuid::Uuid::new_v4().to_string()] {
+        ben.ok("PATCH", &path, json!({ "waits_for": other })).await;
+        assert_eq!(waits(&mut ben, &second).await, NONE);
+    }
+
+    // Moving one of them ends it, moving both within a task doesn't.
+    wait(&mut anna, &second, &first).await;
+    let inbox = anna.find(&secret).await.unwrap()["project_id"].clone();
+    anna.ok(
+        "PATCH",
+        &format!("/tasks/{first}"),
+        json!({ "project_id": inbox }),
+    )
+    .await;
+    assert_eq!(waits(&mut anna, &second).await, NONE);
+    let parent = anna.task(json!({ "content": "Parent" })).await;
+    let a = anna
+        .task(json!({ "content": "A", "parent_id": parent }))
+        .await;
+    let b = anna
+        .task(json!({ "content": "B", "parent_id": parent, "waits_for": a }))
+        .await;
+    anna.ok(
+        "PATCH",
+        &format!("/tasks/{parent}"),
+        json!({ "project_id": project }),
+    )
+    .await;
+    assert_eq!(waits(&mut anna, &b).await, a);
+    // Becoming a subtask of what it waits for.
+    anna.ok("PATCH", &format!("/tasks/{b}"), json!({ "parent_id": a }))
+        .await;
+    assert_eq!(waits(&mut anna, &b).await, NONE);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn views_are_personal() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let path = format!("/projects/{project}");
+    let of = |state: &Value| {
+        let projects = state["projects"].as_array().unwrap();
+        let found = projects.iter().find(|p| p["id"] == *project).unwrap();
+        found["view"].clone()
+    };
+    assert_eq!(of(&anna.state().await), json!({}));
+    let view = json!({ "sort": "date", "waiting": true });
+    anna.ok("PATCH", &path, json!({ "view": view })).await;
+    assert_eq!(of(&anna.state().await), view);
+    let link = anna.ok("POST", "/invites", NONE).await;
+    let mut ben = server.register("ben", Some(&token(&link))).await;
+    let members = format!("{path}/members");
+    anna.ok("POST", &members, json!({ "email": "ben@example.com" }))
+        .await;
+    assert_eq!(of(&ben.state().await), json!({}));
+    ben.ok("PATCH", &path, json!({ "view": { "sort": "name" } }))
+        .await;
+    assert_eq!(of(&anna.state().await), view);
+    let long = json!({ "view": { "sort": "x".repeat(2000) } });
+    anna.err("PATCH", &path, long, 400).await;
+    anna.err("PATCH", &path, json!({ "view": "date" }), 422)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn import_keeps_what_waits() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let task = |content: &str, waits_for: Value| json!({ "task": { "content": content, "wait_until": "2027-03-01" }, "waits_for": waits_for, "comments": [] });
+    let tasks = [
+        task("A", json!(1)),
+        task("B", NONE),
+        task("C", json!(9)),
+        task("D", json!(3)),
+    ];
+    let project = json!({ "id": uuid::Uuid::new_v4().to_string(), "inbox": false, "name": "Home", "color": "teal", "layout": "list", "archived": false, "sections": [], "tasks": tasks });
+    anna.ok("POST", "/import", json!({ "projects": [project] }))
+        .await;
+    let state = anna.state().await;
+    let find = |name: &str| {
+        let tasks = state["tasks"].as_array().unwrap();
+        tasks.iter().find(|task| task["content"] == name).unwrap()
+    };
+    assert_eq!(find("A")["waits_for"], find("B")["id"]);
+    assert_eq!(find("A")["wait_until"], "2027-03-01");
+    // Nonsense is left out.
+    assert_eq!(find("C")["waits_for"], NONE);
+    assert_eq!(find("D")["waits_for"], NONE);
+}

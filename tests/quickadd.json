@@ -87,5 +87,13 @@
   ["x +anna smithson #home",{"content":"x smithson","project_id":"home","assignee_id":"anna"}],
   ["x @ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",{"content":"x @ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"}],
   ["x @éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",{"content":"x","labels":["éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"]}],
-  ["",{"content":""}]
+  ["",{"content":""}],
+  ["Mow the lawn wait until friday", {"content": "Mow the lawn", "wait_until": "2026-01-09"}],
+  ["Hide until 2026-3-9 Renew passport 1 apr p2", {"content": "Renew passport", "due_date": "2026-04-01", "wait_until": "2026-03-09", "priority": 2}],
+  ["Water plants every friday wait till next week", {"content": "Water plants", "due_date": "2026-01-09", "recurrence": "FREQ=WEEKLY;BYDAY=FR", "wait_until": "2026-01-12"}],
+  ["Order seeds tomorrow WAIT UNTIL on 1st of march", {"content": "Order seeds", "due_date": "2026-01-08", "wait_until": "2026-03-01"}],
+  ["Wait until the paint is dry", {"content": "Wait until the paint is dry"}],
+  ["Wait for Friday's answer", {"content": "Wait for Friday's answer"}],
+  ["Hide presents", {"content": "Hide presents"}],
+  ["Call the bank, they await until friday", {"content": "Call the bank, they await until", "due_date": "2026-01-09"}]
 ]

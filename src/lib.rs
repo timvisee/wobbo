@@ -21,6 +21,7 @@ mod sessions;
 mod stats;
 mod tasks;
 mod trash;
+mod waiting;
 
 use std::sync::Arc;
 

@@ -25,6 +25,7 @@ pub struct Context {
     pub now: NaiveTime,
     pub schedule: bool,
     pub priority: bool,
+    pub wait: bool,
     pub projects: Vec<Named>,
     pub sections: Vec<Named>,
     pub people: Vec<Named>,
@@ -39,6 +40,7 @@ pub struct Parsed {
     pub due_date: Option<NaiveDate>,
     pub due_time: Option<NaiveTime>,
     pub recurrence: Option<String>,
+    pub wait_until: Option<NaiveDate>,
     pub priority: Option<i64>,
     pub project_id: Option<String>,
     pub section_id: Option<String>,
@@ -249,8 +251,15 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
     ]
 });
 
-static DATES: LazyLock<Vec<Pattern<NaiveDate>>> = LazyLock::new(|| {
-    let on = |pattern: &str| words(&format!("(?:(?:on|by|from|starting) )?{pattern}"));
+static DATES: LazyLock<Vec<Pattern<NaiveDate>>> =
+    LazyLock::new(|| dates("(?:(?:on|by|from|starting) )?"));
+/// Such as "wait until friday".
+static WAITS: LazyLock<Vec<Pattern<NaiveDate>>> =
+    LazyLock::new(|| dates("(?:wait|hide) (?:until|till) (?:on )?"));
+
+/// All ways to write a date, after something else.
+fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
+    let on = |pattern: &str| words(&format!("{before}{pattern}"));
     let month_day = month_day();
     vec![
         (on("(?:today|tod)"), |_, today| Some(today)),
@@ -302,7 +311,7 @@ static DATES: LazyLock<Vec<Pattern<NaiveDate>>> = LazyLock::new(|| {
             next_weekday(add_days(today, 1)?, day_index(groups.get(1)?))
         }),
     ]
-});
+}
 
 static TIME: LazyLock<Regex> = LazyLock::new(|| {
     words(
@@ -440,6 +449,14 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
         claimed: Vec::new(),
     };
 
+    // Before other dates, which it contains.
+    if context.wait {
+        parsed.wait_until = WAITS.iter().find_map(|(regex, read)| {
+            parser.first(regex, |groups| {
+                read(groups, today).filter(|date| *date > today)
+            })
+        });
+    }
     if context.schedule {
         let repeat = REPEATS.iter().find_map(|(regex, read)| {
             parser.first(regex, |groups| {
@@ -526,6 +543,7 @@ mod tests {
             now: NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
             schedule: true,
             priority: true,
+            wait: true,
             projects: vec![
                 named("home", &["Home"], ""),
                 named("garden", &["Home garden"], ""),
@@ -551,6 +569,7 @@ mod tests {
             let time = parsed.due_time.map(|time| time.format("%H:%M").to_string());
             set("due_time", json!(time));
             set("recurrence", json!(parsed.recurrence));
+            set("wait_until", json!(parsed.wait_until));
             set("priority", json!(parsed.priority));
             set("project_id", json!(parsed.project_id));
             set("section_id", json!(parsed.section_id));

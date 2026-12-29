@@ -12,6 +12,7 @@ use crate::{
     error::{Error, Result},
     projects,
     tasks::{self, Task, TaskInput},
+    waiting,
 };
 
 /// Size of the largest import, in bytes and tasks.
@@ -44,6 +45,8 @@ struct ImportTask {
     task: TaskInput,
     section: Option<usize>,
     parent: Option<usize>,
+    /// The task that it waits for, which may be further on.
+    waits_for: Option<usize>,
     completed_at: Option<i64>,
     comments: Vec<ImportComment>,
 }
@@ -109,6 +112,7 @@ pub async fn import(
         .fetch_one(&mut *tx)
         .await?;
         let mut added: Vec<Task> = vec![];
+        let mut waits = vec![];
         for item in project.tasks {
             let id = if added.is_empty() && project.inbox {
                 import_id.clone()
@@ -153,8 +157,15 @@ pub async fn import(
             if let (Some(at), false) = (task.completed_at, along) {
                 tasks::insert_completion(&mut tx, &user.id, &task, at).await?;
             }
+            waits.extend(item.waits_for.map(|other| (added.len(), other)));
             added.push(task);
         }
+        let id = |index: usize| added.get(index).map(|task| task.id.clone());
+        let waits: Vec<_> = waits
+            .into_iter()
+            .filter_map(|(task, other)| Some((id(task)?, id(other)?)))
+            .collect();
+        waiting::wait_again(&mut tx, &project_id, &waits).await?;
     }
     tx.commit().await?;
     app.hub.notify([user.id]);

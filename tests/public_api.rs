@@ -548,3 +548,34 @@ async fn errors_have_one_format() {
     let response = server.0.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn tasks_that_wait() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let hidden = anna.task(json!({ "content": "Hidden" })).await;
+    let key = json!({ "name": "x", "access": "write", "project_ids": [project] });
+    let key = Api::new(&mut anna, key).await;
+    let first = key
+        .ok("POST", "/tasks", json!({ "content": "First" }))
+        .await;
+    let new = json!({ "content": "Second wait until 2099-01-05", "waits_for": first["id"] });
+    let second = key.ok("POST", "/tasks", new).await;
+    assert_eq!(second["content"], "Second");
+    assert_eq!(second["wait_until"], "2099-01-05");
+    assert_eq!(second["waits_for"], first["id"]);
+    let path = format!("/tasks/{}", id(&second));
+    let changed = key.ok("PATCH", &path, json!({ "wait_until": null })).await;
+    assert_eq!(
+        [&changed["wait_until"], &changed["waits_for"]],
+        [&NONE, &first["id"]]
+    );
+    // Says nothing about tasks that the key has no access to.
+    key.fails(404, "PATCH", &path, json!({ "waits_for": hidden }))
+        .await;
+    let add = json!({ "name": "y", "access": "add", "project_ids": [project] });
+    let add = Api::new(&mut anna, add).await;
+    let new = json!({ "content": "Third", "waits_for": first["id"] });
+    add.fails(403, "POST", "/tasks", new).await;
+}
