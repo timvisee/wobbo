@@ -110,12 +110,12 @@
 {#if invites.length}
   <ul>
     {#each invites as { token, expires_at, max_uses, uses } (token)}
-      <li class="row">
-        <div class="grow">
-          <CopyLink link="{location.origin}/invite/{token}" opens="Invite link" />
-          <span class="small muted">{max_uses === 1 ? 'Works once' : `Used ${uses} of ${max_uses} times`} · Expires {formatMoment(expires_at)}</span>
+      <li>
+        <div class="row">
+          <div class="grow"><CopyLink link="{location.origin}/invite/{token}" opens="Invite link" /></div>
+          <button type="button" class="icon-btn" title="Revoke" aria-label="Revoke invite" onclick={() => revoke(token)}><Icon name="trash" /></button>
         </div>
-        <button type="button" class="icon-btn" title="Revoke" aria-label="Revoke invite" onclick={() => revoke(token)}><Icon name="trash" /></button>
+        <span class="small muted">{max_uses === 1 ? 'Works once' : `Used ${uses} of ${max_uses} times`} · Expires {formatMoment(expires_at)}</span>
       </li>
     {/each}
   </ul>

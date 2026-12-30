@@ -138,6 +138,9 @@ test('sets up a new server', async ({ fresh, browser }) => {
   await page.getByRole('button', { name: 'Invite someone' }).click()
   await fresh.dialog.getByRole('button', { name: 'Create link' }).click()
   await expect(fresh.dialog.getByRole('button', { name: /Copy/ }).first()).toBeVisible()
+  // Next to the link, and not lower.
+  const middle = async (name: string) => { const box = (await fresh.dialog.getByRole('button', { name }).first().boundingBox())!; return box.y + box.height / 2 }
+  expect(Math.abs((await middle('Copy')) - (await middle('Revoke invite')))).toBeLessThan(1)
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Go to my tasks' }).click()
   await expect(page.getByRole('heading', { name: 'A good place to start' })).toBeVisible()

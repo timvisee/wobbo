@@ -1,6 +1,6 @@
 import { expect, newPerson, PASSWORD, test } from './app'
 
-test('helps someone new to get started, until there is something to do', async ({ app, browser }) => {
+test('helps someone new to get started, until they hide it', async ({ app, browser }) => {
   const { page } = app
   const steps = page.getByRole('region', { name: 'A good place to start' })
   await expect(steps.getByRole('listitem')).toHaveCount(5)
@@ -11,17 +11,18 @@ test('helps someone new to get started, until there is something to do', async (
   await page.getByRole('link', { name: 'Today' }).click()
   await expect(steps.getByRole('button', { name: /bigger plan.*, done/ })).toBeVisible()
 
-  // Gone with the first task for today, and doesn't come back when that is done.
+  // Stays with the first task for today, and remembers it when that is done.
   await steps.getByRole('button', { name: /Write down/ }).click()
   await app.dialog.getByLabel('Task name').fill('Mow the lawn')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
   await expect(app.row('Mow the lawn')).toBeVisible()
-  await expect(steps).toHaveCount(0)
+  await expect(steps.getByRole('button', { name: /Write down.*, done/ })).toBeVisible()
   await page.getByLabel('Complete Mow the lawn').click()
   await expect(page.getByText('You’re done for today')).toBeVisible()
   await page.reload()
   await expect(page.getByText('You’re done for today')).toBeVisible()
+  await expect(steps.getByRole('button', { name: /Write down.*, done/ })).toBeVisible()
 
   // Someone who isn't an administrator can't invite. Hiding it counts on every device.
   const { token } = await app.api('POST', '/invites')

@@ -8,7 +8,7 @@
   import { COMPARE, forPage, viewOf } from '../lib/view.svelte'
   import AddTask from '../ui/AddTask.svelte'
   import DayDone from '../ui/DayDone.svelte'
-  import GettingStarted, { begin, isStarting } from '../ui/GettingStarted.svelte'
+  import GettingStarted, { begin, hasBegun, isStarting } from '../ui/GettingStarted.svelte'
   import Icon from '../ui/Icon.svelte'
   import Overdue from '../ui/Overdue.svelte'
   import TaskGroups from '../ui/TaskGroups.svelte'
@@ -64,8 +64,8 @@
     <TaskList tasks={goodTime} showProject showWaiting={view.waiting} />
   {/if}
   <WaitingHint page="today" count={all.length - shown.length} />
-  {#if !all.length && isStarting()}<GettingStarted {onadd} />
-  {:else}<DayDone finished={!shown.length} {next} />{/if}
+  {#if all.length || !isStarting() || hasBegun()}<DayDone finished={!shown.length} {next} />{/if}
+  {#if isStarting()}<GettingStarted {onadd} />{/if}
 </div>
 
 <style>
