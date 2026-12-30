@@ -1,4 +1,4 @@
-import { day, expect, newPerson, PASSWORD, test, type App } from './app'
+import { day, expect, joinProject, test } from './app'
 
 const FLEX = 'FREQ=WEEKLY;INTERVAL=2;FLEX=1'
 
@@ -45,23 +45,10 @@ test('makes a repeating task flexible in the date picker', async ({ app }) => {
   await expect(roughly).toHaveCount(0)
 })
 
-/** Bob joins a project of Anna. */
-async function join(app: App, browser: Parameters<typeof newPerson>[0], project: string) {
-  const { token } = await app.api('POST', `/projects/${project}/invites`)
-  const bob = await newPerson(browser, app.url)
-  await bob.page.goto(`${app.url}/invite/${token}`)
-  await bob.page.getByLabel('Name').fill('Bob')
-  await bob.page.getByLabel('Email').fill('bob@example.com')
-  await bob.page.getByLabel('Password').fill(PASSWORD)
-  await bob.page.getByRole('button', { name: 'Create account' }).click()
-  await expect(bob.page.getByLabel('Password')).toHaveCount(0)
-  return bob
-}
-
 test('takes turns, also offline', async ({ app, browser }) => {
   const { page } = app
   const { id: project } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
-  const bob = await join(app, browser, project)
+  const bob = await joinProject(app, browser, project)
   await app.addTask('Dishes', { project_id: project, due_date: await day(app, 0), recurrence: 'FREQ=DAILY' })
   await app.addTask('Once', { project_id: project })
   const people = (await app.state()).members[project]
@@ -117,7 +104,7 @@ test('takes turns, also offline', async ({ app, browser }) => {
 test('takes turns from the start, and from the menu of a task', async ({ app, browser }) => {
   const { page } = app
   const { id: project } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
-  const bob = await join(app, browser, project)
+  const bob = await joinProject(app, browser, project)
   await bob.page.context().close()
   const people = (await app.state()).members[project]
   const [anna, bobs] = ['Anna', 'Bob'].map((name) => people.find((person) => person.name === name)!.id)

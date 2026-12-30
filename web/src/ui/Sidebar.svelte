@@ -7,7 +7,7 @@
   import { route } from '../lib/router.svelte'
   import { dropPlace } from '../lib/dragging'
   import { reorderProjects } from '../lib/actions'
-  import { settings } from '../lib/settings.svelte'
+  import { settings, uses } from '../lib/settings.svelte'
   import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store, waitingTasks } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
   import { forPage } from '../lib/view.svelte'
@@ -42,7 +42,7 @@
     ...(mine || store.projects.some(({ id }) => isShared(id)) ? [['Assigned to me', '/assigned', 'user', mine] as [string, string, IconName, number]] : []),
     ...(waiting || route.path === '/waiting' ? [['Waiting', '/waiting', 'wait', waiting] as [string, string, IconName, number]] : []),
     ['Completed', '/completed', 'done', 0],
-    ['Statistics', '/statistics', 'chart', 0],
+    ...(uses('statistics') ? [['Statistics', '/statistics', 'chart', 0] as [string, string, IconName, number]] : []),
     ['Trash', '/trash', 'trash', 0],
   ])
   const own = $derived(activeProjects().filter((project) => !project.is_inbox))
@@ -122,7 +122,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="menu" onclick={close}>
           <a href="/activity"><Icon name="clock" size={16} />Activity</a>
-          <a href="/settings/templates"><Icon name="template" size={16} />Templates</a>
+          {#if uses('templates')}<a href="/settings/templates"><Icon name="template" size={16} />Templates</a>{/if}
           <a href="/settings"><Icon name="settings" size={16} />Settings</a>
           {#if store.user!.is_admin}<a href="/admin"><Icon name="shield" size={16} />Administration</a>{/if}
           <button type="button" onclick={onhelp}><Icon name="help" size={16} />Tips and shortcuts</button>
@@ -141,7 +141,7 @@
   </div>
   <div class="adding">
   <button type="button" class="add" title={hint('Add task', 'q')} onclick={onadd}><span><Icon name="plus" size={16} /></span>Add task{#if lettersWork()}<kbd>q</kbd>{/if}</button>
-  <button type="button" class="icon-btn" title="Add from a template" aria-label="Add from a template" onclick={() => (templateDialog.open = { use: true })}><Icon name="template" size={17} /></button>
+  {#if uses('templates')}<button type="button" class="icon-btn" title="Add from a template" aria-label="Add from a template" onclick={() => (templateDialog.open = { use: true })}><Icon name="template" size={17} /></button>{/if}
   </div>
 
   {#each pages as [name, path, icon, count] (path)}

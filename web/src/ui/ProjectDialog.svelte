@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { go } from '../lib/router.svelte'
   import { addProject, updateProject } from '../lib/actions'
+  import { uses } from '../lib/settings.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { COLORS } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
@@ -36,7 +37,7 @@
     <ColorPicker bind:value={input.color} />
     <div class="layout"><span>Layout</span><LayoutPicker value={input.layout} onpick={(layout) => (input.layout = layout)} /></div>
     <button class="btn primary">{project ? 'Save' : 'Create project'}</button>
-    {#if !project}<button type="button" class="link small from" onclick={() => { onclose(); templateDialog.open = { use: true } }}>Use a template…</button>{/if}
+    {#if !project && uses('templates')}<button type="button" class="link small from" onclick={() => { onclose(); templateDialog.open = { use: true } }}>Use a template…</button>{/if}
   </form>
 </Modal>
 

@@ -3,6 +3,7 @@
 
 import { formatting } from './dates'
 import type { Look } from './appearance'
+import { isOn, type Feature, type FeatureSettings } from './features'
 import { applyLook } from './appearance.svelte'
 import { store } from './store.svelte'
 import { followTheme } from './theme.svelte'
@@ -18,7 +19,7 @@ export const ACCENTS = {
   slate: 'Slate',
 }
 
-export interface Settings {
+export interface Settings extends FeatureSettings {
   accent: keyof typeof ACCENTS
   /** Page to start on. */
   home: 'today' | 'upcoming' | 'inbox'
@@ -61,6 +62,9 @@ const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time
 /** The user's own, or else what is usual on this server. */
 export const settings = (): Settings => ({ ...DEFAULTS, accent: usual().accent, ...store.user?.settings })
 const usual = () => (store.user ? store.server : store.auth) ?? { accent: DEFAULTS.accent, theme: 'system' as const }
+
+/** Whether the user has a feature turned on. */
+export const uses = (feature: Feature) => isOn(store.user?.settings, feature)
 
 export function updateSettings(input: Partial<Settings>) {
   change('PATCH', '/me', { settings: input }, () => {

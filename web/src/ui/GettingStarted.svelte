@@ -1,6 +1,6 @@
 <script lang="ts" module>
   // A few first steps for someone new, on Today as long as it is empty.
-  import { settings, updateSettings } from '../lib/settings.svelte'
+  import { settings, updateSettings, uses } from '../lib/settings.svelte'
   import { remembered, store } from '../lib/store.svelte'
 
   const WEEK_MS = 7 * 86_400_000
@@ -49,7 +49,7 @@
       <li><a href="/project/{shared.id}">{@render about(false, `Open ${shared.name}`, `${person(shared.id, shared.owner_id)?.name ?? 'Someone'} shares it with you, and changes show up for everyone in it`)}</a></li>
     {/if}
     <li><button type="button" onclick={onadd}>{@render about(hasTask, 'Write down something to do', 'Dates work as you say them, like “call mom tomorrow 17:00”')}</button></li>
-    <li><button type="button" onclick={() => (creating = true)}>{@render about(own.length > 0, 'Give a bigger plan its own list', 'For your home, a trip or work, empty or from a template')}</button></li>
+    <li><button type="button" onclick={() => (creating = true)}>{@render about(own.length > 0, 'Give a bigger plan its own list', `For your home, a trip or work${uses('templates') ? ', empty or from a template' : ''}`)}</button></li>
     <li><a href="/settings/data">{@render about(false, 'Bring your tasks along', 'Import them from another app')}</a></li>
     {#if store.user?.is_admin}
       <li><a href="/admin/people">{@render about(false, 'Invite your family or team', 'They get an account of their own, and you choose what to share')}</a></li>

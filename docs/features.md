@@ -14,6 +14,7 @@
 - [Reminders and calendar](#reminders-and-calendar)
 - [Activity](#activity)
 - [Import and export](#import-and-export)
+- [Turn features off](#turn-features-off)
 - [Your own look](#your-own-look)
 - [On a phone](#on-a-phone)
 - [Keyboard and mouse](#keyboard-and-mouse)
@@ -236,6 +237,16 @@ labels, templates and settings. These don't come along:
 - People. Who had to do a task or takes turns is in its description, and comments of others start with their name.
 - What is in the trash, the activity, and statistics of tasks that were deleted.
 - Links for guests, walls and calendars, webhooks and API keys.
+
+## Turn features off
+
+Under *Settings, General, Features* everyone can turn off what they don't use: *Plan my day*,
+*Templates*, *Chores*, *Waiting tasks* and *Statistics*. Their buttons, menu items and shortcuts disappear, and
+typing `wait until monday` or `every ~2 weeks` no longer does something special.
+
+It only changes what you see, and nothing is lost. Tasks that already wait, take turns or repeat
+roughly keep doing so, and you can still change that. The same goes for those that others set up
+in a project you share.
 
 ## Your own look
 

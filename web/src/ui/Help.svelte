@@ -1,5 +1,6 @@
 <script lang="ts">
   import { lettersWork } from '../lib/shortcuts.svelte'
+  import { uses } from '../lib/settings.svelte'
   import { showHeading } from '../lib/tabs'
   import Modal from './Modal.svelte'
 
@@ -10,7 +11,7 @@
   const pick = (keys: (string[] | false)[]) => keys.filter((key) => !!key)
   const keys = pick([
     on && ['q', 'Add a task'], [on ? '/ or Ctrl K' : 'Ctrl K', 'Search and jump to'], on && ['g then i', 'Go to inbox'], on && ['g then t', 'Go to today'],
-    on && ['g then u', 'Go to upcoming'], on && ['g then p', 'Plan my day'], on && ['g then s', 'Go to settings'], on && ['m', 'Show or hide the sidebar'],
+    on && ['g then u', 'Go to upcoming'], on && uses('plan') && ['g then p', 'Plan my day'], on && ['g then s', 'Go to settings'], on && ['m', 'Show or hide the sidebar'],
     [on ? 'z or Ctrl Z' : 'Ctrl Z', 'Undo what you just did'], ['Esc', 'Close'], on && ['?', 'Show this help'],
   ])
   const taskKeys = pick([
@@ -22,14 +23,14 @@
     ['Tap the circle', 'Complete a task'], ['Tap its name', 'See and change everything about it'], ['⋯ in an open task', 'More, such as selecting several'],
     ['Swipe to the right', 'Complete it'], ['Swipe to the left', 'Pick a date'], ['Hold and drag', 'Move it'], ['Browse', 'Projects, labels and settings'],
   ]
-  const examples = [
+  const examples = pick([
     ['tomorrow 17:00, next friday, 5 jan, in 2 weeks', 'Date and time'],
     ['every day, every 2 weeks on mon, every last day', 'Repeat'],
     ['every! 3 days', 'Repeat, counting from when you complete it'],
-    ['every ~2 weeks, about every month', 'Repeat roughly, never overdue'],
-    ['wait until monday', 'Hide it until then'],
+    uses('chores') && ['every ~2 weeks, about every month', 'Repeat roughly, never overdue'],
+    uses('waiting') && ['wait until monday', 'Hide it until then'],
     ['#project /section', 'Where it goes'], ['@label', 'Label'], ['+name', 'Assign'], ['p1, p2, p3', 'Priority'],
-  ]
+  ])
 </script>
 
 <Modal title="Tips and shortcuts" {onclose} width={540}>

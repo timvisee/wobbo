@@ -1,6 +1,7 @@
 // Application state, and ways to look things up in it. It holds everything the
 // user can see, so that most of the app works without asking the server.
 
+import { isOn } from './features'
 import { localDate } from './dates'
 import type { Context } from './quickadd'
 import type { AuthInfo, Data, Schedule, Server, Task } from './types'
@@ -127,6 +128,8 @@ export const parseContext = (projectId: string, subtask: boolean): Context => ({
   sections: subtask ? [] : store.sections,
   people: membersOf,
   projectId,
+  waiting: isOn(store.user?.settings, 'waiting'),
+  flexible: isOn(store.user?.settings, 'chores'),
 })
 
 export const schedule = ({ due_date, due_time, recurrence }: Schedule): Schedule => ({

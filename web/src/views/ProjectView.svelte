@@ -1,6 +1,6 @@
 <script lang="ts">
   import { askFirst, quoted, type Question } from '../lib/question.svelte'
-  import { settings } from '../lib/settings.svelte'
+  import { settings, uses } from '../lib/settings.svelte'
   import { CompletedTasks } from '../lib/completed.svelte'
   import { flushSync, tick, untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
@@ -295,8 +295,10 @@
             <button type="button" onclick={() => { close(); update({ favorite: !project.favorite }) }}>
               <Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}
             </button>
-            <button type="button" onclick={() => { close(); templateDialog.open = { use: true, to: project.id } }}><Icon name="plus" size={16} />Add from a template…</button>
-            <button type="button" onclick={() => { close(); templateDialog.open = { save: project } }}><Icon name="template" size={16} />Save as template…</button>
+            {#if uses('templates')}
+              <button type="button" onclick={() => { close(); templateDialog.open = { use: true, to: project.id } }}><Icon name="plus" size={16} />Add from a template…</button>
+              <button type="button" onclick={() => { close(); templateDialog.open = { save: project } }}><Icon name="template" size={16} />Save as template…</button>
+            {/if}
           {/if}
           {#if owner}<button type="button" onclick={() => { close(); dialog = 'look' }}><Icon name="palette" size={16} />Look…</button>{/if}
           {#if !project.is_inbox}

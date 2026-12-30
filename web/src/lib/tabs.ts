@@ -1,9 +1,11 @@
+import type { Feature } from './features'
+
 /** The pages of the settings, with other words to find them by. */
-export const TABS: { path: string; title: string; words: string }[] = [
+export const TABS: { path: string; title: string; words: string; feature?: Feature }[] = [
   { path: '/settings', title: 'General', words: 'appearance theme dark light colors font text size planning start page daily goal reminders notifications ntfy push week time format keyboard shortcuts' },
   { path: '/settings/account', title: 'Account', words: 'name email password single sign-on sso sessions devices sign out delete account' },
   { path: '/settings/labels', title: 'Labels', words: 'tags colors' },
-  { path: '/settings/templates', title: 'Templates', words: '' },
+  { path: '/settings/templates', title: 'Templates', words: '', feature: 'templates' },
   { path: '/settings/data', title: 'Your data', words: 'import export backup calendar feed wall display' },
   { path: '/settings/api', title: 'API', words: 'keys tokens webhooks' },
   { path: '/settings/about', title: 'About', words: 'version github source code help documentation report problem' },
@@ -23,6 +25,7 @@ export const SECTIONS: { path: string; heading: string; title: string; words: st
   { path: '/settings', heading: 'Planning', title: 'Daily goal and planning', words: 'start page week' },
   { path: '/settings', heading: 'Reminders', title: 'Reminders and notifications', words: 'push ntfy email alert' },
   { path: '/settings', heading: 'Date and time', title: 'Date and time format', words: 'timezone 24 hour clock week start monday sunday' },
+  { path: '/settings', heading: 'Features', title: 'Turn features on or off', words: 'enable disable hide simple templates plan my day chores turns roughly wait until waiting statistics goal' },
   { path: '/settings', heading: 'Keyboard', title: 'Turn shortcuts on or off', words: 'keyboard keys letters accessibility voice speech' },
   { path: '/settings/account', heading: 'Password', title: 'Change your password', words: 'security' },
   { path: '/settings/data', heading: 'Import', title: 'Import tasks from another app', words: 'csv ics move bring' },

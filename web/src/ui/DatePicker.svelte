@@ -2,6 +2,7 @@
   import {
     DAY_CODES, DAY_NAMES, describeRule, format, formatDate, formatTime, ordinal, weekday,
   } from '../lib/dates'
+  import { uses } from '../lib/settings.svelte'
   import { flexibleRule, isFlexible, strictRule } from '../lib/chores'
   import { parse, reschedule } from '../lib/quickadd'
   import { store } from '../lib/store.svelte'
@@ -21,7 +22,7 @@
 
   const today = $derived(store.today)
   let text = $state('')
-  const typed = $derived(parse(text, { today, now: new Date().toTimeString().slice(0, 5) }))
+  const typed = $derived(parse(text, { today, now: new Date().toTimeString().slice(0, 5), flexible: isFlexible(value) || uses('chores') }))
 
   const repeats = $derived.by(() => {
     const date = value.due_date ?? today
@@ -95,7 +96,7 @@
         {#each repeats as [rule, name] (rule)}<option value={rule}>{name}</option>{/each}
       </select>
     </label>
-    {#if canFlex}
+    {#if canFlex && (flex || uses('chores'))}
       <label class="flex">
         <input type="checkbox" checked={flex} onchange={(event) => setFlex(event.currentTarget.checked)} />
         <span>Roughly{#if flex}<span class="small muted">Shows up in Today when it’s about time, and is never overdue. Doing it starts over from that day.</span>{/if}</span>

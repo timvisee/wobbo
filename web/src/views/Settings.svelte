@@ -3,7 +3,7 @@
   import { api } from '../lib/api'
   import { DAY_NAMES, formatTime } from '../lib/dates'
   import { askFirst } from '../lib/question.svelte'
-  import { ACCENTS, settings, updateSettings, type Settings } from '../lib/settings.svelte'
+  import { ACCENTS, settings, updateSettings, uses, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { showTab, TABS } from '../lib/tabs'
@@ -15,6 +15,7 @@
   import ApiKeys from '../ui/ApiKeys.svelte'
   import CopyLink from '../ui/CopyLink.svelte'
   import DeleteAccount from '../ui/DeleteAccount.svelte'
+  import Features from '../ui/Features.svelte'
   import Icon from '../ui/Icon.svelte'
   import Import from '../ui/Import.svelte'
   import AppearanceSettings from '../ui/AppearanceSettings.svelte'
@@ -105,7 +106,7 @@
 <div class="page">
   <header><h1>Settings</h1></header>
   <nav class="tabs" aria-label="Settings">
-    {#each TABS as { path, title } (path)}
+    {#each TABS.filter(({ path, feature }) => !feature || uses(feature) || isCurrent(path)) as { path, title } (path)}
       <a href={path} aria-current={isCurrent(path) ? 'page' : undefined} {@attach showTab(isCurrent(path))}>{title}</a>
     {/each}
   </nav>
@@ -259,16 +260,19 @@
           <option value="today">Today</option><option value="upcoming">Upcoming</option><option value="inbox">Inbox</option>
         </select>
       </label>
-      <label class="setting">
+      {#if uses('statistics')}<label class="setting">
         <span><strong>Daily goal</strong><span class="muted small">Tasks to complete on a day, 0 for no goal</span></span>
         <input class="field" type="number" min="0" max="99" required value={current.goal}
           onchange={(event) => { if (event.currentTarget.reportValidity()) updateSettings({ goal: event.currentTarget.valueAsNumber }) }} />
-      </label>
-      <label class="setting">
-        <span><strong>Suggest planning my day</strong><span class="muted small">On Today, until you’ve planned it</span></span>
-        <input type="checkbox" checked={current.plan_hint} onchange={(event) => updateSettings({ plan_hint: event.currentTarget.checked })} />
-      </label>
+      </label>{/if}
+      {#if uses('plan')}
+        <label class="setting">
+          <span><strong>Suggest planning my day</strong><span class="muted small">On Today, until you’ve planned it</span></span>
+          <input type="checkbox" checked={current.plan_hint} onchange={(event) => updateSettings({ plan_hint: event.currentTarget.checked })} />
+        </label>
+      {/if}
     </section>
+    <Features />
     <Notifications />
     <section>
       <h2><Icon name="keyboard" />Keyboard</h2>

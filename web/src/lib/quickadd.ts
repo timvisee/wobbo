@@ -24,6 +24,8 @@ export interface Ignored extends Range {
 export interface Context {
   /** Whether tasks can be told to wait, on by default. */
   waiting?: boolean
+  /** Whether tasks can repeat roughly. Otherwise “every ~2 weeks” is just every two weeks. */
+  flexible?: boolean
   today: string
   /** Current time as `HH:MM`, to move times that have passed to tomorrow. */
   now?: string
@@ -314,7 +316,7 @@ export function parse(text: string, context: Context): Parsed {
         const result = resolve(groups, today)
         if (!result) return null
         const rough = new RegExp(`^(?:once\\s+)?${ROUGHLY}|^(?:once\\s+)?\\S+\\s+(?:~|${ROUGHLY})|\\sso$`, 'i').test(text)
-        return { rule: (rough && flexibleRule(result.rule)) || result.rule + (fromDone ? ';FROM=DONE' : ''), start: result.start }
+        return { rule: (rough && context.flexible !== false && flexibleRule(result.rule)) || result.rule + (fromDone ? ';FROM=DONE' : ''), start: result.start }
       },
     ]),
   )

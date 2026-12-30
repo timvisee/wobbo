@@ -150,3 +150,16 @@ export const test = base.extend<{ server: Awaited<ReturnType<typeof startServer>
 
 /** The day some days from now, as the page sees it. */
 export const day = (app: App, days: number) => app.page.evaluate((days) => { const date = new Date(); date.setDate(date.getDate() + days); return date.toLocaleDateString('sv') }, days)
+
+/** Bob joins a project of Anna. */
+export async function joinProject(app: App, browser: Browser, project: string) {
+  const { token } = await app.api('POST', `/projects/${project}/invites`)
+  const bob = await newPerson(browser, app.url)
+  await bob.page.goto(`${app.url}/invite/${token}`)
+  await bob.page.getByLabel('Name').fill('Bob')
+  await bob.page.getByLabel('Email').fill('bob@example.com')
+  await bob.page.getByLabel('Password').fill(PASSWORD)
+  await bob.page.getByRole('button', { name: 'Create account' }).click()
+  await expect(bob.page.getByLabel('Password')).toHaveCount(0)
+  return bob
+}

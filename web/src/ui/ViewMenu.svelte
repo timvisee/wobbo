@@ -1,8 +1,8 @@
 <script lang="ts">
   // How to show the tasks on a page. Everything about that is in here.
   import { updateProject } from '../lib/actions'
-  import { settings, updateSettings, type Settings } from '../lib/settings.svelte'
-  import { isShared, store } from '../lib/store.svelte'
+  import { settings, updateSettings, uses, type Settings } from '../lib/settings.svelte'
+  import { isShared, store, waitingTasks } from '../lib/store.svelte'
   import type { Project } from '../lib/types'
   import { changeView, viewOf } from '../lib/view.svelte'
   import { GROUPS, PAGES, SORTS, changesOf, type Group, type Page, type Sort } from '../lib/views'
@@ -46,7 +46,7 @@
             </select>
           </label>
         {/if}
-        {#if page !== 'waiting'}<label class="check"><input type="checkbox" checked={view.waiting} onchange={(event) => changeView(page, { waiting: event.currentTarget.checked }, project)} />Show waiting tasks</label>{/if}
+        {#if page !== 'waiting' && (uses('waiting') || view.waiting || waitingTasks().length)}<label class="check"><input type="checkbox" checked={view.waiting} onchange={(event) => changeView(page, { waiting: event.currentTarget.checked }, project)} />Show waiting tasks</label>{/if}
         {#if others}<label class="check"><input type="checkbox" checked={view.others} onchange={(event) => changeView(page, { others: event.currentTarget.checked })} />Show tasks of others</label>{/if}
         {#if project}
           <label class="check"><input type="checkbox" checked={view.completed} onchange={(event) => changeView(page, { completed: event.currentTarget.checked }, project)} />Show completed tasks</label>

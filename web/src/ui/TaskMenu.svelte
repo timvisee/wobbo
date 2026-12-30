@@ -4,7 +4,8 @@
   import { addDays, format, weekday } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
-  import { isShared, membersOf, store } from '../lib/store.svelte'
+  import { isShared, isWaiting, membersOf, store } from '../lib/store.svelte'
+  import { uses } from '../lib/settings.svelte'
   import { PRIORITY_NAMES, priorityColor } from '../lib/theme.svelte'
   import { toast } from '../lib/toasts.svelte'
   import type { Task } from '../lib/types'
@@ -81,8 +82,8 @@
     {#if !several && next && task.assignee_id}
       <button type="button" onclick={() => run(() => skipTurn(task))}><Icon name="right" size={16} /><span class="truncate">{task.assignee_id === store.user?.id ? 'Skip my turn' : 'Skip this turn'}</span><span class="end small then truncate">then {next.name}</span></button>
     {/if}
-    {#if assignable}<button type="button" onclick={() => (assigning = true)}><Icon name="user" size={16} />{several ? 'Assign to…' : 'Assign or take turns…'}</button>{/if}
-    <button type="button" onclick={() => (waiting = true)}><Icon name="wait" size={16} />Wait until…</button>
+    {#if assignable}<button type="button" onclick={() => (assigning = true)}><Icon name="user" size={16} />{several || !(next || uses('chores')) ? 'Assign to…' : 'Assign or take turns…'}</button>{/if}
+    {#if uses('waiting') || targets.some(isWaiting)}<button type="button" onclick={() => (waiting = true)}><Icon name="wait" size={16} />Wait until…</button>{/if}
     <button type="button" onclick={() => (moving = true)}><Icon name="move" size={16} />Move to…</button>
     {#if !several}<button type="button" onclick={() => run(duplicate)}><Icon name="copy" size={16} />Duplicate</button>{/if}
     <hr />

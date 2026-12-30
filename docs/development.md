@@ -51,6 +51,14 @@ cd web && npm run screenshots
 
 Which pictures there are, and what is written with them, is in `web/screenshots/docs.spec.ts`.
 
+## Features that can be turned off
+
+`web/src/lib/features.ts` lists them, each with whether it's `on` for people who didn't choose.
+Only choices are stored, so changing that also changes it for everyone who never touched it.
+
+To add one, put it in that list and check `uses('name')` wherever someone can start using it. Keep
+showing it on tasks that have it already, as others may have set it up in a shared project.
+
 ## Wobbo, the mascot
 
 The app is named after the face in its icon. As a figure, Wobbo is drawn in

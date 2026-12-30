@@ -6,7 +6,7 @@
   import { keepImages, lookOf } from './lib/looks.svelte'
   import { isLost, toContent } from './lib/focus'
   import { onDialogKey, onTaskKey } from './lib/keys'
-  import { applySettings, settings, shareTimezone } from './lib/settings.svelte'
+  import { applySettings, settings, shareTimezone, uses } from './lib/settings.svelte'
   import { hint, isOff } from './lib/shortcuts.svelte'
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
@@ -235,7 +235,7 @@
     const afterG = Date.now() - chord < 1000
     chord = 0
     const actions: Record<string, () => void> = afterG
-      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming'), p: () => go('/plan'), s: () => go('/settings') }
+      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming'), ...(uses('plan') && { p: () => go('/plan') }), s: () => go('/settings') }
       : {
           q: () => (overlay = 'add'),
           '/': () => (overlay = 'search'),

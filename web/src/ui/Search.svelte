@@ -1,6 +1,7 @@
 <script lang="ts">
   import { go, openTask } from '../lib/router.svelte'
-  import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, store } from '../lib/store.svelte'
+  import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, store, waitingTasks } from '../lib/store.svelte'
+  import { uses } from '../lib/settings.svelte'
   import { fold, startsWords } from '../lib/fold'
   import { ADMIN_TABS, SECTIONS, showHeading, TABS } from '../lib/tabs'
   import { templateDialog } from '../lib/template-actions.svelte'
@@ -36,14 +37,14 @@
   let active = $state(0)
 
   const pages: [string, string, IconName][] = [
-    ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'], ['Plan my day', '/plan', 'sun'],
-    ['Assigned to me', '/assigned', 'user'], ['Waiting', '/waiting', 'wait'], ['Completed', '/completed', 'done'], ['Statistics', '/statistics', 'chart'], ['Activity', '/activity', 'clock'], ['Trash', '/trash', 'trash'], ['Settings', '/settings', 'settings'],
+    ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'], ...(uses('plan') ? [['Plan my day', '/plan', 'sun'] as [string, string, IconName]] : []),
+    ['Assigned to me', '/assigned', 'user'], ...(uses('waiting') || waitingTasks().length ? [['Waiting', '/waiting', 'wait'] as [string, string, IconName]] : []), ['Completed', '/completed', 'done'], ...(uses('statistics') ? [['Statistics', '/statistics', 'chart'] as [string, string, IconName]] : []), ['Activity', '/activity', 'clock'], ['Trash', '/trash', 'trash'], ['Settings', '/settings', 'settings'],
   ]
   /** Things to do. These are below the tasks, as those have such words too. */
   const actions: Result[] = [
     { key: 'project', icon: 'plus', name: 'New project', words: 'create list add', run: () => onproject() },
     { key: 'help', icon: 'help', name: 'Tips and shortcuts', words: 'help keyboard keys how to', run: () => onhelp() },
-    { key: 'template', icon: 'template', name: 'Add from a template', words: 'use create', run: () => void (templateDialog.open = { use: true }) },
+    ...(uses('templates') ? [{ key: 'template', icon: 'template' as const, name: 'Add from a template', words: 'use create', run: () => void (templateDialog.open = { use: true }) }] : []),
     ...([['dark', 'Dark theme'], ['light', 'Light theme'], ['system', 'Automatic theme']] as const).map(([value, name]) => ({
       key: `theme ${value}`, icon: 'palette' as const, name, words: 'mode appearance night day', run: () => chooseTheme(value),
     })),
@@ -64,16 +65,16 @@
         key: project.id, icon: 'list' as const, name: project.name, group: 'Projects', color: color(project.color), run: () => go(`/project/${project.id}`),
       })),
       ...allLabels().map((label) => ({ key: `@${label}`, icon: 'label' as const, name: `@${label}`, run: () => go(`/label/${encodeURIComponent(label)}`) })),
-      ...[...store.templates, ...EXAMPLES].map((template, i) => ({
+      ...(uses('templates') ? [...store.templates, ...EXAMPLES] : []).map((template, i) => ({
         key: `template ${i}`, icon: 'template' as const, name: template.name, hint: i < store.templates.length ? 'Use template' : 'Use example', words: 'templates',
         run: () => void (templateDialog.open = { use: true, template }),
       })),
-      ...TABS.map(({ path, title, words }) => ({
+      ...TABS.filter(({ feature }) => !feature || uses(feature)).map(({ path, title, words }) => ({
         key: `tab ${path}`, icon: path.endsWith('templates') ? ('template' as const) : ('settings' as const), name: title, hint: 'Settings', words, run: () => go(path),
       })),
       ...(store.user?.is_admin ? ADMIN_TABS.map(({ path, title, words }) => ({ key: path, icon: 'shield' as const, name: title, hint: 'Administration', words, run: () => go(path) })) : []),
     ]
-    if (!words.length) return places.filter(({ group }) => group).concat(actions.slice(0, 3).map((action) => ({ ...action, group: 'More' })))
+    if (!words.length) return places.filter(({ group }) => group).concat(actions.filter(({ key }) => ['project', 'help', 'template'].includes(key)).map((action) => ({ ...action, group: 'More' })))
     const archived = store.projects.filter((project) => project.archived).map((project): Result => ({
       key: project.id, icon: 'list', name: project.name, hint: 'Archived', color: color(project.color), run: () => go(`/project/${project.id}`),
     }))

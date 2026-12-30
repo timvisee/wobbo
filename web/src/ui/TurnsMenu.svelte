@@ -4,6 +4,7 @@
   import { untrack } from 'svelte'
   import { REPEATS, nextTurn, turnsOf, type Repeat } from '../lib/chores'
   import { MANY, findPeople } from '../lib/people'
+  import { uses } from '../lib/settings.svelte'
   import { membersOf, store } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
   import Avatar from './Avatar.svelte'
@@ -68,6 +69,7 @@
   </div>
 {:else}
   <PersonMenu projectId={task.project_id} value={task.assignee_id} onpick={(id) => { onpick(id); close() }} />
+  {#if turns.length || uses('chores')}
   <div class="menu more">
     <hr />
     {#if turns.length && next}
@@ -80,6 +82,7 @@
       <button type="button" onclick={setUp}><Icon name="repeat" size={16} />Take turns…</button>
     {/if}
   </div>
+  {/if}
 {/if}
 
 <style>

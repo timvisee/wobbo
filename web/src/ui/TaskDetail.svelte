@@ -14,6 +14,7 @@
   import { connection, loadComments, onSignedOut } from '../lib/sync.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
+  import { uses } from '../lib/settings.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
   import { MAX_LEVELS, type Task } from '../lib/types'
@@ -327,8 +328,8 @@
               <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
               <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
               {#if task.recurrence && !task.completed_at}<button type="button" title="It won’t repeat after this" onclick={() => { completeForever(task); if (!task.parent_id) openTask(null) }}><Icon name="done" size={16} />Complete for good</button>{/if}
-              {#if !task.completed_at}<button type="button" onclick={(event) => { event.stopPropagation(); choosingWait = true }}><Icon name="wait" size={16} />Wait until…</button>{/if}
-              <button type="button" onclick={() => (templateDialog.open = { save: task })}><Icon name="template" size={16} />Save as template…</button>
+              {#if !task.completed_at && (uses('waiting') || until)}<button type="button" onclick={(event) => { event.stopPropagation(); choosingWait = true }}><Icon name="wait" size={16} />Wait until…</button>{/if}
+              {#if uses('templates')}<button type="button" onclick={() => (templateDialog.open = { save: task })}><Icon name="template" size={16} />Save as template…</button>{/if}
               {#if !task.completed_at}<button type="button" onclick={select}><Icon name="check" size={16} />Select</button>{/if}
               {#if task.parent_id}
                 <button type="button" onclick={() => updateTask(task, { parent_id: null })}><Icon name="subtasks" size={16} />Make a task of its own</button>

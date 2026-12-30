@@ -3,7 +3,7 @@
   import { format } from '../lib/dates'
   import { worthPlanning } from '../lib/plan'
   import { candidates, isPlanned, todaysTasks } from '../lib/plan.svelte'
-  import { settings, updateSettings } from '../lib/settings.svelte'
+  import { settings, updateSettings, uses } from '../lib/settings.svelte'
   import { availableTasks, byDate, isWaiting, openTasks, store } from '../lib/store.svelte'
   import { COMPARE, forPage, viewOf } from '../lib/view.svelte'
   import AddTask from '../ui/AddTask.svelte'
@@ -32,7 +32,7 @@
     const ahead = forPage('today', availableTasks()).filter((task) => task.due_date! > store.today && !isGoodTime(task, store.today)).sort(byDate)
     return ahead.filter(({ due_date }) => due_date === ahead[0].due_date)
   })
-  const suggest = $derived(settings().plan_hint && !isPlanned() && settings().plan_later !== store.today && worthPlanning(candidates()))
+  const suggest = $derived(uses('plan') && settings().plan_hint && !isPlanned() && settings().plan_later !== store.today && worthPlanning(candidates()))
   $effect(() => {
     if (all.length) begin()
   })
@@ -41,7 +41,7 @@
 <div class="page">
   <header>
     <h1>Today <span class="muted small">{format(store.today, { weekday: 'long', day: 'numeric', month: 'long' })}</span></h1>
-    <a class="icon-btn" href="/plan" title={hint('Plan my day', 'g then p')} aria-label="Plan my day"><Icon name="sun" /></a>
+    {#if uses('plan')}<a class="icon-btn" href="/plan" title={hint('Plan my day', 'g then p')} aria-label="Plan my day"><Icon name="sun" /></a>{/if}
     <ViewMenu page="today" />
   </header>
   {#if suggest}
