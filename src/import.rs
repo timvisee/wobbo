@@ -15,6 +15,7 @@ use crate::{
     App,
     audit::{self, Area},
     auth::{User, clean_text, hex},
+    bulk::Bulk,
     db::{Conn, client_id, happened_ever, id_taken, new_id, now},
     error::{Error, Result},
     look, projects,
@@ -27,9 +28,12 @@ pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_TASKS: usize = 20_000;
 /// Projects and sections, which are few unless someone wants to cause trouble.
 const MAX_PLACES: usize = 10_000;
+const MAX_PROJECTS: usize = 1000;
 const MAX_COMMENTS: usize = 50_000;
 /// Times that something was completed. Enough for years of daily tasks.
 const MAX_DONE: usize = 100_000;
+/// Names of tasks along with those that they are part of, for all of them together.
+const MAX_PATH_BYTES: usize = 64 * 1024 * 1024;
 /// How often to tell how far it is.
 const TELL_EVERY: Duration = Duration::from_millis(150);
 
@@ -312,16 +316,22 @@ struct Placed {
 pub async fn import(
     State(app): State<App>,
     user: User,
-    Json(input): Json<Import>,
+    Bulk(input, _turn): Bulk<Import>,
 ) -> Result<Json<Value>> {
     let count: usize = input.projects.iter().map(|p| p.tasks.len()).sum();
     let places: usize = input.projects.iter().map(|p| p.sections.len() + 1).sum();
     let tasks = || input.projects.iter().flat_map(|p| &p.tasks);
     let comments: usize = tasks().map(|task| task.comments.len()).sum();
     let done: usize = tasks().flat_map(|task| &task.done).map(Vec::len).sum();
-    if count > MAX_TASKS || places > MAX_PLACES || comments > MAX_COMMENTS || done > MAX_DONE {
+    if count > MAX_TASKS
+        || input.projects.len() > MAX_PROJECTS
+        || places > MAX_PLACES
+        || comments > MAX_COMMENTS
+        || done > MAX_DONE
+    {
         return Err(Error::bad("This is too much to import at once"));
     }
+    let mut path_bytes = 0;
     let mut tx = app.write().await?;
     let mut used = HashSet::new();
     let mut results = vec![];
@@ -435,6 +445,11 @@ pub async fn import(
                 Some(parent) => Some((paths.get(parent)).ok_or_else(unknown)?),
                 None => None,
             };
+            // Each has those of all that it is part of.
+            path_bytes += above.map_or(0, |above| above.len()) + name.len();
+            if path_bytes > MAX_PATH_BYTES {
+                return Err(Error::bad("This is too much to import at once"));
+            }
             let path = above.map_or(name.clone(), |above| format!("{above}\n{name}"));
             let source = source_of(&item, &path, &mut counts);
             paths.push(path);

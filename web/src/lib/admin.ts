@@ -21,6 +21,9 @@ export interface Options {
   open_signup: boolean
   guest_links: boolean
   session_days: number
+  max_wrong: number
+  wait_minutes: number
+  max_requests: number
   webhooks: 'off' | 'public' | 'admins' | 'everyone'
   theme: 'system' | 'light' | 'dark'
   accent: string

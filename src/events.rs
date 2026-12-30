@@ -10,7 +10,7 @@ use axum::{
 use futures_util::{Stream, StreamExt, stream};
 use tokio::sync::broadcast::{self, error::RecvError};
 
-use crate::{App, auth::User};
+use crate::{App, auth::User, error::Result};
 
 /// Who can see something that changed.
 #[derive(Clone)]
@@ -79,13 +79,16 @@ impl Hub {
 pub async fn stream(
     State(app): State<App>,
     user: User,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    let guard = app.guests.stream(&format!("user {}", user.id))?;
     let progress = StreamExt::map(progress(&app.hub, user.id.clone()), |(id, done)| {
         Ok(Event::default()
             .event("import")
             .data(format!("{id} {done}")))
     });
-    let changes = StreamExt::map(messages(app.hub.clone(), user.id), |()| {
+    let changes = StreamExt::map(messages(app.hub.clone(), user.id), move |()| {
+        // Counts for as long as this is open.
+        let _open = &guard;
         Ok(Event::default().data("changed"))
     });
     let changes = stream::select(changes, progress);
@@ -95,7 +98,7 @@ pub async fn stream(
     let changes = StreamExt::chain(hello, changes);
     // End streams on shutdown, they would otherwise keep the server alive.
     let changes = StreamExt::take_until(changes, app.shutdown.cancelled_owned());
-    Sse::new(changes).keep_alive(KeepAlive::default())
+    Ok(Sse::new(changes).keep_alive(KeepAlive::default()))
 }
 
 /// Whenever something changed for this user.

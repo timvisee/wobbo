@@ -27,6 +27,10 @@ use crate::{
 };
 
 const FLOW_COOKIE: &str = "sso_state";
+/// Tells the sign-in page what went wrong.
+const ERROR_COOKIE: &str = "sso_error";
+/// Before a path to return to, when the link came from elsewhere.
+const FROM_ELSEWHERE: &str = "?";
 const FLOW_MINUTES: i64 = 10;
 /// How often someone can start signing in per minute.
 const MAX_STARTS: u32 = 30;
@@ -74,9 +78,14 @@ pub struct Start {
 pub async fn start(
     State(app): State<App>,
     ClientIp(ip): ClientIp,
+    headers: HeaderMap,
     Query(query): Query<Start>,
 ) -> Response {
-    match begin(&app, &ip, None, &query.to).await {
+    let mut to = local_path(&query.to).to_owned();
+    if !is_from_here(&app, &headers) {
+        to.insert_str(0, FROM_ELSEWHERE);
+    }
+    match begin(&app, &ip, None, &to).await {
         Ok((url, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to(&url)).into_response(),
         Err(error) => fail(error),
     }
@@ -154,12 +163,24 @@ async fn begin(
     .bind(nonce.secret())
     .bind(verifier.secret())
     .bind(link_user)
-    .bind(local_path(to))
+    .bind(to)
     .bind(now() + FLOW_MINUTES * 60 * 1000)
     .execute(&app.db)
     .await?;
     let cookie = auth::set_cookie(app, FLOW_COOKIE, state.secret(), FLOW_MINUTES * 60);
     Ok((url.to_string(), cookie))
+}
+
+/// Whether someone clicked on this in the app, rather than on another site or in
+/// an email.
+fn is_from_here(app: &App, headers: &HeaderMap) -> bool {
+    if let Some(site) = headers.get("sec-fetch-site") {
+        return site == "same-origin";
+    }
+    // Browsers only send that one with HTTPS.
+    let from = headers.get(header::REFERER);
+    let from = from.and_then(|from| from.to_str().ok()).unwrap_or_default();
+    from.starts_with(&format!("{}/", app.config.origin()))
 }
 
 #[derive(Deserialize)]
@@ -187,16 +208,15 @@ fn fail(error: Error) -> Response {
             "Single sign-on failed, check the server log for details".to_owned()
         }
     };
-    let query = serde_urlencoded::to_string([("sso_error", message)]).unwrap_or_default();
-    Redirect::to(&format!("/?{query}")).into_response()
+    // Not in the address, or anyone could make a link that shows their own text.
+    let cookie = serde_urlencoded::to_string([(ERROR_COOKIE, message)]).unwrap_or_default();
+    let cookie = format!("{cookie}; Path=/; Max-Age=60; SameSite=Lax");
+    let headers = [(header::SET_COOKIE, cookie)];
+    (headers, Redirect::to("/?sso_error")).into_response()
 }
 
 async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Response> {
     let config = config(app)?;
-    if let Some(error) = query.error {
-        let reason = query.error_description.unwrap_or(error);
-        return Err(Error::bad(format!("Signing in was refused: {reason}")));
-    }
     let expired = || Error::bad("Signing in took too long, please try again");
     let state = query.state.ok_or_else(expired)?;
     // The cookie proves that this browser started the flow.
@@ -212,6 +232,14 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
     .fetch_optional(&app.db)
     .await?;
     let (nonce, verifier, link_user, return_to) = flow.ok_or_else(expired)?;
+    if let Some(error) = query.error {
+        let reason = query.error_description.unwrap_or(error);
+        return Err(Error::bad(format!("Signing in was refused: {reason}")));
+    }
+    let (from_here, return_to) = match return_to.strip_prefix(FROM_ELSEWHERE) {
+        Some(to) => (false, to.to_owned()),
+        None => (true, return_to),
+    };
 
     let http = http_client()?;
     let client = client!(app, config, &http);
@@ -268,8 +296,9 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
     let (user_id, joined) = resolve(app, config, identity, link_user, &return_to).await?;
     let to = match (joined, return_to.strip_prefix("/invite/")) {
         (Some(path), _) => path,
-        // If this doesn't work, the page of the invite tells why.
-        (None, Some(token)) if !connecting && app.require_open().is_ok() => {
+        // If this doesn't work, the page of the invite tells why. It also asks, for
+        // links from elsewhere that nobody has to know the meaning of.
+        (None, Some(token)) if from_here && !connecting && app.require_open().is_ok() => {
             match invites::join(app, token, &user_id).await {
                 Ok(project) => format!("/project/{project}"),
                 Err(_) => return_to,
@@ -450,8 +479,14 @@ async fn resolve(
                 "Your account is disabled, ask your administrator for help",
             ));
         }
+        // Nobody checked that whoever made the account has this address. The
+        // provider did for who signs in now, so only they keep access.
+        auth::end_access(&mut tx, &id).await?;
         link(&mut tx, &id, &identity.subject).await?;
-        let action = format!("Connected {} by email address", config.name);
+        let action = format!(
+            "Connected {} by email address, and ended all other access",
+            config.name
+        );
         audit::record(&mut tx, Area::Accounts, &id, &action).await?;
         tx.commit().await?;
         return Ok((id, None));
@@ -549,6 +584,41 @@ mod tests {
 
     use super::*;
 
+    fn provider() -> OidcConfig {
+        OidcConfig {
+            issuer: String::new(),
+            client_id: String::new(),
+            client_secret: String::new(),
+            name: "Login".into(),
+            button: String::new(),
+            auto_redirect: false,
+            logout_url: None,
+            scopes: Vec::new(),
+            groups_claim: "groups".into(),
+            allowed_groups: Vec::new(),
+            admin_groups: Vec::new(),
+            auto_register: true,
+            link_by_email: false,
+        }
+    }
+
+    fn server_config(oidc: &OidcConfig) -> crate::config::Config {
+        crate::config::Config {
+            listen: String::new(),
+            database_url: "sqlite::memory:".into(),
+            public_url: "https://todo.example.com".into(),
+            open_signup: false,
+            password_login: false,
+            session_days: 90,
+            webhooks: crate::config::Webhooks::Admins,
+            proxies: crate::config::Proxies::Private,
+            backup_dir: None,
+            metrics_token: None,
+            oidc: Some(oidc.clone()),
+            smtp: None,
+        }
+    }
+
     #[test]
     fn return_path_stays_on_this_site() {
         assert_eq!(local_path("/invite/abc"), "/invite/abc");
@@ -617,35 +687,10 @@ mod tests {
         for (admin_groups, expected) in [(vec![], Some("/setup")), (vec!["boss".to_owned()], None)]
         {
             let oidc = OidcConfig {
-                issuer: String::new(),
-                client_id: String::new(),
-                client_secret: String::new(),
-                name: "Login".into(),
-                button: String::new(),
-                auto_redirect: false,
-                logout_url: None,
-                scopes: Vec::new(),
-                groups_claim: "groups".into(),
-                allowed_groups: Vec::new(),
                 admin_groups,
-                auto_register: true,
-                link_by_email: false,
+                ..provider()
             };
-            let app = App::new(crate::config::Config {
-                listen: String::new(),
-                database_url: "sqlite::memory:".into(),
-                public_url: "https://todo.example.com".into(),
-                open_signup: false,
-                password_login: false,
-                session_days: 90,
-                webhooks: crate::config::Webhooks::Admins,
-                backup_dir: None,
-                metrics_token: None,
-                oidc: Some(oidc.clone()),
-                smtp: None,
-            })
-            .await
-            .unwrap();
+            let app = App::new(server_config(&oidc)).await.unwrap();
             let person = |name: &str| Identity {
                 subject: name.into(),
                 email: Some(format!("{name}@example.com")),
@@ -667,5 +712,44 @@ mod tests {
             assert_eq!(join("anna").await, None);
             assert_eq!(app.first_steps().await.unwrap(), None);
         }
+    }
+
+    #[tokio::test]
+    async fn linking_by_address_ends_other_access() {
+        let oidc = OidcConfig {
+            link_by_email: true,
+            ..provider()
+        };
+        let app = App::new(server_config(&oidc)).await.unwrap();
+        let mut conn = app.db.acquire().await.unwrap();
+        // Anyone can say that an address is theirs.
+        let account = NewUser {
+            email: "anna@example.com".into(),
+            name: "Mallory".into(),
+            password_hash: Some("hash".into()),
+            oidc_subject: None,
+            is_admin: false,
+        };
+        let id = auth::create_user(&mut conn, account).await.unwrap();
+        let headers = HeaderMap::new();
+        auth::start_session(&app, &mut conn, &headers, &id)
+            .await
+            .unwrap();
+        drop(conn);
+        let identity = Identity {
+            subject: "anna".into(),
+            email: Some("anna@example.com".into()),
+            email_verified: true,
+            name: None,
+        };
+        let (linked, _) = resolve(&app, &oidc, identity, None, "/").await.unwrap();
+        assert_eq!(linked, id);
+        let left: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM users WHERE password_hash IS NOT NULL)",
+        )
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+        assert_eq!(left, 0);
     }
 }

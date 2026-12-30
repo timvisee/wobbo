@@ -171,7 +171,8 @@ When the proxy is a container too, put it in the same network as Wobbo and let i
 
 `X-Forwarded-For` limits guessing passwords by address. It's used when the proxy is
 on the same machine or a private network. Only the last address in it counts, so with a tunnel or load
-balancer in front of the proxy, let the proxy pass on the real one. For nginx that is
+balancer in front of the proxy, let the proxy pass on the real one, or list the addresses of all of them in
+[`WOBBO_TRUSTED_PROXIES`](configuration.md). For nginx that is
 `set_real_ip_from` with the address of the other, and `real_ip_header X-Forwarded-For`.
 
 ## Upgrade

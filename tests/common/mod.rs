@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use wobbo::{
     App,
-    config::{Config, Webhooks},
+    config::{Config, Proxies, Webhooks},
 };
 
 pub struct Server(pub Router);
@@ -49,6 +49,7 @@ pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
         password_login: true,
         session_days: 90,
         webhooks: Webhooks::Admins,
+        proxies: Proxies::Private,
         backup_dir: None,
         metrics_token: None,
         oidc: None,

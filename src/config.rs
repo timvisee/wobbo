@@ -3,12 +3,14 @@
 use std::{
     collections::BTreeSet,
     env::VarError,
+    net::IpAddr,
     path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
 };
 
 use anyhow::{Context, Result, bail};
+use ipnet::IpNet;
 use lettre::{message::Mailbox, transport::smtp::authentication::Credentials};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +25,7 @@ pub struct Config {
     /// How long people stay signed in.
     pub session_days: i64,
     pub webhooks: Webhooks,
+    pub proxies: Proxies,
     /// Where backups go. There is none for a database in memory.
     pub backup_dir: Option<PathBuf>,
     /// Who has this can read `/metrics`, which is off without.
@@ -50,6 +53,65 @@ pub enum Security {
     Tls,
     Starttls,
     None,
+}
+
+/// Who can tell where a request really comes from, with `X-Forwarded-For`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Proxies {
+    /// Any address that isn't on the internet.
+    Private,
+    /// Only these.
+    Only(Vec<IpNet>),
+}
+
+impl Proxies {
+    fn parse(text: &str) -> Result<Self> {
+        match text.trim() {
+            "private" => return Ok(Self::Private),
+            "none" => return Ok(Self::Only(vec![])),
+            _ => {}
+        }
+        let parse = |item: &str| {
+            let item = item.trim();
+            let net = (item.parse().ok()).or_else(|| item.parse::<IpAddr>().ok().map(IpNet::from));
+            net.with_context(|| {
+                format!(
+                    "WOBBO_TRUSTED_PROXIES must be private, none, or addresses and networks \
+                     such as 172.18.0.0/16, not {item:?}"
+                )
+            })
+        };
+        text.split(',')
+            .map(parse)
+            .collect::<Result<_>>()
+            .map(Self::Only)
+    }
+
+    /// The address of who a request is from. Each proxy adds the address that it
+    /// sees to the end, what comes before those can be made up.
+    pub fn visitor(&self, peer: IpAddr, forwarded: &[Option<IpAddr>]) -> IpAddr {
+        let trusted = match self {
+            Self::Only(trusted) => trusted,
+            // Visitors have such an address too, so this only goes back one step.
+            Self::Private => {
+                let is_near = match peer {
+                    IpAddr::V4(ip) => ip.is_loopback() || ip.is_private(),
+                    IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local(),
+                };
+                let last = forwarded.last().copied().flatten().filter(|_| is_near);
+                return last.map_or(peer, |ip| ip.to_canonical());
+            }
+        };
+        let mut ip = peer;
+        for before in forwarded.iter().rev() {
+            if !trusted.iter().any(|net| net.contains(&ip)) {
+                break;
+            }
+            let Some(before) = before else { break };
+            ip = before.to_canonical();
+        }
+        ip
+    }
 }
 
 /// Who can have webhooks for addresses on the network of the server. Everyone
@@ -228,6 +290,7 @@ impl Config {
             password_login: flag("PASSWORD_LOGIN", true)?,
             session_days,
             webhooks,
+            proxies: Proxies::parse(var("TRUSTED_PROXIES")?.as_deref().unwrap_or("private"))?,
             metrics_token: var("METRICS_TOKEN")?,
             listen,
             oidc,
@@ -414,6 +477,36 @@ impl OidcConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_believes_proxies() {
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let visitor = |proxies: &str, peer: &str, forwarded: &[&str]| {
+            let forwarded: Vec<_> = forwarded.iter().map(|ip| ip.parse().ok()).collect();
+            let proxies = Proxies::parse(proxies).unwrap();
+            proxies.visitor(ip(peer), &forwarded).to_string()
+        };
+        // Only the last one, and not from the internet.
+        let made_up = ["1.1.1.1", "192.0.2.7"];
+        assert_eq!(visitor("private", "10.0.0.2", &made_up), "192.0.2.7");
+        assert_eq!(visitor("private", "192.0.2.9", &made_up), "192.0.2.9");
+        assert_eq!(
+            visitor("private", "10.0.0.2", &["1.1.1.1", "x"]),
+            "10.0.0.2"
+        );
+        // Someone next to the proxy is no proxy.
+        let listed = "10.0.0.2, 203.0.113.0/24";
+        assert_eq!(visitor(listed, "10.0.0.2", &made_up), "192.0.2.7");
+        assert_eq!(visitor(listed, "10.0.0.3", &made_up), "10.0.0.3");
+        // Through two of them.
+        let chain = ["1.1.1.1", "192.0.2.7", "203.0.113.5"];
+        assert_eq!(visitor(listed, "10.0.0.2", &chain), "192.0.2.7");
+        assert_eq!(visitor(listed, "10.0.0.2", &[]), "10.0.0.2");
+        assert_eq!(visitor("none", "127.0.0.1", &made_up), "127.0.0.1");
+        for wrong in ["", "proxy", "10.0.0.0/40", "10.0.0.1,"] {
+            assert!(Proxies::parse(wrong).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn local_address_follows_the_port() {

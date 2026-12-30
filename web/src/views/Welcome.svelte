@@ -1,5 +1,6 @@
 <script lang="ts">
   // Everything for visitors: sign in, first setup, invites and password resets.
+  import { takeSsoError } from '../lib/sso'
   import { untrack } from 'svelte'
   import { ApiError, api, isUnreachable } from '../lib/api'
   import { go, route } from '../lib/router.svelte'
@@ -54,7 +55,7 @@
   let code = $state('')
   let newPassword = $state<NewPassword>()
   let form = $state<HTMLFormElement>()
-  let error = $state(new URLSearchParams(location.search).get('sso_error') ?? '')
+  let error = $state(takeSsoError())
   let busy = $state(false)
 
   async function openLink() {
@@ -127,7 +128,7 @@
       sessionStorage.setItem('signed-out', 'yes')
       return auth.sso_logout
     }
-    if (auth.sso_auto && !signedOut && !error && !isInvite && !isReset) return ssoLink(location.pathname + location.search)
+    if (auth.sso_auto && !signedOut && !error && !location.search.includes('sso_error') && !isInvite && !isReset) return ssoLink(location.pathname + location.search)
   })
   if (leaving) location.replace(leaving)
 

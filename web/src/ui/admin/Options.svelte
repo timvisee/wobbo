@@ -69,6 +69,12 @@
     {@render number('session_days', 'Days to stay signed in', 'After that they have to sign in again. Lowering it also limits devices that are signed in already.', 1, 3650)}
   </section>
   <section>
+    <h2><Icon name="shield" />Guessing and flooding</h2>
+    {@render number('max_wrong', 'Wrong passwords', 'For one account from one address. After that they have to wait. An address gets 5 times this for all accounts together, and an account 10 times this from everywhere.', 3, 100)}
+    {@render number('wait_minutes', 'Minutes to wait', 'After too many wrong passwords or codes. People who are signed in already don’t notice.', 1, 1440)}
+    {@render number('max_requests', 'Requests per minute', 'From one address, to stop floods. People on the same network can share an address. Use 0 for no limit.', 0, 1_000_000)}
+  </section>
+  <section>
     <h2><Icon name="bell" />Problems</h2>
     {#if !store.server.mail}<p class="muted small">Without a mail server in the configuration, administrators only see problems in the app.</p>{/if}
     {@render toggle('problem_emails', 'Email about problems', 'When a backup fails, the disk is almost full or something else on the server needs attention, and when it’s solved.')}

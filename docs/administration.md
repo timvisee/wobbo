@@ -10,7 +10,7 @@ Administrators have their own pages, in the menu under their name:
   one that is disabled. Shared projects then go to someone else in them. Undo is in
   the message after disabling someone or changing who is an administrator.
 - **Settings**: name, announcement, open sign-up, guest links, webhooks, default
-  theme and color, limits, how long people stay signed in, and how long history is kept. These are stored in the
+  theme and color, limits, how many wrong passwords and requests to allow, how long people stay signed in, and how long history is kept. These are stored in the
   database. The environment variables are what they start out as.
 - **Maintenance**: backups, a test for email, jobs, and closing the server for everyone else.
 - **Audit log**: who signed in or failed to, who shared what with whom, access for

@@ -26,15 +26,16 @@ use crate::{
     audit::{self, Area},
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
-    invites, password,
+    invites,
+    options::Current,
+    password,
     two_step::{self, Passed},
 };
 
-const HOUR_MS: i64 = 60 * 60 * 1000;
-const MAX_FAILED_LOGINS: u32 = 10;
+const MINUTE_MS: i64 = 60 * 1000;
+const HOUR_MS: i64 = 60 * MINUTE_MS;
 /// Accounts that someone can create in an hour when that is open to everyone.
 const MAX_SIGNUPS: u32 = 20;
-const FAILED_LOGIN_WINDOW_MS: i64 = 5 * 60 * 1000;
 
 /// The signed in user. Use as a handler argument to require authentication.
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
@@ -224,17 +225,31 @@ pub fn hex(bytes: &[u8]) -> String {
 pub struct Passwords {
     slots: Arc<Semaphore>,
     failures: Arc<Mutex<HashMap<String, (u32, i64)>>>,
+    options: Current,
     /// Verified against when a user does not exist, to equalize timing.
     dummy: Arc<String>,
 }
 
-impl Default for Passwords {
-    fn default() -> Self {
+impl Passwords {
+    pub fn new(options: Current) -> Self {
         Self {
+            options,
             slots: Arc::new(Semaphore::new(4)),
             failures: Default::default(),
             dummy: Arc::new(hash_blocking("dummy").expect("hashing works")),
         }
+    }
+
+    /// This many times the wrong guesses that administrators allow.
+    pub fn allowed(&self, times: u32) -> u32 {
+        self.options.get().max_wrong as u32 * times
+    }
+
+    /// Whether there were too many wrong ones for any of these keys.
+    pub fn is_full(&self, keys: &[(String, u32)]) -> bool {
+        let failures = self.failures.lock().unwrap();
+        let is_full = |(key, max): &(String, u32)| failures.get(key).is_some_and(|(n, _)| n >= max);
+        keys.iter().any(is_full)
     }
 }
 
@@ -302,12 +317,20 @@ impl Passwords {
     pub fn attempt(&self, keys: &[(String, u32)]) -> Result<()> {
         let mut failures = self.failures.lock().unwrap();
         let now = now();
-        failures.retain(|_, (_, since)| now - *since < FAILED_LOGIN_WINDOW_MS);
-        let is_full = |(key, max): &(String, u32)| failures.get(key).is_some_and(|(n, _)| n >= max);
-        if keys.iter().any(is_full) {
+        let window = self.options.get().wait_minutes * MINUTE_MS;
+        failures.retain(|_, (_, since)| now - *since < window);
+        let until = keys.iter().filter_map(|(key, max)| {
+            let (count, since) = failures.get(key)?;
+            (count >= max).then_some(since + window)
+        });
+        if let Some(until) = until.max() {
+            let minutes = (until - now + MINUTE_MS - 1) / MINUTE_MS;
             return Err(Error::Client(
                 StatusCode::TOO_MANY_REQUESTS,
-                "Too many attempts, try again in a few minutes".into(),
+                format!(
+                    "Too many attempts, try again in {minutes} {}",
+                    if minutes == 1 { "minute" } else { "minutes" }
+                ),
             ));
         }
         for (key, _) in keys {
@@ -335,7 +358,7 @@ impl Passwords {
         password: String,
         hash: Option<String>,
     ) -> Result<bool> {
-        let keys = [(format!("user {}", user.id), MAX_FAILED_LOGINS)];
+        let keys = [(format!("user {}", user.id), self.allowed(1))];
         self.verify_limited(&keys, password, hash).await
     }
 }
@@ -343,26 +366,22 @@ impl Passwords {
 /// Where a request comes from, for limits and logs.
 pub struct ClientIp(pub String);
 
-impl<S: Sync> FromRequestParts<S> for ClientIp {
+impl FromRequestParts<App> for ClientIp {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Self::Rejection> {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>();
         let Some(ConnectInfo(peer)) = peer else {
             return Ok(Self("unknown".into()));
         };
         let ip = peer.ip().to_canonical();
-        let is_near = match ip {
-            IpAddr::V4(ip) => ip.is_loopback() || ip.is_private(),
-            IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local(),
-        };
-        // A reverse proxy adds the address that it sees to the end. Others could
-        // make this up.
-        let forwarded = parts.headers.get_all("x-forwarded-for").iter().next_back();
-        let forwarded = forwarded
-            .filter(|_| is_near)
-            .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
-        Ok(Self(forwarded.unwrap_or(ip).to_string()))
+        let values = parts.headers.get_all("x-forwarded-for").iter();
+        let forwarded: Vec<_> = values
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .map(|value| value.trim().parse().ok())
+            .collect();
+        Ok(Self(app.config.proxies.visitor(ip, &forwarded).to_string()))
     }
 }
 
@@ -641,21 +660,28 @@ pub async fn login(
     // Guesses from elsewhere don't lock someone out, until there are a lot.
     let from = network(&ip);
     let keys = [
-        (format!("{email} {from}"), MAX_FAILED_LOGINS),
-        (format!("ip {from}"), MAX_FAILED_LOGINS * 5),
-        (format!("email {email}"), MAX_FAILED_LOGINS * 10),
+        (format!("{email} {from}"), app.passwords.allowed(1)),
+        (format!("ip {from}"), app.passwords.allowed(5)),
+        (format!("email {email}"), app.passwords.allowed(10)),
     ];
     if !app
         .passwords
-        .verify_limited(&keys, input.password, hash.flatten())
+        .verify_limited(&keys, input.password, hash.clone().flatten())
         .await?
     {
         tracing::warn!("failed to sign in as {email:?} from {ip}");
         let mut conn = app.db.acquire().await?;
-        let action = "Failed to sign in";
-        match &id {
-            Some(id) => audit::record(&mut conn, Area::SignIn, id, action).await?,
-            None => audit::record_other(&mut conn, Area::SignIn, "", &email, action).await?,
+        let mut actions = vec![audit::FAILED_SIGN_IN];
+        // The ones that are refused from now on aren't in the log.
+        if app.passwords.is_full(&keys) {
+            tracing::warn!("too many wrong passwords for {email:?} from {ip}, refusing more");
+            actions.push("Has to wait after too many wrong passwords");
+        }
+        for action in actions {
+            match &id {
+                Some(id) => audit::record(&mut conn, Area::SignIn, id, action).await?,
+                None => audit::record_other(&mut conn, Area::SignIn, "", &email, action).await?,
+            }
         }
         return Err(wrong());
     }
@@ -665,9 +691,21 @@ pub async fn login(
         Passed::WithBackupCode(left) => Some(left),
         Passed::Normally => None,
     };
-    let mut conn = app.db.acquire().await?;
-    let cookie = start_session(&app, &mut conn, &headers, &id).await?;
-    audit::record(&mut conn, Area::SignIn, &id, "Signed in").await?;
+    let mut tx = app.write().await?;
+    // It may have been changed since, to keep out who knows this one.
+    let same: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users WHERE id = $1 AND password_hash = $2 AND disabled = 0",
+    )
+    .bind(&id)
+    .bind(hash.flatten())
+    .fetch_one(&mut *tx)
+    .await?;
+    if same == 0 {
+        return Err(wrong());
+    }
+    let cookie = start_session(&app, &mut tx, &headers, &id).await?;
+    audit::record(&mut tx, Area::SignIn, &id, "Signed in").await?;
+    tx.commit().await?;
     let cookie = [(header::SET_COOKIE, cookie)];
     Ok(match left {
         Some(left) => (cookie, Json(json!({ "codes_left": left }))).into_response(),
@@ -823,27 +861,7 @@ pub async fn change_password(
     let mut tx = app.write().await?;
     set_password(&mut tx, &user.id, &hash).await?;
     if input.revoke_keys {
-        sqlx::query("DELETE FROM api_keys WHERE user_id = $1")
-            .bind(&user.id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM webhooks WHERE user_id = $1")
-            .bind(&user.id)
-            .execute(&mut *tx)
-            .await?;
-        // Browsers go along with their session.
-        sqlx::query("DELETE FROM notify_targets WHERE user_id = $1 AND kind = 'ntfy'")
-            .bind(&user.id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM wall_displays WHERE user_id = $1")
-            .bind(&user.id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("UPDATE users SET calendar_token_hash = NULL WHERE id = $1")
-            .bind(&user.id)
-            .execute(&mut *tx)
-            .await?;
+        revoke_keys(&mut tx, &user.id).await?;
     }
     let action = match input.revoke_keys {
         true => "Changed their password, and ended access for other apps",
@@ -854,6 +872,46 @@ pub async fn change_password(
     tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+}
+
+/// End access that doesn't use the password.
+async fn revoke_keys(conn: &mut Conn, user_id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM api_keys WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM webhooks WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    // Browsers go along with their session.
+    sqlx::query("DELETE FROM notify_targets WHERE user_id = $1 AND kind = 'ntfy'")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM wall_displays WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE users SET calendar_token_hash = NULL WHERE id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// End every way to get into an account, also with a password.
+pub async fn end_access(conn: &mut Conn, user_id: &str) -> Result<()> {
+    revoke_keys(conn, user_id).await?;
+    for sql in [
+        "UPDATE users SET password_hash = NULL WHERE id = $1",
+        "DELETE FROM sessions WHERE user_id = $1",
+        "DELETE FROM password_resets WHERE user_id = $1",
+        "DELETE FROM two_step WHERE user_id = $1",
+    ] {
+        sqlx::query(sql).bind(user_id).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// Store a new password hash, ending all sessions and pending resets.

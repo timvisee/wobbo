@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { takeSsoError } from './lib/sso'
   import { tick, untrack } from 'svelte'
   import { go, onLinkClick, openTask, route } from './lib/router.svelte'
   import { inbox, openTasks, project, remembered, serverName, store, waitingTasks } from './lib/store.svelte'
@@ -60,7 +61,7 @@
     .then(() => {
       failed = ''
       // Connecting an account from the settings failed.
-      const error = new URLSearchParams(location.search).get('sso_error')
+      const error = store.user ? takeSsoError() : ''
       if (store.user && error) {
         toast(error, { error: true })
         go('/settings/account', true)

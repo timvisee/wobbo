@@ -20,7 +20,8 @@ export function keepDraft(taskId: string, text: string): boolean {
   return isNew
 }
 
-/** For when someone signs out. */
+/** For when someone signs out. Also what this device remembers about templates and lists of others. */
 export function forgetDrafts() {
+  for (const name of Object.keys(localStorage)) if (name === 'template-origins' || name.startsWith('guest-view ')) localStorage.removeItem(name)
   for (const name of Object.keys(sessionStorage)) if (name.startsWith(PREFIX)) sessionStorage.removeItem(name)
 }

@@ -899,6 +899,10 @@ pub async fn create(
             .map(Json)
             .ok_or_else(Error::not_found);
     }
+    // Or in the trash of someone else, who may want it back.
+    if id_taken(&mut tx, "deleted_tasks", &id).await? {
+        return Err(Error::conflict("This ID is in use"));
+    }
     // Default to the inbox. A parent decides the project by itself.
     let project_id = match input.project_id.take() {
         Some(id) => id,
@@ -1100,14 +1104,41 @@ pub async fn restore(
             _ => parent_id = None,
         }
     }
-    keep_existing(&mut tx, "sections", &mut section_id).await?;
-    let mut waits = deleted.waiting;
+    // Someone who knew an ID can have used it for something of their own since.
+    if let Some(section) = &section_id {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sections WHERE id = $1 AND project_id = $2")
+                .bind(section)
+                .bind(&project_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        section_id = section_id.filter(|_| count > 0);
+    }
+    let mut renamed = HashMap::new();
+    for task in &deleted.tasks {
+        let project: Option<String> =
+            sqlx::query_scalar("SELECT project_id FROM tasks WHERE id = $1")
+                .bind(&task.id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if project.is_some_and(|other| other != project_id) {
+            renamed.insert(task.id.clone(), new_id());
+        }
+    }
+    let rename = |id: String| renamed.get(&id).cloned().unwrap_or(id);
+    let top_id = rename(id.clone());
+    let mut waits: Vec<_> = (deleted.waiting.into_iter())
+        .map(|(task, other)| (rename(task), rename(other)))
+        .collect();
     for mut task in deleted.tasks {
+        task.id = rename(task.id);
+        task.parent_id = task.parent_id.map(rename);
+        task.waits_for = task.waits_for.map(rename);
         // Subtasks may have been added again while this one was gone.
         if id_taken(&mut tx, "tasks", &task.id).await? {
             continue;
         }
-        if task.id == id {
+        if task.id == top_id {
             task.parent_id = parent_id.clone();
         }
         task.project_id = project_id.clone();
@@ -1130,7 +1161,7 @@ pub async fn restore(
     waiting::wait_again(&mut tx, &project_id, &waits).await?;
     wait_in_trash(&mut tx, &id, &waits).await?;
     if is_open {
-        reopen_above(&mut tx, &id).await?;
+        reopen_above(&mut tx, &top_id).await?;
     }
     for mut comment in deleted.comments {
         if id_taken(&mut tx, "comments", &comment.id).await? {
@@ -1142,7 +1173,7 @@ pub async fn restore(
              VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(comment.id)
-        .bind(comment.task_id)
+        .bind(rename(comment.task_id))
         .bind(comment.user_id)
         .bind(comment.content)
         .bind(comment.created_at)
@@ -1161,7 +1192,7 @@ pub async fn restore(
     ] {
         for (completion, task) in completions {
             sqlx::query(sql)
-                .bind(task)
+                .bind(rename(task))
                 .bind(completion)
                 .execute(&mut *tx)
                 .await?;

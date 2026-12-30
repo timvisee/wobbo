@@ -486,6 +486,13 @@ pub async fn unshare(
         .bind(&member_id)
         .execute(&mut *tx)
         .await?;
+    if member_id != user.id {
+        // They could join again with the link that they used.
+        sqlx::query("DELETE FROM invites WHERE project_id = $1 AND uses > 0")
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::query("UPDATE tasks SET assignee_id = NULL WHERE project_id = $1 AND assignee_id = $2")
         .bind(&id)
         .bind(&member_id)

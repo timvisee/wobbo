@@ -449,10 +449,13 @@ async fn differences(
 
 /// Remove everything about a task that is gone for good.
 pub async fn forget(conn: &mut Conn, task_id: &str) -> Result<()> {
-    sqlx::query("DELETE FROM activity WHERE task_id = $1")
-        .bind(task_id)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "DELETE FROM activity WHERE task_id = $1
+         AND NOT EXISTS (SELECT 1 FROM tasks WHERE id = $1)",
+    )
+    .bind(task_id)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

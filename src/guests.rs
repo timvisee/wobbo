@@ -7,7 +7,10 @@ use std::{
     collections::HashMap,
     convert::Infallible,
     hash::{DefaultHasher, Hash, Hasher},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicI64, Ordering},
+    },
     time::Duration,
 };
 
@@ -173,7 +176,7 @@ impl LinkInput {
         Ok(())
     }
 
-    async fn hash_password(&self, app: &App) -> Result<Option<Option<String>>> {
+    async fn hash_password(&self, app: &App, user: &User) -> Result<Option<Option<String>>> {
         let Some(Some(password)) = &self.password else {
             return Ok(self.password.as_ref().map(|_| None));
         };
@@ -182,6 +185,9 @@ impl LinkInput {
         if !(4..=256).contains(&password.chars().count()) {
             return Err(Error::bad("Use a password of at least 4 characters"));
         }
+        // This takes a while, and signing in has to wait for it.
+        app.guests
+            .check(format!("hash {}", user.id), 30, MINUTE_MS)?;
         Ok(Some(Some(app.passwords.hash_any(password).await?)))
     }
 }
@@ -238,7 +244,7 @@ pub async fn create(
     Path(project_id): Path<String>,
     Json(input): Json<LinkInput>,
 ) -> Result<Json<Value>> {
-    let password = input.hash_password(&app).await?;
+    let password = input.hash_password(&app, &user).await?;
     if !app.options().guest_links {
         return Err(Error::forbidden(
             "Guest links are turned off on this server",
@@ -302,7 +308,7 @@ pub async fn update_link(
     Path(id): Path<String>,
     Json(input): Json<LinkInput>,
 ) -> Result<Json<Value>> {
-    let password = input.hash_password(&app).await?;
+    let password = input.hash_password(&app, &user).await?;
     let mut tx = app.write().await?;
     let mut link = find_own(&mut tx, &user, &id).await?;
     input.apply(&mut link, password)?;
@@ -345,13 +351,18 @@ pub struct Limits {
     counts: Arc<Mutex<HashMap<String, Count>>>,
     /// Open streams by link.
     streams: Arc<Mutex<HashMap<String, usize>>>,
+    /// When counts that are over were removed.
+    cleaned: Arc<AtomicI64>,
 }
 
 impl Limits {
     pub fn check(&self, key: String, max: u32, period: i64) -> Result<()> {
         let now = now();
         let mut counts = self.counts.lock().unwrap();
-        if counts.len() > 1000 {
+        // Not each time, or many addresses at once would make this slow.
+        let cleaned = self.cleaned.load(Ordering::Relaxed);
+        if counts.len() > 1000 && now - cleaned > 1000 {
+            self.cleaned.store(now, Ordering::Relaxed);
             counts.retain(|_, (_, since, period)| now - *since < *period);
         }
         let entry = counts.entry(key).or_insert((0, now, period));
@@ -622,9 +633,9 @@ async fn enter_password(
     };
     let from = network(&ip);
     let keys = [
-        (format!("link {} {from}", link.id), 10),
-        (format!("links {from}"), 50),
-        (format!("link {}", link.id), 200),
+        (format!("link {} {from}", link.id), app.passwords.allowed(1)),
+        (format!("links {from}"), app.passwords.allowed(5)),
+        (format!("link {}", link.id), app.passwords.allowed(20)),
     ];
     let password = input.password.trim().to_owned();
     let valid = (app.passwords)

@@ -12,7 +12,11 @@ use std::{
 };
 
 use anyhow::Context;
-use axum::{extract::Request, middleware::Next, response::Response};
+use axum::{
+    extract::{Request, State},
+    middleware::Next,
+    response::Response,
+};
 use serde_json::{Value, json};
 use sqlx::Connection;
 
@@ -128,7 +132,12 @@ tokio::task_local! {
 }
 
 /// Lets each request remember who makes it.
-pub async fn with_actor(ClientIp(ip): ClientIp, request: Request, next: Next) -> Response {
+pub async fn with_actor(
+    State(_): State<App>,
+    ClientIp(ip): ClientIp,
+    request: Request,
+    next: Next,
+) -> Response {
     // How long ago in milliseconds, as the clock of a device can be wrong.
     let ago = request.headers().get("x-wobbo-ago");
     let ago = ago.and_then(|ago| ago.to_str().ok()?.parse::<i64>().ok());

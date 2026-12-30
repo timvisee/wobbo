@@ -8,6 +8,7 @@ mod api;
 mod assets;
 pub mod audit;
 mod auth;
+mod bulk;
 mod calendar;
 mod changes;
 mod delivery;
@@ -76,6 +77,8 @@ pub struct App {
     pub config: Arc<Config>,
     pub shutdown: CancellationToken,
     hub: events::Hub,
+    /// Only one large request is read at a time.
+    bulk: Arc<tokio::sync::Semaphore>,
     passwords: auth::Passwords,
     webhooks: delivery::Deliveries,
     mail: mail::Mail,
@@ -108,9 +111,12 @@ impl App {
     }
 
     pub async fn new(config: Config) -> anyhow::Result<Self> {
+        let options = options::Current::new(&config);
         let app = Self {
             db: db::connect(&config.database_url).await?,
-            options: options::Current::new(&config),
+            bulk: Arc::new(tokio::sync::Semaphore::new(1)),
+            passwords: auth::Passwords::new(options.clone()),
+            options,
             mail: mail::Mail::new(&config)?,
             jobs: Default::default(),
             problems: Default::default(),
@@ -119,7 +125,6 @@ impl App {
             config: Arc::new(config),
             shutdown: CancellationToken::new(),
             hub: Default::default(),
-            passwords: Default::default(),
             webhooks: Default::default(),
             notifications: Default::default(),
             guests: Default::default(),
@@ -464,6 +469,11 @@ impl App {
         Router::new()
             .nest("/api/v1", api::router(&self).layer(no_store()))
             .nest("/api", api)
+            // Not for what comes after this, which is cheap.
+            .route_layer(middleware::from_fn_with_state(
+                self.clone(),
+                options::limit_requests,
+            ))
             .route("/healthz", get(health))
             .route("/metrics", get(metrics::show))
             .fallback(assets::serve)
@@ -491,7 +501,10 @@ impl App {
                 },
             ))
             .layer(TraceLayer::new_for_http().on_failure(log_failure))
-            .layer(middleware::from_fn(changes::with_actor))
+            .layer(middleware::from_fn_with_state(
+                self.clone(),
+                changes::with_actor,
+            ))
             .with_state(self)
     }
 }

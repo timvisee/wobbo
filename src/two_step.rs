@@ -24,7 +24,7 @@ use crate::{
 
 const PERIOD_MS: i64 = 30_000;
 const BACKUP_CODES: usize = 10;
-/// How many wrong codes someone gets in a few minutes.
+/// The most wrong codes that someone gets before having to wait.
 const MAX_WRONG: u32 = 5;
 /// As authenticator apps expect it.
 const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -142,7 +142,8 @@ pub async fn check(app: &App, user_id: &str, code: Option<&str>) -> Result<Passe
     if code.is_empty() {
         return Ok(Passed::NeedsCode);
     }
-    let limit = [(format!("code {user_id}"), MAX_WRONG)];
+    let max = app.passwords.allowed(1).min(MAX_WRONG);
+    let limit = [(format!("code {user_id}"), max)];
     app.passwords.attempt(&limit)?;
     let mut tx = app.write().await?;
     // Turned off in the meantime.

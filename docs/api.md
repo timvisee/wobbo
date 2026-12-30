@@ -25,7 +25,7 @@ under `/api` are for the web interface, and can change at any time.
 - Errors have a `code` for programs, and a `message` for people. What a key has no
   access to gives a 404, as if it doesn't exist.
 - A key can make 1000 requests per minute. `RateLimit-Remaining` says how many are left. After
-  that you get a 429, with the seconds to wait in `Retry-After`.
+  that you get a 429, with the seconds to wait in `Retry-After`. Administrators can also limit all requests from one address, 3000 per minute by default.
 - Not sure whether a `POST` arrived? Give it an `Idempotency-Key` with something unique. Sending it
   again within a day gives the same answer, instead of adding things twice.
 

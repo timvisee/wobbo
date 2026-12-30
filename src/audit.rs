@@ -43,6 +43,9 @@ impl Area {
     }
 }
 
+/// Also counted, to warn when it happens a lot.
+pub const FAILED_SIGN_IN: &str = "Failed to sign in";
+
 /// Remember what a user did.
 pub async fn record(conn: &mut Conn, area: Area, user_id: &str, action: &str) -> Result<()> {
     sqlx::query(

@@ -15,7 +15,7 @@ use axum::{
 use serde_json::{Value, json};
 
 use crate::{
-    App,
+    App, audit,
     config::Webhooks,
     db::{Conn, DAY_MS, now},
     error::Result,
@@ -30,6 +30,8 @@ const QUIET_MS: i64 = 12 * HOUR_MS;
 const MANY_ERRORS: usize = 5;
 /// The same goes for an address that doesn't exist.
 const MANY_EMAILS: u64 = 3;
+/// Wrong passwords within an hour. People make mistakes, but not this many.
+const MANY_GUESSES: i64 = 100;
 const LITTLE_ROOM: u64 = 500_000_000;
 
 #[derive(Clone, Default)]
@@ -160,6 +162,22 @@ impl App {
                 title: "Something keeps going wrong".into(),
                 detail: "The server failed to do what people asked for, several times within an \
                          hour. Its log says why."
+                    .into(),
+            });
+        }
+        let guesses: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM audit_log WHERE at > $1 AND action = $2")
+                .bind(now() - HOUR_MS)
+                .bind(audit::FAILED_SIGN_IN)
+                .fetch_one(&self.db)
+                .await?;
+        if guesses >= MANY_GUESSES {
+            found.push(Found {
+                name: "guesses",
+                title: "Someone may be guessing passwords".into(),
+                detail: "There were more than 100 failed attempts to sign in within an hour. The audit \
+                         log says for which accounts, and from where. After too many, Wobbo refuses \
+                         more for a while."
                     .into(),
             });
         }

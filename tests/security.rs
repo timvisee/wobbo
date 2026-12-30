@@ -40,8 +40,10 @@ async fn request(
     let from: SocketAddr = from.parse().unwrap();
     request.extensions_mut().insert(ConnectInfo(from));
     let response = server.0.clone().oneshot(request).await.unwrap();
-    let to = response.headers().get(header::LOCATION);
+    // Errors of single sign-on aren't in the address, or anyone could make them up.
+    let to = response.headers().get(header::SET_COOKIE);
     let to = to.map_or("", |to| to.to_str().unwrap()).to_owned();
+    assert!(!to.starts_with("sso_error") || response.headers()[header::LOCATION] == "/?sso_error");
     (response.status(), to)
 }
 
@@ -506,4 +508,147 @@ async fn devices_notice_when_a_password_is_reset() {
     let event = tokio::time::timeout(Duration::from_secs(5), events.frame()).await;
     let event = event.unwrap().unwrap().unwrap().into_data().unwrap();
     assert!(event.starts_with(b"data"));
+}
+
+#[tokio::test]
+async fn administrators_choose_the_limits() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    for bad in [
+        json!({ "max_wrong": 2 }),
+        json!({ "wait_minutes": 0 }),
+        json!({ "max_requests": -1 }),
+    ] {
+        anna.err("PATCH", "/admin/options", bad, 400).await;
+    }
+    let options = json!({ "max_wrong": 3, "wait_minutes": 7, "max_requests": 20 });
+    anna.ok("PATCH", "/admin/options", options).await;
+
+    let body = json!({ "email": "anna@example.com", "password": "guess guess" });
+    let guess = async |from: &str| {
+        let answer = request(&server, from, "POST", "/auth/login", &[], body.clone());
+        answer.await.0.as_u16()
+    };
+    for _ in 0..3 {
+        assert_eq!(guess("192.0.2.1:1").await, 401);
+    }
+    let mut visitor = server.client();
+    for _ in 0..3 {
+        visitor.err("POST", "/auth/login", body.clone(), 401).await;
+    }
+    let (status, error) = visitor.call("POST", "/auth/login", body.clone()).await;
+    assert_eq!(status, 429);
+    assert!(error.to_string().contains("in 7 minutes"), "{error}");
+    let log = anna.ok("GET", "/admin/log", Value::Null).await.to_string();
+    assert!(log.contains("Has to wait after too many wrong"), "{log}");
+
+    // Whatever it is, and only for that address.
+    let look = async |from: &str| {
+        let answer = request(&server, from, "GET", "/auth", &[], Value::Null);
+        answer.await.0.as_u16()
+    };
+    for _ in 0..17 {
+        assert_eq!(look("192.0.2.1:1").await, 200);
+    }
+    assert_eq!(look("192.0.2.1:1").await, 429);
+    assert_eq!(look("192.0.2.2:1").await, 200);
+}
+
+#[tokio::test]
+async fn ids_from_the_trash_of_others_can_not_be_taken() {
+    let server = server().await;
+    let (mut anna, mut ben, project) = strangers(&server).await;
+    let id = |n: u32| format!("01890000-0000-7000-8000-00000000000{n}");
+    let (top, below, section) = (id(1), id(2), id(3));
+    let sections = format!("/projects/{project}/sections");
+    let fields = json!({ "id": section, "name": "Secret" });
+    anna.ok("POST", &sections, fields).await;
+    let fields =
+        json!({ "id": top, "content": "Top", "project_id": project, "section_id": section });
+    anna.ok("POST", "/tasks", fields).await;
+    let fields = json!({ "id": below, "content": "Below", "parent_id": top });
+    anna.ok("POST", "/tasks", fields).await;
+    let comment = json!({ "content": "Nobody else can know" });
+    let comments = format!("/tasks/{below}/comments");
+    anna.ok("POST", &comments, comment).await;
+    anna.ok("DELETE", &format!("/tasks/{top}"), Value::Null)
+        .await;
+    let gone = format!("/sections/{section}");
+    anna.ok("DELETE", &gone, Value::Null).await;
+
+    // Ben knows the IDs, for example from a guest link.
+    let mine = json!({ "id": top, "content": "Mine" });
+    ben.err("POST", "/tasks", mine, 409).await;
+    let mine = json!({ "id": below, "content": "Mine" });
+    ben.ok("POST", "/tasks", mine).await;
+    let state = ben.ok("GET", "/state", Value::Null).await;
+    let inbox = state["projects"][0]["id"].as_str().unwrap().to_owned();
+    let fields = json!({ "id": section, "name": "Mine" });
+    ben.ok("POST", &format!("/projects/{inbox}/sections"), fields)
+        .await;
+
+    anna.ok("POST", &format!("/tasks/{top}/restore"), Value::Null)
+        .await;
+    let theirs = ben.ok("GET", &comments, Value::Null).await;
+    assert_eq!(theirs, json!([]));
+    let state = anna.ok("GET", "/state", Value::Null).await;
+    let tasks = state["tasks"].as_array().unwrap();
+    let find = |name: &str| tasks.iter().find(|task| task["content"] == name).unwrap();
+    assert_eq!(find("Top")["section_id"], Value::Null);
+    assert_eq!(find("Below")["parent_id"], json!(top));
+    let restored = find("Below")["id"].as_str().unwrap();
+    assert_ne!(restored, below);
+    let mine = anna
+        .ok("GET", &format!("/tasks/{restored}/comments"), Value::Null)
+        .await;
+    assert_eq!(mine[0]["content"], "Nobody else can know");
+}
+
+#[tokio::test]
+async fn who_is_removed_can_not_use_the_link_again() {
+    let server = server().await;
+    let (mut anna, mut ben, project) = strangers(&server).await;
+    let path = format!("/projects/{project}/invites");
+    let mut invites = vec![];
+    for _ in 0..2 {
+        let invite = anna.ok("POST", &path, json!({ "max_uses": 5 })).await;
+        invites.push(token(&invite));
+    }
+    let accept = format!("/invites/{}/accept", invites[0]);
+    ben.ok("POST", &accept, Value::Null).await;
+    let id = ben.ok("GET", "/state", Value::Null).await["user"]["id"].clone();
+    let member = format!("/projects/{project}/members/{}", id.as_str().unwrap());
+    anna.ok("DELETE", &member, Value::Null).await;
+    assert!(!ben.call("POST", &accept, Value::Null).await.0.is_success());
+    // The other one still works.
+    let left = anna.ok("GET", &path, Value::Null).await;
+    assert_eq!(left.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_import_can_not_use_up_all_memory() {
+    let server = server().await;
+    let (mut anna, _, project) = strangers(&server).await;
+    let task = json!({ "content": "Same", "project_id": project });
+    let task = anna.ok("POST", "/tasks", task).await;
+    let name = "x".repeat(300);
+    let tasks: Vec<_> = (0..5000)
+        .map(|n| {
+            json!({ "source": task["id"], "task": { "content": name }, "comments": [],
+                    "parent": (n > 0).then(|| n - 1) })
+        })
+        .collect();
+    let import = json!({ "preview": true, "projects": [{
+        "id": "01890000-0000-7000-8000-000000000009", "key": format!("wobbo:{project}"),
+        "inbox": false, "name": "Home", "color": "blue", "layout": "list", "archived": false,
+        "sections": [], "tasks": tasks,
+    }] });
+    let (status, error) = anna.call("POST", "/import", import).await;
+    assert_eq!(status, 400);
+    assert!(error.to_string().contains("too much"), "{error}");
+    let empty = vec![json!({}); 400_001];
+    let many = json!({ "project_id": project, "sections": [], "tasks": empty });
+    let (status, error) = anna.call("POST", "/templates/use", many).await;
+    assert_eq!(status, 400);
+    assert!(error.to_string().contains("too much"), "{error}");
 }

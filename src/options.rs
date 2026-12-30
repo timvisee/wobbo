@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{Method, StatusCode},
+    http::{Method, StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     App,
     audit::{self, Area},
-    auth::Admin,
+    auth::{Admin, ClientIp, network},
     config::{Config, Webhooks},
     db::{Conn, DAY_MS},
     error::{Error, Result},
@@ -38,6 +38,12 @@ pub struct Options {
     /// Whether links for people without an account work.
     pub guest_links: bool,
     pub session_days: i64,
+    /// Wrong passwords for an account from one address, before having to wait.
+    pub max_wrong: i64,
+    /// For how many minutes.
+    pub wait_minutes: i64,
+    /// Requests per minute from one address, or zero for no limit.
+    pub max_requests: i64,
     pub webhooks: Webhooks,
     /// For those who didn't choose themselves.
     pub theme: String,
@@ -71,6 +77,9 @@ impl Options {
             open_signup: config.open_signup,
             guest_links: true,
             session_days: config.session_days,
+            max_wrong: 10,
+            wait_minutes: 15,
+            max_requests: 3000,
             webhooks: config.webhooks,
             theme: "system".into(),
             accent: "green".into(),
@@ -132,6 +141,9 @@ impl Options {
         }
         for (value, name, min, max) in [
             (self.session_days, "Days to stay signed in", 1, 3650),
+            (self.max_wrong, "Wrong passwords", 3, 100),
+            (self.wait_minutes, "Minutes to wait", 1, 1440),
+            (self.max_requests, "Requests per minute", 0, 1_000_000),
             (self.max_projects, "Projects", 0, 1_000_000),
             (self.max_tasks, "Tasks", 0, 1_000_000),
             (self.max_keys, "API keys", 0, 1_000_000),
@@ -185,6 +197,10 @@ impl Options {
 pub struct Current(Arc<RwLock<Arc<Options>>>);
 
 impl Current {
+    pub fn get(&self) -> Arc<Options> {
+        self.0.read().unwrap().clone()
+    }
+
     pub fn new(config: &Config) -> Self {
         Self(Arc::new(RwLock::new(Arc::new(Options::defaults(config)))))
     }
@@ -204,7 +220,7 @@ pub fn has_room(count: i64, adding: usize, max: i64) -> bool {
 
 impl App {
     pub fn options(&self) -> Arc<Options> {
-        self.options.0.read().unwrap().clone()
+        self.options.get()
     }
 
     /// Read the options again. They may be changed from the command line too.
@@ -349,6 +365,24 @@ impl App {
             )),
         }
     }
+}
+
+/// Limit how much comes from one address, whatever it is.
+pub async fn limit_requests(
+    State(app): State<App>,
+    ClientIp(ip): ClientIp,
+    request: Request,
+    next: Next,
+) -> Result<Response> {
+    let max = app.options().max_requests;
+    if max > 0 {
+        let key = format!("requests {}", network(&ip));
+        if let Err(error) = app.guests.check(key, max as u32, 60_000) {
+            let wait = [(header::RETRY_AFTER, "60")];
+            return Ok((wait, error).into_response());
+        }
+    }
+    Ok(next.run(request).await)
 }
 
 /// Keep everyone out during maintenance. Administrators can look around and use

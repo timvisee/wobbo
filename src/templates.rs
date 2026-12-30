@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::{
     App,
     auth::{User, clean_text},
+    bulk::Bulk,
     db::{Conn, client_id, happened, id_taken, now},
     error::{Error, Result},
     look,
@@ -162,7 +163,7 @@ struct NewSection {
 pub async fn use_template(
     State(app): State<App>,
     user: User,
-    Json(input): Json<Use>,
+    Bulk(input, _turn): Bulk<Use>,
 ) -> Result<StatusCode> {
     if input.tasks.len() > MAX_TASKS || input.sections.len() > MAX_TASKS {
         return Err(Error::bad("This is too much to add at once"));
@@ -217,8 +218,7 @@ pub async fn use_template(
         }
         let id = client_id(fields.id.take())?;
         // All of it arrived before, also when some was deleted since.
-        if id_taken(&mut tx, "tasks", &id).await?
-            || tasks::find_deleted(&mut tx, &user.id, &id).await?.is_some()
+        if id_taken(&mut tx, "tasks", &id).await? || id_taken(&mut tx, "deleted_tasks", &id).await?
         {
             return Ok(StatusCode::NO_CONTENT);
         }

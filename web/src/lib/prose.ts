@@ -6,7 +6,7 @@ export type Block =
   /** `line` is where it is in the text. `done` is only there for checkboxes. */
   | { kind: 'item'; text: string; marker: string; depth: number; line: number; done?: boolean }
 
-const ITEM = /^(\s*)([-*•]|\d{1,3}[.)])\s+(?:\[([ xX])\]\s+)?(.*\S.*)$/
+const ITEM = /^(\s*)([-*•]|\d{1,3}[.)])\s+(?:\[([ xX])\]\s+)?(\S.*)$/
 
 /** Cuts text up in list items and everything between them. */
 export function blocksOf(text: string): Block[] {

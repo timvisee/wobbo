@@ -11,7 +11,8 @@ what to do when something is wrong.
    never sent without it.
 3. **Don't let anyone go around the proxy.** Let Wobbo listen on `127.0.0.1`, or on
    a network that only the proxy is on. It believes `X-Forwarded-For` from private
-   addresses, so others there could pretend to come from anywhere.
+   addresses, so others there could pretend to come from anywhere. If you can't prevent that,
+   set [`WOBBO_TRUSTED_PROXIES`](configuration.md) to the address of the proxy.
 4. **Let the proxy set `X-Forwarded-For`.** Caddy does this by itself, for nginx it's in
    the [example](server.md#https). Without it everyone counts as one address: a few wrong
    passwords by one person then keep others out for some minutes.
@@ -27,10 +28,14 @@ HTTPS on that name. Wobbo doesn't do this for you, as it's hard to take back.
 
 **Accounts.** Passwords are hashed with Argon2, and easy ones are refused. After 10 wrong
 ones for an account from one address, or 50 from one address in total, you have to wait
-for five minutes. After 100 wrong ones for an account it's closed to everyone for that
+for 15 minutes. After 100 wrong ones for an account it's closed to everyone for that
 long, so someone who really wants to can keep you from signing in. Anyone who is
-already signed in doesn't notice. There is no second factor: use
-[single sign-on](single-sign-on.md) with a provider that has one.
+already signed in doesn't notice. Administrators can change both the number and the
+time under *Administration, Settings*, the others go along with it. They also get a
+warning after 100 failed attempts in an hour. Restarting the server starts counting again.
+
+With two-step sign-in a password isn't enough. After 5 wrong codes you have to wait
+as well. People turn it on under *Settings, Account*.
 
 **Sessions.** Cookies can't be read by scripts. You can see where you're signed in and end
 that under *Settings*. A new password signs out all other devices. It only ends access for API keys,
@@ -41,6 +46,9 @@ no access to looks the same as what doesn't exist. Everyone in a project can cha
 and delete its tasks. Only the owner can share, archive or delete it. Members see each
 other's name and email address, and when sharing with an address you learn whether it
 has an account here.
+
+When the owner removes someone, links to join that were used stop working too, so that they
+can't come back with it.
 
 **Administrators** see how much there is, not what is in it. They can still reach
 everything if they want: by making a link for a new password, or from a backup. Only
@@ -56,11 +64,12 @@ moment of connecting, so changing DNS in between doesn't help. You can change wh
 can do this, or turn webhooks off, with
 [`WOBBO_WEBHOOKS`](configuration.md).
 
-**Too much at once.** There are limits on the size of requests, on what guests do, on how
+**Too much at once.** One address can make 3000 requests per minute, which administrators can
+change. There are also limits on the size of requests, on what guests do, on how
 often someone can start single sign-on, and on creating accounts when that is open to
 everyone, which is 20 per hour from one address. With IPv6 a whole network (`/64`) counts
-as one address. There is no limit on how many requests someone with an account or API key
-makes, and one with bad intentions can make the server slow. Set limits on the number of
+as one address. An API key can make 1000 requests per minute. Someone who has an account and
+bad intentions can still make the server slow. Set limits on the number of
 projects, tasks and such under *Administration, Settings*, or limit requests in your
 proxy.
 

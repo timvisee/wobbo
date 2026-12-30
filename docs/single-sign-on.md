@@ -31,8 +31,13 @@ WOBBO_OIDC_CLIENT_SECRET='...'
 WOBBO_OIDC_NAME=Authelia
 ```
 
-Already have an account? Connect it under *Settings, Account*. Who has a
-password too confirms with that, and can also disconnect it there. Other providers work the same
+Someone new gets an account with the name and email address from the provider, and without a
+password.
+
+Already have an account? Connect it under *Settings, Account*. The address at the provider
+can be another one, your account here keeps its own. Who has a
+password too confirms with that, and can also disconnect it there. Accounts with the same
+address aren't connected by themselves, unless you set `WOBBO_OIDC_LINK_BY_EMAIL`. Other providers work the same
 way. These settings decide who gets in, and how:
 
 | Setting | What it does |
@@ -41,6 +46,7 @@ way. These settings decide who gets in, and how:
 | `WOBBO_OIDC_BUTTON='Sign in with Authelia'` | Changes the text on the button. |
 | `WOBBO_OIDC_AUTO_REDIRECT=true` | Skips the sign-in page. Only without passwords. |
 | `WOBBO_OIDC_AUTO_REGISTER=false` | New people need an invite. |
+| `WOBBO_OIDC_LINK_BY_EMAIL=true` | Connects an existing account with the same address, when the provider says it's verified. That removes its password and ends all other access to it, such as API keys, as nobody checked who made it. |
 | `WOBBO_OIDC_ALLOWED_GROUPS=family,friends` | Only lets members of these groups in. |
 | `WOBBO_OIDC_ADMIN_GROUPS=admins` | Members are administrators, others who sign in this way are not. |
 | `WOBBO_OIDC_LOGOUT_URL=https://auth.example.com/logout` | Also signs out at the provider. |
