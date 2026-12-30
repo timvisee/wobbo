@@ -188,6 +188,7 @@
       </div>
       {#if view.only.length && view.group_by !== 'label'}<p class="only muted">{view.only.map((label) => `@${label}`).join(' ')}</p>{/if}
       {#if !online}<p class="offline" role="status"><Icon name="offline" size={18} />{closed ? 'Paused for maintenance' : 'No connection'}</p>{/if}
+      <img class="app" src="/icon.svg" alt="" />
     </header>
     {#if !left}
       <main class="calm">
@@ -240,6 +241,9 @@
   .date { display: grid; white-space: nowrap; font-size: 1.55rem; line-height: 1.25; }
   .date strong { font-weight: 600; }
   .only { max-width: 40%; font-size: 1.15rem; overflow-wrap: anywhere; }
+  /* Just enough to tell what this is, without asking for attention. */
+  .app { align-self: flex-start; width: 2.3rem; height: 2.3rem; margin-left: auto; opacity: 0.35; }
+  .offline + .app { margin-left: 0; }
   .offline { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; padding: 0.35rem 0.9rem; border-radius: 99px; background: var(--bg-hover); font-size: 0.95rem; }
 
   .people { display: grid; grid-template-columns: var(--columns); grid-template-rows: minmax(0, 1fr); align-items: start; gap: 1rem; min-height: 0; }
@@ -317,6 +321,8 @@
     .wall { height: auto; min-height: 100dvh; grid-template-rows: auto; align-content: start; padding: 1.2rem 1rem 2rem; }
     .clock { font-size: 4.2rem; }
     header { flex-wrap: wrap; gap: 0.6rem 1.1rem; }
+    /* The date needs the space. */
+    .app { display: none; }
     .people, footer { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
     .people section { max-height: none; }
     .calm { padding: 3rem 0; }

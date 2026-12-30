@@ -15,6 +15,8 @@ test('shows who does what on a wall', async ({ app, browser }) => {
   const { page: wall } = await newPerson(browser, app.url, { viewport: { width: 1024, height: 600 } })
   await wall.goto(link)
   await expect(wall.locator('.clock')).toHaveText(/^\d\d:\d\d$/)
+  // The icon of the app is there, and loads.
+  await expect.poll(() => wall.locator('header img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
   const anna = wall.locator('.people section').filter({ hasText: 'Anna' })
   await expect(anna.getByText('Cook dinner')).toBeVisible()
   await expect(anna.getByText('yesterday')).toBeVisible()
