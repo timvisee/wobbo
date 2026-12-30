@@ -1,6 +1,9 @@
 //! Database access. All SQL is written in the subset shared by PostgreSQL and
 //! SQLite, so one set of queries and migrations serves both.
 
+use std::{path::PathBuf, str::FromStr};
+
+use sqlx::sqlite::SqliteConnectOptions;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
@@ -33,6 +36,7 @@ pub async fn connect(url: &str) -> Result<Db> {
 pub async fn open(url: &str) -> Result<Db> {
     sqlx::any::install_default_drivers();
     let options = if url.starts_with("sqlite:") {
+        create_file(url);
         // A single connection serializes writers, which avoids SQLITE_BUSY, and
         // keeps in-memory databases alive.
         AnyPoolOptions::new()
@@ -53,6 +57,39 @@ pub async fn open(url: &str) -> Result<Db> {
         .connect(url)
         .await
         .map_err(|error| explain(error.into(), url))
+}
+
+/// The file of an SQLite database that may be created, when it isn't there yet.
+fn missing_file(url: &str) -> Option<PathBuf> {
+    let options = SqliteConnectOptions::from_str(url).ok()?;
+    let file = options.get_filename();
+    (!url.contains(":memory:") && !url.contains("mode=memory") && !file.exists())
+        .then(|| file.to_owned())
+}
+
+/// Only its owner can read a new database, as it has everything of everyone. If
+/// this doesn't work, connecting tells what is wrong.
+fn create_file(url: &str) {
+    if url.contains("mode=rwc")
+        && let Some(file) = missing_file(url)
+    {
+        crate::transfer::create(&file).ok();
+    }
+}
+
+/// Commands that change or save something need the database of the server.
+/// Without this they would create a new one, and seem to work.
+pub fn require_existing(url: &str) -> Result<()> {
+    if url.starts_with("sqlite:")
+        && let Some(file) = missing_file(url)
+    {
+        bail!(
+            "there is no database at {}. Run this in the directory that the server runs in, \
+             and with the same settings",
+            std::path::absolute(&file).unwrap_or(file).display()
+        );
+    }
+    Ok(())
 }
 
 pub async fn migrate(db: &Db) -> Result<()> {

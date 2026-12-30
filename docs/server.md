@@ -73,7 +73,8 @@ User=wobbo
 # Where the database goes, and the settings in a file called .env
 WorkingDirectory=/var/lib/wobbo
 StateDirectory=wobbo
-# Keep other users out of the database.
+# Keep other users out of the database and settings.
+StateDirectoryMode=0700
 UMask=0077
 Restart=on-failure
 RestartSec=5
@@ -169,11 +170,14 @@ When the proxy is a container too, put it in the same network as Wobbo and let i
 `http://wobbo:8080`. The `ports` in `compose.yaml` aren't needed then.
 
 `X-Forwarded-For` limits guessing passwords by address. It's used when the proxy is
-on the same machine or a private network.
+on the same machine or a private network. Only the last address in it counts, so with a tunnel or load
+balancer in front of the proxy, let the proxy pass on the real one. For nginx that is
+`set_real_ip_from` with the address of the other, and `real_ip_header X-Forwarded-For`.
 
 ## Upgrade
 
-1. [Make a backup](backups.md).
+1. [Make a backup](backups.md), and note the current version from `wobbo version`. To go back
+   you need both.
 2. Get the new version. With compose that is `docker compose pull && docker compose up -d`.
 3. The database is changed when the server starts. An older version can't use
    it after that, so going back means putting back the backup.

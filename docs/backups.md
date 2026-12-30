@@ -27,7 +27,13 @@ To save one in a file that you choose, also while the server is running:
 ```sh
 docker compose exec wobbo wobbo backup /data/backups/extra.db   # with compose
 docker exec wobbo wobbo backup /data/backups/extra.db           # with a single container
-wobbo backup /somewhere/else/wobbo.db                           # without containers
+```
+
+Without containers, run it as the user of the server and in its directory, where it finds the
+database and settings. That user must be allowed to write to the place of the backup:
+
+```sh
+cd /var/lib/wobbo && sudo -u wobbo wobbo backup /var/lib/wobbo/backups/extra.db
 ```
 
 Those with a name of your own are never deleted, and aren't in the list of the administration pages.

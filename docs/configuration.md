@@ -6,11 +6,15 @@ that the server runs in. With containers they go under `environment` in `compose
 All of them are optional. For secrets you can also set
 `<NAME>_FILE` to a file with the value, which then counts.
 
+In `.env`, put values with spaces or any of `$`, `#`, `"` and `\` in single quotes, such as
+`WOBBO_SMTP_PASSWORD='abc$def'`. Without those, `$` starts the name of another variable and the
+password is cut off. In `compose.yaml`, write `$$` for a `$`.
+
 The server doesn't start with a wrong value, and warns in the log about settings that don't exist.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `WOBBO_PUBLIC_URL` | `http://localhost:8080` | Where people reach the server, without a path. Cookies are limited to HTTPS when it starts with `https://`. |
+| `WOBBO_PUBLIC_URL` | `http://localhost` with the port of `WOBBO_LISTEN` | Where people reach the server, without a path. Cookies are limited to HTTPS when it starts with `https://`. |
 | `WOBBO_LISTEN` | `127.0.0.1:8080` | Address and port to listen on. |
 | `WOBBO_DATABASE_URL` | `sqlite://wobbo.db?mode=rwc` | Or `postgres://user:password@host/database`. Special characters in the password are percent-encoded, such as `%40` for `@`. |
 | `WOBBO_BACKUP_DIR` | `backups` | Where [backups](backups.md) go. The default is next to an SQLite database, or in the directory that the server runs in with PostgreSQL. |

@@ -77,6 +77,10 @@
     changingPassword = revokeKeys = false
     currentPassword = password = passwordError = ''
   }
+  async function disconnect() {
+    if (!(await askFirst({ title: `Disconnect ${auth?.sso}?`, text: 'From then on you sign in with your password. You can connect it again.', button: 'Disconnect', danger: true }))) return
+    if (await request('DELETE', '/me/sso')) toast('Single sign-on disconnected')
+  }
   /** Only known right after creating it. */
   let calendar = $state('')
   async function createCalendar() {
@@ -148,7 +152,7 @@
               <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" aria-describedby={passwordError ? 'password-error' : undefined} bind:value={currentPassword} {@attach (element) => element.focus()} /></label>
             {/if}
             <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
-            <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks, calendar link and wall displays</label>
+            <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks, ntfy topic, calendar link and wall displays</label>
             {#if passwordError}<p id="password-error" class="error small" role="alert">{passwordError}</p>{/if}
             <div class="row"><button class="btn primary">Save password</button><button type="button" class="btn" onclick={stopPassword}>Cancel</button></div>
           </form>
@@ -164,7 +168,10 @@
       <section>
         <h2><Icon name="key" />Single sign-on</h2>
         {#if user.has_sso}
-          <p class="muted">Your account is connected to {auth.sso}.</p>
+          <div class="row line">
+            <p class="muted grow">Your account is connected to {auth.sso}.</p>
+            {#if user.has_password && auth.password_login}<button type="button" class="btn" onclick={disconnect}>Disconnect</button>{/if}
+          </div>
         {:else}
           <p class="muted">Connect your account to sign in with {auth.sso}.</p>
           <a class="btn" href="/api/auth/sso?link=true&to=/settings/account">Connect {auth.sso}</a>

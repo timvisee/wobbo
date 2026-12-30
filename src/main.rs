@@ -41,7 +41,12 @@ async fn main() -> Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // These also work when the configuration doesn't.
     match args[..] {
-        ["help" | "-h" | "--help"] => {
+        ["help"] => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        // Also after a command, which would take it for a file or password.
+        _ if args.iter().any(|arg| ["-h", "--help"].contains(arg)) => {
             println!("{USAGE}");
             return Ok(());
         }
@@ -95,26 +100,23 @@ async fn main() -> Result<()> {
             }
         }
         ["reset-password", email] => {
-            let app = App::new(Config::from_env()?).await?;
+            let app = existing().await?;
             println!("{}", app.password_reset_link(email).await?);
             Ok(())
         }
         ["make-admin", email] => {
-            App::new(Config::from_env()?)
-                .await?
-                .make_admin(email)
-                .await?;
+            existing().await?.make_admin(email).await?;
             println!("{email} is an administrator now");
             Ok(())
         }
         ["maintenance", "on", ref message @ ..] => {
-            let app = App::new(Config::from_env()?).await?;
+            let app = existing().await?;
             app.set_maintenance(true, &message.join(" ")).await?;
             println!("The server is closed. If it's running, this applies right away");
             Ok(())
         }
         ["maintenance", "off"] => {
-            let app = App::new(Config::from_env()?).await?;
+            let app = existing().await?;
             app.set_maintenance(false, "").await?;
             println!("The server is open again");
             Ok(())
@@ -135,7 +137,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         ["backup", file] => {
-            let app = App::new(Config::from_env()?).await?;
+            let app = existing().await?;
             app.backup(Path::new(file)).await?;
             println!("Saved a copy to {file}");
             Ok(())
@@ -158,6 +160,13 @@ async fn main() -> Result<()> {
             bail!("there is no command {command:?}");
         }
     }
+}
+
+/// For commands that are about a server that was started before.
+async fn existing() -> Result<App> {
+    let config = Config::from_env()?;
+    wobbo::db::require_existing(&config.database_url)?;
+    App::new(config).await
 }
 
 fn stop_on_signal(stop: CancellationToken) -> Result<()> {

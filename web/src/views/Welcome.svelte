@@ -150,6 +150,10 @@
       else if (joined?.setup) go('/setup', true)
       else if (register || !isInvite) go('/', true)
       await start()
+      if (!store.user) {
+        const { protocol, host } = location
+        error = `Your browser didn’t keep you signed in.${protocol === 'http:' ? ` Open this server at its address that starts with https://, instead of http://${host}.` : ' Allow cookies for this page, and try again.'}`
+      }
     } catch (failure) {
       error = (failure as Error).message
       if (isUnreachable(failure)) error += '. Check your connection, and try again.'

@@ -161,7 +161,11 @@ pub async fn import(
                 .await?;
             import_id.clone()
         };
-        if project.inbox && id_taken(&mut tx, "tasks", &import_id).await? {
+        // All of it arrived before, also when the first one was deleted since.
+        if project.inbox
+            && (id_taken(&mut tx, "tasks", &import_id).await?
+                || id_taken(&mut tx, "deleted_tasks", &import_id).await?)
+        {
             continue;
         }
         if let Some(key) = project.key.filter(|key| key.len() <= 200) {

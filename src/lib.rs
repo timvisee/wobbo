@@ -151,7 +151,8 @@ impl App {
     pub async fn set_maintenance(&self, on: bool, message: &str) -> anyhow::Result<()> {
         let mut input = serde_json::Map::new();
         input.insert("maintenance".into(), on.into());
-        if !message.is_empty() {
+        // Not the message of the last time.
+        if on {
             input.insert("maintenance_message".into(), message.into());
         }
         self.change_options(input, None)
@@ -259,6 +260,7 @@ impl App {
             .route("/me", patch(auth::update_me))
             .route("/me/password", post(auth::change_password))
             .route("/me/email", post(auth::change_email))
+            .route("/me/sso", delete(oidc::disconnect))
             .route("/me/delete", get(account::preview).post(account::delete))
             .route(
                 "/me/sessions",

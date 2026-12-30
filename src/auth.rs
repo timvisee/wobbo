@@ -801,6 +801,11 @@ pub async fn change_password(
             .bind(&user.id)
             .execute(&mut *tx)
             .await?;
+        // Browsers go along with their session.
+        sqlx::query("DELETE FROM notify_targets WHERE user_id = $1 AND kind = 'ntfy'")
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM wall_displays WHERE user_id = $1")
             .bind(&user.id)
             .execute(&mut *tx)

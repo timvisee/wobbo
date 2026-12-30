@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Client, id, registration, server, server_with};
+use common::{Client, Server, app_with, id, registration, server, server_with};
 use futures_util::future::join_all;
 use serde_json::{Value, json};
 
@@ -287,11 +287,58 @@ async fn changing_a_password_can_end_all_access() {
     let server = server().await;
     let mut anna = server.register("anna", None).await;
     let key = json!({ "name": "Script", "access": "write" });
+    let ntfy = json!({ "url": "https://ntfy.example.com/anna" });
+    anna.ok("PUT", "/me/notifications/ntfy", ntfy).await;
     for revoke in [false, true] {
         anna.ok("POST", "/me/keys", key.clone()).await;
         let change = json!({ "current": "correct horse", "password": "correct horse", "revoke_keys": revoke });
         anna.ok("POST", "/me/password", change).await;
         let left = anna.ok("GET", "/me/keys", Value::Null).await;
         assert_eq!(left.as_array().unwrap().is_empty(), revoke);
+        let targets = anna.ok("GET", "/me/notifications", Value::Null).await;
+        assert_eq!(targets["ntfy"].is_null(), revoke, "{targets}");
     }
+}
+
+#[tokio::test]
+async fn an_inbox_import_arrives_once() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let tasks: Vec<_> = (["A", "B", "C"].iter())
+        .map(|content| json!({ "task": { "content": content }, "comments": [] }))
+        .collect();
+    let import = json!({ "projects": [{
+        "id": uuid::Uuid::new_v4().to_string(), "inbox": true, "name": "Import", "color": "teal",
+        "layout": "list", "archived": false, "sections": [], "tasks": tasks,
+    }] });
+    anna.ok("POST", "/import", import.clone()).await;
+    anna.ok("POST", "/import", import.clone()).await;
+    let state = anna.state().await;
+    let tasks = state["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 3);
+    let first = tasks.iter().find(|task| task["content"] == "A").unwrap();
+    let path = format!("/tasks/{}", first["id"].as_str().unwrap());
+    anna.ok("DELETE", &path, Value::Null).await;
+    // It is sent again when the answer got lost.
+    anna.ok("POST", "/import", import).await;
+    assert_eq!(anna.state().await["tasks"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn single_sign_on_can_be_disconnected() {
+    let app = app_with(|_| {}).await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    let set = |sql: &'static str| sqlx::query(sql).execute(&app.db);
+    set("UPDATE users SET oidc_subject = 'someone'")
+        .await
+        .unwrap();
+    assert_eq!(anna.state().await["user"]["has_sso"], true);
+    anna.ok("DELETE", "/me/sso", Value::Null).await;
+    assert_eq!(anna.state().await["user"]["has_sso"], false);
+    // Never the only way in.
+    set("UPDATE users SET oidc_subject = 'someone', password_hash = NULL")
+        .await
+        .unwrap();
+    anna.err("DELETE", "/me/sso", Value::Null, 400).await;
 }

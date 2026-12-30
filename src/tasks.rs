@@ -855,6 +855,10 @@ pub async fn update(
     let mut task = find(&mut tx, &user.id, &id).await?;
     let old_project = task.project_id.clone();
     input.apply(&mut tx, &user.id, &mut task).await?;
+    // Restoring from the trash isn't limited, that would lose the task.
+    if old_project != task.project_id && task.completed_at.is_none() {
+        app.require_room(&mut tx, &task.project_id, 1).await?;
+    }
     save(&mut tx, &task).await?;
     if task.completed_at.is_none() {
         reopen_above(&mut tx, &task.id).await?;
@@ -1455,6 +1459,9 @@ pub async fn reorder(
                     ..Default::default()
                 };
                 input.apply(&mut tx, &user.id, &mut task).await?;
+                if project_id != task.project_id && task.completed_at.is_none() {
+                    app.require_room(&mut tx, &task.project_id, 1).await?;
+                }
                 save(&mut tx, &task).await?;
                 touched.insert(target.project_id.clone());
             } else if project_id != target.project_id {

@@ -3,7 +3,7 @@
 use anyhow::{Context, anyhow};
 use axum::{
     extract::{Query, State},
-    http::{HeaderMap, header},
+    http::{HeaderMap, StatusCode, header},
     response::{AppendHeaders, IntoResponse, Redirect, Response},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
@@ -364,6 +364,19 @@ async fn resolve(
                 "This identity is already connected to another account",
             ));
         }
+        // Replacing it would let whoever finds a signed in device keep access.
+        let replaces: Option<i64> = sqlx::query_scalar(
+            "SELECT CAST(1 AS BIGINT) FROM users WHERE id = $1 AND oidc_subject <> $2",
+        )
+        .bind(&user_id)
+        .bind(&identity.subject)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if replaces.is_some() {
+            return Err(Error::conflict(
+                "Your account is already connected to another identity. Disconnect that first.",
+            ));
+        }
         link(&mut tx, &user_id, &identity.subject).await?;
         let action = format!("Connected {}", config.name);
         audit::record(&mut tx, Area::Accounts, &user_id, &action).await?;
@@ -448,6 +461,28 @@ async fn resolve(
     };
     app.notify_project(&project).await?;
     Ok((id, Some(format!("/project/{project}"))))
+}
+
+/// Stop signing in with the provider. Only for who can still get in without.
+pub async fn disconnect(State(app): State<App>, user: User) -> Result<StatusCode> {
+    if !user.has_password.0 || !app.config.password_login {
+        return Err(Error::bad("Choose a password first, to be able to sign in"));
+    }
+    let mut tx = app.write().await?;
+    sqlx::query("UPDATE users SET oidc_subject = NULL WHERE id = $1")
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        Area::Accounts,
+        &user.id,
+        "Disconnected single sign-on",
+    )
+    .await?;
+    tx.commit().await?;
+    app.hub.notify([user.id]);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn link(conn: &mut crate::db::Conn, user_id: &str, subject: &str) -> Result<()> {

@@ -10,7 +10,8 @@ Everything works without it too. You can always copy links, and send them yourse
 
 ## Set it up
 
-Set these in `.env`, and restart the server. The first and last are required.
+Set these in `.env`, and restart the server. With compose they go under `environment` in
+`compose.yaml`, which has them as an example. The first and last are required.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -29,8 +30,8 @@ A typical provider:
 WOBBO_SMTP_HOST=smtp.example.com
 WOBBO_SMTP_PORT=587
 WOBBO_SMTP_USER=todo@example.com
-WOBBO_SMTP_PASSWORD=...
-WOBBO_SMTP_FROM=Wobbo <todo@example.com>
+WOBBO_SMTP_PASSWORD='...'
+WOBBO_SMTP_FROM='Wobbo <todo@example.com>'
 ```
 
 Many providers want a separate password for apps, and only accept your own address as sender.
@@ -40,7 +41,7 @@ A relay on the same network, without signing in:
 ```sh
 WOBBO_SMTP_HOST=mail.home.arpa
 WOBBO_SMTP_PORT=25
-WOBBO_SMTP_FROM=Wobbo <todo@example.com>
+WOBBO_SMTP_FROM='Wobbo <todo@example.com>'
 ```
 
 Only use `none` on a network that you trust, as passwords and links can be read along the way.

@@ -217,6 +217,18 @@ async fn limits_apply_everywhere() {
     ben.err("POST", "/import", import(false, 1), 400).await;
     ben.err("POST", "/import", import(true, 3), 400).await;
     ben.ok("POST", "/import", import(true, 2)).await;
+    // Moving is a way in too, while restoring what was deleted stays possible.
+    let loose = {
+        let state = ben.state().await;
+        let tasks = state["tasks"].as_array().unwrap();
+        id(tasks.iter().find(|task| task["content"] == "0").unwrap())
+    };
+    let to = json!({ "project_id": project, "section_id": null });
+    ben.err("PATCH", &format!("/tasks/{loose}"), to.clone(), 400)
+        .await;
+    let target = json!({ "task_id": loose, "project_id": project, "section_id": null });
+    let order = json!({ "ids": [loose], "target": target });
+    ben.err("POST", "/tasks/reorder", order, 400).await;
     let links = format!("/projects/{project}/links");
     let link = json!({ "name": "All", "view": true, "add": true });
     let made = token(&ben.ok("POST", &links, link.clone()).await);

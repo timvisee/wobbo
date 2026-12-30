@@ -68,7 +68,7 @@ pub async fn back_up(db: &Db, postgres: bool, file: &Path) -> Result<()> {
 
 /// Make an empty file. A database has everything of everyone, so only its owner
 /// can read it from the start.
-fn create(file: &Path) -> Result<()> {
+pub fn create(file: &Path) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut options = std::fs::OpenOptions::new();
     let options = options.write(true).create_new(true).mode(0o600);

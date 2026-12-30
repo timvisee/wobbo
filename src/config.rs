@@ -221,7 +221,7 @@ impl Config {
             },
             database_url,
             public_url: var("PUBLIC_URL")?
-                .unwrap_or_else(|| "http://localhost:8080".into())
+                .unwrap_or_else(|| local_url(&listen))
                 .trim_end_matches('/')
                 .to_owned(),
             open_signup: flag("OPEN_SIGNUP", false)?,
@@ -359,6 +359,23 @@ impl SmtpConfig {
     }
 }
 
+/// Where to open it on this machine.
+fn local_url(listen: &str) -> String {
+    match listen.rsplit_once(':') {
+        Some((_, "80")) | None => "http://localhost".into(),
+        Some((_, port)) => format!("http://localhost:{port}"),
+    }
+}
+
+/// Otherwise people only notice once they sign in.
+fn checked_issuer(issuer: String) -> Result<String> {
+    let has_scheme = issuer.starts_with("https://") || issuer.starts_with("http://");
+    if !has_scheme || openidconnect::IssuerUrl::new(issuer.clone()).is_err() {
+        bail!("WOBBO_OIDC_ISSUER must be an address that starts with https:// or http://");
+    }
+    Ok(issuer)
+}
+
 impl OidcConfig {
     fn from_env(issuer: String) -> Result<Self> {
         let name = var("OIDC_NAME")?.unwrap_or_else(|| "single sign-on".into());
@@ -376,7 +393,7 @@ impl OidcConfig {
             }
         };
         Ok(Self {
-            issuer,
+            issuer: checked_issuer(issuer)?,
             client_id: var("OIDC_CLIENT_ID")?.context("WOBBO_OIDC_CLIENT_ID is required")?,
             client_secret: var("OIDC_CLIENT_SECRET")?
                 .context("WOBBO_OIDC_CLIENT_SECRET is required")?,
@@ -397,6 +414,24 @@ impl OidcConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_address_follows_the_port() {
+        for (listen, url) in [
+            ("127.0.0.1:8080", "http://localhost:8080"),
+            ("[::]:9000", "http://localhost:9000"),
+            ("0.0.0.0:80", "http://localhost"),
+        ] {
+            assert_eq!(local_url(listen), url);
+        }
+    }
+
+    #[test]
+    fn issuer_is_an_address() {
+        assert!(checked_issuer("https://auth.example.com".into()).is_ok());
+        assert!(checked_issuer("auth.example.com".into()).is_err());
+        assert!(checked_issuer("https://".into()).is_err());
+    }
 
     #[test]
     fn notices_mistakes_in_names() {
