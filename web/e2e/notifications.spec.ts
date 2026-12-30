@@ -74,9 +74,13 @@ test('pushes notifications to this browser', async ({ app, service, browserName 
   // The server really has it, and stops when asked.
   const status = () => app.api('GET', '/me/notifications')
   expect((await status()).browsers).toBe(1)
-  const now = new Date(Date.now() + 60_000)
-  const two = (value: number) => String(value).padStart(2, '0')
-  await app.addTask('Water plants', { due_date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`, due_time: `${two(now.getHours())}:${two(now.getMinutes())}` })
+  // In the timezone of the browser, which can be another one than where the tests run.
+  const due = await page.evaluate(() => {
+    const at = new Date(Date.now() + 60_000)
+    const two = (value: number) => String(value).padStart(2, '0')
+    return { due_date: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, due_time: `${two(at.getHours())}:${two(at.getMinutes())}` }
+  })
+  await app.addTask('Water plants', due)
   await expect.poll(() => service.got.map(({ path }) => path), { timeout: 70_000 }).toEqual(['/browser'])
   await page.getByLabel('On this device').uncheck()
   await expect.poll(async () => (await status()).browsers).toBe(0)
