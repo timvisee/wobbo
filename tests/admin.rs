@@ -229,6 +229,29 @@ async fn limits_apply_everywhere() {
     let target = json!({ "task_id": loose, "project_id": project, "section_id": null });
     let order = json!({ "ids": [loose], "target": target });
     ben.err("POST", "/tasks/reorder", order, 400).await;
+    // With everything that is below a task.
+    let other = ben.state().await["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["content"] == "1")
+        .map(id)
+        .unwrap();
+    ben.ok(
+        "PATCH",
+        &format!("/tasks/{other}"),
+        json!({ "parent_id": loose }),
+    )
+    .await;
+    anna.ok("PATCH", "/admin/options", json!({ "max_tasks": 3 }))
+        .await;
+    ben.err("PATCH", &format!("/tasks/{loose}"), to.clone(), 400)
+        .await;
+    anna.ok("PATCH", "/admin/options", json!({ "max_tasks": 4 }))
+        .await;
+    ben.ok("PATCH", &format!("/tasks/{loose}"), to).await;
+    anna.ok("PATCH", "/admin/options", json!({ "max_tasks": 2 }))
+        .await;
     let links = format!("/projects/{project}/links");
     let link = json!({ "name": "All", "view": true, "add": true });
     let made = token(&ben.ok("POST", &links, link.clone()).await);

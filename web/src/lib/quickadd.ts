@@ -72,22 +72,26 @@ const ROUGHLY = '(?:about|roughly|around)'
 const AND = '(?:,(?: )?(?:and )?| and | & )'
 const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 const NUMBER = NUMBERS.join('|')
+/** What a sentence can go on with right after a word. */
+const PUNCTUATION = '[,.;:!?]'
+/** Where a word ends. */
+const END = `(?=${PUNCTUATION}*(?:\\s|$))`
 /**
  * What has to follow words that also mean something else, such as “sun” and
  * “daily”: the end, or another detail.
  */
-const DETAIL = '(?=[.!?]*\\s*$| (?:at |@|#|/|\\+|p[1-4](?!\\S)|\\d{1,2}(?::\\d|(?: )?[ap]m)|every |each |wait |hide ))'
+const DETAIL = `(?=[.!?]*\\s*$| (?:at |@|#|/|\\+|p[1-4]${END}|\\d{1,2}(?::\\d|(?: )?[ap]m)|every |each |wait |hide ))`
 const NTH = '(\\d{1,2})(?:st|nd|rd|th)'
-/** What a sentence can go on with right after a word. */
-const PUNCTUATION = '[,.;:!?]'
 /** Which one of the month, with the last as -1. */
 const PLACES: Record<string, number> = { first: 1, '1st': 1, second: 2, '2nd': 2, third: 3, '3rd': 3, fourth: 4, '4th': 4, last: -1 }
 const PLACE = `(${Object.keys(PLACES).join('|')})`
 const PERIOD = '(?:morning|afternoon|evening|night)s?'
+/** Such as “evening” after a day. */
+const PART = `(?: ${PERIOD}${DETAIL})?`
 /** Whether a rule by month says on which day. */
 const OWN_DAY = /\d(?:st|nd|rd|th)(?!\s+month)|(?:first|last)\s+day/i
 /** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
-const MONTH_DAY = `(?:(${MONTH}) (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years)(?!\\S))|(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${MONTH}))`
+const MONTH_DAY = `(?:(${MONTH}) (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years)${END})|(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${MONTH}))`
 
 /** Such as “3”, “three” and “other”, or one without. */
 function count(text: string | undefined): number {
@@ -143,8 +147,8 @@ const REPEATS: Rule[] = [
   ],
   [`(?<!every\\s)(?<!each\\s)(?:on )?(?:the )?${PLACE} (${DAY}) of (?:every|each) month`, ([place, day], today) => monthlyOn(1, place, day, today), true],
   // “Every second friday” is every other one.
-  [`(?!second (?!${DAY} of ))${PLACE} (${DAY})(?: of (?:the|every|each) month)?`, ([place, day], today) => monthlyOn(1, place, day, today)],
-  ['(?:weekday|workday)s?', workdays],
+  [`(?!second (?!${DAY} of ))${PLACE} (${DAY})(?!${AND}${DAY}${END})(?: of (?:the|every|each) month)?`, ([place, day], today) => monthlyOn(1, place, day, today)],
+  [`(?:weekday|workday)s?${PART}`, workdays],
   ['on (?:weekday|workday)s', workdays, true],
   ['weekend', (_, today) => ({ rule: 'FREQ=WEEKLY;BYDAY=SA', start: nextWeekday(today, 5) })],
   // Before days of the month, as “every 15th apr” starts with one of those.
@@ -156,10 +160,10 @@ const REPEATS: Rule[] = [
     },
   ],
   // Before single days, as this also starts with a number.
-  [`${NTH}(?! (?:${DAY}|weeks?|months?|years?)(?!\\S))(?: day)?(?: of (?:the|every|each) month)?`, ([day], today) => monthly(1, Number(day), today)],
+  [`${NTH}(?! (?:${DAY}|weeks?|months?|years?)${END})(?: day)?(?: of (?:the|every|each) month)?`, ([day], today) => monthly(1, Number(day), today)],
   ['last day(?: of (?:the|every) month)?', (_, today) => monthly(1, -1, today)],
   [
-    `(?:(other|second|third|${NUMBER}|\\d{1,5}(?:st|nd|rd|th)?) )?(day|week|month|year)s?(?: on (?:the )?(?:${PLACE} (${DAY})|${NTH}|(last day)|(${DAY}(?:${AND}${DAY})*)))?`,
+    `(?:(other|second|third|${NUMBER}|\\d{1,5}(?:st|nd|rd|th)?) )?(day|week|month|year)s?(?: on (?:the )?(?:${PLACE} (${DAY})|${NTH}|(last day)|(${DAY}(?:${AND}${DAY})*)${PART}))?`,
     ([often, unit, place, placeDay, nth, last, days], today) => {
       const interval = count(often)
       if (interval < 1 || interval > MOST[unit.toLowerCase()]) return null
@@ -173,8 +177,9 @@ const REPEATS: Rule[] = [
       return { rule: withInterval(`FREQ=${freq}`, interval), start: today }
     },
   ],
-  [PERIOD, (_, today) => ({ rule: 'FREQ=DAILY', start: today })],
-  [`(?:(other|second) )?(${DAY}(?:${AND}${DAY})*)(?: ${PERIOD}${DETAIL})?`, ([other, days], today) => weekly(other ? 2 : 1, days, today)],
+  // Not “every morning and evening”, nor “every night owl”.
+  [`${PERIOD}(?!${AND}(?:noon|${PERIOD})${END})(?! (?:owls?|shifts?|bus|train)${END})`, (_, today) => ({ rule: 'FREQ=DAILY', start: today })],
+  [`(?:(other|second) )?(${DAY}(?:${AND}${DAY})*)${PART}`, ([other, days], today) => weekly(other ? 2 : 1, days, today)],
   ['quarter', (_, today) => monthly(3, Number(today.slice(8)), today)],
   [`on (${LONG}(?:${AND}${LONG})*)`, ([days], today) => weekly(1, days, today), true],
   // Not a “weekly report”, nor “the daily”.
@@ -226,12 +231,12 @@ const DATES: [string, (groups: string[], today: string) => string | null][] = [
   ['(?:at )?(?:the )?end of next month', (_, today) => nextMonthDay(addMonths(`${today.slice(0, 8)}01`, 1), -1)],
   ['(?:at )?(?:the )?end of (?:(?:the|this) )?year', (_, today) => `${today.slice(0, 4)}-12-31`],
   ['(?:today|tonight|this (?:morning|afternoon|evening))', (_, today) => today],
-  [`(?:tomorrow|tmrw?)(?: ${PERIOD}${DETAIL})?`, (_, today) => addDays(today, 1)],
+  [`(?:tomorrow|tmrw?)${PART}`, (_, today) => addDays(today, 1)],
   ['next year', (_, today) => makeDate(Number(today.slice(0, 4)) + 1, 1, 1)],
   ['next week', (_, today) => addDays(today, 7 - weekday(today))],
   ['next month', (_, today) => addMonths(`${today.slice(0, 8)}01`, 1)],
   ['(?:this |the )?weekend', (_, today) => nextWeekday(today, 5)],
-  [`next (${DAY})`, ([day], today) => addDays(today, 7 - weekday(today) + dayIndex(day))],
+  [`next (${DAY})${PART}`, ([day], today) => addDays(today, 7 - weekday(today) + dayIndex(day))],
   [
     `in (\\d{1,5}|an?|a couple of|${NUMBER}) (day|week|month|year)s?(?:'? time)?`,
     ([text, unit], today) => {
@@ -255,7 +260,7 @@ const DATES: [string, (groups: string[], today: string) => string | null][] = [
   ],
   // Before single days. Not “sun hats”, “in the sun” and “Black Friday”.
   [
-    `(?:(?:this |coming |this coming )(${DAY})|(?<!the\\s)(?<!in\\s)(?<!black\\s)(?<!good\\s)(?:(sun|sat|wed)${DETAIL}|(?!(?:sun|sat|wed)(?!\\S))(${DAY})))(?: ${PERIOD}${DETAIL})?`,
+    `(?:(?:this |coming |this coming )(${DAY})|(?<!the\\s)(?<!in\\s)(?<!black\\s)(?<!good\\s)(?:(sun|sat|wed)${DETAIL}|(?!(?:sun|sat|wed)${END})(${DAY})))${PART}`,
     (days, today) => nextWeekday(addDays(today, 1), dayIndex(days.find(Boolean)!)),
   ],
 ]
@@ -416,7 +421,7 @@ export function parse(text: string, context: Context): Parsed {
     parsed.due_date = over ? addDays(today, 1) : today
   }
 
-  parsed.priority = last('priority', [['(?<!the\\s)p([1-4])(?! (?:of|bus|parking|garage|car park|level|visa|form)(?!\\S))', ([priority]) => Number(priority)]])
+  parsed.priority = last('priority', [[`(?<!the\\s)p([1-4])(?! (?:of|bus|parking|garage|car park|level|visa|form)${END})`, ([priority]) => Number(priority)]])
   for (const { groups: [label], start, end } of find('@([^\\s@]*[^\\s@,.;:!?])')) {
     if ([...label].length <= 60 && claim('label', start, end) && !parsed.labels.includes(label)) parsed.labels.push(label)
   }

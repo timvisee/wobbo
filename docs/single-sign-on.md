@@ -32,7 +32,7 @@ WOBBO_OIDC_NAME=Authelia
 ```
 
 Already have an account? Connect it under *Settings, Account*. Who has a
-password too can also disconnect it there. Other providers work the same
+password too confirms with that, and can also disconnect it there. Other providers work the same
 way. These settings decide who gets in, and how:
 
 | Setting | What it does |

@@ -44,6 +44,7 @@ test('keeps a comment when the task is deleted while writing it', async ({ app }
   await app.nameOf('Short lived').click()
   await app.dialog.getByLabel('Comment', { exact: true }).fill('My thoughts')
   await app.api('DELETE', '/tasks/' + id)
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByText(/Couldn't save “My thoughts”: it no longer exists/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy text' })).toBeVisible()
 })

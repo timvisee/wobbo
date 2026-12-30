@@ -260,7 +260,7 @@ impl App {
             .route("/me", patch(auth::update_me))
             .route("/me/password", post(auth::change_password))
             .route("/me/email", post(auth::change_email))
-            .route("/me/sso", delete(oidc::disconnect))
+            .route("/me/sso", post(oidc::connect).delete(oidc::disconnect))
             .route("/me/delete", get(account::preview).post(account::delete))
             .route(
                 "/me/sessions",

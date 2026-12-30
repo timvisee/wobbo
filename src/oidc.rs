@@ -2,8 +2,9 @@
 
 use anyhow::{Context, anyhow};
 use axum::{
+    Json,
     extract::{Query, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{AppendHeaders, IntoResponse, Redirect, Response},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
@@ -13,7 +14,7 @@ use openidconnect::{
     core::{CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreProviderMetadata},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::{
     App,
@@ -65,9 +66,6 @@ fn config(app: &App) -> Result<&OidcConfig> {
 
 #[derive(Deserialize)]
 pub struct Start {
-    /// Attach the identity to the signed in account instead of signing in.
-    #[serde(default)]
-    link: bool,
     /// Path to return to.
     #[serde(default)]
     to: String,
@@ -77,23 +75,59 @@ pub async fn start(
     State(app): State<App>,
     ClientIp(ip): ClientIp,
     Query(query): Query<Start>,
-    user: Result<User>,
 ) -> Response {
-    // Each of these makes a request to the provider.
-    let key = format!("sso {}", auth::network(&ip));
-    if let Err(error) = app.guests.check(key, MAX_STARTS, 60_000) {
-        return fail(error);
+    match begin(&app, &ip, None, &query.to).await {
+        Ok((url, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to(&url)).into_response(),
+        Err(error) => fail(error),
     }
-    let link_user = match (query.link, user) {
-        (true, Ok(user)) => Some(user.id),
-        (true, Err(error)) => return fail(error),
-        (false, _) => None,
-    };
-    begin(&app, link_user, &query.to).await.unwrap_or_else(fail)
 }
 
-async fn begin(app: &App, link_user: Option<String>, to: &str) -> Result<Response> {
+#[derive(Deserialize)]
+pub struct Confirm {
+    #[serde(default)]
+    password: String,
+}
+
+/// Whoever finds a signed in device shouldn't be able to keep access by
+/// connecting their own identity.
+async fn confirm(app: &App, user: &User, password: String) -> Result<()> {
+    if !user.has_password.0 || !app.config.password_login {
+        return Ok(());
+    }
+    let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(&user.id)
+        .fetch_one(&app.db)
+        .await?;
+    if app.passwords.verify_own(user, password, hash).await? {
+        return Ok(());
+    }
+    Err(Error::bad("Your current password is wrong"))
+}
+
+/// Attach an identity to the account. Answers with where to go for that.
+pub async fn connect(
+    State(app): State<App>,
+    ClientIp(ip): ClientIp,
+    user: User,
+    Json(input): Json<Confirm>,
+) -> Result<Response> {
+    config(&app)?;
+    confirm(&app, &user, input.password).await?;
+    let (url, cookie) = begin(&app, &ip, Some(user.id), "/settings/account").await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "url": url }))).into_response())
+}
+
+/// Gives the address to go to, and the cookie to come back with.
+async fn begin(
+    app: &App,
+    ip: &str,
+    link_user: Option<String>,
+    to: &str,
+) -> Result<(String, HeaderValue)> {
     let config = config(app)?;
+    // Each of these makes a request to the provider.
+    let key = format!("sso {}", auth::network(ip));
+    app.guests.check(key, MAX_STARTS, 60_000)?;
     let http = http_client()?;
     let client = client!(app, config, &http);
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
@@ -125,7 +159,7 @@ async fn begin(app: &App, link_user: Option<String>, to: &str) -> Result<Respons
     .execute(&app.db)
     .await?;
     let cookie = auth::set_cookie(app, FLOW_COOKIE, state.secret(), FLOW_MINUTES * 60);
-    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(url.as_str())).into_response())
+    Ok((url.to_string(), cookie))
 }
 
 #[derive(Deserialize)]
@@ -464,10 +498,15 @@ async fn resolve(
 }
 
 /// Stop signing in with the provider. Only for who can still get in without.
-pub async fn disconnect(State(app): State<App>, user: User) -> Result<StatusCode> {
+pub async fn disconnect(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<Confirm>,
+) -> Result<StatusCode> {
     if !user.has_password.0 || !app.config.password_login {
         return Err(Error::bad("Choose a password first, to be able to sign in"));
     }
+    confirm(&app, &user, input.password).await?;
     let mut tx = app.write().await?;
     sqlx::query("UPDATE users SET oidc_subject = NULL WHERE id = $1")
         .bind(&user.id)

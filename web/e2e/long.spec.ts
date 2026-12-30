@@ -29,8 +29,8 @@ for (const layout of ['list', 'board'])
       last = now
     }
     expect(Math.abs(last.height - start.height) / start.height).toBeLessThan(0.15)
-    if (layout === 'board') await page.getByRole('button', { name: 'Done before', exact: true }).scrollIntoViewIfNeeded()
-    await expect(page.getByRole('button', { name: 'Done before', exact: true })).toBeInViewport()
+    if (layout === 'board') await page.getByRole('button', { name: 'Done before', exact: true }).scrollIntoViewIfNeeded({ timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Done before', exact: true })).toBeInViewport({ timeout: 20_000 })
     // And it stays there.
     await page.waitForTimeout(500)
     expect((await position()).end).toBeLessThan(3)

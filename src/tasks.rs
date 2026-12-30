@@ -119,6 +119,19 @@ pub fn tree(id: &str) -> String {
     )
 }
 
+/// How many open tasks there are in a task, with itself.
+async fn open_in(conn: &mut Conn, id: &str) -> Result<usize> {
+    let sql = format!(
+        "SELECT COUNT(*) FROM tasks WHERE id IN {} AND completed_at IS NULL",
+        tree("$1")
+    );
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_one(conn)
+        .await?;
+    Ok(count.max(1) as usize)
+}
+
 /// The IDs of a task and those that it is part of, to use after `IN`.
 fn path(id: &str) -> String {
     format!(
@@ -887,7 +900,8 @@ pub async fn update(
     input.apply(&mut tx, &user.id, &mut task).await?;
     // Restoring from the trash isn't limited, that would lose the task.
     if old_project != task.project_id && task.completed_at.is_none() {
-        app.require_room(&mut tx, &task.project_id, 1).await?;
+        let adding = open_in(&mut tx, &task.id).await?;
+        app.require_room(&mut tx, &task.project_id, adding).await?;
     }
     save(&mut tx, &task).await?;
     if task.completed_at.is_none() {
@@ -1491,7 +1505,8 @@ pub async fn reorder(
                 };
                 input.apply(&mut tx, &user.id, &mut task).await?;
                 if project_id != task.project_id && task.completed_at.is_none() {
-                    app.require_room(&mut tx, &task.project_id, 1).await?;
+                    let adding = open_in(&mut tx, &task.id).await?;
+                    app.require_room(&mut tx, &task.project_id, adding).await?;
                 }
                 save(&mut tx, &task).await?;
                 touched.insert(target.project_id.clone());

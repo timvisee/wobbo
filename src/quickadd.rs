@@ -57,9 +57,11 @@ const ROUGHLY: &str = "(?:about|roughly|around)";
 /// Between the days in a list.
 const AND: &str = "(?:,(?: )?(?:and )?| and | & )";
 const NUMBER: &str = "one|two|three|four|five|six|seven|eight|nine|ten";
+/// Where a word ends.
+const END: &str = r"(?=[,.;:!?]*(?:\s|$))";
 /// What has to follow words that also mean something else, such as "sun" and
 /// "daily": the end, or another detail.
-const DETAIL: &str = r"(?=[.!?]*\s*$| (?:at |@|#|/|\+|p[1-4](?!\S)|[0-9]{1,2}(?::[0-9]|(?: )?[ap]m)|every |each |wait |hide ))";
+const DETAIL: &str = r"(?=[.!?]*\s*$| (?:at |@|#|/|\+|p[1-4](?=[,.;:!?]*(?:\s|$))|[0-9]{1,2}(?::[0-9]|(?: )?[ap]m)|every |each |wait |hide ))";
 const NTH: &str = "([0-9]{1,2})(?:st|nd|rd|th)";
 /// What a sentence can go on with right after a word.
 const PUNCTUATION: [char; 6] = [',', '.', ';', ':', '!', '?'];
@@ -256,7 +258,7 @@ type Pattern<T> = (Regex, fn(&Groups, NaiveDate) -> Option<T>);
 /// Such as "apr 15", "april 15th", "15 apr" and "15th of april".
 fn month_day() -> String {
     format!(
-        "(?:({MONTH}) (?:the )?([0-9]{{1,2}})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years)(?!\\S))|([0-9]{{1,2}})(?:st|nd|rd|th)? (?:of )?({MONTH}))"
+        "(?:({MONTH}) (?:the )?([0-9]{{1,2}})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years){END})|([0-9]{{1,2}})(?:st|nd|rd|th)? (?:of )?({MONTH}))"
     )
 }
 
@@ -296,11 +298,14 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
         // "Every second friday" is every other one.
         (
             every(&format!(
-                "(?!second (?!{DAY} of )){PLACE} ({DAY})(?: of (?:the|every|each) month)?"
+                "(?!second (?!{DAY} of )){PLACE} ({DAY})(?!{AND}{DAY}{END})(?: of (?:the|every|each) month)?"
             )),
             |groups, today| monthly_on(1, groups.get(2)?, groups.get(3)?, today),
         ),
-        (every("(?:weekday|workday)s?"), |_, today| workdays(today)),
+        (
+            every(&format!("(?:weekday|workday)s?(?: {PERIOD}{DETAIL})?")),
+            |_, today| workdays(today),
+        ),
         (other("on (?:weekday|workday)s"), |_, today| workdays(today)),
         (every("weekend"), |_, today| {
             Some(("FREQ=WEEKLY;BYDAY=SA".into(), next_weekday(today, 5)?))
@@ -316,7 +321,7 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
         // Before single days, as this also starts with a number.
         (
             every(&format!(
-                "{NTH}(?! (?:{DAY}|weeks?|months?|years?)(?!\\S))(?: day)?(?: of (?:the|every|each) month)?"
+                "{NTH}(?! (?:{DAY}|weeks?|months?|years?){END})(?: day)?(?: of (?:the|every|each) month)?"
             )),
             |groups, today| monthly(1, Some(groups.number(2)?), today),
         ),
@@ -325,7 +330,7 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
         }),
         (
             every(&format!(
-                "(?:(other|second|third|{NUMBER}|[0-9]{{1,5}}(?:st|nd|rd|th)?) )?(day|week|month|year)s?(?: on (?:the )?(?:{PLACE} ({DAY})|{NTH}|(last day)|({days})))?"
+                "(?:(other|second|third|{NUMBER}|[0-9]{{1,5}}(?:st|nd|rd|th)?) )?(day|week|month|year)s?(?: on (?:the )?(?:{PLACE} ({DAY})|{NTH}|(last day)|({days})(?: {PERIOD}{DETAIL})?))?"
             )),
             |groups, today| {
                 let interval = count(groups.get(2))?;
@@ -353,7 +358,13 @@ static REPEATS: LazyLock<Vec<Pattern<(String, NaiveDate)>>> = LazyLock::new(|| {
                 Some((with_interval(freq, interval), today))
             },
         ),
-        (every(PERIOD), |_, today| Some(("FREQ=DAILY".into(), today))),
+        // Not "every morning and evening", nor "every night owl".
+        (
+            every(&format!(
+                "{PERIOD}(?!{AND}(?:noon|{PERIOD}){END})(?! (?:owls?|shifts?|bus|train){END})"
+            )),
+            |_, today| Some(("FREQ=DAILY".into(), today)),
+        ),
         (
             every(&format!(
                 "(?:(other|second) )?({days})(?: {PERIOD}{DETAIL})?"
@@ -461,9 +472,10 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
         (on("(?:this |the )?weekend"), |_, today| {
             next_weekday(today, 5)
         }),
-        (on(&format!("next ({DAY})")), |groups, today| {
-            add_days(today, 7 - weekday(today) + day_index(groups.get(1)?))
-        }),
+        (
+            on(&format!("next ({DAY})(?: {PERIOD}{DETAIL})?")),
+            |groups, today| add_days(today, 7 - weekday(today) + day_index(groups.get(1)?)),
+        ),
         (
             on(&format!(
                 "in ([0-9]{{1,5}}|an?|a couple of|{NUMBER}) (day|week|month|year)s?(?:'? time)?"
@@ -507,7 +519,7 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
         // Before single days. Not "sun hats", "in the sun" and "Black Friday".
         (
             on(&format!(
-                r"(?:(?:this |coming |this coming )({DAY})|(?<!the\s)(?<!in\s)(?<!black\s)(?<!good\s)(?:(sun|sat|wed){DETAIL}|(?!(?:sun|sat|wed)(?!\S))({DAY})))(?: {PERIOD}{DETAIL})?"
+                r"(?:(?:this |coming |this coming )({DAY})|(?<!the\s)(?<!in\s)(?<!black\s)(?<!good\s)(?:(sun|sat|wed){DETAIL}|(?!(?:sun|sat|wed){END})({DAY})))(?: {PERIOD}{DETAIL})?"
             )),
             |groups, today| {
                 let day = (1..=3).find_map(|index| groups.get(index))?;
@@ -554,7 +566,9 @@ static ROUGH: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Not "the p1 bus" and "p2 of the manual".
 static PRIORITY: LazyLock<Regex> = LazyLock::new(|| {
-    words(r"(?<!the\s)p([1-4])(?! (?:of|bus|parking|garage|car park|level|visa|form)(?!\S))")
+    words(&format!(
+        r"(?<!the\s)p([1-4])(?! (?:of|bus|parking|garage|car park|level|visa|form){END})"
+    ))
 });
 static LABEL: LazyLock<Regex> = LazyLock::new(|| words(r"@([^\s@]*[^\s@,.;:!?])"));
 

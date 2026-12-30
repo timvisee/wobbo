@@ -334,11 +334,18 @@ async fn single_sign_on_can_be_disconnected() {
         .await
         .unwrap();
     assert_eq!(anna.state().await["user"]["has_sso"], true);
-    anna.ok("DELETE", "/me/sso", Value::Null).await;
+    let wrong = json!({ "password": "not the password" });
+    anna.err("DELETE", "/me/sso", wrong.clone(), 400).await;
+    anna.err("DELETE", "/me/sso", json!({}), 400).await;
+    assert_eq!(anna.state().await["user"]["has_sso"], true);
+    // There is nothing to connect to here.
+    anna.err("POST", "/me/sso", wrong, 404).await;
+    anna.ok("DELETE", "/me/sso", json!({ "password": "correct horse" }))
+        .await;
     assert_eq!(anna.state().await["user"]["has_sso"], false);
     // Never the only way in.
     set("UPDATE users SET oidc_subject = 'someone', password_hash = NULL")
         .await
         .unwrap();
-    anna.err("DELETE", "/me/sso", Value::Null, 400).await;
+    anna.err("DELETE", "/me/sso", json!({}), 400).await;
 }

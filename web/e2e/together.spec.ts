@@ -78,6 +78,47 @@ test('a comment that isn’t sent stays a draft', async ({ app }) => {
   await expect(comment).toHaveValue('')
 })
 
+test('a comment isn’t sent by itself when the task is completed', async ({ app }) => {
+  const { id } = await app.addTask('Plan party')
+  await app.open('/inbox', 'Inbox')
+  await app.nameOf('Plan party').click()
+  const comment = app.dialog.getByLabel('Comment', { exact: true })
+  await comment.fill('I think it is')
+  // Somewhere else.
+  await app.api('POST', `/tasks/${id}/complete`, { today: '2026-01-01' })
+  const message = app.page.getByText('Your comment on “Plan party” isn’t sent yet')
+  await expect(message).toBeVisible()
+  await expect(app.dialog).toHaveCount(0)
+  expect(await app.api('GET', `/tasks/${id}/comments`)).toHaveLength(0)
+  await app.page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(async () => (await app.api('GET', `/tasks/${id}/comments`)).length).toBe(1)
+  // It can be opened again.
+  await app.page.goto(`${app.url}/completed`)
+  await app.page.getByText('Plan party').first().click()
+  await expect(app.dialog.getByText('I think it is')).toBeVisible()
+})
+
+test('undoing a move of tasks that wait for each other brings back both', async ({ app }) => {
+  const { page } = app
+  const { id: project_id } = await app.api('POST', '/projects', { name: 'Trip', color: 'teal', layout: 'list' })
+  const { id: waiter } = await app.addTask('Waiter')
+  const { id: blocker } = await app.addTask('Blocker')
+  await app.api('PATCH', `/tasks/${waiter}`, { waits_for: blocker })
+  await app.open('/inbox', 'Inbox')
+  const inbox = (await app.task('Blocker'))!.project_id
+  await page.getByRole('button', { name: '1 waiting', exact: true }).first().click()
+  // By ID, as the one that waits shows the name of the other as well.
+  for (const id of [waiter, blocker]) await page.locator(`main [data-task="${id}"] [data-open]`).click({ modifiers: ['ControlOrMeta'] })
+  await page.locator(`main [data-task="${blocker}"]`).click({ button: 'right' })
+  await page.getByRole('button', { name: 'Move to…' }).click()
+  await page.getByRole('button', { name: 'Trip' }).last().click()
+  await expect.poll(async () => (await app.task('Waiter'))?.project_id).toBe(project_id)
+  await app.undo()
+  await expect.poll(async () => (await app.task('Waiter'))?.waits_for).toBe(blocker)
+  expect(await app.task('Waiter')).toMatchObject({ project_id: inbox })
+  expect(await app.task('Blocker')).toMatchObject({ project_id: inbox })
+})
+
 test('a guest with two tabs keeps the changes of both while offline', async ({ app, browser }) => {
   const { id } = await app.api('POST', '/projects', { name: 'Groceries', color: 'teal', layout: 'list' })
   const link = await app.api('POST', `/projects/${id}/links`, { name: 'All', view: true, add: true })

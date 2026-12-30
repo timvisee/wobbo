@@ -151,9 +151,12 @@
     tick().then(async () => {
       if (unsent && findTask(taskId)) toast('Your comment isn’t sent yet', { action: { label: 'Open', run: () => openTask(taskId) } })
       else if (unsent) {
-        // There is nothing to come back to, and this offers to copy the text.
-        keepDraft(taskId, '')
-        addComment(from, unsent)
+        // It was completed or deleted, maybe by someone else. When it can't be sent anymore, that offers to copy the text.
+        const send = () => {
+          keepDraft(taskId, '')
+          addComment(from, unsent)
+        }
+        toast(`Your comment on “${from.content}” isn’t sent yet`, { action: { label: 'Send', run: send }, seconds: 20 })
       }
       if (route.task !== null) return
       onTasksClosed()

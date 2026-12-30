@@ -77,9 +77,26 @@
     changingPassword = revokeKeys = false
     currentPassword = password = passwordError = ''
   }
-  async function disconnect() {
-    if (!(await askFirst({ title: `Disconnect ${auth?.sso}?`, text: 'From then on you sign in with your password. You can connect it again.', button: 'Disconnect', danger: true }))) return
-    if (await request('DELETE', '/me/sso')) toast('Single sign-on disconnected')
+  /** Asks for the password first, for who has one. */
+  let changingSso = $state(false)
+  let ssoPassword = $state('')
+  let ssoError = $state('')
+  function stopSso() {
+    changingSso = false
+    ssoPassword = ssoError = ''
+  }
+  async function saveSso(event?: SubmitEvent) {
+    event?.preventDefault()
+    ssoError = ''
+    const refused = (error: Error) => (changingSso ? (ssoError = error.message) : showError(error))
+    if (user.has_sso) {
+      if (!(await request('DELETE', '/me/sso', { password: ssoPassword }, refused))) return
+      stopSso()
+      toast('Single sign-on disconnected')
+    } else {
+      const started = await request<{ url: string }>('POST', '/me/sso', { password: ssoPassword }, refused)
+      if (started) location.assign(started.url)
+    }
   }
   /** Only known right after creating it. */
   let calendar = $state('')
@@ -167,14 +184,20 @@
     {#if auth?.sso}
       <section>
         <h2><Icon name="key" />Single sign-on</h2>
-        {#if user.has_sso}
-          <div class="row line">
-            <p class="muted grow">Your account is connected to {auth.sso}.</p>
-            {#if user.has_password && auth.password_login}<button type="button" class="btn" onclick={disconnect}>Disconnect</button>{/if}
-          </div>
+        {#if changingSso}
+          <p class="muted">{user.has_sso ? 'From then on you sign in with your password. You can connect it again.' : `You continue at ${auth.sso} to connect your account.`}</p>
+          <form onsubmit={saveSso}>
+            <input type="text" hidden autocomplete="username" value={user.email} />
+            <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" aria-describedby={ssoError ? 'sso-error' : undefined} bind:value={ssoPassword} {@attach (element) => element.focus()} /></label>
+            {#if ssoError}<p id="sso-error" class="error small" role="alert">{ssoError}</p>{/if}
+            <div class="row"><button class={['btn', user.has_sso ? 'danger' : 'primary']}>{user.has_sso ? 'Disconnect' : 'Connect'}</button><button type="button" class="btn" onclick={stopSso}>Cancel</button></div>
+          </form>
         {:else}
-          <p class="muted">Connect your account to sign in with {auth.sso}.</p>
-          <a class="btn" href="/api/auth/sso?link=true&to=/settings/account">Connect {auth.sso}</a>
+          <div class="row line">
+            <p class="muted grow">{user.has_sso ? `Your account is connected to ${auth.sso}.` : `Connect your account to sign in with ${auth.sso}.`}</p>
+            {#if !user.has_sso}<button type="button" class="btn" onclick={() => (user.has_password && auth?.password_login ? (changingSso = true) : saveSso())}>Connect {auth.sso}</button>
+            {:else if user.has_password && auth.password_login}<button type="button" class="btn" onclick={() => (changingSso = true)}>Disconnect</button>{/if}
+          </div>
         {/if}
       </section>
     {/if}

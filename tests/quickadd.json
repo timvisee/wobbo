@@ -194,5 +194,17 @@
   ["Call tomorrow at 9", {"content": "Call", "due_date": "2026-01-08", "due_time": "09:00"}],
   ["Call in 2h", {"content": "Call", "due_date": "2026-01-07", "due_time": "14:00"}],
   ["Call in 3 days time", {"content": "Call", "due_date": "2026-01-10"}],
-  ["Taxes due 15th", {"content": "Taxes", "due_date": "2026-01-15"}]
+  ["Taxes due 15th", {"content": "Taxes", "due_date": "2026-01-15"}],
+  ["Buy sun, sea and sand book", {"content": "Buy sun, sea and sand book"}],
+  ["Research sat, lsat and gre", {"content": "Research sat, lsat and gre"}],
+  ["Read p1 of, well, it", {"content": "Read p1 of, well, it"}],
+  ["Clean fridge every 2nd week.", {"content": "Clean fridge.", "due_date": "2026-01-07", "recurrence": "FREQ=WEEKLY;INTERVAL=2"}],
+  ["Every 3rd month: check filters", {"content": "check filters", "due_date": "2026-01-07", "recurrence": "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=7"}],
+  ["Take pills every morning and evening", {"content": "Take pills every morning and evening"}],
+  ["Take pills every morning, noon and night", {"content": "Take pills every morning, noon and night"}],
+  ["Every night owl meetup", {"content": "Every night owl meetup"}],
+  ["Every morning stretch", {"content": "stretch", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY"}],
+  ["Feed cat every weekday evening at 7", {"content": "Feed cat", "due_date": "2026-01-07", "due_time": "19:00", "recurrence": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"}],
+  ["Call every 2 weeks on monday evening at 7", {"content": "Call", "due_date": "2026-01-12", "due_time": "19:00", "recurrence": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO"}],
+  ["Dinner next friday evening at 7", {"content": "Dinner", "due_date": "2026-01-16", "due_time": "19:00"}]
 ]

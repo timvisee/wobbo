@@ -150,7 +150,8 @@
       if (connection.loaded) shown = task.id
       elsewhere = undefined
     } else if (!store.user || !route.task) {
-      elsewhere = undefined
+      // Someone may open it again from the completed ones.
+      elsewhere = shown = undefined
     } else if (shown === route.task) {
       untrack(() => openTask(null))
     } else if (connection.loaded || !connection.online) {
