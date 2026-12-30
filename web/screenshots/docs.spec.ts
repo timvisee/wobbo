@@ -123,8 +123,8 @@ for (const shot of ALL) {
     if (!path.startsWith('/')) path = await linkTo(page, path)
     if (shot.visitor) await context.clearCookies()
     // Always in the morning, or greetings and the sky depend on when this runs.
-    // The wall display turns dark in the evening, whatever the browser prefers.
-    await page.clock.setSystemTime(new Date().setHours(shot.dark && shot.path === 'wall' ? 20 : 9, 41, 0, 0))
+    // The wall display turns dark at 20:00 in the timezone of the account, whatever the browser prefers.
+    await page.clock.setSystemTime(new Date().setHours(shot.dark && shot.path === 'wall' ? 21 : 9, 41, 0, 0))
     await page.goto(server.url + path)
     await expect(page.locator('h1, [role=main], main').first()).toBeVisible()
     await page.waitForLoadState('networkidle').catch(() => {})

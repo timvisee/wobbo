@@ -20,6 +20,7 @@ test('shows the mascot in a mood that fits', async ({ app }) => {
   await app.addTask('Milk', { due_date: await app.page.evaluate(() => new Date().toLocaleDateString('sv')) })
   await app.open('/today', 'Today')
   await expect(app.row('Milk')).toBeVisible()
+  await page.getByRole('button', { name: 'Hide these steps' }).click()
   await expect(page.locator('main .mascot')).toHaveCount(0)
   await page.getByLabel('Complete Milk').click()
   await expect(mascot('happy')).toBeVisible()
