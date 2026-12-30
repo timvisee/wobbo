@@ -18,7 +18,7 @@ use crate::{
     auth::{Settings, User, clean_email, clean_text, hash_token},
     db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
-    labels, look, problems, tasks, templates,
+    labels, look, notices, problems, tasks, templates,
 };
 
 /// A project as seen by one of its members.
@@ -164,6 +164,8 @@ pub struct Everything {
     labels: Vec<labels::Label>,
     templates: Vec<templates::Template>,
     server: Value,
+    /// The task or project of each unread notification.
+    unread: Vec<String>,
 }
 
 /// Everything the client needs to render, apart from completed tasks and
@@ -196,6 +198,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
     let tasks = tasks::load_open(&mut tx, &user.id).await?;
     let labels = labels::load(&mut tx, &user.id).await?;
     let templates = templates::load(&mut tx, &user.id).await?;
+    let unread = notices::unread(&mut tx, &user.id).await?;
     tx.commit().await?;
 
     let mut by_project: BTreeMap<String, Vec<Value>> = BTreeMap::new();
@@ -216,6 +219,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
         labels,
         templates,
         server,
+        unread,
     })
 }
 

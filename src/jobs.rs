@@ -16,7 +16,7 @@ use crate::{
     App, activity,
     db::{DAY_MS, Flag, now},
     error::{Error, Result},
-    webhooks,
+    notices, webhooks,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -331,6 +331,7 @@ impl App {
                 "DELETE FROM notify_reminded WHERE at < $1",
                 now - 3 * DAY_MS,
             ),
+            ("DELETE FROM notices WHERE at < $1", now - notices::KEEP_MS),
             ("DELETE FROM sessions WHERE expires_at < $1", now),
             ("DELETE FROM password_resets WHERE expires_at < $1", now),
             ("DELETE FROM oidc_flows WHERE expires_at < $1", now),

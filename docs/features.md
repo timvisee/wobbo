@@ -170,6 +170,21 @@ Turn a tablet in the kitchen into an overview of who does what today. Create a d
 
 Browsers only let the page keep the screen on with HTTPS. Otherwise, change that in the settings of the tablet.
 
+## Notifications
+
+The bell at the top of the sidebar shows how many notifications you haven't read. They are there for everyone,
+without setting anything up:
+
+- someone assigns a task to you, or it's your turn;
+- someone comments on a task that is assigned to you, or that you added;
+- a task with a time is due;
+- someone joins a project of yours.
+
+Choose one to open the task. That marks it as read, just like opening the task in another way, completing it or moving
+it to another date. This is the same on all your devices. Notifications are removed after 90 days, and when their task is deleted.
+
+To also know about these while Wobbo is closed, turn on reminders.
+
 ## Reminders and calendar
 
 Get a reminder when a task with a time is due, also while Wobbo is closed. You choose

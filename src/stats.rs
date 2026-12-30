@@ -74,7 +74,10 @@ async fn load_completions(conn: &mut Conn, user_id: &str) -> Result<Vec<Value>> 
 pub async fn export(State(app): State<App>, user: User) -> Result<impl IntoResponse> {
     let mut data = json!(projects::everything(&app, user.clone()).await?);
     // About this server rather than the user.
-    data.as_object_mut().map(|data| data.remove("server"));
+    if let Some(data) = data.as_object_mut() {
+        data.remove("server");
+        data.remove("unread");
+    }
     let mut tx = app.db.begin().await?;
     data["tasks"] = json!(tasks::load_all(&mut tx, &user.id).await?);
     data["comments"] = json!(tasks::load_all_comments(&mut tx, &user.id).await?);

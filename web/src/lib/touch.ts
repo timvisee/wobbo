@@ -69,7 +69,8 @@ export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => 
     }
     /** Letting go is not a tap. */
     const click = (event: MouseEvent) => {
-      if (!ended || event.timeStamp - ended > 80) return
+      // What opens because of it can be tapped right away.
+      if (!ended || event.timeStamp - ended > 80 || (event.target as Element).closest('[popover]')) return
       event.preventDefault()
       event.stopPropagation()
     }

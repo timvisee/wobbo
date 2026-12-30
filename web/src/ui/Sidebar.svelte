@@ -19,10 +19,11 @@
   import Icon, { type IconName } from './Icon.svelte'
   import ProjectMark from './ProjectMark.svelte'
   import Popover from './Popover.svelte'
+  import Notices from './Notices.svelte'
   import LabelDialog from './LabelDialog.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
 
-  let { onadd, onsearch, onhelp, onhide }: { onadd: () => void; onsearch: () => void; onhelp: () => void; onhide: () => void } = $props()
+  let { onadd, onsearch, onhelp, onhide, onleave }: { onadd: () => void; onsearch: () => void; onhelp: () => void; onhide: () => void; /** Something else opens. */ onleave: () => void } = $props()
 
   let creating = $state(false)
   let showArchived = $state(false)
@@ -136,6 +137,7 @@
       {/snippet}
     </Popover>
     <span class="grow"></span>
+    <Notices onopen={onleave} />
     <button type="button" class="icon-btn" title={hint('Search', '/')} aria-label="Search" onclick={onsearch}><Icon name="search" /></button>
     <button type="button" class="icon-btn hide" title={hint('Hide sidebar', 'm')} aria-label="Hide sidebar" onclick={onhide}><Icon name="sidebar" /></button>
   </div>

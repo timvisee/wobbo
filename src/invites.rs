@@ -14,7 +14,7 @@ use crate::{
     auth::{Admin, User, clean_email, random_token},
     db::{Conn, DAY_MS, Flag, now},
     error::{Error, Result},
-    projects,
+    notices, projects,
 };
 
 /// Unless chosen otherwise.
@@ -76,6 +76,7 @@ pub async fn consume(conn: &mut Conn, invite: &Invite, user_id: &str) -> Result<
     }
     if let Some(project_id) = &invite.project_id {
         projects::add_member(conn, project_id, user_id).await?;
+        notices::joined(conn, project_id, user_id).await?;
     }
     Ok(())
 }

@@ -160,6 +160,8 @@ export interface Data {
   server: Server
   /** By task. */
   comments: Record<string, Comment[]>
+  /** The task or project of each unread notification, at most 100. Missing in what older versions stored. */
+  unread?: string[]
 }
 
 /** How deep tasks can be nested, including the one at the top. */

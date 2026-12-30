@@ -11,7 +11,7 @@
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection } from './lib/selection.svelte'
-  import { connection, start } from './lib/sync.svelte'
+  import { change, connection, start } from './lib/sync.svelte'
   import { colorStatusBar, swipes, type Swipe } from './lib/touch'
   import { ADMIN_TABS, TABS } from './lib/tabs'
   import { templateDialog } from './lib/template-actions.svelte'
@@ -81,6 +81,13 @@
   let typedDescription = $state('')
   let menuOpen = $state(false)
   let editingLabel = $state(false)
+  // Whoever opens a task knows about it.
+  $effect(() => {
+    const id = route.task
+    if (!id || !store.unread?.includes(id)) return
+    untrack(() => change('POST', '/notices/read', { task_id: id }, () => (store.unread = store.unread?.filter((subject) => subject !== id))))
+  })
+
   const sidebar = remembered<'shown' | 'hidden'>('sidebar', 'shown')
   const toggleSidebar = () => (sidebar.value = sidebar.value === 'shown' ? 'hidden' : 'shown')
 
@@ -302,12 +309,12 @@
   <a href="#content" class="skip btn primary" onclick={(event) => { event.preventDefault(); toContent() }}>Skip to content</a>
   <div class={['app', { wide: sidebar.value === 'hidden' }]}>
     <aside class={{ open: menuOpen }} style:translate={menuSwipe && menuSwipe.x < 0 ? `${menuSwipe.x}px` : undefined} {@attach swipes(() => menuOpen, (next) => (menuSwipe = next), (right) => right || closeMenu())} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
-      <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} />
+      <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} onleave={() => (menuOpen = false)} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={closeMenu}></button>{/if}
     <main id="content" inert={menuOpen} {...tintOf(look)}>
       {#if sidebar.value === 'hidden'}
-        <button type="button" class="icon-btn show" aria-label="Show sidebar" title={hint('Show sidebar', 'm')} onclick={toggleSidebar}><Icon name="sidebar" /></button>
+        <button type="button" class="icon-btn show" aria-label={store.unread?.length ? 'Show sidebar, with unread notifications' : 'Show sidebar'} title={hint('Show sidebar', 'm')} onclick={toggleSidebar}><Icon name="sidebar" />{#if store.unread?.length}<span class="new"></span>{/if}</button>
       {/if}
       <ConnectionStatus />
       {#if page === 'today'}
@@ -392,6 +399,7 @@
   .wide { grid-template-columns: 1fr; }
   .wide aside { display: none; }
   .show { position: absolute; top: 10px; left: 10px; z-index: 5; background: var(--bg); }
+  .show .new { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
   .start { display: grid; place-items: center; height: 100dvh; }
   .failed { display: grid; place-content: center; justify-items: center; height: 100dvh; }
   .failed .btn { margin-top: -40px; }

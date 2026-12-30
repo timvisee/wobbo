@@ -35,7 +35,7 @@ use crate::{
     delivery::{Outcome, allows_local, check_url},
     error::{Error, Result},
     mail::{self, Letter},
-    push, tasks, waiting,
+    notices, push, tasks, waiting,
 };
 
 const MINUTE_MS: i64 = 60_000;
@@ -228,11 +228,10 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
 
 // What people do.
 
-/// Queue what others want to know about these changes, see `changes.rs`.
+/// Add what others want to know about these changes to their panel, and queue it
+/// for their devices. See `changes.rs`.
 pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]) -> Result<()> {
-    if !is_on(app) {
-        return Ok(());
-    }
+    notices::settle(conn, changes).await?;
     let by = actor.user_id.as_deref();
     let mut found = vec![];
     for change in changes {
@@ -265,16 +264,22 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
     if found.is_empty() {
         return Ok(());
     }
-    let people: Vec<(String, String)> = sqlx::query_as(
-        "SELECT id, settings FROM users
-         WHERE disabled = 0 AND id IN (SELECT user_id FROM notify_targets)",
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-    let people: HashMap<_, _> = people
-        .into_iter()
-        .map(|(id, settings)| (id, Settings::from(settings)))
-        .collect();
+    // Who gets something on a device, if the server sends anything.
+    let mut people: HashMap<&str, Option<Settings>> = HashMap::new();
+    for (user_id, ..) in &found {
+        if people.contains_key(user_id) {
+            continue;
+        }
+        let settings: Option<String> = sqlx::query_scalar(
+            "SELECT settings FROM users WHERE disabled = 0 AND id = $1
+                AND id IN (SELECT user_id FROM notify_targets)",
+        )
+        .bind(*user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let settings = settings.filter(|_| is_on(app)).map(Settings::from);
+        people.insert(user_id, settings);
+    }
     let mut name = actor.guest.clone().filter(|name| !name.is_empty());
     if let Some(id) = by {
         name = sqlx::query_scalar("SELECT name FROM users WHERE id = $1")
@@ -284,13 +289,27 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
     }
     let name = name.as_deref().unwrap_or("Someone");
     for (user_id, kind, change, comment) in found {
-        let settings = people.get(user_id);
-        let (Some(task), true) = (
-            &change.after,
-            settings.is_some_and(|settings| wants(settings, kind)),
-        ) else {
-            continue;
+        let Some(task) = &change.after else { continue };
+        let comment_id = comment.and_then(|comment| comment["id"].as_str());
+        let text = comment.and_then(|comment| comment["content"].as_str());
+        let notice = notices::New {
+            user_id,
+            kind: match kind {
+                "assigned" if change.completed.is_some() => "turn",
+                _ => kind,
+            },
+            task_id: Some(&change.id),
+            comment_id,
+            actor_id: by,
+            actor: Some(name),
+            body: shorten(text.unwrap_or_default(), 300),
+            ..Default::default()
         };
+        notices::add(conn, notice).await?;
+        let settings = people.get(user_id).and_then(Option::as_ref);
+        if !settings.is_some_and(|settings| wants(settings, kind)) {
+            continue;
+        }
         let (title, body) = match comment {
             Some(comment) => (
                 format!("{name} on “{}”", shorten(&task.content, 120)),
@@ -302,7 +321,7 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
         let entry = Entry {
             user_id,
             task_id: Some(&change.id),
-            comment_id: comment.and_then(|comment| comment["id"].as_str()),
+            comment_id,
             kind,
             title,
             body,
@@ -338,9 +357,10 @@ impl App {
     }
 
     async fn find_reminders(&self) -> Result<()> {
-        if !is_on(self) {
+        if self.options().maintenance {
             return Ok(());
         }
+        let sends = is_on(self);
         let mut tx = self.write().await?;
         let until = now();
         let last: i64 = sqlx::query_scalar("SELECT checked_at FROM notify_server WHERE id = 1")
@@ -352,10 +372,20 @@ impl App {
             .await?;
         // Nothing is known the first time.
         let since = if last == 0 { until - MINUTE_MS } else { last };
+        // Whoever may have something due now, in any timezone, or gets an overview.
+        let day = |days: i64| {
+            let at = DateTime::from_timestamp_millis(until + days * DAY_MS).unwrap_or_default();
+            at.format("%Y-%m-%d").to_string()
+        };
         let people: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, settings FROM users
-             WHERE disabled = 0 AND id IN (SELECT user_id FROM notify_targets)",
+            "SELECT id, settings FROM users WHERE disabled = 0
+                AND (id IN (SELECT user_id FROM notify_targets) OR id IN (
+                    SELECT m.user_id FROM tasks t JOIN project_members m ON m.project_id = t.project_id
+                    WHERE t.completed_at IS NULL AND t.due_time IS NOT NULL
+                        AND t.due_date >= $1 AND t.due_date <= $2))",
         )
+        .bind(day(-2))
+        .bind(day(3))
         .fetch_all(&mut *tx)
         .await?;
         let overviews_since = since.clamp(until - LATE_OVERVIEW_MS, until);
@@ -373,7 +403,7 @@ impl App {
             let from = |at: i64, minutes: i64| {
                 clock_after(&settings, at, minutes).min(clock_after(&before, at, minutes))
             };
-            if wants(&settings, "overview") {
+            if sends && wants(&settings, "overview") {
                 let since = from(overviews_since, 0);
                 queue_overview(&mut tx, &id, &settings, since, until).await?;
             }
@@ -388,10 +418,14 @@ impl App {
                 group.insert(id.clone(), (settings.clone(), window));
             }
         }
+        let mut told = HashSet::new();
         for people in groups.values() {
-            queue_due(&mut tx, people, until).await?;
+            told.extend(queue_due(&mut tx, people, until, sends).await?);
         }
         tx.commit().await?;
+        if !told.is_empty() {
+            self.hub.notify(told);
+        }
         *self.notifications.1.lock().unwrap() = checked;
         Ok(())
     }
@@ -439,11 +473,18 @@ async fn queue_overview(
 }
 
 /// Queue reminders for what is due in the time that was checked for each.
-async fn queue_due(conn: &mut Conn, people: &Windows, now_ms: i64) -> Result<()> {
+/// Returns who has something new.
+async fn queue_due(
+    conn: &mut Conn,
+    people: &Windows,
+    now_ms: i64,
+    sends: bool,
+) -> Result<HashSet<String>> {
+    let mut told = HashSet::new();
     let first = people.values().map(|(_, (since, _))| since).min();
     let last = people.values().map(|(_, (_, until))| until).max();
     let (Some(first), Some(last)) = (first, last) else {
-        return Ok(());
+        return Ok(told);
     };
     // The same tasks as in web/src/lib/reminders.svelte.ts.
     let tasks: Vec<Due> = sqlx::query_as(
@@ -454,7 +495,6 @@ async fn queue_due(conn: &mut Conn, people: &Windows, now_ms: i64) -> Result<()>
             AND t.due_date >= $1 AND t.due_date <= $2
             AND t.due_date || 'T' || t.due_time > $3 AND t.due_date || 'T' || t.due_time <= $4
             AND (t.assignee_id IS NULL OR t.assignee_id = m.user_id)
-            AND m.user_id IN (SELECT user_id FROM notify_targets)
          ORDER BY due, t.priority, t.id",
     )
     .bind(&first[..10])
@@ -491,11 +531,23 @@ async fn queue_due(conn: &mut Conn, people: &Windows, now_ms: i64) -> Result<()>
         .bind(now())
         .execute(&mut *conn)
         .await?;
-        if new.rows_affected() > 0 {
+        if new.rows_affected() == 0 {
+            continue;
+        }
+        let notice = notices::New {
+            user_id: &task.user_id,
+            kind: "due",
+            task_id: Some(&task.id),
+            due: Some(&task.due),
+            ..Default::default()
+        };
+        notices::add(conn, notice).await?;
+        if sends {
             add(conn, reminder(&task.user_id, &task.id, &task.due, None)).await?;
         }
+        told.insert(task.user_id);
     }
-    Ok(())
+    Ok(told)
 }
 
 /// What it says is only looked up when it's sent.

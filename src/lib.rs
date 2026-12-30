@@ -23,6 +23,7 @@ mod labels;
 mod look;
 mod mail;
 mod metrics;
+mod notices;
 mod notify;
 mod oidc;
 mod options;
@@ -299,6 +300,8 @@ impl App {
             .route("/calendar/{file}", get(calendar::feed))
             .route("/me/keys", get(keys::list).post(keys::create))
             .route("/me/keys/{id}", delete(keys::delete))
+            .route("/notices", get(notices::list))
+            .route("/notices/read", post(notices::read))
             .route("/me/notifications", get(notify::show))
             .route(
                 "/me/notifications/ntfy",
