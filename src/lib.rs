@@ -5,6 +5,7 @@ mod account;
 mod activity;
 mod admin;
 mod api;
+mod app_sign_in;
 mod assets;
 pub mod audit;
 mod auth;
@@ -275,6 +276,8 @@ impl App {
             .route("/auth/register", post(auth::register))
             .route("/auth/login", post(auth::login))
             .route("/auth/logout", post(auth::logout))
+            .route("/auth/app", post(app_sign_in::allow))
+            .route("/auth/app/token", post(app_sign_in::exchange))
             .route("/auth/reset", post(auth::reset_password))
             .route("/auth/reset/{token}", get(auth::show_reset))
             .route("/auth/forgot", post(auth::forgot_password))

@@ -28,7 +28,8 @@ pub struct Session {
     current: bool,
 }
 
-fn current(headers: &HeaderMap) -> String {
+/// The hash of the session that a request belongs to.
+pub fn current(headers: &HeaderMap) -> String {
     hash_token(&cookie(headers, "session").unwrap_or_default())
 }
 

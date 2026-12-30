@@ -7,6 +7,7 @@ test.each([
   ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', 'Safari on Mac', false],
   ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1', 'Chrome on iPhone', true],
   ['Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36', 'Chrome on Android', true],
+  ['Wobbo/0.1.0 (Android 16; Pixel 9)', 'Wobbo app on Pixel 9', true],
   ['curl/8.15.0', 'curl', false],
   ['', 'Unknown device', false],
 ])('%s', (userAgent, name, mobile) => expect(describeDevice(userAgent)).toEqual({ name, mobile }))

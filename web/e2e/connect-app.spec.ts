@@ -1,0 +1,28 @@
+// Signing in to the Android app, which happens in the browser.
+import { createHash } from 'node:crypto'
+import { PASSWORD, expect, test } from './app'
+
+const VERIFIER = 'a secret that only the app knows'
+const PATH = `/connect-app?${new URLSearchParams({ challenge: createHash('sha256').update(VERIFIER).digest('base64url'), state: 'abc', device: 'Pixel 9' })}`
+
+test('signing in from the app asks first, and hands over a code', async ({ app }) => {
+  const { page } = app
+  await app.page.context().clearCookies()
+  await page.goto(app.url + PATH)
+  await page.getByLabel('Email').fill('anna@example.com')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('Use Wobbo on Pixel 9 as Anna?')).toBeVisible()
+  await page.getByRole('button', { name: 'Continue to the app' }).click()
+  const link = page.getByRole('link', { name: 'Open the app' })
+  const address = new URL((await link.getAttribute('href'))!)
+  expect(address.protocol).toBe('com.timvisee.wobbo:')
+  expect(address.searchParams.get('state')).toBe('abc')
+  const response = await page.request.post(app.url + '/api/auth/app/token', { data: { code: address.searchParams.get('code'), verifier: VERIFIER } })
+  expect(response.status()).toBe(204)
+})
+
+test('a link that is not complete says so', async ({ app }) => {
+  await app.page.goto(app.url + '/connect-app')
+  await expect(app.page.getByText('This link isn’t complete')).toBeVisible()
+})

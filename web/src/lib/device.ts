@@ -22,6 +22,9 @@ const SYSTEMS: [RegExp, string, boolean][] = [
 ]
 
 export function describeDevice(userAgent: string): { name: string; mobile: boolean } {
+  // Our own, such as `Wobbo/1.0 (Android 16; Pixel 9)`.
+  const app = /^Wobbo\/\S+ \(Android [^;)]*; ([^)]+)\)/.exec(userAgent)?.[1]
+  if (app) return { name: `Wobbo app on ${app}`, mobile: true }
   const browser = BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1]
   const [, system, mobile = false] = SYSTEMS.find(([pattern]) => pattern.test(userAgent)) ?? []
   const name = browser && system ? `${browser} on ${system}` : (browser ?? system)

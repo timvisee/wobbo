@@ -547,6 +547,8 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
         "theme": options.theme,
         "accent": options.accent,
         "maintenance": options.closed(),
+        // Older servers can't hand over signing in to an app.
+        "app": true,
         "sso": sso.map(|oidc| &oidc.name),
         "sso_button": sso.map(|oidc| &oidc.button),
         "sso_auto": sso.is_some_and(|oidc| oidc.auto_redirect),

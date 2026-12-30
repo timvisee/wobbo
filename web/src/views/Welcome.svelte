@@ -120,6 +120,8 @@
     if (matchMedia('(pointer: fine)').matches) form?.querySelector<HTMLInputElement>('input:not([readonly])')?.focus()
   })
 
+  /** Signing in to the app, which happens here. */
+  const isApp = $derived(route.path === '/connect-app')
   const ssoLink = (to: string) => `/api/auth/sso?to=${encodeURIComponent(to)}`
   // Not after signing out, as that would sign in again.
   const signedOut = sessionStorage.getItem('signed-out')
@@ -157,7 +159,9 @@
         // If this doesn't work, the page of the invite tells why.
         if (isInvite) joined = await api<Joined>('POST', `/invites/${token}/accept`).catch(() => undefined)
       }
-      if (joined?.project_id) go(`/project/${joined.project_id}`, true)
+      if (isApp) {
+        // Continues there, whatever the way to sign in was.
+      } else if (joined?.project_id) go(`/project/${joined.project_id}`, true)
       else if (joined?.setup) go('/setup', true)
       else if (register || !isInvite) go('/', true)
       await start()
@@ -249,7 +253,7 @@
     {/if}
     {#if auth.sso && !isReset && !leaving && !asking && !askingCode}
       {#if auth.password_login}<p class="or muted small">or</p>{/if}
-      <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(isInvite ? route.path : '/')}>{auth.sso_button}</a>
+      <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(isInvite ? route.path : isApp ? location.pathname + location.search : '/')}>{auth.sso_button}</a>
     {/if}
     {#if isReset && !opening && !choosing}
       <a class={['link small', { btn: expired && !auth.forgot_password }]} href="/">{store.user ? 'Go to your tasks' : 'Go to the sign-in page'}</a>
