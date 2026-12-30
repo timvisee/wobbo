@@ -10,7 +10,7 @@ Administrators have their own pages, in the menu under their name:
   one that is disabled. Shared projects then go to someone else in them. Undo is in
   the message after disabling someone or changing who is an administrator.
 - **Settings**: name, announcement, open sign-up, guest links, webhooks, default
-  theme and color, limits, and how long history is kept. These are stored in the
+  theme and color, limits, how long people stay signed in, and how long history is kept. These are stored in the
   database. The environment variables are what they start out as.
 - **Maintenance**: backups, a test for email, jobs, and closing the server for everyone else.
 - **Audit log**: who signed in or failed to, who shared what with whom, access for
@@ -59,6 +59,9 @@ people change on their device, and send it once the server is open.
   When it no longer works, the page says so right away.
 - **You did:** run `wobbo reset-password you@example.com` on the server, and open the
   link that it prints.
+- **Someone lost their phone:** with [two-step sign-in](features.md#two-step-sign-in) they can use a backup
+  code. Lost those too? Turn it off for them under *Administration, People*, once you're sure that it's them.
+- **You lost yours:** run `wobbo clear-two-step you@example.com`.
 - **There is no administrator left:** run `wobbo make-admin you@example.com`.
 
 With compose, put `docker compose exec wobbo` in front, or `docker exec wobbo` with a
@@ -67,7 +70,8 @@ single container. [With systemd](server.md#without-containers), run it as the us
 ## Guessing passwords
 
 This is limited by address and account. Failed attempts are logged as `failed to sign
-in as … from …`, for tools such as fail2ban. They are in the audit log too.
+in as … from …`, for tools such as fail2ban. They are in the audit log too. After five wrong codes for
+two-step sign-in, that account has to wait a few minutes.
 
 ## All commands
 
@@ -77,6 +81,7 @@ Usage: wobbo [command]
 Commands:
   serve                   Run the server (default)
   reset-password <email>  Print a link to choose a new password
+  clear-two-step <email>  Let someone sign in with only their password again
   make-admin <email>      Make someone administrator, and enable their account
   maintenance on [message], maintenance off
                           Close the server for everyone but administrators

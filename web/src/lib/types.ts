@@ -12,6 +12,8 @@ export interface User {
   has_password: boolean
   has_sso: boolean
   has_calendar: boolean
+  /** Signing in with the password takes a code too. */
+  two_step: boolean
   created_at: number
   /** See `settings()`, which fills in the defaults. */
   settings?: Partial<Settings>

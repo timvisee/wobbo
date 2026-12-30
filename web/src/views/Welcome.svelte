@@ -35,7 +35,7 @@
 
   let invite = $state<{ inviter: string; project: string | null; allow_signup: boolean }>()
   /** Who a link to choose a new password is for. */
-  let resetting = $state<{ name: string; email: string }>()
+  let resetting = $state<{ name: string; email: string; two_step: boolean }>()
   /** Until we know what the link is for. */
   let opening = $state(untrack(() => isInvite || isReset))
   /** The link doesn't work anymore. Other trouble goes away by trying again. */
@@ -48,6 +48,10 @@
   let email = $state('')
   let name = $state('')
   let password = $state('')
+  /** The password is right, and now a code is needed too. */
+  let askingCode = $state(false)
+  let backup = $state(false)
+  let code = $state('')
   let newPassword = $state<NewPassword>()
   let form = $state<HTMLFormElement>()
   let error = $state(new URLSearchParams(location.search).get('sso_error') ?? '')
@@ -111,7 +115,7 @@
   }
   // Type right away, except where that makes a keyboard cover half of the page.
   $effect(() => {
-    void [register, asking, choosing]
+    void [register, asking, choosing, askingCode, backup]
     if (matchMedia('(pointer: fine)').matches) form?.querySelector<HTMLInputElement>('input:not([readonly])')?.focus()
   })
 
@@ -137,12 +141,18 @@
       type Joined = { project_id: string | null; setup?: boolean }
       let joined: Joined | undefined
       if (choosing) {
-        await api('POST', '/auth/reset', { token, password })
+        await api('POST', '/auth/reset', { token, password, code })
         toast('Your new password is saved')
       }
       else if (register) joined = await api<Joined>('POST', '/auth/register', { email, name, password, invite: invite && token })
       else {
-        await api('POST', '/auth/login', { email, password })
+        const answer = await api<{ code_required?: true; codes_left?: number } | undefined>('POST', '/auth/login', { email, password, code: askingCode ? code : undefined })
+        if (answer?.code_required) {
+          askingCode = true
+          busy = false
+          return
+        }
+        if (answer?.codes_left !== undefined) toast(answer.codes_left ? `You have ${answer.codes_left} backup ${answer.codes_left === 1 ? 'code' : 'codes'} left` : 'That was your last backup code. Create new ones in your settings')
         // If this doesn't work, the page of the invite tells why.
         if (isInvite) joined = await api<Joined>('POST', `/invites/${token}/accept`).catch(() => undefined)
       }
@@ -158,7 +168,7 @@
       error = (failure as Error).message
       if (isUnreachable(failure)) error += '. Check your connection, and try again.'
       // Most likely that is what was wrong.
-      const field = form?.querySelector<HTMLInputElement>('[type=password]')
+      const field = form?.querySelector<HTMLInputElement>(askingCode ? '[name=code]' : '[type=password]')
       field?.focus()
       field?.select()
     }
@@ -177,7 +187,7 @@
   <main>
     <Mascot mood={auth.maintenance ? 'working' : (isReset || isInvite) && expired ? 'puzzled' : 'hello'} size={84} />
     <h1>
-      {#if opening}Opening your {isReset ? 'link' : 'invite'}{:else if isReset && expired}This link no longer works{:else if isReset}Choose a new password{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else}Sign in to {serverName()}{/if}
+      {#if opening}Opening your {isReset ? 'link' : 'invite'}{:else if isReset && expired}This link no longer works{:else if isReset}Choose a new password{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else if askingCode}Enter your code{:else}Sign in to {serverName()}{/if}
     </h1>
     {#if auth.needs_setup && !isReset}
       <p class="muted">This server is new, and has no accounts yet.</p>
@@ -212,7 +222,10 @@
     {:else if hasForm}
       {#if asking && !isReset}<p class="muted">Get a link by email to choose a new one.</p>{/if}
       <form onsubmit={submit} bind:this={form}>
-        {#if choosing}
+        {#if askingCode && !register}
+          <p class="muted">{backup ? 'Use one of the codes that you saved when you set this up. Each works once.' : 'Your authenticator app shows it.'}</p>
+          {#key backup}<label class="stack">{backup ? 'Backup code' : 'Code'}<input class="field" name="code" required maxlength="20" inputmode={backup ? 'text' : 'numeric'} autocomplete="one-time-code" autocapitalize="off" spellcheck="false" bind:value={code} /></label>{/key}
+        {:else if choosing}
           <!-- So that password managers know which one to update. -->
           <input class="visually-hidden" type="text" autocomplete="username" value={resetting!.email} readonly tabindex="-1" aria-hidden="true" />
         {:else}
@@ -221,23 +234,29 @@
         {/if}
         {#if register || choosing}
           <NewPassword label={choosing ? 'New password' : 'Password'} personal={choosing ? [resetting!.name, resetting!.email] : [name, email]} bind:value={password} bind:this={newPassword} />
-        {:else if !asking}
+          {#if choosing && resetting!.two_step}<label class="stack">Code from your authenticator app, or a backup code<input class="field" name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" bind:value={code} /></label>{/if}
+        {:else if !asking && !askingCode}
           <label class="stack">Password<input class="field" type="password" required autocomplete="current-password" bind:value={password} /></label>
         {/if}
         <button class="btn primary" disabled={busy}>{choosing ? 'Save password' : auth.needs_setup ? 'Create administrator account' : register ? 'Create account' : asking ? 'Send link' : 'Sign in'}</button>
       </form>
     {/if}
-    {#if auth.sso && !isReset && !leaving && !asking}
+    {#if askingCode && !register && hasForm}
+      <button type="button" class="link small" onclick={() => { backup = !backup; code = error = '' }}>{backup ? 'Use my authenticator app' : 'Use a backup code'}</button>
+      <button type="button" class="link small" onclick={() => { askingCode = backup = false; code = password = error = '' }}>Back to signing in</button>
+      {#if backup}<p class="muted small">Lost those too? An administrator can turn this off for you.</p>{/if}
+    {/if}
+    {#if auth.sso && !isReset && !leaving && !asking && !askingCode}
       {#if auth.password_login}<p class="or muted small">or</p>{/if}
       <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(isInvite ? route.path : '/')}>{auth.sso_button}</a>
     {/if}
     {#if isReset && !opening && !choosing}
       <a class={['link small', { btn: expired && !auth.forgot_password }]} href="/">{store.user ? 'Go to your tasks' : 'Go to the sign-in page'}</a>
     {/if}
-    {#if auth.password_login && !register && !isReset && !leaving && !opening}
+    {#if auth.password_login && !register && !isReset && !leaving && !opening && !askingCode}
       <button type="button" class="link small" onclick={() => { forgot = !forgot; sentTo = ''; error = '' }}>{asking ? 'Back to signing in' : 'Forgot your password?'}</button>
     {/if}
-    {#if auth.password_login && !auth.needs_setup && canCreate && !isReset && !asking && !opening}
+    {#if auth.password_login && !auth.needs_setup && canCreate && !isReset && !asking && !opening && !askingCode}
       <button type="button" class="link small" onclick={() => { creating = !creating; error = '' }}>
         {register ? 'I already have an account' : 'Create an account'}
       </button>

@@ -249,6 +249,12 @@ impl App {
         let options =
             Options::with(&self.config, &changes).map_err(|_| Error::bad("Invalid setting"))?;
         options.check()?;
+        // Nobody stays signed in for longer than this from now on, also those who
+        // signed in when it was more.
+        sqlx::query("UPDATE sessions SET expires_at = $1 WHERE expires_at > $1")
+            .bind(crate::db::now() + options.session_days * DAY_MS)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("UPDATE server_options SET value = $1 WHERE id = 1")
             .bind(json!(changes).to_string())
             .execute(&mut *tx)

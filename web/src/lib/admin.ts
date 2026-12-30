@@ -55,6 +55,7 @@ export interface Account {
   is_admin: boolean
   disabled: boolean
   has_sso: boolean
+  two_step: boolean
   created_at: number
   last_active_at: number | null
   sessions: number

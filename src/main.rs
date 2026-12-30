@@ -20,6 +20,7 @@ Usage: wobbo [command]
 Commands:
   serve                   Run the server (default)
   reset-password <email>  Print a link to choose a new password
+  clear-two-step <email>  Let someone sign in with only their password again
   make-admin <email>      Make someone administrator, and enable their account
   maintenance on [message], maintenance off
                           Close the server for everyone but administrators
@@ -102,6 +103,11 @@ async fn main() -> Result<()> {
         ["reset-password", email] => {
             let app = existing().await?;
             println!("{}", app.password_reset_link(email).await?);
+            Ok(())
+        }
+        ["clear-two-step", email] => {
+            existing().await?.clear_two_step(email).await?;
+            println!("{email} can sign in with only a password now");
             Ok(())
         }
         ["make-admin", email] => {

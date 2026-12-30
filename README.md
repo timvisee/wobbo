@@ -30,7 +30,7 @@ and stays out of the way otherwise.
 - **[Reminders](docs/features.md#reminders-and-calendar)** on your phone or computer, also when the app is closed, or by email.
 - **[Works offline](docs/offline.md)**, and catches up by itself.
 - **Connects** to other things with an [API](docs/api.md), [webhooks](docs/webhooks.md) and a calendar feed.
-- **Yours**: one program, PostgreSQL or SQLite, [single sign-on](docs/single-sign-on.md), daily [backups](docs/backups.md), import and export.
+- **Yours**: one program, PostgreSQL or SQLite, [single sign-on](docs/single-sign-on.md), [two-step sign-in](docs/features.md#two-step-sign-in), daily [backups](docs/backups.md), import and export.
 
 | | |
 | --- | --- |

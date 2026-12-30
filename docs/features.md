@@ -271,6 +271,18 @@ in a project you share.
 Below the theme and color in the settings, **Advanced** opens a dialog with more to choose, next to a preview: colors for the background, sidebar, tasks, text and accent, the font, text size, spacing, corners and how tasks in lists are set apart. The fonts come with the app, under the [Open Font License](../web/public/fonts-license.txt). Start from a ready-made look, or paste one that someone shared as text.
 Dark mode follows the colors for light mode until you choose its own, and the other way around. Everything else, such as lines and dialogs, follows from your colors. Text that would be hard to read is shown in a clearer shade.
 
+## Two-step sign-in
+
+Under *Settings, Account* you can also ask for a code when signing in with your password. It comes from an
+authenticator app (TOTP) on your phone, or a password manager that has one. Scan the QR code, save the backup codes,
+and enter a code to turn it on. Nothing changes before that.
+
+Each of the ten backup codes gets you in once without your phone. You can create new ones at any time, which stops
+the old ones. Without both, an administrator can [turn it off for you](administration.md#locked-out).
+
+A link to choose a new password asks for a code too. [Single sign-on](single-sign-on.md) doesn't, as the provider has its
+own second step. API keys, calendar links and guest links work without a code.
+
 ## On a phone
 
 Choose *Install* or *Add to Home Screen* in the menu of your browser to use Wobbo like any other

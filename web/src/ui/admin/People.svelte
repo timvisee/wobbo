@@ -82,6 +82,10 @@
     const result = await ask<{ token: string }>('POST', `/admin/users/${user.id}/reset`)
     if (result) reset = { name: user.name, link: `${location.origin}/reset/${result.token}` }
   }
+  async function clearTwoStep(user: Account) {
+    if (!(await askFirst({ title: `Turn off two-step sign-in for ${user.name}?`, text: 'For when they lost their phone and backup codes. Make sure that it’s really them who asks, as their password is enough to sign in after this.', button: 'Turn off', danger: true }))) return
+    await act('DELETE', user, '/two-step', undefined, `${user.name} can sign in with only a password now`)
+  }
   async function remove(event: SubmitEvent) {
     event.preventDefault()
     if (await act('DELETE', deleting!, '', undefined, `The account of ${deleting!.name} is deleted`)) deleting = undefined
@@ -95,6 +99,7 @@
     user.last_active_at ? `Active ${ago(user.last_active_at, Date.now(), store.today)}` : 'Never signed in',
     `Joined ${format(localDate(user.created_at), { day: 'numeric', month: 'short', year: 'numeric' })}`,
     user.has_sso && 'Single sign-on',
+    user.two_step && 'Two-step sign-in',
   ].filter(Boolean).join(' · ')
 </script>
 
@@ -152,6 +157,9 @@
                 {/if}
                 {#if data?.password_login}
                   <button type="button" onclick={() => resetPassword(user)}><Icon name="key" size={16} />Create password reset link</button>
+                {/if}
+                {#if user.two_step}
+                  <button type="button" onclick={() => clearTwoStep(user)}><Icon name="phone" size={16} />Turn off two-step sign-in…</button>
                 {/if}
                 {#if user.sessions}
                   <button type="button" onclick={() => act('POST', user, '/sign-out', undefined, `${user.name} is signed out`)}><Icon name="logout" size={16} />Sign out everywhere</button>

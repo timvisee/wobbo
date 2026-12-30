@@ -22,6 +22,7 @@
   import Labels from '../ui/Labels.svelte'
   import Notifications from '../ui/Notifications.svelte'
   import Sessions from '../ui/Sessions.svelte'
+  import TwoStep from '../ui/TwoStep.svelte'
   import Templates from '../ui/Templates.svelte'
   import WallDisplays from '../ui/WallDisplays.svelte'
   import { letterKeys, lettersWork } from '../lib/shortcuts.svelte'
@@ -180,6 +181,7 @@
           </div>
         {/if}
       </section>
+      {#if user.has_password}<TwoStep />{/if}
     {/if}
     {#if auth?.sso}
       <section>

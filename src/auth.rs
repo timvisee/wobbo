@@ -27,6 +27,7 @@ use crate::{
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
     invites, password,
+    two_step::{self, Passed},
 };
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
@@ -47,6 +48,9 @@ pub struct User {
     pub has_password: Flag,
     #[sqlx(try_from = "i64")]
     pub has_sso: Flag,
+    /// Whether signing in with the password takes a code too.
+    #[sqlx(try_from = "i64")]
+    pub two_step: Flag,
     /// Whether there is a calendar feed.
     #[sqlx(try_from = "i64")]
     pub has_calendar: Flag,
@@ -104,6 +108,8 @@ impl Settings {
 const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings, u.created_at,
         CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
         CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,
+        CASE WHEN EXISTS (SELECT 1 FROM two_step x WHERE x.user_id = u.id AND x.enabled_at IS NOT NULL)
+            THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS two_step,
         CASE WHEN u.calendar_token_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_calendar
      FROM users u";
 
@@ -284,34 +290,41 @@ impl Passwords {
         password: String,
         hash: Option<String>,
     ) -> Result<bool> {
-        {
-            // Count the attempt up front so parallel guesses can't slip through.
-            let mut failures = self.failures.lock().unwrap();
-            let now = now();
-            failures.retain(|_, (_, since)| now - *since < FAILED_LOGIN_WINDOW_MS);
-            let is_full =
-                |(key, max): &(String, u32)| failures.get(key).is_some_and(|(n, _)| n >= max);
-            if keys.iter().any(is_full) {
-                return Err(Error::Client(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "Too many attempts, try again in a few minutes".into(),
-                ));
-            }
-            for (key, _) in keys {
-                failures.entry(key.clone()).or_insert((0, now)).0 += 1;
-            }
-        }
+        self.attempt(keys)?;
         let valid = self.verify(password, hash).await?;
         if valid {
-            let mut failures = self.failures.lock().unwrap();
-            for (key, _) in keys {
-                if let Some((count, _)) = failures.get_mut(key) {
-                    *count = count.saturating_sub(1);
-                }
-            }
-            failures.remove(&keys[0].0);
+            self.succeed(keys);
         }
         Ok(valid)
+    }
+
+    /// Count a guess, up front so that parallel ones can't slip through.
+    pub fn attempt(&self, keys: &[(String, u32)]) -> Result<()> {
+        let mut failures = self.failures.lock().unwrap();
+        let now = now();
+        failures.retain(|_, (_, since)| now - *since < FAILED_LOGIN_WINDOW_MS);
+        let is_full = |(key, max): &(String, u32)| failures.get(key).is_some_and(|(n, _)| n >= max);
+        if keys.iter().any(is_full) {
+            return Err(Error::Client(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many attempts, try again in a few minutes".into(),
+            ));
+        }
+        for (key, _) in keys {
+            failures.entry(key.clone()).or_insert((0, now)).0 += 1;
+        }
+        Ok(())
+    }
+
+    /// It was right after all.
+    pub fn succeed(&self, keys: &[(String, u32)]) {
+        let mut failures = self.failures.lock().unwrap();
+        for (key, _) in keys {
+            if let Some((count, _)) = failures.get_mut(key) {
+                *count = count.saturating_sub(1);
+            }
+        }
+        failures.remove(&keys[0].0);
     }
 
     /// The same for someone who is signed in. Kept apart from signing in, so
@@ -606,6 +619,8 @@ pub async fn register(
 pub struct Login {
     email: String,
     password: String,
+    /// For two-step sign-in, once the server asked for it.
+    code: Option<String>,
 }
 
 pub async fn login(
@@ -645,10 +660,19 @@ pub async fn login(
         return Err(wrong());
     }
     let id = id.ok_or_else(wrong)?;
+    let left = match two_step::check(&app, &id, input.code.as_deref()).await? {
+        Passed::NeedsCode => return Ok(Json(json!({ "code_required": true })).into_response()),
+        Passed::WithBackupCode(left) => Some(left),
+        Passed::Normally => None,
+    };
     let mut conn = app.db.acquire().await?;
     let cookie = start_session(&app, &mut conn, &headers, &id).await?;
     audit::record(&mut conn, Area::SignIn, &id, "Signed in").await?;
-    Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
+    let cookie = [(header::SET_COOKIE, cookie)];
+    Ok(match left {
+        Some(left) => (cookie, Json(json!({ "codes_left": left }))).into_response(),
+        None => (cookie, StatusCode::NO_CONTENT).into_response(),
+    })
 }
 
 pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<Response> {
@@ -953,6 +977,8 @@ async fn mail_reset(app: &App, email: &str) -> Result<()> {
 pub struct Reset {
     token: String,
     password: String,
+    /// For two-step sign-in, which a link is no way around.
+    code: Option<String>,
 }
 
 /// The ID, name and email address of who a link to choose a new password is for.
@@ -971,8 +997,11 @@ async fn find_reset(app: &App, token: &str) -> Result<(String, String, String)> 
 /// Who a link is for, which also tells whether it still works. That doesn't use it up.
 pub async fn show_reset(State(app): State<App>, Path(token): Path<String>) -> Result<Json<Value>> {
     require_password_login(&app)?;
-    let (_, name, email) = find_reset(&app, &token).await?;
-    Ok(Json(json!({ "name": name, "email": email })))
+    let (id, name, email) = find_reset(&app, &token).await?;
+    let two_step = two_step::is_on(&app, &id).await?;
+    Ok(Json(
+        json!({ "name": name, "email": email, "two_step": two_step }),
+    ))
 }
 
 pub async fn reset_password(
@@ -986,6 +1015,9 @@ pub async fn reset_password(
         .passwords
         .hash(&input.password, &[&name, &email])
         .await?;
+    if let Passed::NeedsCode = two_step::check(&app, &user_id, input.code.as_deref()).await? {
+        return Err(Error::bad("Enter a code from your authenticator app too"));
+    }
     let mut tx = app.write().await?;
     let used = sqlx::query("DELETE FROM password_resets WHERE token_hash = $1")
         .bind(hash_token(&input.token))

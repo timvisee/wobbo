@@ -45,6 +45,9 @@ way. These settings decide who gets in, and how:
 | `WOBBO_OIDC_ADMIN_GROUPS=admins` | Members are administrators, others who sign in this way are not. |
 | `WOBBO_OIDC_LOGOUT_URL=https://auth.example.com/logout` | Also signs out at the provider. |
 
+[Two-step sign-in](features.md#two-step-sign-in) of Wobbo is only for passwords. Turn it on at the provider for
+those who sign in this way.
+
 Groups are checked when signing in, which people have to do again after
 `WOBBO_SESSION_DAYS`. To lock someone out right away, disable their account under
 *Administration, People*. That also stops their API keys and calendar link, which

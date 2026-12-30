@@ -39,6 +39,7 @@ mod templates;
 pub mod transfer;
 mod trash;
 mod turns;
+mod two_step;
 mod waiting;
 mod walls;
 mod webhooks;
@@ -179,6 +180,22 @@ impl App {
             .await
     }
 
+    /// For an administrator who lost their phone and backup codes.
+    pub async fn clear_two_step(&self, email: &str) -> anyhow::Result<()> {
+        let mut tx = self.db.begin().await?;
+        let id: String = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+            .bind(email.trim().to_lowercase())
+            .fetch_optional(&mut *tx)
+            .await?
+            .context("there is no account with this email address")?;
+        two_step::clear(&mut tx, &id)
+            .await
+            .map_err(|err| anyhow::anyhow!("{err:?}"))?;
+        tx.commit().await?;
+        self.log_command(&format!("Turned off two-step sign-in for {email}"))
+            .await
+    }
+
     /// Write a copy of the database to a new file, also while the server is
     /// running. That is an SQLite database, also when this one is PostgreSQL.
     pub async fn backup(&self, path: &Path) -> anyhow::Result<()> {
@@ -260,6 +277,14 @@ impl App {
             .route("/me", patch(auth::update_me))
             .route("/me/password", post(auth::change_password))
             .route("/me/email", post(auth::change_email))
+            .route(
+                "/me/two-step",
+                get(two_step::show)
+                    .post(two_step::start)
+                    .put(two_step::finish),
+            )
+            .route("/me/two-step/codes", post(two_step::renew_codes))
+            .route("/me/two-step/off", post(two_step::turn_off))
             .route("/me/sso", post(oidc::connect).delete(oidc::disconnect))
             .route("/me/delete", get(account::preview).post(account::delete))
             .route(
@@ -418,6 +443,7 @@ impl App {
             )
             .route("/admin/users/{id}/sign-out", post(admin::sign_out_user))
             .route("/admin/users/{id}/reset", post(admin::reset_user))
+            .route("/admin/users/{id}/two-step", delete(two_step::clear_for))
             .layer(middleware::from_fn_with_state(
                 self.clone(),
                 options::during_maintenance,

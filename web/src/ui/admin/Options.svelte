@@ -66,7 +66,7 @@
     {@render toggle('open_signup', 'Open sign-up', 'Let anyone create an account. Otherwise people need an invite.')}
     {@render toggle('guest_links', 'Guest links', 'Let people share a project with a link that works without an account. Turning this off stops all existing links.')}
     {@render choice('webhooks', 'Webhooks', 'Who can send changes to addresses on the network of this server. Public addresses are fine for everyone.', { off: 'Nobody, turn them off', public: 'Nobody, only public addresses', admins: 'Administrators', everyone: 'Everyone' })}
-    {@render number('session_days', 'Days to stay signed in', 'For people who sign in from now on.', 1, 3650)}
+    {@render number('session_days', 'Days to stay signed in', 'After that they have to sign in again. Lowering it also limits devices that are signed in already.', 1, 3650)}
   </section>
   <section>
     <h2><Icon name="bell" />Problems</h2>

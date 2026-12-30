@@ -39,6 +39,8 @@ struct Account {
     created_at: i64,
     #[sqlx(try_from = "i64")]
     has_sso: Flag,
+    #[sqlx(try_from = "i64")]
+    two_step: Flag,
     last_active_at: Option<i64>,
     /// Where they are signed in.
     sessions: i64,
@@ -149,6 +151,8 @@ async fn accounts(conn: &mut Conn, ids: &[String]) -> Result<Vec<Account>> {
     let sql = format!(
         "SELECT u.id, u.email, u.name, u.is_admin, u.disabled, u.created_at,
              CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,
+             CASE WHEN EXISTS (SELECT 1 FROM two_step x WHERE x.user_id = u.id AND x.enabled_at IS NOT NULL)
+                 THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS two_step,
              u.last_active_at,
              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > $1) AS sessions,
              (SELECT COUNT(*) FROM projects p WHERE p.owner_id = u.id AND p.is_inbox = 0) AS projects,
@@ -171,7 +175,7 @@ async fn accounts(conn: &mut Conn, ids: &[String]) -> Result<Vec<Account>> {
 }
 
 /// What to call someone in the log. Fails when there is no such account.
-async fn name_of(conn: &mut Conn, id: &str) -> Result<String> {
+pub async fn name_of(conn: &mut Conn, id: &str) -> Result<String> {
     let user: Option<(String, String)> =
         sqlx::query_as("SELECT name, email FROM users WHERE id = $1")
             .bind(id)

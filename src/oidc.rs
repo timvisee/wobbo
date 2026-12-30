@@ -90,7 +90,7 @@ pub struct Confirm {
 
 /// Whoever finds a signed in device shouldn't be able to keep access by
 /// connecting their own identity.
-async fn confirm(app: &App, user: &User, password: String) -> Result<()> {
+pub async fn confirm(app: &App, user: &User, password: String) -> Result<()> {
     if !user.has_password.0 || !app.config.password_login {
         return Ok(());
     }
