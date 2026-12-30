@@ -10,22 +10,30 @@ function totp(secret: string, later = 0) {
   return String((hash.readUInt32BE(hash[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
 }
 
+/** A dialog that fits shouldn't have a scroll bar. */
+const fits = ({ dialog }: App) => expect.poll(() => dialog.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0)
+
 async function setUp(app: App) {
   const { page, dialog } = app
   await app.open('/settings/account', 'Settings')
   await page.getByRole('button', { name: 'Set up' }).click()
+  await fits(app)
   await dialog.getByLabel('Your password, to confirm').fill(PASSWORD)
   await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible()
+  await fits(app)
   const secret = await dialog.getByLabel('Key').inputValue()
   await expect(dialog.getByRole('link', { name: 'Open your app' })).toHaveAttribute('href', `otpauth://totp/Wobbo:${encodeURIComponent('anna@example.com')}?secret=${secret}&issuer=Wobbo`)
   await dialog.getByRole('button', { name: 'Continue' }).click()
   const codes = (await dialog.getByLabel('Backup codes').inputValue()).split(/\s+/)
   expect(codes).toHaveLength(10)
+  await fits(app)
   // They have to be saved first.
   await expect(dialog.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await dialog.getByLabel('I saved these codes').check()
   await dialog.getByRole('button', { name: 'Continue' }).click()
+  await expect(dialog.getByRole('button', { name: 'Turn on' })).toBeVisible()
+  await fits(app)
   return { secret, codes }
 }
 

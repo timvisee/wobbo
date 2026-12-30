@@ -276,7 +276,8 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 .row { display: flex; align-items: center; gap: 8px; }
 .grow { flex: 1; min-width: 0; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* The margin keeps it from making what it is in larger, which adds a scroll bar to dialogs. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 
 .page { max-width: 820px; margin: 0 auto; padding: 36px 28px 140px; }
 .page > header { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 18px; }
