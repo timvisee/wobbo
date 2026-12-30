@@ -1,0 +1,40 @@
+# Puts website/ on wobbo.app with GitHub Pages, see docs/development.md.
+name: Website
+
+on:
+  push:
+    branches: [master]
+    paths: ['website/**', .github/workflows/website.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, and don't stop one halfway.
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Not from other branches when started by hand.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Leave out the source of the text field
+        run: rm website/demo.ts
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: website
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

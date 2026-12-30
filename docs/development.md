@@ -77,11 +77,8 @@ a directory and `404.html` for what doesn't exist. Nothing is loaded from elsewh
 python3 -m http.server --directory website 8000
 ```
 
-To put it on a server, copy everything but the source of the text field:
-
-```sh
-rsync -av --delete --exclude demo.ts website/ server:/var/www/wobbo.app/
-```
+Pushing a change in `website/` to `master` puts it online with GitHub Pages, see `.github/workflows/website.yml`.
+The domain is in the settings of the repository, under *Pages*.
 
 The text field on the start page uses the parser of the app. Build it again after changing `web/src/lib/quickadd.ts`
 or `website/demo.ts`, and take new pictures when the app looks different:
