@@ -36,7 +36,7 @@
 
 {#if tasks.length}
   <div class="bar" role="toolbar" aria-label="Selected tasks">
-    <strong role="status">{tasks.length} selected</strong>
+    <strong role="status">{tasks.length} <span>selected</span></strong>
     <button type="button" class="icon-btn" aria-label="Complete" title={hint('Complete', 'e')} onclick={() => finish(() => completeTasks(tasks))}><Icon name="check" /></button>
     <Popover label="Date">
       {#snippet button()}<Icon name="calendar" />{/snippet}
@@ -80,6 +80,11 @@
     .bar :global(.icon-btn) { flex: 0 1 auto; width: 40px; min-width: 0; height: 40px; }
     strong { margin-right: 4px; }
     .line { margin: 0 1px; }
+  }
+  /* Only the number, so that the buttons don't get too small. Screen readers still say all of it. */
+  @media (max-width: 400px) {
+    strong span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    strong { margin-right: 8px; }
   }
   @keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
 </style>

@@ -97,6 +97,8 @@ test('fits fingers on a phone', async ({ browser, server, browserName }) => {
 
   const bar = page.getByRole('toolbar')
   await expect(bar).toBeVisible()
+  // Also with a wider font than on this computer.
+  await page.addStyleTag({ content: '[role=toolbar] strong { letter-spacing: 1.5px }' })
   const { x, width } = (await bar.boundingBox())!
   expect(x).toBeGreaterThanOrEqual(0)
   expect(x + width).toBeLessThanOrEqual(360)
