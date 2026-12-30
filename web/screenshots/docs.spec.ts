@@ -19,6 +19,8 @@ interface Shot {
   /** What to do before taking the picture. */
   prepare?: (page: Page) => Promise<unknown>
   dark?: boolean
+  /** Also take a dark one, as the README follows the theme of the reader. */
+  both?: boolean
   phone?: boolean
   /** Without an account. */
   visitor?: boolean
@@ -33,9 +35,9 @@ const project = (name: string) => async (page: Page) => {
 
 const SHOTS: Record<string, Shot[]> = {
   'Every day': [
-    { file: 'today', title: 'Today', text: 'What is overdue, what is for today, and chores that it is a good time for.', path: '/today' },
+    { file: 'today', both: true, title: 'Today', text: 'What is overdue, what is for today, and chores that it is a good time for.', path: '/today' },
     { file: 'upcoming', title: 'Upcoming', text: 'The days ahead.', path: '/upcoming' },
-    { file: 'plan', title: 'Plan my day', text: 'Go through your tasks one at a time.', path: '/plan' },
+    { file: 'plan', both: true, title: 'Plan my day', text: 'Go through your tasks one at a time.', path: '/plan' },
     { file: 'quick-add', title: 'Quick add', text: 'Dates, priorities, labels and projects are recognized while typing.', path: '/today', prepare: async (page) => {
       await page.keyboard.press('q')
       await page.keyboard.type('Water the plants every monday 9:00 p2 @quick ')
@@ -47,7 +49,7 @@ const SHOTS: Record<string, Shot[]> = {
   ],
   Projects: [
     { file: 'board', title: 'Board', text: 'Sections as columns, to drag tasks between.', path: '/today', prepare: project('Trip to Norway') },
-    { file: 'list', title: 'List', text: 'The same as a list, with a header that everyone in the project sees.', path: '/today', prepare: project('Home') },
+    { file: 'list', both: true, title: 'List', text: 'The same as a list, with a header that everyone in the project sees.', path: '/today', prepare: project('Home') },
     { file: 'task', title: 'A task', text: 'With a description, subtasks, comments and activity.', path: '/today', prepare: async (page) => {
       await project('Home')(page)
       await task(page, 'Compare home insurance')
@@ -60,7 +62,7 @@ const SHOTS: Record<string, Shot[]> = {
   ],
   'For others': [
     { file: 'guest', title: 'Guest link', text: 'A shopping list that works without an account.', path: 'guest', visitor: true },
-    { file: 'wall', title: 'Wall display', text: 'Who does what today, for a screen in the kitchen.', path: 'wall', visitor: true },
+    { file: 'wall', both: true, title: 'Wall display', text: 'Who does what today, for a screen in the kitchen.', path: 'wall', visitor: true },
   ],
   Insight: [
     { file: 'statistics', title: 'Statistics', text: 'What you completed, with a daily goal and a streak.', path: '/statistics' },
@@ -111,7 +113,8 @@ async function linkTo(page: Page, kind: string): Promise<string> {
   return `/shared/${(await get(`/projects/${id}/links`))[0].token}`
 }
 
-for (const shot of Object.values(SHOTS).flat()) {
+const ALL = Object.values(SHOTS).flat().flatMap((shot) => (shot.both ? [shot, { ...shot, file: `${shot.file}-dark`, dark: true }] : [shot]))
+for (const shot of ALL) {
   test(shot.file, async ({ page, context }) => {
     await page.emulateMedia({ colorScheme: shot.dark ? 'dark' : 'light' })
     if (shot.phone) await page.setViewportSize({ width: 390, height: 844 })
@@ -120,7 +123,8 @@ for (const shot of Object.values(SHOTS).flat()) {
     if (!path.startsWith('/')) path = await linkTo(page, path)
     if (shot.visitor) await context.clearCookies()
     // Always in the morning, or greetings and the sky depend on when this runs.
-    await page.clock.setSystemTime(new Date().setHours(9, 41, 0, 0))
+    // The wall display turns dark in the evening, whatever the browser prefers.
+    await page.clock.setSystemTime(new Date().setHours(shot.dark && shot.path === 'wall' ? 20 : 9, 41, 0, 0))
     await page.goto(server.url + path)
     await expect(page.locator('h1, [role=main], main').first()).toBeVisible()
     await page.waitForLoadState('networkidle').catch(() => {})

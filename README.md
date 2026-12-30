@@ -10,7 +10,7 @@ A todo app for yourself, your household or your team, that you host yourself.
 
 </div>
 
-![A trip as a board](docs/images/board.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png"><img src="docs/images/board.png" alt="A trip as a board"></picture>
 
 Wobbo keeps your tasks on your own server, and works on your computer and phone,
 with or without a connection. It's made to be calm: it helps you decide what to do today,
@@ -34,8 +34,8 @@ and stays out of the way otherwise.
 
 | | |
 | --- | --- |
-| ![Today](docs/images/today.png) | ![Plan my day](docs/images/plan.png) |
-| ![Wall display](docs/images/wall.png) | ![Dark](docs/images/dark.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/today-dark.png"><img src="docs/images/today.png" alt="Today"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/plan-dark.png"><img src="docs/images/plan.png" alt="Plan my day"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/wall-dark.png"><img src="docs/images/wall.png" alt="Wall display"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/list-dark.png"><img src="docs/images/list.png" alt="A project as a list"></picture> |
 
 There are [more screenshots](docs/screenshots.md).
 

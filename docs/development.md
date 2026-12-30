@@ -50,6 +50,7 @@ cd web && npm run screenshots
 ```
 
 Which pictures there are, and what is written with them, is in `web/screenshots/docs.spec.ts`.
+The README shows light or dark pictures, depending on the theme of the reader. Those marked with `both` there are taken in both.
 
 ## Features that can be turned off
 
