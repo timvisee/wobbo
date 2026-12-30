@@ -30,7 +30,7 @@
     {@const kept = uses(feature) ? '' : left(feature)}
     <label class={['setting', { off: !uses(feature) }]}>
       <Icon name={icon} />
-      <span class="grow"><strong>{name}</strong><span class="muted small">{about}{#if kept}.{' '}<em>{kept}.</em>{/if}</span></span>
+      <span class="grow"><strong>{name}</strong><span class="muted small">{about}{#if kept}. {kept}.{/if}</span></span>
       <input type="checkbox" checked={uses(feature)} onchange={(event) => updateSettings({ [`feature_${feature}`]: event.currentTarget.checked })} />
     </label>
   {/each}
@@ -43,5 +43,4 @@
   .off > :global(svg) { color: var(--muted); }
   .setting { display: flex; align-items: center; gap: 13px; min-height: 58px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
   strong { display: block; font-weight: 500; }
-  em { font-style: normal; color: var(--text); }
 </style>

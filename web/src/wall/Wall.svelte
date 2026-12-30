@@ -242,7 +242,7 @@
   .date strong { font-weight: 600; }
   .only { max-width: 40%; font-size: 1.15rem; overflow-wrap: anywhere; }
   /* Just enough to tell what this is, without asking for attention. */
-  .app { align-self: flex-start; width: 2.3rem; height: 2.3rem; margin-left: auto; opacity: 0.35; }
+  .app { align-self: flex-start; width: 2.3rem; height: 2.3rem; margin-left: auto; opacity: 0.35; filter: grayscale(1); }
   .offline + .app { margin-left: 0; }
   .offline { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; padding: 0.35rem 0.9rem; border-radius: 99px; background: var(--bg-hover); font-size: 0.95rem; }
 
