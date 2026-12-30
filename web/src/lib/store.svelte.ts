@@ -40,6 +40,23 @@ export const activeProjects = () => store.projects.filter((project) => !project.
 export const sectionsOf = (projectId: string) =>
   store.sections.filter((section) => section.project_id === projectId).sort((a, b) => a.position - b.position)
 export const membersOf = (projectId: string) => store.members[projectId] ?? []
+/** Tells people apart by color. Everyone keeps the same one as long as it's free, starting with who came first. */
+const personColors = $derived.by(() => {
+  const ids = [...new Set(Object.values(store.members).flatMap((members) => members.map(({ id }) => id)))].sort()
+  const colors = new Map<string, number>()
+  const used = new Set<number>()
+  for (const id of ids) {
+    let color = colorOf(id)
+    if (used.size === 10) used.clear()
+    while (used.has(color)) color = (color + 1) % 10
+    used.add(color)
+    colors.set(id, color)
+  }
+  return colors
+})
+/** The end of an ID is random, the start is a timestamp. */
+const colorOf = (id: string) => (parseInt(id.slice(-4), 16) || 0) % 10
+export const personColor = (id: string) => personColors.get(id) ?? colorOf(id)
 export const isShared = (projectId: string) => membersOf(projectId).length > 1
 export const person = (projectId: string, id: string) => membersOf(projectId).find((member) => member.id === id)
 // Shared by all tasks that are shown, as each of them asks for its subtasks.

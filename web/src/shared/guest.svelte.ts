@@ -4,6 +4,7 @@
 
 import { ApiError, api } from '../lib/api'
 import { toast } from '../lib/toasts.svelte'
+import { newId } from '../lib/id'
 import { remembered } from '../lib/store.svelte'
 import { type Change, type View, applyChanges, toRequest } from './changes'
 
@@ -19,6 +20,8 @@ function stored<T>(key: string, otherwise: T): T {
     return otherwise
   }
 }
+/** Other tabs with the same list keep theirs in the same place. */
+const storedChanges = () => stored<Change[]>(KEY, [])
 /** What the list looked like the last time. */
 const before = stored<View | null>(VIEW_KEY, null)
 
@@ -32,7 +35,7 @@ export const guest = $state({
   /** What the server sent last. */
   server: before as View | null,
   /** Not sent yet. */
-  waiting: stored<Change[]>(KEY, []),
+  waiting: [] as Change[],
   /** Sent, but maybe not part of what we have from the server. */
   sent: [] as Change[],
 })
@@ -40,14 +43,27 @@ export const guest = $state({
 const view = $derived(guest.server && applyChanges(guest.server, [...guest.sent, ...guest.waiting]))
 export const current = () => view
 
-function keep() {
+function store(changes: Change[]): boolean {
   try {
-    if (guest.waiting.length) localStorage.setItem(KEY, JSON.stringify(guest.waiting))
+    if (changes.length) localStorage.setItem(KEY, JSON.stringify(changes))
     else localStorage.removeItem(KEY)
+    return true
   } catch {
     // They are still sent, as long as the page stays open.
+    return false
   }
 }
+/** Every change that this tab knows from the device, or put there. */
+const kept = new Set<string>()
+/** Take over what other tabs didn't send, as those may be closed by now. */
+function adopt() {
+  const all = storedChanges()
+  if (all.some(({ key }) => !key)) store(all.map((change) => ({ ...change, key: (change.key ??= newId()) })))
+  const others = all.filter(({ key }) => !kept.has(key!))
+  for (const { key } of others) kept.add(key!)
+  guest.waiting.push(...others)
+}
+adopt()
 
 /** Includes what was sent since, as there may be no connection to see that come back. */
 function keepView() {
@@ -66,8 +82,9 @@ export const account = () => (incognito.value ? null : guest.user)
 
 export function change(...changes: Change[]) {
   const as = account()?.id
-  guest.waiting.push(...changes.map((change) => (as ? { ...change, as } : change)))
-  keep()
+  const added = changes.map((change) => ({ ...change, key: newId(), ...(as && { as }) }))
+  guest.waiting.push(...added)
+  if (store([...storedChanges(), ...added])) for (const { key } of added) kept.add(key)
   void send()
 }
 
@@ -101,6 +118,11 @@ async function send() {
   try {
     while (guest.waiting.length) {
       const next = $state.snapshot(guest.waiting[0]) as Change
+      // Another tab was first.
+      if (kept.has(next.key!) && !storedChanges().some(({ key }) => key === next.key)) {
+        guest.waiting.shift()
+        continue
+      }
       const [method, path, body] = toRequest(next)
       try {
         await api(method, base + path, body, next.as)
@@ -114,7 +136,7 @@ async function send() {
         toast(`${(error as Error).message}, so this wasn’t saved`, { error: true })
       }
       guest.waiting.shift()
-      keep()
+      store(storedChanges().filter(({ key }) => key !== next.key))
     }
   } finally {
     sending = false
@@ -144,6 +166,7 @@ export async function load(): Promise<boolean> {
     return false
   }
   listen()
+  adopt()
   if (guest.waiting.length) void send()
   return true
 }

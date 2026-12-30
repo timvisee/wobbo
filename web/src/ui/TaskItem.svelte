@@ -5,9 +5,10 @@
 
 <script lang="ts">
   import { isPressed } from '../lib/pressed'
+  import { resumeKeys } from '../lib/keys'
   import { isFresh } from '../lib/fresh.svelte'
   import { onDestroy } from 'svelte'
-  import { completeTask, reopenTask, updateTask } from '../lib/actions'
+  import { completeTask, reopenTask, updateTasks } from '../lib/actions'
   import { describeRipeness, isFlexible, nextTurn, ripeness } from '../lib/chores'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { blocksOf, hasLink } from '../lib/prose'
@@ -85,7 +86,9 @@
   function finish() {
     const completed = target
     stop()
-    if (completed) completeTask(completed)
+    if (!completed) return
+    completeTask(completed)
+    void resumeKeys()
   }
   /** Moves the others, so not while one of those is being clicked. */
   function settle() {
@@ -223,7 +226,7 @@
       <div class="actions">
         <Popover label="Date" bind:open={scheduling} bind:at={scheduleAt}>
           {#snippet button()}<Icon name="calendar" />{/snippet}
-          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTask(task, change(schedule(task)))} {close} />{/snippet}
+          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTasks([task], (task) => change(schedule(task)), 'rescheduled')} {close} />{/snippet}
         </Popover>
         <Popover label="More actions" bind:open={menuOpen} bind:at={menuAt}>
           {#snippet button()}<Icon name="more" />{/snippet}

@@ -1,5 +1,6 @@
 <script lang="ts">
   // What had to be done before today, with a quick way to give all of it another day.
+  import { resumeKeys } from '../lib/keys'
   import { updateTasks } from '../lib/actions'
   import { schedule, store } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
@@ -16,7 +17,9 @@
   const whose = $derived(!mine.length ? 'theirs ' : mine.length < tasks.length ? 'yours ' : '')
   function moveToToday(event: MouseEvent) {
     // The second click of a double click would move what is left, which is of others.
-    if (event.detail < 2) updateTasks(moving, () => ({ due_date: store.today }), 'moved to today')
+    if (event.detail > 1) return
+    updateTasks(moving, () => ({ due_date: store.today }), 'moved to today')
+    void resumeKeys()
   }
 </script>
 

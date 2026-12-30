@@ -1,6 +1,7 @@
 <script lang="ts">
   // Completed tasks, to bring back, open or delete.
   import { deleteTasks, reopenTask } from '../lib/actions'
+  import { resumeKeys } from '../lib/keys'
   import { openTask } from '../lib/router.svelte'
   import { project } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
@@ -22,10 +23,10 @@
 <ul class={{ card }}>
   {#each shown as task (task.id)}
     <li class="row">
-      <button type="button" class="reopen" title="Reopen" aria-label="Reopen {task.content}" onclick={() => reopenTask($state.snapshot(task), $state.snapshot(tasks))}><Icon name="check" size={12} /></button>
+      <button type="button" class="reopen" title="Reopen" aria-label="Reopen {task.content}" onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)); void resumeKeys() }}><Icon name="check" size={12} /></button>
       <button type="button" class="open grow muted" onclick={() => openTask(task.id)}>{task.content}</button>
       {#if showProject}<span class="muted small">{project(task.project_id)?.name}</span>{/if}
-      <button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {task.content}" onclick={() => deleteTasks([$state.snapshot(task)])}><Icon name="trash" size={16} /></button>
+      <button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {task.content}" onclick={() => { deleteTasks([$state.snapshot(task)]); void resumeKeys() }}><Icon name="trash" size={16} /></button>
     </li>
   {/each}
 </ul>

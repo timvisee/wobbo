@@ -7,6 +7,7 @@
   import { store } from '../lib/store.svelte'
   import { synchronize } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
+  import { finishStep } from './GettingStarted.svelte'
   import Icon from './Icon.svelte'
 
   /** The server takes this many tasks at once. */
@@ -99,6 +100,7 @@
       if (chosen.labels) for (const label of labels) await api('PUT', '/labels', label)
       if (chosen.templates) for (const { id, name, data } of templates) await api('PUT', `/templates/${id}`, { name, data })
       if (chosen.settings && Object.keys(settings).length) updateSettings(settings)
+      finishStep('import')
       toast(tasks || !extras.length ? `${count(tasks, 'task')} imported` : 'Imported')
       clear()
       await synchronize()

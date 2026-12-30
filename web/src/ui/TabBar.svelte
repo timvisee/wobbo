@@ -14,7 +14,7 @@
   let { menuOpen, onmenu, onadd, onsearch }: Props = $props()
 </script>
 
-<nav aria-label="Shortcuts">
+<nav aria-label="Shortcuts" inert={menuOpen}>
   <a href="/today" class={{ active: path === '/today' }} aria-current={path === '/today' ? 'page' : undefined}><Icon name="today" size={22} />Today</a>
   <a href="/upcoming" class={{ active: path === '/upcoming' }} aria-current={path === '/upcoming' ? 'page' : undefined}><Icon name="upcoming" size={22} />Upcoming</a>
   <button type="button" class="add" aria-label="Add task" onclick={onadd}><Icon name="plus" size={26} /></button>

@@ -16,4 +16,5 @@
   legend { font-weight: 600; font-size: 14px; padding-bottom: 6px; }
   input { appearance: none; width: 24px; height: 24px; margin: 0; border: 0; border-radius: 50%; background: var(--color); cursor: pointer; }
   input:checked { outline: 2px solid var(--color); outline-offset: 2px; }
+  input:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
 </style>

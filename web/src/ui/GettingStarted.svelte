@@ -7,6 +7,14 @@
   /** Who had something on Today before. From then on, empty means done. */
   const begun = remembered<string>('begun', '')
 
+  /** What someone did already that nothing else shows. */
+  const steps = remembered<string>('first-steps', '')
+  const stepName = (name: string) => `${store.user?.id}:${name}`
+  const isDone = (name: string) => steps.value.split(' ').includes(stepName(name))
+  export function finishStep(name: 'setup' | 'open' | 'import') {
+    if (isStarting() && !isDone(name)) steps.value = `${steps.value} ${stepName(name)}`.trim()
+  }
+
   export const isStarting = () =>
     !!store.user && Date.now() - store.user.created_at < WEEK_MS && !settings().started && begun.value !== store.user.id
   export const begin = () => {
@@ -43,16 +51,16 @@
   </header>
   <ul>
     {#if store.user?.is_admin}
-      <li><a href="/setup">{@render about(false, 'Set up your server', 'Its name, who can join, and a check of HTTPS, email and backups')}</a></li>
+      <li><a href="/setup">{@render about(isDone('setup'), 'Set up your server', 'Its name, who can join, and a check of HTTPS, email and backups')}</a></li>
     {/if}
     {#if shared}
-      <li><a href="/project/{shared.id}">{@render about(false, `Open ${shared.name}`, `${person(shared.id, shared.owner_id)?.name ?? 'Someone'} shares it with you, and changes show up for everyone in it`)}</a></li>
+      <li><a href="/project/{shared.id}">{@render about(isDone('open'), `Open ${shared.name}`, `${person(shared.id, shared.owner_id)?.name ?? 'Someone'} shares it with you, and changes show up for everyone in it`)}</a></li>
     {/if}
     <li><button type="button" onclick={onadd}>{@render about(hasTask, 'Write down something to do', 'Dates work as you say them, like “call mom tomorrow 17:00”')}</button></li>
     <li><button type="button" onclick={() => (creating = true)}>{@render about(own.length > 0, 'Give a bigger plan its own list', `For your home, a trip or work${uses('templates') ? ', empty or from a template' : ''}`)}</button></li>
-    <li><a href="/settings/data">{@render about(false, 'Bring your tasks along', 'Import them from another app')}</a></li>
+    <li><a href="/settings/data">{@render about(isDone('import'), 'Bring your tasks along', 'Import them from another app')}</a></li>
     {#if store.user?.is_admin}
-      <li><a href="/admin/people">{@render about(false, 'Invite your family or team', 'They get an account of their own, and you choose what to share')}</a></li>
+      <li><a href="/admin/people">{@render about(Object.values(store.members).some((members) => members.length > 1), 'Invite your family or team', 'They get an account of their own, and you choose what to share')}</a></li>
     {/if}
   </ul>
 </section>

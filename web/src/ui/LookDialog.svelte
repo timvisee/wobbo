@@ -143,6 +143,7 @@
   .colors input { appearance: none; width: 24px; height: 24px; margin: 0; border: 0; border-radius: 50%; background: var(--color); cursor: pointer; }
   .colors .plain { --color: var(--muted); background: light-dark(#fff, #1d2123); border: 1px solid var(--p4); }
   .colors input:checked { outline: 2px solid var(--color); outline-offset: 2px; }
+  .colors input:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
   .emoji { display: flex; flex-wrap: wrap; gap: 3px; }
   .emoji button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; font-size: 19px; line-height: 1; }
   .emoji button:hover { background: var(--bg-hover); }

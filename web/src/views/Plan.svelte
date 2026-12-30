@@ -203,7 +203,7 @@
         <button type="button" class="quiet" disabled={!canGoBack} title="Take back the last choice (Backspace)" onclick={() => act(goBack, true)}><Icon name="left" size={16} />Back</button>
         <button type="button" class="quiet" title={shortcut('Complete it', 'e')} onclick={() => act(() => completeNow(task, current!.reason))}><Icon name="check" size={16} />Already done</button>
         <span class="grow"></span>
-        <button type="button" class="quiet" title="Leave the rest as it is" onclick={finishPlan}>That’s enough<Icon name="right" size={16} /></button>
+        <button type="button" class="quiet" title="Leave the rest as it is" onclick={() => act(finishPlan)}>That’s enough<Icon name="right" size={16} /></button>
       </div>
       <p class="visually-hidden" aria-live="polite">{why}: {task.content}. {number} of {total}.</p>
     {:else}

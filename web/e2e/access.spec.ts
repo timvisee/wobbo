@@ -212,7 +212,7 @@ test('the keyboard has somewhere to go on after what it was on is gone', async (
   await page.getByRole('toolbar').getByRole('button', { name: 'Move to' }).press('Enter')
   await page.keyboard.type('Garden')
   await page.keyboard.press('Enter')
-  await expect(spoken(app)).toHaveText('Task moved')
+  await expect(page.getByText('Task moved to Garden')).toBeVisible()
   await expect(app.nameOf('Two')).toBeFocused()
 
   await visit(app, `/project/${id}`)
@@ -294,4 +294,28 @@ test('shortcuts of a single letter can be turned off', async ({ app }) => {
   await page.getByRole('button', { name: 'Tips and shortcuts' }).click()
   await expect(app.dialog.getByText('turned off on this device')).toBeVisible()
   await expect(app.dialog.getByText('Add a task', { exact: true })).toHaveCount(0)
+})
+
+test('a recognized word becomes plain text with the keyboard', async ({ app }) => {
+  await visit(app, '/inbox')
+  await app.page.keyboard.press('q')
+  const name = app.dialog.getByLabel('Task name')
+  await name.pressSequentially('Read Friday')
+  await expect(app.dialog.locator('mark')).toHaveText('Friday')
+  await name.press('Control+Space')
+  await expect(app.dialog.locator('mark')).toHaveCount(0)
+  await name.press('Control+Space')
+  await expect(app.dialog.locator('mark')).toHaveText('Friday')
+  await name.press('Control+Space')
+  await name.press('Enter')
+  await app.savedTask('Read Friday').toMatchObject({ due_date: null })
+})
+
+test('completing with the keyboard goes on at the next task', async ({ app }) => {
+  await fill(app)
+  await visit(app, '/today')
+  await app.row('One').getByLabel('Complete One').focus()
+  await app.page.keyboard.press('Space')
+  await expect(app.row('One')).toHaveCount(0)
+  await expect(app.nameOf('Two')).toBeFocused()
 })

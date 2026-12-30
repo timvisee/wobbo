@@ -69,8 +69,8 @@
 </div>
 
 <style>
-  h1 .small { display: inline-block; font-weight: 400; margin-left: 6px; letter-spacing: 0; }
-  @media (max-width: 380px) { h1 .small { margin-left: 0; } }
+  h1 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
+  h1 .small { font-weight: 400; letter-spacing: 0; }
   .suggest { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; padding: 5px 6px 5px 12px; border-radius: 10px; background: var(--accent-soft); }
   .suggest > :global(svg) { color: var(--accent); }
   .suggest a { font-weight: 600; }

@@ -24,6 +24,7 @@
   import CompletedRows from '../ui/CompletedRows.svelte'
   import CompletedList from '../ui/CompletedList.svelte'
   import Empty from '../ui/Empty.svelte'
+  import { finishStep } from '../ui/GettingStarted.svelte'
   import Icon from '../ui/Icon.svelte'
   import Lazy from '../ui/Lazy.svelte'
   import LookHeader from '../ui/LookHeader.svelte'
@@ -35,6 +36,7 @@
   import WaitingHint from '../ui/WaitingHint.svelte'
 
   let { project }: { project: Project } = $props()
+  $effect(() => { if (project.owner_id !== store.user?.id) finishStep('open') })
 
   const LookDialog = () => import('../ui/LookDialog.svelte')
   const ShareDialog = () => import('../ui/ShareDialog.svelte')

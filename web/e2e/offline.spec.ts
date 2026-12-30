@@ -343,7 +343,9 @@ test('keeps what was being typed when the session ends', async ({ app }) => {
   await page.evaluate(() => dispatchEvent(new Event('online')))
   await expect(page.getByRole('heading', { name: 'Sign in to Wobbo' })).toBeVisible({ timeout: 12_000 })
   await app.signIn()
-  await expect.poll(async () => (await app.task('Call mom'))?.comment_count).toBe(1)
+  await app.open('/today', 'Today')
+  await app.nameOf('Call mom').click()
+  await expect(app.dialog.getByLabel('Comment', { exact: true })).toHaveValue('About the party')
 })
 
 test('starts over when a part is gone after an upgrade', async ({ app, connection, browser }) => {
@@ -411,7 +413,7 @@ test('sends a long queue exactly once, also when closed halfway', async ({ app, 
   await description.press('ControlOrMeta+a')
   await description.press('ControlOrMeta+x')
   await app.dialog.getByLabel('Task name').press('ControlOrMeta+v')
-  await app.dialog.getByRole('button', { name: /Add 200 separate/ }).click()
+  await app.dialog.getByRole('button', { name: 'Add 200 tasks' }).click()
   await page.keyboard.press('Escape')
   await expect(page.getByText('200 changes are saved')).toBeVisible()
   connection.set('up')

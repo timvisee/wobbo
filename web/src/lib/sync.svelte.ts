@@ -5,6 +5,7 @@
 // can be reached. Once it is empty, the state is loaded from the server again to
 // pick up changes by others. The server handles changes that are sent twice.
 
+import { forgetDrafts } from './drafts'
 import { ApiError, api, apiChanged, isUnreachable } from './api'
 import { addChanges, atRisk, clearData, isUsable, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change, type Stored } from './local'
 import { merge, plain } from './merge'
@@ -136,7 +137,10 @@ export async function request<T = true>(method: string, path: string, body?: unk
     if (connection.stuck) throw new ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", 500)
     if (connection.waiting) throw new ApiError("This isn't possible while offline", 0)
     const result = await api<T>(method, path, body)
-    if (path === '/auth/logout' || path === '/me/delete') clearNotices()
+    if (path === '/auth/logout' || path === '/me/delete') {
+      clearNotices()
+      forgetDrafts()
+    }
     await synchronize()
     return result ?? (true as T)
   } catch (error) {

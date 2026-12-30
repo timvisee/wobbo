@@ -2,6 +2,7 @@
   import { prefersReducedMotion } from 'svelte/motion'
   import { fade, fly } from 'svelte/transition'
   import { dismiss, spoken, toasts } from '../lib/toasts.svelte'
+  import { resumeKeys } from '../lib/keys'
   import { lettersWork } from '../lib/shortcuts.svelte'
   import { store } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
@@ -40,7 +41,7 @@
     <div class={['toast', { error: toast.error }]} in:fly={{ y: 20, duration: motion(150) }} out:fade={{ duration: motion(100) }}>
       {#if toast.icon}<span class="icon"><Icon name={toast.icon} size={13} /></span>{/if}
       <span class="text">{toast.text}</span>
-      {#if toast.action}<button type="button" class="action" title={toast.action.label === 'Undo' && store.user ? `Undo (${lettersWork() ? 'z' : 'Ctrl Z'})` : undefined} onclick={() => { toast.action?.run(); dismiss(toast.id) }}>{toast.action.label}</button>{/if}
+      {#if toast.action}<button type="button" class="action" title={toast.action.label === 'Undo' && store.user ? `Undo (${lettersWork() ? 'z' : 'Ctrl Z'})` : undefined} onclick={() => { toast.action?.run(); dismiss(toast.id); void resumeKeys() }}>{toast.action.label}</button>{/if}
       <button type="button" class="dismiss" aria-label="Dismiss" onclick={() => dismiss(toast.id)}><Icon name="close" size={15} /></button>
     </div>
   {/each}
@@ -52,6 +53,8 @@
   .toast { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 10px; background: var(--bg-toast); color: #f2f6f4; box-shadow: var(--shadow); font-size: 14px; max-width: calc(100vw - 36px); }
   .toast.error { background: #8f2829; }
   @media (max-width: 760px) { .toasts { inset: auto 12px calc(74px + env(safe-area-inset-bottom)) 12px; } .toasts:popover-open { justify-items: center; } }
+  /* There it would cover the buttons, and there are no tabs to stay clear of. */
+  @media (max-width: 760px) { :global(dialog) .toasts { inset: calc(12px + env(safe-area-inset-top)) 12px auto; } }
   .toasts.raised { inset: auto auto calc(126px + env(safe-area-inset-bottom)) 50%; width: max-content; translate: -50%; }
   .toasts.raised:popover-open { justify-items: center; }
   .text { overflow-wrap: anywhere; }

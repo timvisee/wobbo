@@ -5,6 +5,7 @@
   import { moveIgnored, type Ignored, type Match, type Parsed } from '../lib/quickadd'
   import { partsOf } from '../lib/prose'
   import { activeProjects, allLabels, membersOf, sectionsOf } from '../lib/store.svelte'
+  import { announce } from '../lib/toasts.svelte'
   import { priorityColor } from '../lib/theme.svelte'
 
   interface Props {
@@ -95,6 +96,14 @@
         return
       }
     }
+    if (event.key === ' ' && event.ctrlKey) {
+      // The same as clicking the word that the cursor is in, or right behind.
+      track()
+      let end = 0
+      const piece = pieces.find((piece) => (end += piece.text.length) >= caret && (piece.match || piece.plain) && end - piece.text.length <= caret)
+      if (toggle(piece)) event.preventDefault()
+      return
+    }
     if (event.key === 'Enter') {
       event.preventDefault()
       onsubmit()
@@ -131,9 +140,10 @@
 
   const track = () => (caret = input.selectionStart)
 
+  type Piece = { text: string; match?: Match; plain?: Ignored }
   // The text cut up in pieces, to draw recognized words as labels.
   const pieces = $derived.by(() => {
-    const pieces: { text: string; match?: Match; plain?: Ignored }[] = []
+    const pieces: Piece[] = []
     let end = 0
     const words = [...parsed.matches.map((match) => ({ ...match, match })), ...ignored.filter(({ fixed }) => !fixed).map((plain) => ({ ...plain, plain }))]
     for (const { start, end: to, ...word } of words.sort((a, b) => a.start - b.start)) {
@@ -158,9 +168,15 @@
     const hit = [...shown.querySelectorAll<HTMLElement>('[data-piece]')].find((element) =>
       [...element.getClientRects()].some(({ left, right, top, bottom }) => left <= clientX && clientX <= right && top <= clientY && clientY <= bottom),
     )
-    const { match, plain } = pieces[Number(hit?.dataset.piece ?? -1)] ?? {}
+    toggle(pieces[Number(hit?.dataset.piece ?? -1)])
+  }
+  /** Returns whether that did something. */
+  function toggle({ match, plain, text }: Piece = { text: '' }) {
     if (match) ignored = [...ignored.filter(({ start, end }) => start < match.start || end > match.end), { start: match.start, end: match.end }]
     else if (plain) ignored = ignored.filter((range) => range !== plain)
+    else return false
+    announce(match ? `“${text}” is plain text now` : `“${text}” means something again`)
+    return true
   }
 </script>
 

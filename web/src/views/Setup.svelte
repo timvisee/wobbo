@@ -7,6 +7,7 @@
   import { ACCENTS } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { announce } from '../lib/toasts.svelte'
+  import { finishStep } from '../ui/GettingStarted.svelte'
   import Health from '../ui/admin/Health.svelte'
   import Icon from '../ui/Icon.svelte'
   import Invites from '../ui/Invites.svelte'
@@ -94,7 +95,7 @@
         <p class="muted small">You can always find this in the menu under your name, at <a href="/admin">Administration</a>. The <a href="https://github.com/timvisee/wobbo/blob/master/docs/server.md" target="_blank" rel="noopener noreferrer">documentation</a> explains how to set up HTTPS and email.</p>
       </section>
     {/if}
-    <footer><a class="btn primary" href="/today">Go to my tasks</a></footer>
+    <footer><a class="btn primary" href="/today" onclick={() => finishStep('setup')}>Go to my tasks</a></footer>
   {:else}<Loading {failed} retry={load} />{/if}
 </div>
 {#if inviting}
@@ -104,6 +105,7 @@
 {/if}
 
 <style>
+  .invites { padding: 10px 18px 18px; }
   .intro { display: flex; align-items: center; gap: 18px; max-width: 680px; margin-bottom: 26px; }
   section, footer { max-width: 720px; margin-bottom: 34px; }
   h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; font-size: 17px; }

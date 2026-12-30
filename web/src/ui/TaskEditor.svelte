@@ -126,6 +126,7 @@
   }
 
   function submit() {
+    if (separate) return addPasted()
     if (!parsed.content) return
     const task = addTask(input())
     // A subtask lights up right above this, which says enough.
@@ -142,6 +143,9 @@
 
   const MAX_PASTED = 500
   let pasted = $state<string[]>([])
+  let pastedText = $state('')
+  /** Whether to add them one by one, as long as the text wasn't changed since. */
+  const separate = $derived(pasted.length > 0 && text === pastedText)
   function onpaste(event: ClipboardEvent) {
     const lines = (event.clipboardData?.getData('text/plain') ?? '')
       .split('\n')
@@ -149,6 +153,8 @@
       .map((line) => line.replace(/^\s*(?:(?:[-*•]|\d+[.)])\s+)?(?:\[[ x]?\]\s+)?/i, '').trim())
       .filter(Boolean)
     pasted = lines.length > 1 && !text.trim() ? lines.slice(0, MAX_PASTED) : []
+    // Once the browser has put it in the field, which is after this.
+    setTimeout(() => (pastedText = text))
   }
   function addPasted() {
     const lines = pasted
@@ -179,10 +185,10 @@
       <TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id}
         placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} autofocus onsubmit={() => submit()} {onpaste} />
     </div>
-    {#if pasted.length && text}
+    {#if separate}
       <p class="pasted small">
-        <button type="button" class="link" onclick={addPasted}>Add {pasted.length} separate tasks</button>
-        <button type="button" class="muted" onclick={() => { pasted = []; field.focus() }}>Keep as one</button>
+        <span class="grow">These are {pasted.length} separate tasks.</span>
+        <button type="button" class="link" onclick={() => { pasted = []; field.focus() }}>Keep as one</button>
       </p>
     {/if}
     <textarea class="description" rows="1" maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
@@ -232,7 +238,7 @@
     {/if}
     <div class="buttons">
       <button type="button" class="btn" onclick={onclose}>Close</button>
-      <button class="btn primary" disabled={!parsed.content}>Add</button>
+      <button class="btn primary" disabled={!parsed.content}>{separate ? `Add ${pasted.length} tasks` : 'Add'}</button>
     </div>
   </footer>
 </form>

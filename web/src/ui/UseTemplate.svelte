@@ -120,7 +120,7 @@
           </ul>
         {/each}
       </div>
-      <div class="row">
+      <div class="row end">
       <button class="btn primary">{to ? `Add ${chosen.data.tasks.length === 1 ? 'task' : `${chosen.data.tasks.length} tasks`}` : 'Create project'}</button>
       {#if current}<button type="button" class="btn" onclick={() => { onclose(); editTemplate(current, day || firstDay(current.data, store.today)) }}>Edit template</button>{/if}
       </div>
@@ -139,6 +139,8 @@
   .find { padding: 4px 9px 8px; }
   .find .field { width: 100%; }
   form > * { min-width: 0; }
+  /* Always in reach, also when the rest doesn't fit. */
+  .end { position: sticky; bottom: 0; z-index: 1; margin: -10px -18px -18px; padding: 10px 18px 18px; background: var(--bg-raised); }
   .row .primary { flex: 1; justify-content: center; }
   .field { height: 40px; }
   .when { display: grid; gap: 8px; }

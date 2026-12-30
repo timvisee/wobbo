@@ -247,3 +247,26 @@ test('the help says how to swipe, and nothing about what is not there', async ({
   await expect(phone.dialog.getByText('Swipe to the right')).toBeVisible()
   await expect(phone.dialog.getByText('Right-click')).toBeHidden()
 })
+
+test('the page behind the menu can’t be reached, and menus stay above the keyboard', async ({ browser, server, browserName }) => {
+  test.skip(browserName === 'firefox', 'does not imitate phones')
+  const app = await newPerson(browser, server.url, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })
+  await app.signUp()
+  await app.page.getByRole('button', { name: 'Open menu' }).tap()
+  await expect(app.page.locator('main')).toHaveAttribute('inert')
+  await app.page.keyboard.press('Escape')
+  await expect(app.page.locator('main')).not.toHaveAttribute('inert')
+  await expect(app.page.getByRole('button', { name: 'Open menu' })).toBeFocused()
+
+  await app.page.getByRole('navigation', { name: 'Shortcuts' }).getByRole('button', { name: 'Add task' }).tap()
+  await app.dialog.getByRole('button', { name: 'Labels' }).tap()
+  const panel = app.page.locator('.panel')
+  await expect(panel).toBeVisible()
+  await app.page.setViewportSize({ width: 390, height: 440 })
+  await expect.poll(async () => { const box = (await panel.boundingBox())!; return box.y >= 0 && box.y + box.height <= 440 }).toBe(true)
+  // Only closes that, also when it didn't take over the keyboard.
+  await app.page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(app.dialog).toHaveCount(1)
+  await app.page.context().close()
+})

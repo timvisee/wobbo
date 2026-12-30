@@ -34,6 +34,17 @@ export async function resume() {
   else toContent()
 }
 
+/** Whether the last thing that someone used was the keyboard. */
+let byKeyboard = false
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', () => (byKeyboard = true), true)
+  document.addEventListener('pointerdown', () => (byKeyboard = false), true)
+}
+/** The same, after what may have been clicked instead. */
+export async function resumeKeys() {
+  if (byKeyboard) await resume()
+}
+
 const announceSelection = () => announce(`${selectedTasks().length} selected`)
 
 /** Move a task up or down in its list, if that has an order of its own. */

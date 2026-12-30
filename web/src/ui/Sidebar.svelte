@@ -191,7 +191,7 @@
   a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   a.all { display: inline; padding: 0; }
   a.all:hover { background: none; color: var(--text); }
-  .label { display: grid; flex: none; }
+  .label { display: grid; place-items: center; flex: none; width: 18px; }
   .top { padding: 2px 0 6px; }
   .top :global(.account) { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 7px; border-radius: 8px; }
   .top :global(.account:hover) { background: var(--bg-hover); }
@@ -201,7 +201,8 @@
   .add:hover { background: var(--bg-hover); }
   .add span { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
   .add kbd { margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font: 12px ui-monospace, monospace; }
-  @media (hover: none), (max-width: 760px) { .add kbd, .hide { display: none; } }
+  @media (hover: none), (max-width: 760px) { .add kbd { display: none; } }
+  @media (max-width: 760px) { .hide { display: none; } }
   @media (max-width: 760px) { a { padding-block: 9px; } }
   .count { color: var(--muted); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
   h2 { font-size: 13px; color: var(--muted); padding: 18px 9px 5px; }

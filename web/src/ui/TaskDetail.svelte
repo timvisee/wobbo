@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte'
   import { ago } from '../lib/activity'
+  import { draftOf, keepDraft } from '../lib/drafts'
   import { describeRipeness, nextTurn, ripeness } from '../lib/chores'
   import { describeRule, formatMoment, formatSchedule, inText } from '../lib/dates'
   import { neighborsOf, onTaskOpened, onTasksClosed } from '../lib/neighbors'
   import { onListEnter, toggleBox } from '../lib/prose'
   import { askFirst, quoted } from '../lib/question.svelte'
   import { openTask, route } from '../lib/router.svelte'
-  import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, reopenTask, reorderTasks, setTurns, skipTurn, updateComment, updateTask, updateTasks, type TaskInput } from '../lib/actions'
+  import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, moveTasks, reopenTask, reorderTasks, setTurns, skipTurn, updateComment, updateTask, updateTasks, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule, type Ignored } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
   import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
@@ -57,6 +58,12 @@
   let name: TaskText
   let description = $state(untrack(() => task.description))
   let focused = $state<'content' | 'description' | null>(null)
+  /** What was there before typing, as someone else may change it meanwhile. */
+  let original = ''
+  function edit(what: 'content' | 'description') {
+    focused = what
+    original = what === 'content' ? content : description
+  }
   // Follow edits by others, but not while typing.
   $effect(() => {
     const next = task.content
@@ -88,6 +95,7 @@
     if (focused !== 'content') return
     focused = null
     if (!findTask(taskId)) return
+    if (content === original) return showContent(task.content)
     const { content: next, matches, priority, labels, project_id, section_id, assignee_id, wait_until } = parsed
     const input: TaskInput = {}
     // Typing only details, over the name, keeps the name.
@@ -105,7 +113,8 @@
   function saveDescription() {
     if (focused !== 'description') return
     focused = null
-    if (findTask(taskId) && description.trim() !== task.description) updateTask(task, { description: description.trim() })
+    if (description === original) description = task.description
+    else if (findTask(taskId) && description.trim() !== task.description) updateTask(task, { description: description.trim() })
   }
   const moveToEnd = (element: HTMLTextAreaElement) => {
     element.focus()
@@ -129,15 +138,23 @@
     if (focused === 'content') saveContent()
     if (focused === 'description') saveDescription()
     saveComment()
-    sendComment()
+    // Others would see it, so it's only sent when that is asked for.
+    return keepDraft(taskId, comment)
   }
   onSignedOut.add(saveAll)
   // However it closes, also with the back button or because the task is gone.
   onDestroy(() => {
     onSignedOut.delete(saveAll)
-    saveAll()
-    // Until it's gone, the route still says what it was.
+    const unsent = saveAll() && comment.trim()
+    const from = $state.snapshot(task)
+    // Until it's gone, the route and the tasks still are what they were.
     tick().then(async () => {
+      if (unsent && findTask(taskId)) toast('Your comment isn’t sent yet', { action: { label: 'Open', run: () => openTask(taskId) } })
+      else if (unsent) {
+        // There is nothing to come back to, and this offers to copy the text.
+        keepDraft(taskId, '')
+        addComment(from, unsent)
+      }
       if (route.task !== null) return
       onTasksClosed()
       if (!moved) return
@@ -193,7 +210,7 @@
   }
 
   const comments = $derived(store.comments[task.id] ?? [])
-  let comment = $state('')
+  let comment = $state(draftOf(taskId))
   $effect(() => {
     // Others may change theirs too.
     void connection.loads
@@ -202,6 +219,14 @@
   })
   /** The comment that is being changed. */
   let editing = $state<{ id: string; text: string } | null>(null)
+  let field = $state<HTMLTextAreaElement>()
+  /** The field for it goes away, so go on at its button. */
+  async function stopEditing() {
+    const id = editing?.id
+    saveComment()
+    await tick()
+    detail?.querySelector<HTMLElement>(`[data-comment="${CSS.escape(id ?? '')}"] [data-edit]`)?.focus()
+  }
   function saveComment() {
     if (!editing) return
     const { id, text } = editing
@@ -217,12 +242,14 @@
     const text = comment.trim()
     if (!text) return
     comment = ''
+    keepDraft(taskId, '')
     addComment(task, text)
     announce('Comment added')
+    if (event) field?.focus()
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpagehide={() => keepDraft(taskId, comment)} />
 <Modal title={task.content} bare full width={820} onclose={close}>
   <div class="detail" bind:this={detail} {@attach calm}>
     <div class="head">
@@ -235,7 +262,7 @@
         <button type="button" class={['check', { done: task.completed_at, waiting: isWaiting(task) }]} style:--color={priorityColor(task.priority)}
           aria-label={task.completed_at ? 'Reopen task' : 'Complete task'} onclick={complete}><Icon name="check" size={15} /></button>
         <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} links
-          onfocus={() => (focused = 'content')} onblur={saveContent} onsubmit={() => name.blur()} />
+          onfocus={() => edit('content')} onblur={saveContent} onsubmit={() => name.blur()} />
       </div>
       {#if isWaiting(task)}
         <div class="waits" role="note">
@@ -254,12 +281,12 @@
         {#if focused === 'description' || !description}
           <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description}
             {@attach (element) => { if (untrack(() => focused) === 'description') moveToEnd(element) }}
-            onfocus={() => (focused = 'description')} onblur={saveDescription}
+            onfocus={() => edit('description')} onblur={saveDescription}
             onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) event.currentTarget.blur(); else if (!event.shiftKey) onListEnter(event) }}></textarea>
         {:else}
           <!-- Shown as text so that links work, turns into an editor on click. -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-          <div class="description prose" tabindex="0" onfocus={(event) => { if (event.target === event.currentTarget) focused = 'description' }}
+          <div class="description prose" tabindex="0" onfocus={(event) => { if (event.target === event.currentTarget) edit('description') }}
             onmousedown={(event) => { if ((event.target as Element).closest('a')) event.preventDefault() }}><Linkify text={description} ontoggle={(line) => updateTask(task, { description: toggleBox(description, line) })} /></div>
         {/if}
 
@@ -278,28 +305,28 @@
 
         <h3>Comments</h3>
         {#each comments as { id, user_id, user_name, content, created_at } (id)}
-          <div class="comment">
+          <div class="comment" data-comment={id}>
             <Avatar id={user_id ?? '0'} name={user_name ?? 'Former user'} size={28} />
             <div class="grow">
               <strong>{user_name ?? 'Former user'}</strong> <time class="small muted" datetime={new Date(created_at).toISOString()} title={formatMoment(created_at)}>{ago(created_at, Date.now(), store.today)}</time>
               {#if editing?.id === id}
                 <textarea class="field" rows="1" maxlength="20000" aria-label="Edit comment" bind:value={editing.text} {@attach moveToEnd}
                   onkeydown={(event) => {
-                    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = null }
-                    else if (sends(event)) { event.preventDefault(); saveComment() } else onListEnter(event)
+                    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = { id, text: '' }; void stopEditing() }
+                    else if (sends(event)) { event.preventDefault(); void stopEditing() } else onListEnter(event)
                   }}></textarea>
-                <div class="save"><button type="button" class="btn primary" disabled={!editing.text.trim()} onclick={saveComment}>Save</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
+                <div class="save"><button type="button" class="btn primary" disabled={!editing.text.trim()} onclick={stopEditing}>Save</button><button type="button" class="btn" onclick={() => { editing = { id, text: '' }; void stopEditing() }}>Cancel</button></div>
               {:else}<div class="prose"><Linkify text={content} /></div>{/if}
             </div>
             {#if user_id === store.user?.id && editing?.id !== id}
-              <button type="button" class="icon-btn" aria-label="Edit comment" onclick={() => { saveComment(); editing = { id, text: content } }}><Icon name="edit" size={16} /></button>
+              <button type="button" class="icon-btn" aria-label="Edit comment" data-edit onclick={() => { saveComment(); editing = { id, text: content } }}><Icon name="edit" size={16} /></button>
               <button type="button" class="icon-btn" aria-label="Delete comment"
                 onclick={() => removeComment(id, content)}><Icon name="trash" size={16} /></button>
             {/if}
           </div>
         {/each}
         <form class="new-comment" onsubmit={sendComment}>
-          <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" bind:value={comment}
+          <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" bind:this={field} bind:value={comment}
             onkeydown={(event) => {
               if (sends(event)) { event.preventDefault(); sendComment() } else onListEnter(event)
             }}></textarea>
@@ -349,7 +376,7 @@
           {#snippet button()}{@render named('Project')}<span class="dot" style:background={color(where?.color ?? 'gray')}></span><span class="truncate">{where?.name}{section ? ` / ${section.name}` : ''}</span>{/snippet}
           {#snippet children(close)}
             <ProjectMenu projectId={task.project_id} sectionId={task.section_id}
-              onpick={(project_id, section_id) => { updateTask(task, { project_id, section_id }); close() }} />
+              onpick={(project_id, section_id) => { moveTasks([task], project_id, section_id); close() }} />
           {/snippet}
         </Popover>
       </div>

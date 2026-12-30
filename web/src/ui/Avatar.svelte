@@ -7,14 +7,14 @@
 </script>
 
 <script lang="ts">
+  import { personColor } from '../lib/store.svelte'
 
   let { id, name, size = 22 }: { id: string; name: string; size?: number } = $props()
 
   const initials = $derived(
     name.split(/\s+/).filter(Boolean).map((word) => [...word][0]).filter((_, i, all) => i === 0 || i === all.length - 1).join('').toUpperCase(),
   )
-  // The end of the ID is random, the start is a timestamp.
-  const background = $derived(shades[(parseInt(id.slice(-4), 16) || 0) % 10])
+  const background = $derived(shades[personColor(id)])
 </script>
 
 <span class="avatar" title={name} style:--color={background} style:width="{size}px" style:height="{size}px" style:font-size="{size * 0.42}px">

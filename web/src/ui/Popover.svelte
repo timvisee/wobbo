@@ -34,8 +34,10 @@
     const place = () => {
       const rect = at ? new DOMRect(at.x, at.y, 0, 0) : anchor.getBoundingClientRect()
       const { offsetWidth: width, offsetHeight: height } = panel
-      const below = rect.bottom + 4 + height <= innerHeight - 8
-      const top = below ? rect.bottom + 4 : Math.max(8, Math.min(rect.top - height - 4, innerHeight - height - 8))
+      // Some keyboards on screen cover the page, others make it smaller.
+      const room = innerHeight - (parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard')) || 0)
+      const below = rect.bottom + 4 + height <= room - 8
+      const top = below ? rect.bottom + 4 : Math.max(8, Math.min(rect.top - height - 4, room - height - 8))
       panel.style.top = `${top}px`
       // It comes out of the button, also when it's above that.
       panel.classList.toggle('above', !below)
@@ -44,15 +46,24 @@
     place()
     const observer = new ResizeObserver(place)
     observer.observe(panel)
+    // After what else listens to the keyboard.
+    const later = () => requestAnimationFrame(place)
+    addEventListener('resize', later)
+    visualViewport?.addEventListener('resize', later)
     enter(panel)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      removeEventListener('resize', later)
+      visualViewport?.removeEventListener('resize', later)
+    }
   }
 
   /** Continue from here with the keyboard. */
   function enter(panel: HTMLElement) {
     const first = panel.querySelector<HTMLElement>('[data-autofocus], .menu button, .menu a')
     // Not in a text field on a touch screen, as the keyboard would cover the rest.
-    if (!first?.matches('input') || !matchMedia('(hover: none)').matches) first?.focus({ preventScroll: true })
+    const typing = first?.matches('input') && matchMedia('(hover: none)').matches
+    ;(typing || !first ? panel : first).focus({ preventScroll: true })
   }
   /** An option can replace the menu with the next one, along with what had the focus. */
   async function onclick() {
@@ -90,7 +101,7 @@
 </button>
 {#if open}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
-  <div popover="auto" class="panel" role="group" aria-label={label} ontoggle={onToggle} {onkeydown} {onclick} {onfocusout} {@attach show}>
+  <div popover="auto" class="panel" role="group" tabindex="-1" aria-label={label} ontoggle={onToggle} {onkeydown} {onclick} {onfocusout} {@attach show}>
     <!-- Rather than just removing it, which would lose the keyboard focus. -->
     {@render children(() => shown?.hidePopover())}
   </div>
@@ -104,6 +115,8 @@
     padding: 0;
     max-width: calc(100vw - 16px);
     max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - var(--keyboard, 0px) - 16px);
+    outline: none;
     overflow: auto;
     background: var(--bg-raised);
     color: var(--text);

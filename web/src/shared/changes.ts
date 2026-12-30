@@ -35,6 +35,8 @@ export type Details = Partial<Omit<GuestTask, 'id' | 'completed_at' | 'guest_nam
 
 /** `by` is the name of the guest. */
 export type Change = {
+  /** To tell changes apart, also between tabs. */
+  key?: string
   /** The account to do this with, in case someone else signs in before it's sent. */
   as?: string
 } & (

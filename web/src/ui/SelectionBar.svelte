@@ -1,10 +1,9 @@
 <script lang="ts">
   // What can be done with the selected tasks.
-  import { completeTasks, deleteTasks, updateTasks } from '../lib/actions'
+  import { completeTasks, deleteTasks, moveTasks, updateTasks } from '../lib/actions'
   import { resume } from '../lib/keys'
   import { clearSelection, selectedTasks } from '../lib/selection.svelte'
   import { schedule as scheduleOf } from '../lib/store.svelte'
-  import { announce } from '../lib/toasts.svelte'
   import { hint } from '../lib/shortcuts.svelte'
   import type { Schedule, Task } from '../lib/types'
   import DatePicker from './DatePicker.svelte'
@@ -57,7 +56,7 @@
       {#snippet button()}<Icon name="move" />{/snippet}
       {#snippet children(close)}
         <ProjectMenu projectId={common('project_id') ?? ''} sectionId={common('section_id')}
-          onpick={(project_id, section_id) => { close(); finish(() => { announce(tasks.length === 1 ? 'Task moved' : `${tasks.length} tasks moved`); updateTasks(tasks, () => ({ project_id, section_id })) }) }} />
+          onpick={(project_id, section_id) => { close(); finish(() => moveTasks(tasks, project_id, section_id)) }} />
       {/snippet}
     </Popover>
     <button type="button" class="icon-btn" aria-label="Delete" title="Delete (Delete)" onclick={() => finish(() => deleteTasks(tasks))}><Icon name="trash" /></button>

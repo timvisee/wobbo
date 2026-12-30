@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { completeForever, deleteTasks, duplicateTask, setTurns, skipTurn, updateTasks, type TaskInput } from '../lib/actions'
+  import { resumeKeys } from '../lib/keys'
+  import { completeForever, deleteTasks, duplicateTask, moveTasks, setTurns, skipTurn, updateTasks, type TaskInput } from '../lib/actions'
   import { nextTurn } from '../lib/chores'
   import { addDays, format, weekday } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
@@ -37,18 +38,19 @@
     close()
     action(tasks)
     clearSelection()
+    void resumeKeys()
   }
   const update = (input: TaskInput, done?: string) =>
-    run((tasks) => updateTasks(tasks, () => input, tasks.length > 1 ? done : undefined))
+    run((tasks) => updateTasks(tasks, () => input, tasks.length > 1 || input.due_date ? done : undefined))
   function duplicate() {
-    duplicateTask(task)
-    toast('Task duplicated')
+    const copy = duplicateTask(task)
+    toast('Task duplicated', { action: { label: 'Open', run: () => openTask(copy.id) } })
   }
 </script>
 
 {#if moving}
   <ProjectMenu projectId={task.project_id} sectionId={task.section_id}
-    onpick={(project_id, section_id) => update({ project_id, section_id })} />
+    onpick={(project_id, section_id) => run((tasks) => moveTasks(tasks, project_id, section_id))} />
 {:else if assigning}
   {#if several}<PersonMenu projectId={task.project_id} value={null} onpick={(assignee_id) => update({ assignee_id }, 'assigned')} />
   {:else}

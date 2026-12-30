@@ -41,7 +41,7 @@
   button:hover { color: var(--accent); }
   /* Inside, as what is around it can cut off the rest. */
   button:focus-visible { outline-offset: -2px; border-radius: 6px; }
-  .small { width: auto; gap: 6px; padding: 4px 0; }
+  .small { width: auto; gap: 6px; margin-inline: -6px; padding: 4px 6px; }
   .editor { margin: 8px 0; }
   @media (hover: none) { button, .small { padding-block: 10px; } }
 </style>

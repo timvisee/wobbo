@@ -195,11 +195,20 @@
     return {}
   })
 
-  function closeMenu() {
+  async function closeMenu() {
     menuOpen = false
+    // Until then it can't get the focus.
+    await tick()
     document.querySelector<HTMLElement>('nav [aria-label="Open menu"]')?.focus()
   }
 
+  // It's only a menu on a narrow screen.
+  const narrow = matchMedia('(max-width: 760px)')
+  $effect(() => {
+    const widen = () => { if (!narrow.matches) menuOpen = false }
+    narrow.addEventListener('change', widen)
+    return () => narrow.removeEventListener('change', widen)
+  })
   /** While the menu is swiped away. */
   let menuSwipe = $state.raw<Swipe | null>(null)
   // On Android, the back button closes it. Others go back a page, see lib/router.svelte.ts.
@@ -295,7 +304,7 @@
       <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={closeMenu}></button>{/if}
-    <main id="content" {...tintOf(look)}>
+    <main id="content" inert={menuOpen} {...tintOf(look)}>
       {#if sidebar.value === 'hidden'}
         <button type="button" class="icon-btn show" aria-label="Show sidebar" title={hint('Show sidebar', 'm')} onclick={toggleSidebar}><Icon name="sidebar" /></button>
       {/if}

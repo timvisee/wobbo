@@ -16,9 +16,18 @@ test('the back button saves what was typed', async ({ app }) => {
   await page.goBack()
   await app.savedTask('Bake cake').not.toBeNull()
   await app.nameOf('Bake cake').click()
-  await app.dialog.getByLabel('Comment', { exact: true }).fill('Chocolate')
+  // Others would see a comment, so that waits.
+  const comment = app.dialog.getByLabel('Comment', { exact: true })
+  await comment.fill('Chocolate')
   await page.goBack()
+  await expect(app.dialog).toHaveCount(0)
+  await page.reload()
+  await app.nameOf('Bake cake').click()
+  await expect(comment).toHaveValue('Chocolate')
+  expect((await app.state()).tasks[0].comment_count).toBe(0)
+  await comment.press('Enter')
   await app.saved((state) => state.tasks[0].comment_count).toBe(1)
+  await page.keyboard.press('Escape')
   // Opening and closing doesn't pile up steps to go back through.
   for (let i = 0; i < 3; i++) {
     await app.nameOf('Bake cake').click()

@@ -82,7 +82,7 @@ test('a pasted list becomes separate tasks', async ({ app }) => {
   await description.press('ControlOrMeta+a')
   await description.press('ControlOrMeta+x')
   await app.dialog.getByLabel('Task name').press('ControlOrMeta+v')
-  await app.dialog.getByRole('button', { name: 'Add 3 separate tasks' }).click()
+  await app.dialog.getByRole('button', { name: 'Add 3 tasks' }).click()
   await app.saved((state) => state.tasks.length).toBe(3)
   expect(await app.task('Beta')).toMatchObject({ priority: 2 })
 })
