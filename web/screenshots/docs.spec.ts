@@ -119,6 +119,8 @@ for (const shot of Object.values(SHOTS).flat()) {
     await context.addCookies(cookies)
     if (!path.startsWith('/')) path = await linkTo(page, path)
     if (shot.visitor) await context.clearCookies()
+    // Always in the morning, or greetings and the sky depend on when this runs.
+    await page.clock.setSystemTime(new Date().setHours(9, 41, 0, 0))
     await page.goto(server.url + path)
     await expect(page.locator('h1, [role=main], main').first()).toBeVisible()
     await page.waitForLoadState('networkidle').catch(() => {})
