@@ -33,12 +33,21 @@ const PER_SECOND: u64 = 200;
 /// The same for something in a project of many people. They have more to load.
 const MEMBERS_PER_SECOND: u64 = 40;
 
+/// How far an import is, for whoever started it.
 #[derive(Clone)]
-pub struct Hub(broadcast::Sender<Change>);
+struct Progress {
+    user_id: String,
+    /// What the client called it.
+    id: String,
+    done: usize,
+}
+
+#[derive(Clone)]
+pub struct Hub(broadcast::Sender<Change>, broadcast::Sender<Progress>);
 
 impl Default for Hub {
     fn default() -> Self {
-        Self(broadcast::channel(4096).0)
+        Self(broadcast::channel(4096).0, broadcast::channel(256).0)
     }
 }
 
@@ -54,6 +63,14 @@ impl Hub {
         let _ = self.0.send(Change::Everyone);
     }
 
+    pub fn imported(&self, user_id: &str, id: &str, done: usize) {
+        let _ = self.1.send(Progress {
+            user_id: user_id.to_owned(),
+            id: id.to_owned(),
+            done,
+        });
+    }
+
     pub fn subscribe(&self) -> broadcast::Receiver<Change> {
         self.0.subscribe()
     }
@@ -63,9 +80,15 @@ pub async fn stream(
     State(app): State<App>,
     user: User,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let progress = StreamExt::map(progress(&app.hub, user.id.clone()), |(id, done)| {
+        Ok(Event::default()
+            .event("import")
+            .data(format!("{id} {done}")))
+    });
     let changes = StreamExt::map(messages(app.hub.clone(), user.id), |()| {
         Ok(Event::default().data("changed"))
     });
+    let changes = stream::select(changes, progress);
     // Firefox only sees that it is connected once something arrives. It loads what
     // changed just before that.
     let hello = stream::iter([Ok(Event::default().comment("hello"))]);
@@ -110,6 +133,25 @@ fn messages(hub: Hub, user_id: String) -> impl Stream<Item = ()> {
     })
 }
 
+/// How far the imports of this user are.
+fn progress(hub: &Hub, user_id: String) -> impl Stream<Item = (String, usize)> + use<> {
+    stream::unfold(hub.1.subscribe(), move |mut receiver| {
+        let user_id = user_id.clone();
+        async move {
+            loop {
+                match receiver.recv().await {
+                    Ok(progress) if progress.user_id == user_id => {
+                        return Some(((progress.id, progress.done), receiver));
+                    }
+                    // Missing some is fine, as more follow.
+                    Ok(_) | Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => return None,
+                }
+            }
+        }
+    })
+}
+
 /// A random duration of less than this many milliseconds.
 fn random_below(max: u64) -> Duration {
     let mut bytes = [0; 8];
@@ -143,6 +185,15 @@ mod tests {
     async fn joins_messages_for_many_people() {
         assert_eq!(received(3, 4).await, 4);
         assert_eq!(received(200, 4).await, 1);
+    }
+
+    #[tokio::test]
+    async fn tells_only_who_imports_how_far_it_is() {
+        let hub = Hub::default();
+        let mut progress = std::pin::pin!(progress(&hub, "anna".into()));
+        hub.imported("ben", "a", 5);
+        hub.imported("anna", "b", 7);
+        assert_eq!(progress.next().await, Some(("b".into(), 7)));
     }
 
     #[tokio::test(start_paused = true)]

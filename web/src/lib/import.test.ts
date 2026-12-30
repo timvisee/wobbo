@@ -315,3 +315,31 @@ test('adds a label to find imported tasks with', () => {
   expect(cleanLabel(' @from  elsewhere ')).toBe('from-elsewhere')
   expect(withLabel([task(), task(['a', 'New']), task(Array.from({ length: 100 }, (_, i) => `l${i}`))], 'new').map((item) => [item.task.labels!.length, item.task.labels!.at(-1)])).toEqual([[1, 'new'], [2, 'new'], [100, 'new']])
 })
+
+test('reads the export of Google Tasks', async () => {
+  const lists = {
+    kind: 'tasks#taskLists',
+    items: [
+      { kind: 'tasks#tasks', id: 'L1', title: 'My Tasks', items: [
+        { id: 'c', title: 'Tent', status: 'needsAction', parent: 'a', task_type: 'PERSONAL_TASK' },
+        { id: 'a', title: 'Camping', notes: 'By the lake', status: 'needsAction', due: '2027-05-03T00:00:00Z', starred: true, created: '2026-11-01T08:00:00Z', links: [{ type: 'email', description: 'Booking', link: 'https://example.com/m' }] },
+        { id: 'b', title: 'Pay', status: 'completed', completed: '2026-12-02T10:00:00Z' },
+        { id: 'd', title: '', notes: '', status: 'needsAction' },
+        { id: 'e', title: 'Gone', status: 'needsAction', deleted: true },
+        { id: 'f', title: 'Bins', status: 'needsAction', task_recurrence_id: 'r1' },
+        { id: 'g', title: 'Loop', status: 'needsAction', parent: 'g' },
+      ] },
+      { kind: 'tasks#tasks', id: 'L2', title: 'Empty', items: [] },
+    ],
+  }
+  const [mine, empty] = await read('Tasks.json', JSON.stringify(lists))
+  expect([mine.key, mine.name, empty.name, empty.tasks.length]).toEqual(['google:L1', 'My Tasks', 'Empty', 0])
+  expect(mine.tasks.map((task) => [task.source, task.task.content, task.parent])).toEqual([['a', 'Camping', undefined], ['c', 'Tent', 0], ['b', 'Pay', undefined], ['f', 'Bins', undefined], ['g', 'Loop', undefined]])
+  expect(mine.tasks[0].task).toMatchObject({ due_date: '2027-05-03', priority: 1, description: 'By the lake\n\nBooking: https://example.com/m', at: Date.UTC(2026, 10, 1, 8) })
+  expect(mine.tasks[2].completed_at).toBe(Date.UTC(2026, 11, 2, 10))
+  expect(mine.problems).toEqual([expect.stringContaining('“Bins” repeats')])
+  // One list in a file of its own, and as it is in the ZIP file.
+  expect((await read('Shopping.json', JSON.stringify(lists.items[0])))[0].tasks).toHaveLength(5)
+  const zipped = await read('takeout.zip', zip([['Takeout/archive_browser.html', '<html>'], ['Takeout/Tasks/Tasks.json', JSON.stringify(lists)]]))
+  expect(zipped.map(({ name }) => name)).toEqual(['My Tasks', 'Empty'])
+})

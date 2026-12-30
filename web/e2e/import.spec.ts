@@ -130,3 +130,36 @@ test('importing from an account can leave things out, and be stopped', async ({ 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
 })
+
+test('imports a file of Google Tasks', async ({ app }) => {
+  const { page, dialog } = app
+  const file = (tasks: object[]) => ({ name: 'Tasks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'tasks#taskLists', items: [{ id: 'L', title: 'Errands', items: tasks }] })) })
+  const open = [{ id: 'a', title: 'Shop', status: 'needsAction' }, { id: 'b', title: 'Milk', parent: 'a', status: 'needsAction' }]
+  await app.open('/settings/data', 'Settings')
+  await page.getByRole('button', { name: 'From Google Tasks…' }).click()
+  await expect(dialog.getByRole('link', { name: 'Open Google Takeout' })).toHaveAttribute('href', 'https://takeout.google.com/')
+  const chooser = page.waitForEvent('filechooser')
+  await dialog.getByRole('button', { name: 'Choose the file' }).click()
+  await (await chooser).setFiles(file([...open, { id: 'c', title: 'Post', status: 'completed', completed: '2026-12-02T10:00:00Z' }]))
+  await dialog.getByRole('button', { name: 'Import 3 tasks' }).click()
+  await expect(page.getByText('3 tasks imported')).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect((await app.api('GET', '/stats')).total).toBe(1)
+  // A newer file.
+  await page.getByLabel('Files to import').setInputFiles(file([open[0], { ...open[1], status: 'completed', completed: '2026-12-03T10:00:00Z' }]))
+  await expect(dialog.getByText(/Importing completes 1 task/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Import 1 task' }).click()
+  await app.saved((state) => state.tasks.filter(({ completed_at }) => !completed_at).map(({ content }) => content)).toEqual(['Shop'])
+})
+
+test('shows how far a large import is', async ({ app }) => {
+  const { page, dialog } = app
+  await app.open('/settings/data', 'Settings')
+  const buffer = Buffer.from(Array.from({ length: 3000 }, (_, i) => `- [ ] Task ${i}`).join('\n'))
+  await page.getByLabel('Files to import').setInputFiles({ name: 'long.md', mimeType: 'text/markdown', buffer })
+  await dialog.getByRole('button', { name: 'Import 3000 tasks' }).click()
+  await expect(dialog.getByRole('progressbar', { name: 'Importing' })).toBeVisible()
+  await expect(dialog.getByText(/^[\d.,]+ of 3000 tasks$/)).toBeVisible()
+  await expect(page.getByText('3000 tasks imported')).toBeVisible({ timeout: 40_000 })
+  await expect(dialog).toHaveCount(0)
+})

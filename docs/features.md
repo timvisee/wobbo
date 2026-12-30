@@ -221,6 +221,9 @@ link to where you find the token for that. Choose whether to include completed t
 and labels, and then which projects. Your browser gets everything straight from the other app, so the
 token is never sent to the server that Wobbo runs on, and it's forgotten once everything is loaded.
 
+*From Google Tasks* explains how to get a file with all your lists from Google Takeout, including completed tasks and
+subtasks. Google leaves out times, and how often tasks repeat.
+
 *Choose files* works with these:
 
 - **JSON**, an export of Wobbo, such as from another server, or the data of another app from its API

@@ -464,6 +464,9 @@ function onVisibility() {
 }
 setInterval(() => resting && synchronizeSoon(), 5 * 60_000)
 
+/** How far the server is with an import, for who waits for it. */
+export const importing = $state({ id: '', done: 0 })
+
 function listen() {
   const source = new EventSource('/api/events')
   events = source
@@ -474,6 +477,10 @@ function listen() {
     synchronizeSoon()
   }
   source.onmessage = synchronizeSoon
+  source.addEventListener('import', ({ data }: MessageEvent<string>) => {
+    const [id, done] = data.split(' ')
+    if (id === importing.id) importing.done = Number(done)
+  })
   source.onerror = () => {
     // Browsers don't reconnect after every kind of error.
     if (source.readyState === EventSource.CLOSED && events === source) events = undefined

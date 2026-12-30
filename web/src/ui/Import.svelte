@@ -6,11 +6,12 @@
   import { cleanLabel, withLabel } from '../lib/importing'
   import { updateSettings } from '../lib/settings.svelte'
   import { allLabels, store } from '../lib/store.svelte'
-  import { synchronize } from '../lib/sync.svelte'
+  import { importing, synchronize } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import { finishStep } from './GettingStarted.svelte'
   import Icon from './Icon.svelte'
   import ImportAccount from './ImportAccount.svelte'
+  import ImportGoogle from './ImportGoogle.svelte'
   import Modal from './Modal.svelte'
 
   /** The server takes this many tasks at once. */
@@ -29,7 +30,10 @@
   let known = $state.raw<Record<string, Known>>({})
   let chosen = $state<Record<string, boolean>>({})
   let busy = $state(false)
-  let asking = $state(false)
+  let asking = $state<'account' | 'google'>()
+  /** While importing: how many tasks there are to go through, and in the requests before this one. */
+  let progress = $state<{ total: number; before: number }>()
+  const done = $derived(progress ? Math.min(progress.before + importing.done, progress.total) : 0)
   let labeled = $state(false)
   let labelName = $state('imported')
   /** What to add to all new tasks. */
@@ -68,6 +72,7 @@
         Object.assign(all.settings, next.settings)
       }
       await show(all)
+      if (found) asking = undefined
     } catch (error) {
       showError(error instanceof ImportError || error instanceof ApiError ? error : new Error("This file can't be read"))
     }
@@ -98,7 +103,7 @@
   async function showAccount(all: Import) {
     try {
       await show(all)
-      asking = false
+      asking = undefined
     } catch (error) {
       showError(error)
     }
@@ -112,9 +117,15 @@
       batches.at(-1)!.push(project)
     }
     const results = []
+    if (!preview) progress = { total: projects.reduce((sum, { tasks }) => sum + tasks.length, 0), before: 0 }
     for (const batch of batches.filter(({ length }) => length)) {
       const body = batch.map(({ problems, image, ...project }) => (preview ? project : { ...project, image }))
-      results.push(await api<{ known: Known[] }>('POST', '/import', { projects: body, preview }, undefined, 180_000))
+      const id = newId()
+      if (!preview) Object.assign(importing, { id, done: 0 })
+      results.push(await api<{ known: Known[] }>('POST', '/import', { projects: body, preview, progress: preview ? undefined : id }, undefined, 180_000))
+      if (progress) progress.before += batch.reduce((sum, { tasks }) => sum + tasks.length, 0)
+      importing.id = ''
+      importing.done = 0
     }
     return results.flatMap(({ known }) => known)
   }
@@ -134,6 +145,8 @@
       showError(error)
     }
     busy = false
+    progress = undefined
+    Object.assign(importing, { id: '', done: 0 })
   }
 
   function chooseAll(on: boolean) {
@@ -152,9 +165,11 @@
 <input type="file" multiple accept=".zip,.csv,.tsv,.json,.ics,.txt,.md,.markdown" hidden aria-label="Files to import" bind:this={input} onchange={read} />
 <div class="row buttons">
   <button type="button" class="btn" disabled={busy} onclick={() => input.click()}><Icon name="upload" size={16} />{busy && !found ? 'Reading…' : 'Choose files'}</button>
-  <button type="button" class="btn" disabled={busy} onclick={() => (asking = true)}><Icon name="download" size={16} />From an account…</button>
+  <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'account')}><Icon name="download" size={16} />From an account…</button>
+  <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'google')}><Icon name="download" size={16} />From Google Tasks…</button>
 </div>
-{#if asking}<ImportAccount onfound={showAccount} onclose={() => (asking = false)} />{/if}
+{#if asking === 'account'}<ImportAccount onfound={showAccount} onclose={() => (asking = undefined)} />
+{:else if asking}<ImportGoogle {busy} onchoose={() => input.click()} onclose={() => (asking = undefined)} />{/if}
 {#if found}
 <Modal title="Choose what to import" width={560} onclose={() => !busy && clear()}>
 <div class="choices">
@@ -199,6 +214,13 @@
       <datalist id="labels-here">{#each allLabels() as name (name)}<option value={name}></option>{/each}</datalist>
     </div>
   {/if}
+  {#if progress}
+    <div class="progress">
+      <!-- Without a value until the server tells something, and at the end while it saves everything. -->
+      <progress aria-label="Importing" max={progress.total} value={done && done < progress.total ? done : undefined}></progress>
+      <p class="small muted">{!done ? 'Sending your tasks…' : done < progress.total ? `${done} of ${count(progress.total, 'task')}` : 'Almost done…'}</p>
+    </div>
+  {/if}
   <div class="row buttons">
     <button type="button" class="btn primary" disabled={busy || (labeled && !label) || !(selected.length || extras.some(({ id }) => chosen[id]))} onclick={run}>{busy ? 'Importing…' : tasks || !extras.length ? `Import ${count(tasks, 'task')}` : 'Import'}</button>
     <button type="button" class="btn" disabled={busy} onclick={clear}>Cancel</button>
@@ -226,4 +248,7 @@
   .label .field { min-width: 140px; }
   .all .btn { margin-top: 0; }
   .all { gap: 8px; }
+  .progress { margin-top: 14px; }
+  .progress p { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+  progress { width: 100%; height: 8px; accent-color: var(--accent); }
 </style>

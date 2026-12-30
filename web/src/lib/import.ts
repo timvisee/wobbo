@@ -10,6 +10,7 @@
 
 import { readCalendar } from './import-ics'
 import { collect, readLists, type Lists } from './import-data'
+import { googleLists, readGoogle } from './import-google'
 import { readChecklist } from './import-text'
 import {
   ImportError, Nesting, baseName, cut, dateOrder, fingerprint, newProject, newTask, openParents, quote, readMoment, readRule, readSchedule, splitLabels,
@@ -43,7 +44,10 @@ export async function readImport(name: string, bytes: Uint8Array<ArrayBuffer>, t
       // Some systems add files of their own.
       if (!/\.(csv|tsv|json|ics|ical|md|markdown)$/i.test(path) || /(^|\/)(__MACOSX\/|\.)/.test(path)) continue
       try {
-        if (/\.json$/i.test(path) && collect(lists, baseName(path), readJson(decode(content)))) continue
+        if (/\.json$/i.test(path)) {
+          const data = readJson(decode(content))
+          if (!googleLists(data) && collect(lists, baseName(path), data)) continue
+        }
         const { projects, labels, templates, settings } = readFile(path, content, context)
         found.projects.push(...projects)
         found.labels.push(...labels)
@@ -66,6 +70,8 @@ function readFile(name: string, bytes: Uint8Array, context: Context): Import {
   if (/\.json$/i.test(name)) {
     const data = readJson(text)
     if (isExport(data)) return readExport(data, context.newId)
+    const google = googleLists(data)
+    if (google) return only(...readGoogle(google, context))
     const lists: Lists = {}
     if (!collect(lists, baseName(name), data) || !(lists.tasks || lists.projects)) throw new ImportError(`${quote(fileName(name))} isn't an export with tasks`)
     return only(...readLists(lists, context))

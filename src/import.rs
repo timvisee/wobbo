@@ -1,7 +1,10 @@
 //! Adds many projects and tasks at once. Clients read the files of other apps
 //! and send what they found, see `web/src/lib/import.ts`.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 use axum::{Json, extract::State};
 use serde::Deserialize;
@@ -27,12 +30,16 @@ const MAX_PLACES: usize = 10_000;
 const MAX_COMMENTS: usize = 50_000;
 /// Times that something was completed. Enough for years of daily tasks.
 const MAX_DONE: usize = 100_000;
+/// How often to tell how far it is.
+const TELL_EVERY: Duration = Duration::from_millis(150);
 
 #[derive(Deserialize)]
 pub struct Import {
     projects: Vec<ImportProject>,
     #[serde(default)]
     preview: bool,
+    /// Tell how far this is through the live connection, with this ID.
+    progress: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -320,8 +327,14 @@ pub async fn import(
     let mut results = vec![];
     let mut changed = vec![];
     let (mut all_added, mut all_finished) = (0, 0);
+    let (mut handled, mut told) = (0, Instant::now());
+    let progress = input
+        .progress
+        .filter(|id| !input.preview && client_id(Some(id.clone())).is_ok());
     for project in input.projects {
         let file_id = project.id.clone();
+        let start = handled;
+        handled += project.tasks.len();
         let before = find_before(&mut tx, &user.id, &project, &used).await?;
         if before.is_none() && input.preview {
             continue;
@@ -411,7 +424,11 @@ pub async fn import(
         let mut waits = vec![];
         let mut finished = vec![];
         let (mut added, mut open) = (0, 0);
-        for item in project.tasks {
+        for (index, item) in project.tasks.into_iter().enumerate() {
+            if let Some(id) = progress.as_ref().filter(|_| told.elapsed() >= TELL_EVERY) {
+                app.hub.imported(&user.id, id, start + index);
+                told = Instant::now();
+            }
             let unknown = || Error::bad("Invalid import");
             let name = item.name().ok_or_else(unknown)?.to_owned();
             let above = match item.parent {
