@@ -81,3 +81,9 @@ cargo run
 ```
 
 See [Development](docs/development.md) and [How it works](docs/how-it-works.md).
+
+## License
+
+Wobbo is open source under the [GNU Affero General Public License, version 3](LICENSE). You can use, change and
+share it. When you offer a changed version to others, also as a service, share the code of your changes
+under the same license. The fonts have [their own license](web/public/fonts-license.txt).
