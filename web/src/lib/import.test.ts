@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { deflateRawSync } from 'node:zlib'
 import { decode, readCsv, readImport, readSchedule, readZip } from './import'
-import { readRule } from './importing'
+import { cleanLabel, readRule, withLabel } from './importing'
 
 const today = '2026-12-28' // A Monday.
 let ids = 0
@@ -253,4 +253,65 @@ Office,Lost,Nowhere,,
   expect(projects.map(({ tasks }) => tasks.map(({ parent }) => parent))).toEqual([[undefined, 0], [undefined, 0, undefined]])
   expect(projects[1].problems).toEqual([expect.stringContaining('“Nowhere”')])
   expect(projects[0].tasks[1].done).toBeDefined()
+})
+
+test('reads the data of another app, with completed tasks', async () => {
+  const lists = {
+    projects: [
+      { id: 'b', name: 'Home', color: 'berry_red', view_style: 'board', child_order: 2 },
+      { id: 'a', name: 'My tasks', inbox_project: true, child_order: 1 },
+      { id: 'x', name: 'Gone', is_deleted: true },
+    ],
+    sections: [{ id: 's', project_id: 'b', name: 'Kitchen' }],
+    items: [
+      { id: '2', project_id: 'b', parent_id: '1', content: 'Oven', child_order: 1, checked: true, completed_at: '2026-12-01T10:00:00.000000Z' },
+      { id: '1', project_id: 'b', section_id: 's', content: 'Clean', priority: 4, labels: ['weekend'], child_order: 1, due: { date: '2026-12-07', string: 'every monday', lang: 'en', is_recurring: true } },
+      { id: '3', project_id: 'b', content: 'Call', due: { date: '2027-01-05T09:30:00', string: '5 jan 9:30', is_recurring: false } },
+      { id: '4', project_id: 'b', content: 'Deleted', is_deleted: true },
+      { id: '6', project_id: 'x', content: 'In a deleted project' },
+      { id: '7', project_id: 'a', content: 'Odd', due: { date: '2027-01-05', string: 'jeden Tag', lang: 'de', is_recurring: true } },
+    ],
+    completed: { items: [{ id: '99', task_id: '5', project_id: 'a', content: 'Old', completed_at: '2025-01-02T10:00:00Z' }] },
+    notes: [{ item_id: '3', content: 'Hello', posted_at: '2026-12-01T10:00:00Z' }],
+  }
+  const check = (projects: Awaited<ReturnType<typeof read>>) => {
+    expect(projects.map(({ name, inbox, layout, color, key }) => [name, inbox, layout, color, key])).toEqual([['My tasks', true, 'list', 'gray', 'csv:a'], ['Home', false, 'board', 'red', 'csv:b']])
+    const [inbox, home] = projects.map(({ tasks }) => tasks)
+    expect(home.map(({ task, parent, section, source }) => [task.content, parent, section, source])).toEqual([['Call', undefined, undefined, '3'], ['Clean', undefined, 0, '1'], ['Oven', 1, undefined, '2']])
+    expect(home[0]).toMatchObject({ task: { due_date: '2027-01-05', due_time: '09:30', priority: 4 }, comments: [{ content: 'Hello' }] })
+    expect(home[1].task).toMatchObject({ priority: 1, labels: ['weekend'], due_date: '2026-12-07', recurrence: 'FREQ=WEEKLY;BYDAY=MO' })
+    expect(home[2].completed_at).toBe(Date.UTC(2026, 11, 1, 10))
+    expect(inbox.find(({ task }) => task.content === 'Old')).toMatchObject({ source: '5', completed_at: Date.UTC(2025, 0, 2, 10) })
+    expect(projects[0].problems).toEqual([expect.stringContaining('jeden Tag')])
+  }
+  check(await read('data.json', JSON.stringify(lists)))
+  await expect(read('x.json', '{"a": [1]}')).rejects.toThrow("isn't an export")
+  await expect(read('x.json', '{')).rejects.toThrow("can't be read")
+})
+
+test('completed rows and other downloads of a file', async () => {
+  const head = 'TYPE,CONTENT,INDENT,CHECKED,COMPLETED_AT'
+  const [project] = await read('Home (2).csv', `${head}\ntask,A,1,true,\ntask,B,1,,2026-12-01\ntask,C,1,true,2026-12-01\ntask,D,2,false,\n`)
+  expect(project.name).toBe('Home')
+  expect(project.tasks.map(({ completed_at }) => !!completed_at)).toEqual([true, true, false, false])
+})
+
+test('a repeating task stays open, with every time that it was completed', async () => {
+  const task = { id: '1', project_id: 'a', content: 'Water', due: { date: '2027-01-05', string: 'every day', is_recurring: true } }
+  const [project] = await read('data.json', JSON.stringify({
+    projects: [{ id: 'a', name: 'Home' }],
+    completed: [{ ...task, checked: false, completed_at: '2026-12-01T10:00:00Z' }, { ...task, completed_at: '2026-12-02T10:00:00Z' }, { id: '2', project_id: 'a', content: 'Once', completed_at: '2026-12-03T10:00:00Z' }],
+    items: [{ ...task, checked: false, completed_at: null }],
+  }))
+  const [water, once] = project.tasks
+  expect(water.completed_at).toBeUndefined()
+  expect(water.done).toEqual([{ at: Date.UTC(2026, 11, 1, 10) }, { at: Date.UTC(2026, 11, 2, 10) }])
+  expect(once).toMatchObject({ completed_at: Date.UTC(2026, 11, 3, 10) })
+  expect(once.done).toBeUndefined()
+})
+
+test('adds a label to find imported tasks with', () => {
+  const task = (labels?: string[]) => ({ task: { content: 'x', labels }, comments: [] })
+  expect(cleanLabel(' @from  elsewhere ')).toBe('from-elsewhere')
+  expect(withLabel([task(), task(['a', 'New']), task(Array.from({ length: 100 }, (_, i) => `l${i}`))], 'new').map((item) => [item.task.labels!.length, item.task.labels!.at(-1)])).toEqual([[1, 'new'], [2, 'new'], [100, 'new']])
 })

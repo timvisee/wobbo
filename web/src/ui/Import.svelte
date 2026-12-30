@@ -3,12 +3,15 @@
   import { ApiError, api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
   import { ImportError, readImport, type Import, type ImportProject } from '../lib/import'
+  import { cleanLabel, withLabel } from '../lib/importing'
   import { updateSettings } from '../lib/settings.svelte'
-  import { store } from '../lib/store.svelte'
+  import { allLabels, store } from '../lib/store.svelte'
   import { synchronize } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import { finishStep } from './GettingStarted.svelte'
   import Icon from './Icon.svelte'
+  import ImportAccount from './ImportAccount.svelte'
+  import Modal from './Modal.svelte'
 
   /** The server takes this many tasks at once. */
   const MOST = 20_000
@@ -21,10 +24,16 @@
   let settings = $state.raw<Import['settings']>({})
   /** About files as a whole. */
   let unread = $state.raw<string[]>([])
-  /** Why a project may be here already. */
-  let known = $state.raw<Record<string, string>>({})
+  /** What importing would do to projects that are here already. */
+  interface Known { id: string; at: number | null; own: boolean; added: number; completed: number }
+  let known = $state.raw<Record<string, Known>>({})
   let chosen = $state<Record<string, boolean>>({})
   let busy = $state(false)
+  let asking = $state(false)
+  let labeled = $state(false)
+  let labelName = $state('imported')
+  /** What to add to all new tasks. */
+  const label = $derived(labeled ? cleanLabel(labelName) : '')
   let input: HTMLInputElement
 
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -36,7 +45,14 @@
   ].filter(({ shown }) => shown))
   const found = $derived(projects.length + extras.length > 0)
   const selected = $derived(projects.filter(({ id }) => chosen[id]))
-  const tasks = $derived(selected.reduce((sum, project) => sum + project.tasks.length, 0))
+  /** What is here already isn't added again. */
+  const changes = ({ id, tasks }: ImportProject) => (known[id] ? known[id].added + known[id].completed : tasks.length)
+  const tasks = $derived(selected.reduce((sum, project) => sum + changes(project), 0))
+  const describe = ({ at, own, added, completed }: Known) => {
+    const why = at ? `Imported before, ${formatMoment(at)}` : own ? 'You already have this' : 'You seem to have this already'
+    const what = [added && `adds ${count(added, 'task')} that ${added === 1 ? 'isn’t' : 'aren’t'} here`, completed && `completes ${count(completed, 'task')}`].filter(Boolean).join(' and ')
+    return `${why}. ${what ? `Importing ${what}.` : 'There is nothing new.'}`
+  }
   const problems = $derived([...unread, ...selected.flatMap((project) => project.problems)])
 
   async function read() {
@@ -51,19 +67,7 @@
         all.problems.push(...next.problems)
         Object.assign(all.settings, next.settings)
       }
-      const useful = all.projects.filter((project) => project.tasks.length || (project.sections.length && !project.inbox) || project.key.startsWith('wobbo:') && !project.inbox)
-      known = await findKnown(useful)
-      projects = useful
-      // What someone chose here stays.
-      labels = all.labels.filter(({ name }) => !store.labels.some((label) => label.name === name))
-      const same = (a: Import['templates'][number], b: Import['templates'][number]) => a.name === b.name && JSON.stringify(a.data) === JSON.stringify(b.data)
-      templates = all.templates.filter((template) => !store.templates.some((other) => same(template, other))).map((template) => ({ ...template, id: newId() }))
-      settings = Object.fromEntries(Object.entries(all.settings).filter(([name, value]) => JSON.stringify(store.user?.settings?.[name as keyof typeof settings]) !== JSON.stringify(value)))
-      unread = all.problems
-      // Don't add things twice, or replace settings, unless someone asks for it.
-      const isNew = Object.keys(store.user?.settings ?? {}).every((name) => name === 'timezone')
-      chosen = { ...Object.fromEntries(projects.map(({ id }) => [id, !known[id]])), labels: true, templates: true, settings: isNew }
-      if (!projects.length && !extras.length) toast('There are no tasks in this file', { error: true })
+      await show(all)
     } catch (error) {
       showError(error instanceof ImportError || error instanceof ApiError ? error : new Error("This file can't be read"))
     }
@@ -72,31 +76,53 @@
     busy = false
   }
 
-  /** Find what was imported before, or comes from this very server. */
-  async function findKnown(projects: ImportProject[]) {
-    const before = await api<Record<string, number>>('POST', '/import/known', { keys: projects.map(({ key }) => key) })
-    const reasons: Record<string, string> = {}
-    for (const { id, key } of projects) {
-      if (before[key]) reasons[id] = `You imported this before, ${formatMoment(before[key])}`
-      else if (store.projects.some((project) => key === `wobbo:${project.id}`)) reasons[id] = 'You already have this'
+  /** Let someone choose from what was found. */
+  async function show(all: Import) {
+    const useful = all.projects.filter((project) => project.tasks.length || (project.sections.length && !project.inbox) || project.key.startsWith('wobbo:') && !project.inbox)
+    const before = await send(useful, true)
+    known = Object.fromEntries(before.map((project) => [project.id, project]))
+    projects = useful
+    // What someone chose here stays.
+    labels = all.labels.filter(({ name }) => !store.labels.some((label) => label.name === name))
+    const same = (a: Import['templates'][number], b: Import['templates'][number]) => a.name === b.name && JSON.stringify(a.data) === JSON.stringify(b.data)
+    templates = all.templates.filter((template) => !store.templates.some((other) => same(template, other))).map((template) => ({ ...template, id: newId() }))
+    settings = Object.fromEntries(Object.entries(all.settings).filter(([name, value]) => JSON.stringify(store.user?.settings?.[name as keyof typeof settings]) !== JSON.stringify(value)))
+    unread = all.problems
+    // Don't replace settings unless someone asks for it.
+    const isNew = Object.keys(store.user?.settings ?? {}).every((name) => name === 'timezone')
+    chosen = { ...Object.fromEntries(projects.map((project) => [project.id, !known[project.id] || (!known[project.id].own && changes(project) > 0)])), labels: true, templates: true, settings: isNew }
+    if (!projects.length && !extras.length) toast('There are no tasks to import', { error: true })
+  }
+
+  /** From an account elsewhere. */
+  async function showAccount(all: Import) {
+    try {
+      await show(all)
+      asking = false
+    } catch (error) {
+      showError(error)
     }
-    return reasons
+  }
+
+  /** Returns what is here already. The server recognizes when this is sent again after losing the connection. */
+  async function send(projects: ImportProject[], preview: boolean): Promise<Known[]> {
+    const batches: ImportProject[][] = [[]]
+    for (const project of projects) {
+      if ([...batches.at(-1)!, project].reduce((sum, { tasks }) => sum + tasks.length, 0) > MOST) batches.push([])
+      batches.at(-1)!.push(project)
+    }
+    const results = []
+    for (const batch of batches.filter(({ length }) => length)) {
+      const body = batch.map(({ problems, image, ...project }) => (preview ? project : { ...project, image }))
+      results.push(await api<{ known: Known[] }>('POST', '/import', { projects: body, preview }, undefined, 180_000))
+    }
+    return results.flatMap(({ known }) => known)
   }
 
   async function run() {
     busy = true
     try {
-      // The server recognizes when this is sent again after losing the connection.
-      let batch: ImportProject[] = []
-      const send = async () => {
-        if (batch.length) await api('POST', '/import', { projects: batch.map(({ problems, ...project }) => project) }, undefined, 180_000)
-        batch = []
-      }
-      for (const project of selected) {
-        if ([...batch, project].reduce((sum, { tasks }) => sum + tasks.length, 0) > MOST) await send()
-        batch.push(project)
-      }
-      await send()
+      await send(label ? selected.map((project) => ({ ...project, tasks: withLabel(project.tasks, label) })) : selected, false)
       if (chosen.labels) for (const label of labels) await api('PUT', '/labels', label)
       if (chosen.templates) for (const { id, name, data } of templates) await api('PUT', `/templates/${id}`, { name, data })
       if (chosen.settings && Object.keys(settings).length) updateSettings(settings)
@@ -110,6 +136,10 @@
     busy = false
   }
 
+  function chooseAll(on: boolean) {
+    for (const { id } of projects) chosen[id] = on
+  }
+
   function clear() {
     projects = []
     labels = []
@@ -120,18 +150,29 @@
 </script>
 
 <input type="file" multiple accept=".zip,.csv,.tsv,.json,.ics,.txt,.md,.markdown" hidden aria-label="Files to import" bind:this={input} onchange={read} />
-{#if !found}
-  <button type="button" class="btn" disabled={busy} onclick={() => input.click()}><Icon name="upload" size={16} />Choose files</button>
-{:else}
+<div class="row buttons">
+  <button type="button" class="btn" disabled={busy} onclick={() => input.click()}><Icon name="upload" size={16} />{busy && !found ? 'Reading…' : 'Choose files'}</button>
+  <button type="button" class="btn" disabled={busy} onclick={() => (asking = true)}><Icon name="download" size={16} />From an account…</button>
+</div>
+{#if asking}<ImportAccount onfound={showAccount} onclose={() => (asking = false)} />{/if}
+{#if found}
+<Modal title="Choose what to import" width={560} onclose={() => !busy && clear()}>
+<div class="choices">
+  {#if projects.length > 3}
+    <div class="row all">
+      <button type="button" class="btn" disabled={busy} onclick={() => chooseAll(true)}>Select all</button>
+      <button type="button" class="btn" disabled={busy} onclick={() => chooseAll(false)}>Select none</button>
+    </div>
+  {/if}
   <div class="found">
     {#each projects as project (project.id)}
       <label>
         <input type="checkbox" bind:checked={chosen[project.id]} />
         <span class="grow name">
           <span class="truncate">{project.name}{#if project.inbox}<span class="muted">{' '}(to your inbox)</span>{/if}</span>
-          {#if known[project.id]}<span class="small muted">{known[project.id]}. Importing it adds everything again.</span>{/if}
+          {#if known[project.id]}<span class="small muted">{describe(known[project.id])}</span>{/if}
         </span>
-        <span class="small muted">{count(project.tasks.length, 'task')}</span>
+        <span class="small muted">{known[project.id] ? (changes(project) ? `${changes(project)} of ${count(project.tasks.length, 'task')}` : 'Nothing new') : count(project.tasks.length, 'task')}</span>
       </label>
     {/each}
     {#each extras as { id, name, about } (id)}
@@ -151,13 +192,23 @@
       </ul>
     </details>
   {/if}
+  {#if projects.length}
+    <div class="row label">
+      <label><input type="checkbox" bind:checked={labeled} disabled={busy} />Add a label to all new tasks</label>
+      {#if labeled}<input class="field grow" aria-label="Label for new tasks" list="labels-here" maxlength="60" autocomplete="off" bind:value={labelName} disabled={busy} />{/if}
+      <datalist id="labels-here">{#each allLabels() as name (name)}<option value={name}></option>{/each}</datalist>
+    </div>
+  {/if}
   <div class="row buttons">
-    <button type="button" class="btn primary" disabled={busy || !(selected.length || extras.some(({ id }) => chosen[id]))} onclick={run}>{busy ? 'Importing…' : tasks || !extras.length ? `Import ${count(tasks, 'task')}` : 'Import'}</button>
+    <button type="button" class="btn primary" disabled={busy || (labeled && !label) || !(selected.length || extras.some(({ id }) => chosen[id]))} onclick={run}>{busy ? 'Importing…' : tasks || !extras.length ? `Import ${count(tasks, 'task')}` : 'Import'}</button>
     <button type="button" class="btn" disabled={busy} onclick={clear}>Cancel</button>
   </div>
+</div>
+</Modal>
 {/if}
 
 <style>
+  .choices { padding: 2px 18px 18px; }
   .found { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; max-height: 320px; overflow: auto; }
   label { display: flex; align-items: center; gap: 10px; padding: 9px 13px; cursor: pointer; }
   label + label { border-top: 1px solid var(--line-soft); }
@@ -169,5 +220,10 @@
   summary { cursor: pointer; }
   ul { margin: 6px 0 0; padding-left: 20px; max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
   li + li { margin-top: 4px; }
-  .buttons { gap: 8px; }
+  .buttons { gap: 8px; flex-wrap: wrap; }
+  .label { gap: 10px; flex-wrap: wrap; min-height: 42px; margin-top: 8px; }
+  .label > label { padding: 0; }
+  .label .field { min-width: 140px; }
+  .all .btn { margin-top: 0; }
+  .all { gap: 8px; }
 </style>

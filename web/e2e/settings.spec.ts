@@ -47,12 +47,26 @@ test('downloads an export, and imports it again', async ({ app }) => {
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download export' }).click()])
   expect(download.suggestedFilename()).toMatch(/\.json$/)
   await page.getByLabel('Files to import').setInputFiles({ name: 'export.json', mimeType: 'application/json', buffer: await buffer(await download.createReadStream()) })
-  // It is here already, so nothing happens unless you choose it.
-  await expect(page.getByText('You already have this').first()).toBeVisible()
-  await page.getByRole('checkbox', { name: /Inbox/ }).check()
+  await expect(page.getByText('You already have this. There is nothing new.').first()).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Inbox/ })).not.toBeChecked()
+})
+
+test('importing a newer backup adds what is new and completes what is done', async ({ app }) => {
+  const { page } = app
+  const choose = async (rows: string) => {
+    await page.getByLabel('Files to import').setInputFiles({ name: 'Garden.csv', mimeType: 'text/csv', buffer: Buffer.from(`Title,Status\n${rows}`) })
+  }
+  await app.open('/settings/data', 'Settings')
+  await choose('Rake,Open\nMow,Open\nOld,Done\n')
+  await page.getByRole('button', { name: 'Import 3 tasks' }).click()
+  await expect(page.getByText('3 tasks imported')).toBeVisible()
+  await app.savedTask('Rake').not.toBeNull()
+  await choose('Rake,Open\nMow,Done\nOld,Done\nWater,Open\n')
+  await expect(page.getByText(/adds 1 task that isn’t here and completes 1 task/)).toBeVisible()
+  await expect(page.getByText('2 of 4 tasks')).toBeVisible()
   await page.getByRole('button', { name: 'Import 2 tasks' }).click()
-  await expect(page.getByText('2 tasks imported')).toBeVisible()
-  await app.saved((state) => state.tasks.filter((task) => task.content === 'Child' && task.parent_id).length).toBe(2)
+  await app.saved((state) => state.tasks.filter(({ completed_at }) => !completed_at).map(({ content }) => content).sort()).toEqual(['Rake', 'Water'])
+  expect((await app.state()).projects.filter(({ name }) => name === 'Garden')).toHaveLength(1)
 })
 
 test('imports lists of thousands, and stays quick', async ({ app }) => {

@@ -1,6 +1,6 @@
 // Reads files exported by this app and others, to import them:
 //
-// - JSON, our own export.
+// - JSON, our own export, or data of another app, see `import-data.ts`.
 // - CSV files with a project each, as in the backups of another app. Rows are tasks,
 //   sections, and notes on the task above. Subtasks follow their parent, with a
 //   higher indent.
@@ -9,9 +9,10 @@
 // - ZIP files with any of these, apart from plain text.
 
 import { readCalendar } from './import-ics'
+import { collect, readLists, type Lists } from './import-data'
 import { readChecklist } from './import-text'
 import {
-  ImportError, Nesting, cut, dateOrder, fingerprint, newProject, newTask, openParents, quote, readMoment, readRule, readSchedule, splitLabels,
+  ImportError, Nesting, baseName, cut, dateOrder, fingerprint, newProject, newTask, openParents, quote, readMoment, readRule, readSchedule, splitLabels,
   type Context, type ImportProject, type ImportTask,
 } from './importing'
 import { withoutImage } from './looks'
@@ -37,10 +38,12 @@ export async function readImport(name: string, bytes: Uint8Array<ArrayBuffer>, t
   const context = { today, newId }
   if (/\.zip$/i.test(name)) {
     const found = only()
+    const lists: Lists = {}
     for (const [path, content] of await readZip(bytes)) {
       // Some systems add files of their own.
       if (!/\.(csv|tsv|json|ics|ical|md|markdown)$/i.test(path) || /(^|\/)(__MACOSX\/|\.)/.test(path)) continue
       try {
+        if (/\.json$/i.test(path) && collect(lists, baseName(path), readJson(decode(content)))) continue
         const { projects, labels, templates, settings } = readFile(path, content, context)
         found.projects.push(...projects)
         found.labels.push(...labels)
@@ -51,6 +54,7 @@ export async function readImport(name: string, bytes: Uint8Array<ArrayBuffer>, t
         found.problems.push(error.message)
       }
     }
+    if (lists.tasks || lists.projects) found.projects.push(...readLists(lists, context))
     if (!found.projects.length) throw new ImportError(found.problems[0] ?? 'There are no files with tasks in this ZIP file')
     return found
   }
@@ -59,7 +63,13 @@ export async function readImport(name: string, bytes: Uint8Array<ArrayBuffer>, t
 
 function readFile(name: string, bytes: Uint8Array, context: Context): Import {
   const text = decode(bytes)
-  if (/\.json$/i.test(name)) return readExport(text, context.newId)
+  if (/\.json$/i.test(name)) {
+    const data = readJson(text)
+    if (isExport(data)) return readExport(data, context.newId)
+    const lists: Lists = {}
+    if (!collect(lists, baseName(name), data) || !(lists.tasks || lists.projects)) throw new ImportError(`${quote(fileName(name))} isn't an export with tasks`)
+    return only(...readLists(lists, context))
+  }
   if (/\.(ics|ical|ifb)$/i.test(name) || /^\s*BEGIN:VCALENDAR/i.test(text)) return only(...readCalendar(name, text, context))
   if (/\.(txt|text|md|markdown)$/i.test(name)) return only(readChecklist(name, text, context))
   return only(...readTable(name, text, context))
@@ -136,12 +146,18 @@ function readTable(path: string, text: string, context: Context): ImportProject[
   return readRows(path, text, rows, context)
 }
 
+/** Without a date it doesn't count for the statistics, as that would be for today. */
+function complete(task: ImportTask, at: number | undefined) {
+  task.completed_at = at ?? Date.now()
+  if (!at) task.done = []
+}
+
 /** Write down who had to do something, as they may not be here. */
 const assigned = (name: string) => (name ? `Assigned to: ${name.replace(/\s*\(\d+\)$/, '')}` : '')
 
 function readProject(path: string, text: string, columns: string[], rows: string[][], context: Context): ImportProject {
   // Backups add an ID, such as `Home [2203306141].csv`. That is the same project when it has changed since.
-  const [, name, id] = /^(.*?)(?:\s*\[(\w+)\])?\.\w+$/s.exec(fileName(path)) ?? [, fileName(path)]
+  const [, name, id] = /^(.*?)(?:\s*\[([\w-]+)\])?$/s.exec(baseName(path))!
   const project = newProject(context, name!, `csv:${id ?? fingerprint(text)}`)
   const at = new Map(columns.map((column, index) => [column, index]))
   const read = (row: string[], column: string) => {
@@ -178,6 +194,9 @@ function readProject(path: string, text: string, columns: string[], rows: string
       const priority = Number(cell('PRIORITY'))
       current = newTask(title, notes, { priority: [1, 2, 3, 4].includes(priority) ? priority : 4, labels, ...schedule })
       current.parent = nesting.add(Math.max(Number(cell('INDENT')) || 1, 1), project.tasks.length)
+      // Not in every version, but some tools add it.
+      const completedAt = cell('COMPLETED_AT') || cell('DATE_COMPLETED')
+      if (completedAt || DONE.test(cell('COMPLETED')) || DONE.test(cell('CHECKED')) || DONE.test(cell('STATUS'))) complete(current, readMoment(completedAt, context.today, order))
       if (current.parent === undefined && project.sections.length) current.section = project.sections.length - 1
       project.tasks.push(current)
     } else if (type !== 'meta' && content) {
@@ -185,6 +204,7 @@ function readProject(path: string, text: string, columns: string[], rows: string
       project.problems.push(`Row ${number + 2} ${why}, so it's left out: ${quote(content)}`)
     }
   }
+  openParents(project.tasks)
   return project
 }
 
@@ -235,7 +255,7 @@ function readRows(path: string, text: string, rows: string[][], context: Context
 
   const print = fingerprint(text)
   const projects = new Map<string, ImportProject>()
-  const file = fileName(path).replace(/\.\w+$/, '')
+  const file = baseName(path)
   const base = newProject(context, file, `csv:${print}`)
   const used = new Set(columns.values())
   const unused = rows[header].filter((name, index) => name.trim() && !used.has(index) && tasks.some((row) => row[index]?.trim()))
@@ -289,11 +309,9 @@ function readRows(path: string, text: string, rows: string[][], context: Context
     })
     const completedAt = cell('completedAt') || (columns.has('completed') && readMoment(cell('completed'), context.today, order) ? cell('completed') : '')
     if (completedAt || DONE.test(cell('completed')) || DONE.test(cell('status'))) {
-      const at = completedAt ? readMoment(completedAt, context.today, order) : undefined
-      item.completed_at = at ?? Date.now()
-      // Without a date it would count for today.
-      if (!at) item.done = []
+      complete(item, readMoment(completedAt, context.today, order))
     }
+    if (cell('id')) item.source = cell('id')
     found.push({ project, item, section: cell('section'), parent: cell('parent'), id: cell('id') })
   }
   if (base.problems.length && !projects.has('')) [...projects.values()][0]?.problems.unshift(...base.problems)
@@ -360,14 +378,21 @@ type Export = Omit<Data, 'comments'> & {
 /** Settings that are about what was going on at the time, or that follow the browser. */
 const TEMPORARY = ['timezone', 'plan_later', 'planned']
 
-function readExport(text: string, newId: () => string): Import {
-  let data: Export
+function readJson(text: string): unknown {
   try {
-    data = JSON.parse(text)
-    if (![data.projects, data.sections, data.tasks, data.comments].every(Array.isArray)) throw new Error()
+    return JSON.parse(text)
   } catch {
-    throw new ImportError("This JSON file isn't an export of Wobbo")
+    throw new ImportError("This JSON file can't be read")
   }
+}
+
+/** Whether it is ours. Others have some of the same names, but not in the same way. */
+function isExport(value: unknown): value is Export {
+  const data = value as Partial<Export> | null
+  return [data?.projects, data?.sections, data?.tasks, data?.comments].every(Array.isArray) && (!data!.projects!.length || 'layout' in data!.projects![0])
+}
+
+function readExport(data: Export, newId: () => string): Import {
   const me = data.user
   const comments = Map.groupBy(data.comments, ({ task_id }) => task_id)
   const completions = data.completions && Map.groupBy(data.completions, ({ task_id }) => task_id)
@@ -398,6 +423,7 @@ function readExport(text: string, newId: () => string): Import {
         else return { ...read({ ...task, last_done_at: null }), done: [last] }
       }
       return {
+        source: task.id,
         task: {
           content: task.content, priority: task.priority, labels: task.labels, at: task.created_at,
           description: notes ? [cut(task.description, room), notes].filter(Boolean).join('\n\n') : task.description,

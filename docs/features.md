@@ -214,11 +214,18 @@ and completed.
 
 ## Import and export
 
-Choose files under *Settings, Your data*. You see what was found before anything
-is added, and what couldn't be understood. These work:
+Open *Settings, Your data*. You see what was found before anything is added, and what couldn't be understood.
 
-- **JSON**, an export of Wobbo, such as from another server
-- **ZIP**, a backup of another app, with a file for every project
+*From an account* gets everything from the account that you have at another app, through its API. The page has a
+link to where you find the token for that. Choose whether to include completed tasks, archived projects, comments
+and labels, and then which projects. Your browser gets everything straight from the other app, so the
+token is never sent to the server that Wobbo runs on, and it's forgotten once everything is loaded.
+
+*Choose files* works with these:
+
+- **JSON**, an export of Wobbo, such as from another server, or the data of another app from its API
+- **ZIP**, a backup of another app with a file for every project, or a full export of your data with
+  files such as `items.json` and `projects.json`
 - **CSV**, a project with `TYPE`, `CONTENT`, `DESCRIPTION`, `PRIORITY`, `INDENT`,
   `DATE` and `DATE_LANG` columns, or any table with a header. Columns with common names are
   recognized, such as Title, Notes, Due date, Priority, Tags, Project, Section, Parent and Completed.
@@ -230,7 +237,16 @@ Dates have to be in English or in numbers. Others are kept in the description, j
 that aren't possible here. In dates such as `05/01/2027`, other dates in the file have to tell whether
 the day or month is first.
 
-What you imported before, or already have, isn't selected. Select it to add everything again.
+To find everything again after importing, choose *Add a label to all new tasks* and pick a name for it.
+
+Completed tasks stay completed, with the day that you completed them when the file has it. Many
+backups leave them out, so choose a full export of your data if the other app has one.
+
+You can import the same again, such as a newer backup. Wobbo recognizes projects that you imported before,
+or that have the same name and tasks, and only adds tasks that aren't there yet. Tasks that were completed
+since are completed here too. Everything else stays as it is, also what you changed, and what you deleted doesn't
+come back. Tasks are recognized by their ID if the file has those, and otherwise by their name. So one that got
+another name in the other app is added as a new task. You see beforehand how many are new.
 
 The other way around, *Your data* also has a download of everything you have, as JSON. In another
 server that brings back your projects with their look and picture, sections, tasks, comments, completed tasks,

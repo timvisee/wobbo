@@ -107,7 +107,7 @@ const SELECT_LABELS: &str = "SELECT l.task_id, l.name FROM task_labels l
      JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1";
 
 /// How deep tasks can be nested, including the one at the top.
-const MAX_LEVELS: usize = 6;
+pub const MAX_LEVELS: usize = 6;
 
 /// The IDs of a task and everything below it, to use after `IN`.
 pub fn tree(id: &str) -> String {
@@ -142,6 +142,19 @@ fn path(id: &str) -> String {
     )
 }
 
+/// Whether a task has subtasks that are still open.
+pub async fn has_open_below(conn: &mut Conn, id: &str) -> Result<bool> {
+    let sql = format!(
+        "SELECT COUNT(*) FROM tasks WHERE id IN {} AND id <> $1 AND completed_at IS NULL",
+        tree("$1")
+    );
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_one(conn)
+        .await?;
+    Ok(count > 0)
+}
+
 /// The IDs of a task and those that it is part of.
 pub async fn ids_above(conn: &mut Conn, id: &str) -> Result<Vec<String>> {
     let sql = format!("SELECT id FROM tasks WHERE id IN {}", path("$1"));
@@ -160,7 +173,6 @@ fn levels(tasks: &[Task]) -> usize {
     levels.into_values().max().unwrap_or(0)
 }
 
-/// Check that a task can become part of another one.
 /// Whether something that a task is part of is still open.
 pub async fn is_in_open(conn: &mut Conn, id: &str) -> Result<bool> {
     let sql = format!(
@@ -174,6 +186,7 @@ pub async fn is_in_open(conn: &mut Conn, id: &str) -> Result<bool> {
     Ok(count > 0)
 }
 
+/// Check that a task can become part of another one.
 async fn check_nesting(conn: &mut Conn, id: &str, parent_id: &str) -> Result<()> {
     let above = ids_above(conn, parent_id).await?;
     if above.iter().any(|above| above == id) {

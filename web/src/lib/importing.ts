@@ -7,6 +7,8 @@ import { MAX_LEVELS, type Schedule } from './types'
 import type { View } from './views'
 
 export interface ImportTask {
+  /** Its ID in the file, to recognize it when that is imported again. */
+  source?: string
   task: Partial<Schedule> & { content: string; description?: string; priority?: number; labels?: string[]; at?: number; wait_until?: string | null }
   /** Position in the list of sections. */
   section?: number
@@ -68,13 +70,23 @@ export function fingerprint(text: string): string {
   return `${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}-${text.length}`
 }
 
-/** The name of a file, without folders and extension. */
-export const baseName = (path: string) => path.split(/[/\\]/).at(-1)!.replace(/\.\w+$/, '')
+/** The name of a file, without folders, extension, and the number of another download. */
+export const baseName = (path: string) => path.split(/[/\\]/).at(-1)!.replace(/\.\w+$/, '').replace(/(\S) ?\(\d+\)$/, '$1')
 
 export function newProject({ newId }: Context, name: string, key: string): ImportProject {
   name = cut(name.replace(/\s+/g, ' '), 120) || 'Imported'
   return { id: newId(), key, inbox: /^inbox$/i.test(name), name, color: 'gray', layout: 'list', archived: false, sections: [], tasks: [], problems: [] }
 }
+
+/** Turn something into the name of a label, which has no spaces. */
+export const cleanLabel = (label: string) => cut(label.trim().replace(/^@+/, '').trim().replace(/\s+/g, '-'), 60)
+
+/** Add a label to all tasks, to find them after importing. Only those that are new here get it. */
+export const withLabel = (tasks: ImportTask[], label: string): ImportTask[] =>
+  tasks.map((item) => {
+    const others = (item.task.labels ?? []).filter((other) => other.toLowerCase() !== label.toLowerCase())
+    return { ...item, task: { ...item.task, labels: [...others.slice(0, 99), label] } }
+  })
 
 /** Make a task that fits. `notes` become the description. */
 export function newTask(content: string, notes: string[], fields: Omit<ImportTask['task'], 'content' | 'description'>): ImportTask {
@@ -83,7 +95,7 @@ export function newTask(content: string, notes: string[], fields: Omit<ImportTas
     notes = [title, ...notes]
     title = cut(title, 2000)
   }
-  const labels = new Set((fields.labels ?? []).map((label) => cut(label.replace(/^@+/, '').trim().replace(/\s+/g, '-'), 60)).filter(Boolean))
+  const labels = new Set((fields.labels ?? []).map(cleanLabel).filter(Boolean))
   return {
     task: { ...fields, content: title, description: cut(notes.map((note) => note.trim()).filter(Boolean).join('\n\n'), 20_000), labels: [...labels].slice(0, 100) },
     comments: [],

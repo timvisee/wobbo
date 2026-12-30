@@ -1,0 +1,132 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './app'
+
+const API = 'https://api.todoist.com/api/v1'
+const HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type' }
+
+// Safari's engine doesn't let tests answer requests that go past a service worker,
+// so these would end up at the real one.
+test.use({ serviceWorkers: 'block' })
+
+/** Imitate the other app. Returns what was asked. */
+async function imitate(page: Page, items: object[], completed: object[]) {
+  const asked: string[] = []
+  let busy = true
+  await page.context().route(`${API}/**`, async (route) => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fulfill({ headers: HEADERS })
+    const url = new URL(request.url())
+    asked.push(`${request.method()} ${url.pathname.replace('/api/v1', '')}`)
+    const answer = (json: object, status = 200) => route.fulfill({ json, status, headers: HEADERS })
+    if (request.headers().authorization !== 'Bearer secret-token') return answer({ error: 'Invalid token' }, 401)
+    if (url.pathname.endsWith('/sync')) return answer({
+      user: { id: 'u', joined_at: new Date(Date.now() - 100 * 86_400_000).toISOString() },
+      projects: [{ id: 'p', name: 'Garden', color: 'green', child_order: 1 }, { id: 'q', name: 'Work', child_order: 2 }],
+      sections: [], labels: [{ id: 'l', name: 'outside', color: 'blue' }], collaborators: [], notes: [{ item_id: '1', content: 'With gloves' }], items,
+    })
+    if (url.pathname.endsWith('/projects/archived')) return answer({ results: [{ id: 'z', name: 'Old house' }], next_cursor: null })
+    if (url.pathname.endsWith('/tasks')) return answer({ results: [{ id: '8', project_id: 'z', content: 'Sell it' }], next_cursor: null })
+    if (url.pathname.endsWith('/sections')) return answer({ results: [], next_cursor: null })
+    // Too fast once.
+    if (busy) {
+      busy = false
+      return answer({ error_extra: { retry_after: 1 } }, 429)
+    }
+    const [since, until] = ['since', 'until'].map((name) => url.searchParams.get(name)!)
+    const found = completed.filter((task) => (task as { completed_at: string }).completed_at >= since && (task as { completed_at: string }).completed_at < until)
+    const at = Number(url.searchParams.get('cursor') ?? 0)
+    return answer({ items: found.slice(at, at + 1), next_cursor: at + 1 < found.length ? String(at + 1) : null })
+  })
+  return asked
+}
+
+test('imports from an account, and again without duplicates', async ({ app }) => {
+  const { page, dialog } = app
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+/, '')
+  const items = [
+    { id: '1', project_id: 'p', content: 'Rake', priority: 4, labels: ['outside'], checked: false },
+    { id: '2', project_id: 'p', parent_id: '1', content: 'Leaves', checked: false },
+    { id: '3', project_id: 'q', content: 'Report', checked: false },
+  ]
+  const completed: object[] = [
+    { id: '5', project_id: 'p', content: 'Mow', completed_at: ago(3) },
+    { id: '6', project_id: 'p', content: 'Sow', completed_at: ago(4) },
+    { id: '7', project_id: 'p', content: 'Dig', completed_at: ago(95) },
+  ]
+  const asked = await imitate(page, items, completed)
+  const toServer: string[] = []
+  page.on('request', (request) => request.url().startsWith(app.url) && toServer.push(`${JSON.stringify(request.headers())}${request.postData() ?? ''}`))
+  const load = async (token = 'secret-token') => {
+    await page.getByRole('button', { name: 'From an account…' }).click()
+    await expect(dialog.getByRole('link', { name: /API token/ })).toHaveAttribute('href', /^https:.*developer$/)
+    await dialog.getByLabel('Paste it here:').fill(token)
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+  }
+  await app.open('/settings/data', 'Settings')
+  await load('wrong')
+  await expect(dialog.getByRole('alert')).toContainText('isn’t accepted')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  await load()
+  await expect(dialog.getByRole('checkbox', { name: /Garden/ })).toBeChecked()
+  await expect(dialog.getByText('5 tasks', { exact: true })).toBeVisible()
+  await dialog.getByRole('checkbox', { name: /Work/ }).uncheck()
+  await dialog.getByLabel('Add a label to all new tasks').check()
+  await dialog.getByLabel('Label for new tasks').fill('from elsewhere')
+  await dialog.getByRole('button', { name: 'Import 5 tasks' }).click()
+  await expect(page.getByText('5 tasks imported')).toBeVisible()
+  await app.savedTask('Rake').toMatchObject({ priority: 1, labels: expect.arrayContaining(['outside', 'from-elsewhere']), comment_count: 1 })
+  const state = await app.state()
+  expect(state.projects.map(({ name }) => name).sort()).toEqual(['Garden', 'Inbox'])
+  expect(state.labels.map(({ name, color }) => [name, color])).toEqual([['outside', 'blue']])
+  expect(state.tasks.filter(({ completed_at }) => !completed_at)).toHaveLength(2)
+  expect((await app.api('GET', '/stats')).total).toBe(3)
+  await app.open('/label/from-elsewhere', '@from-elsewhere')
+  await expect(app.row('Leaves')).toBeVisible()
+  await app.open('/settings/data', 'Settings')
+
+  // Again, after something was completed there and something else was added.
+  completed.push({ ...items.pop()!, completed_at: ago(0) }, { ...items.pop()!, completed_at: ago(0) })
+  items.push({ id: '9', project_id: 'p', content: 'Prune', checked: false })
+  await load()
+  await expect(dialog.getByText(/adds 1 task that isn’t here and completes 1 task/)).toBeVisible()
+  await dialog.getByRole('checkbox', { name: /Work/ }).uncheck()
+  await dialog.getByRole('button', { name: 'Import 2 tasks' }).click()
+  await app.saved((state) => state.tasks.filter(({ completed_at }) => !completed_at).map(({ content }) => content).sort()).toEqual(['Prune', 'Rake'])
+  expect((await app.state()).projects).toHaveLength(2)
+  // This time without a label.
+  await app.savedTask('Prune').toMatchObject({ labels: [] })
+
+  expect(asked.filter((request) => !request.startsWith('GET') && request !== 'POST /sync')).toEqual([])
+  expect(asked.some((request) => request.includes('archived'))).toBe(false)
+  // The token stays out of our server, and isn't kept.
+  expect(toServer.join()).not.toContain('secret-token')
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('secret-token')
+})
+
+test('importing from an account can leave things out, and be stopped', async ({ app }) => {
+  const { page, dialog } = app
+  const asked = await imitate(page, [{ id: '1', project_id: 'p', content: 'Rake', labels: ['outside'] }], [])
+  await app.open('/settings/data', 'Settings')
+  await page.getByRole('button', { name: 'From an account…' }).click()
+  await dialog.getByLabel('Paste it here:').fill('secret-token')
+  await dialog.getByRole('checkbox', { name: /Completed tasks/ }).uncheck()
+  await dialog.getByRole('checkbox', { name: /Labels/ }).uncheck()
+  await dialog.getByRole('checkbox', { name: /Archived projects/ }).check()
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  await expect(dialog.getByRole('checkbox', { name: /Old house/ })).toBeChecked()
+  expect(asked.some((request) => request.includes('completed'))).toBe(false)
+  await dialog.getByRole('button', { name: /^Import 2 tasks/ }).click()
+  await app.savedTask('Rake').toMatchObject({ labels: [] })
+  const state = await app.state()
+  expect(state.projects.find(({ name }) => name === 'Old house')?.archived).toBe(true)
+
+  // Closing while it loads.
+  await page.context().route(`${API}/**`, () => {})
+  await page.getByRole('button', { name: 'From an account…' }).click()
+  await dialog.getByLabel('Paste it here:').fill('secret-token')
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  await expect(dialog.getByText('Loading projects and tasks…')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+})

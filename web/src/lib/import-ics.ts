@@ -161,6 +161,7 @@ function readTodos(todos: Property[][], project: ImportProject, { today }: Conte
     }
     // Not part of the standard, but common for the order that someone chose.
     const order = Number(get('X-APPLE-SORT-ORDER')?.value || Infinity)
+    if (uid) item.source = uid
     found.push({ uid, parent, order: Number.isNaN(order) ? Infinity : order, item })
   }
 

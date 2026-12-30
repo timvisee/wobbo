@@ -1,20 +1,21 @@
 //! Adds many projects and tasks at once. Clients read the files of other apps
 //! and send what they found, see `web/src/lib/import.ts`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::{Json, extract::State};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::{
     App,
     audit::{self, Area},
-    auth::{User, clean_text},
-    db::{client_id, happened_ever, id_taken, new_id, now},
+    auth::{User, clean_text, hex},
+    db::{Conn, client_id, happened_ever, id_taken, new_id, now},
     error::{Error, Result},
     look, projects,
-    tasks::{self, Task, TaskInput},
+    tasks::{self, Deleted, MAX_LEVELS, Task, TaskInput},
     waiting,
 };
 
@@ -30,6 +31,8 @@ const MAX_DONE: usize = 100_000;
 #[derive(Deserialize)]
 pub struct Import {
     projects: Vec<ImportProject>,
+    #[serde(default)]
+    preview: bool,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +60,8 @@ struct ImportProject {
 
 #[derive(Deserialize)]
 struct ImportTask {
+    /// Its ID in the file, if it has one.
+    source: Option<String>,
     /// Has no references to other things, these are positions in the lists.
     task: TaskInput,
     section: Option<usize>,
@@ -75,6 +80,12 @@ struct ImportTask {
     comments: Vec<ImportComment>,
 }
 
+impl ImportTask {
+    fn name(&self) -> Option<&str> {
+        self.task.content.as_deref().map(str::trim)
+    }
+}
+
 #[derive(Deserialize)]
 struct ImportDone {
     at: i64,
@@ -87,29 +98,210 @@ struct ImportComment {
     at: Option<i64>,
 }
 
-#[derive(Deserialize)]
-pub struct Known {
-    keys: Vec<String>,
+/// Where a project goes that is here already.
+struct Before {
+    project_id: String,
+    /// When it was imported, if that is known.
+    at: Option<i64>,
+    /// It is an export of this very project.
+    own: bool,
 }
 
-/// Which of these the user imported before, and still has. With when that was.
-pub async fn known(
-    State(app): State<App>,
-    user: User,
-    Json(input): Json<Known>,
-) -> Result<Json<HashMap<String, i64>>> {
-    let known: Vec<(String, i64)> =
-        sqlx::query_as("SELECT key, MAX(at) FROM imports WHERE user_id = $1 GROUP BY key")
-            .bind(&user.id)
-            .fetch_all(&app.db)
-            .await?;
-    let known = known
-        .into_iter()
-        .filter(|(key, _)| input.keys.contains(key));
-    Ok(Json(known.collect()))
+/// Find what the user imported before, or what looks the same. Not in `used`,
+/// as two projects in a file are never the same.
+async fn find_before(
+    conn: &mut Conn,
+    user_id: &str,
+    project: &ImportProject,
+    used: &HashSet<String>,
+) -> Result<Option<Before>> {
+    let Some(key) = &project.key else {
+        return Ok(None);
+    };
+    let mine: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT p.id, p.name, p.is_inbox FROM projects p
+         JOIN project_members m ON m.project_id = p.id AND m.user_id = $1
+         ORDER BY m.position, p.id",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let free = |id: &str| !used.contains(id) && mine.iter().any(|(mine, ..)| mine == id);
+    if let Some(id) = key.strip_prefix("wobbo:").filter(|id| free(id)) {
+        return Ok(Some(Before {
+            project_id: id.to_owned(),
+            at: None,
+            own: true,
+        }));
+    }
+    let known: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT project_id, at FROM imports WHERE user_id = $1 AND key = $2 ORDER BY at DESC",
+    )
+    .bind(user_id)
+    .bind(key)
+    .fetch_all(&mut *conn)
+    .await?;
+    if let Some((project_id, at)) = known.into_iter().find(|(id, _)| free(id)) {
+        return Ok(Some(Before {
+            project_id,
+            at: Some(at),
+            own: false,
+        }));
+    }
+    // Files without an ID get another key when anything in them changes. Other
+    // projects can have the same name, but not the same tasks.
+    let names: HashSet<_> = project.tasks.iter().filter_map(ImportTask::name).collect();
+    for (id, name, is_inbox) in &mine {
+        let same = match project.inbox {
+            true => *is_inbox != 0,
+            false => *is_inbox == 0 && name.to_lowercase() == project.name.trim().to_lowercase(),
+        };
+        if !same || used.contains(id) {
+            continue;
+        }
+        let here: HashSet<String> =
+            sqlx::query_scalar("SELECT DISTINCT content FROM tasks WHERE project_id = $1")
+                .bind(id)
+                .fetch_all(&mut *conn)
+                .await?
+                .into_iter()
+                .collect();
+        let both = names.iter().filter(|name| here.contains(**name)).count();
+        if both > 0 && both * 3 >= names.len().min(here.len()) {
+            return Ok(Some(Before {
+                project_id: id.clone(),
+                at: None,
+                own: false,
+            }));
+        }
+    }
+    Ok(None)
 }
 
-/// Import everything, or nothing if there is a problem.
+/// Finds which tasks of an import are in a project already.
+#[derive(Default)]
+struct Matcher {
+    /// By what it was in the file, with the task it became and whether it was done.
+    known: HashMap<String, (String, bool)>,
+    /// Tasks in the project, with when they were completed.
+    here: HashMap<String, Option<i64>>,
+    /// By name, with what they are part of.
+    names: HashMap<String, Vec<(String, Option<String>)>>,
+    /// Names of what is in the trash.
+    trash: HashMap<String, usize>,
+    trash_ids: HashSet<String>,
+    /// Tasks that something in the file was matched with, now or before.
+    taken: HashSet<String>,
+}
+
+enum Match {
+    Here(String),
+    /// It was deleted, or moved to another project.
+    Gone,
+    New,
+}
+
+impl Matcher {
+    async fn load(conn: &mut Conn, project_id: &str) -> Result<Self> {
+        let mut found = Self::default();
+        let known: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT source, task_id, done FROM imported_tasks WHERE project_id = $1",
+        )
+        .bind(project_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        for (source, task_id, done) in known {
+            found.known.insert(source, (task_id, done != 0));
+        }
+        let here: Vec<(String, Option<String>, String, Option<i64>)> = sqlx::query_as(
+            "SELECT id, parent_id, content, completed_at FROM tasks
+             WHERE project_id = $1 ORDER BY position, id",
+        )
+        .bind(project_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        for (id, parent_id, content, completed_at) in here {
+            let same = found.names.entry(content).or_default();
+            same.push((id.clone(), parent_id));
+            found.here.insert(id, completed_at);
+        }
+        let recorded: HashSet<_> = found.known.values().map(|(id, _)| id.clone()).collect();
+        let trash: Vec<String> =
+            sqlx::query_scalar("SELECT data FROM deleted_tasks WHERE project_id = $1")
+                .bind(project_id)
+                .fetch_all(conn)
+                .await?;
+        for data in trash {
+            let deleted: Deleted =
+                serde_json::from_str(&data).map_err(|error| anyhow::anyhow!(error))?;
+            for task in deleted.tasks {
+                if !recorded.contains(&task.id) {
+                    *found.trash.entry(task.content).or_default() += 1;
+                }
+                found.trash_ids.insert(task.id);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Those that were matched by the same kind of source can't be something else.
+    fn take_known(&mut self, by_id: bool) {
+        let same_kind = self
+            .known
+            .iter()
+            .filter(|(source, _)| source.starts_with("id:") == by_id);
+        let ids: Vec<_> = same_kind.map(|(_, (id, _))| id.clone()).collect();
+        self.taken.extend(ids);
+    }
+
+    fn find(&mut self, source: &str, name: &str, parent: Option<&str>) -> Match {
+        if let Some((id, _)) = self.known.get(source) {
+            return match self.here.contains_key(id) {
+                true => Match::Here(id.clone()),
+                false => Match::Gone,
+            };
+        }
+        let same = self.names.get(name).map(Vec::as_slice).unwrap_or_default();
+        let free = || same.iter().filter(|(id, _)| !self.taken.contains(id));
+        // It may have been put elsewhere in the project.
+        let found = free()
+            .find(|(_, above)| above.as_deref() == parent)
+            .or_else(|| free().next())
+            .map(|(id, _)| id.clone());
+        if let Some(id) = found {
+            self.taken.insert(id.clone());
+            return Match::Here(id);
+        }
+        match self.trash.get_mut(name) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                Match::Gone
+            }
+            _ => Match::New,
+        }
+    }
+}
+
+/// Tells what a task is. That is its ID when the file has those, and otherwise
+/// its name along with those that it is part of. `count` is for tasks with the same.
+fn source_of(task: &ImportTask, path: &str, count: &mut HashMap<String, usize>) -> String {
+    if let Some(id) = task.source.as_ref().filter(|id| id.len() <= 200) {
+        return format!("id:{id}");
+    }
+    let count = count.entry(path.to_owned()).or_default();
+    *count += 1;
+    format!("name:{}", hex(&Sha256::digest(format!("{path}\n{count}"))))
+}
+
+/// A task of the import that is in the project now.
+struct Placed {
+    id: String,
+    completed_at: Option<i64>,
+}
+
+/// Import everything, or nothing if there is a problem. What was imported before
+/// stays as it is, apart from what was completed since. A preview tells what
+/// would happen to projects that are here already.
 pub async fn import(
     State(app): State<App>,
     user: User,
@@ -124,15 +316,27 @@ pub async fn import(
         return Err(Error::bad("This is too much to import at once"));
     }
     let mut tx = app.write().await?;
+    let mut used = HashSet::new();
+    let mut results = vec![];
+    let mut changed = vec![];
+    let (mut all_added, mut all_finished) = (0, 0);
     for project in input.projects {
+        let file_id = project.id.clone();
+        let before = find_before(&mut tx, &user.id, &project, &used).await?;
+        if before.is_none() && input.preview {
+            continue;
+        }
+        let own = before.as_ref().is_some_and(|before| before.own);
         // Becomes the ID of the project, or of the first task for the inbox.
         let import_id = client_id(Some(project.id))?;
-        let project_id = if project.inbox {
+        if id_taken(&mut tx, "projects", &import_id).await? {
+            continue;
+        }
+        let project_id = if let Some(before) = &before {
+            before.project_id.clone()
+        } else if project.inbox {
             projects::inbox_id(&mut tx, &user.id).await?
         } else {
-            if id_taken(&mut tx, "projects", &import_id).await? {
-                continue;
-            }
             app.require_room_for_project(&mut tx, &user.id).await?;
             let name = clean_text(&project.name, "Project name", 120)?;
             let color = projects::clean_color(&project.color)?;
@@ -161,6 +365,7 @@ pub async fn import(
                 .await?;
             import_id.clone()
         };
+        used.insert(project_id.clone());
         // All of it arrived before, also when the first one was deleted since.
         if project.inbox
             && (id_taken(&mut tx, "tasks", &import_id).await?
@@ -168,7 +373,7 @@ pub async fn import(
         {
             continue;
         }
-        if let Some(key) = project.key.filter(|key| key.len() <= 200) {
+        if let Some(key) = project.key.as_ref().filter(|key| key.len() <= 200) {
             sqlx::query(
                 "INSERT INTO imports (user_id, key, project_id, at) VALUES ($1, $2, $3, $4)
                  ON CONFLICT (user_id, key, project_id) DO UPDATE SET at = $4",
@@ -181,52 +386,106 @@ pub async fn import(
             .await?;
         }
 
-        let open = project.tasks.iter().filter(|t| t.completed_at.is_none());
-        app.require_room(&mut tx, &project_id, open.count()).await?;
-        let mut sections = vec![];
-        for name in &project.sections {
-            let name = clean_text(name, "Section name", 120)?;
-            // The inbox can have it already.
-            let found: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM sections WHERE project_id = $1 AND name = $2 ORDER BY position LIMIT 1",
-            )
-            .bind(&project_id)
-            .bind(&name)
-            .fetch_optional(&mut *tx)
-            .await?;
-            sections.push(match found.filter(|_| project.inbox) {
-                Some(id) => id,
-                None => projects::insert_section(&mut tx, new_id(), &project_id, &name).await?,
-            });
+        let reuse = project.inbox || before.is_some();
+        // When adding to what is there, only those that something is added to.
+        let mut sections: Vec<Option<String>> = vec![None; project.sections.len()];
+        if before.is_none() {
+            for (id, name) in sections.iter_mut().zip(&project.sections) {
+                *id = Some(section(&mut tx, &project_id, name, reuse).await?);
+            }
         }
+        let mut matcher = match &before {
+            Some(_) => Matcher::load(&mut tx, &project_id).await?,
+            None => Matcher::default(),
+        };
+        matcher.take_known(project.tasks.iter().any(|task| task.source.is_some()));
         let mut position: i64 = sqlx::query_scalar(
             "SELECT COALESCE(MAX(position), 0) FROM tasks WHERE project_id = $1",
         )
         .bind(&project_id)
         .fetch_one(&mut *tx)
         .await?;
-        let mut added: Vec<Task> = vec![];
+        let mut placed: Vec<Option<Placed>> = vec![];
+        let mut paths: Vec<String> = vec![];
+        let mut counts = HashMap::new();
         let mut waits = vec![];
+        let mut finished = vec![];
+        let (mut added, mut open) = (0, 0);
         for item in project.tasks {
-            let id = if added.is_empty() && project.inbox {
+            let unknown = || Error::bad("Invalid import");
+            let name = item.name().ok_or_else(unknown)?.to_owned();
+            let above = match item.parent {
+                Some(parent) => Some((paths.get(parent)).ok_or_else(unknown)?),
+                None => None,
+            };
+            let path = above.map_or(name.clone(), |above| format!("{above}\n{name}"));
+            let source = source_of(&item, &path, &mut counts);
+            paths.push(path);
+            let parent = item.parent.and_then(|parent| placed[parent].as_ref());
+            let done = item.completed_at.is_some();
+            let parent_id = parent.map(|parent| parent.id.as_str());
+            // Exports of this server have the IDs that tasks have here.
+            let itself = item.source.as_ref().filter(|_| own);
+            let found = match itself {
+                Some(id) if matcher.here.contains_key(id) => Match::Here(id.clone()),
+                Some(id) if matcher.trash_ids.contains(id) => Match::Gone,
+                Some(id) if id_taken(&mut tx, "tasks", id).await? => Match::Gone,
+                Some(_) => Match::New,
+                None if before.is_some() => matcher.find(&source, &name, parent_id),
+                None => Match::New,
+            };
+            let was_done = matcher.known.get(&source).map(|(_, done)| *done);
+            if let Match::Here(id) = found {
+                let completed_at = matcher.here[&id];
+                if let (Some(at), None, false, false) =
+                    (item.completed_at, completed_at, own, was_done == Some(true))
+                {
+                    let counts = item.done.as_ref().is_none_or(|done| !done.is_empty());
+                    finished.push((id.clone(), happened_ever(Some(at)), counts));
+                }
+                if !own && was_done != Some(done) {
+                    remember(&mut tx, &project_id, &source, &id, done).await?;
+                }
+                placed.push(Some(Placed { id, completed_at }));
+                continue;
+            }
+            if let Match::Gone = found {
+                if !own && was_done != Some(done) {
+                    remember(&mut tx, &project_id, &source, "", done).await?;
+                }
+                placed.push(None);
+                continue;
+            }
+            let id = if added == 0 && project.inbox {
                 import_id.clone()
             } else {
                 new_id()
             };
+            added += 1;
+            open += usize::from(!done);
             position += 1;
             let mut task = Task::new(id, project_id.clone(), &user.id);
             task.position = position;
             task.created_at = happened_ever(item.task.at);
             task.completed_at = item.completed_at.map(|at| happened_ever(Some(at)));
-            let unknown = || Error::bad("Invalid import");
             let mut fields = item.task;
-            if let Some(parent) = item.parent {
-                fields.parent_id = Some(Some(added.get(parent).ok_or_else(unknown)?.id.clone()));
-            } else if let Some(section) = item.section {
-                fields.section_id = Some(Some(sections.get(section).ok_or_else(unknown)?.clone()));
-            }
-            if fields.content.is_none() {
-                return Err(unknown());
+            // What it is part of can be deeper by now.
+            let parent = match parent {
+                Some(parent) if matcher.here.contains_key(&parent.id) => {
+                    let above = tasks::ids_above(&mut tx, &parent.id).await?.len();
+                    (above < MAX_LEVELS).then_some(parent)
+                }
+                other => other,
+            };
+            if let Some(parent) = parent {
+                fields.parent_id = Some(Some(parent.id.clone()));
+            } else if let Some(index) = item.section {
+                let id = match sections.get(index).ok_or_else(unknown)? {
+                    Some(id) => id.clone(),
+                    None => section(&mut tx, &project_id, &project.sections[index], reuse).await?,
+                };
+                sections[index] = Some(id.clone());
+                fields.section_id = Some(Some(id));
             }
             if item.mine {
                 fields.assignee_id = Some(Some(user.id.clone()));
@@ -236,6 +495,13 @@ pub async fn import(
                 guest.map(|name| name.chars().filter(|c| !c.is_control()).take(120).collect());
             fields.apply(&mut tx, &user.id, &mut task).await?;
             tasks::insert(&mut tx, &task).await?;
+            // Someone may have completed what this is part of.
+            if !done && parent.is_some_and(|parent| parent.completed_at.is_some()) {
+                tasks::reopen_above(&mut tx, &task.id).await?;
+            }
+            if project.key.is_some() {
+                remember(&mut tx, &project_id, &source, &task.id, done).await?;
+            }
             for comment in item.comments {
                 sqlx::query(
                     "INSERT INTO comments (id, task_id, user_id, content, created_at)
@@ -250,9 +516,8 @@ pub async fn import(
                 .await?;
             }
             // Subtasks that were completed along with a task don't count.
-            let along = item.parent.is_some_and(|parent| {
-                added[parent].completed_at.is_some()
-                    && added[parent].completed_at == task.completed_at
+            let along = parent.is_some_and(|parent| {
+                parent.completed_at.is_some() && parent.completed_at == task.completed_at
             });
             if let Some(done) = item.done {
                 let mut was = task.clone();
@@ -264,19 +529,93 @@ pub async fn import(
             } else if let (Some(at), false) = (task.completed_at, along) {
                 tasks::insert_completion(&mut tx, &user.id, &task, at).await?;
             }
-            waits.extend(item.waits_for.map(|other| (added.len(), other)));
-            added.push(task);
+            waits.extend(item.waits_for.map(|other| (task.id.clone(), other)));
+            placed.push(Some(Placed {
+                id: task.id,
+                completed_at: task.completed_at,
+            }));
         }
-        let id = |index: usize| added.get(index).map(|task| task.id.clone());
         let waits: Vec<_> = waits
             .into_iter()
-            .filter_map(|(task, other)| Some((id(task)?, id(other)?)))
+            .filter_map(|(id, other)| Some((id, placed.get(other)?.as_ref()?.id.clone())))
             .collect();
         waiting::wait_again(&mut tx, &project_id, &waits).await?;
+        if open > 0 {
+            app.require_room(&mut tx, &project_id, 0).await?;
+        }
+        // Subtasks first, as what still has something to do stays open.
+        let mut completed = 0;
+        for (id, at, counts) in finished.into_iter().rev() {
+            if tasks::has_open_below(&mut tx, &id).await? {
+                continue;
+            }
+            let task = tasks::find(&mut tx, &user.id, &id).await?.for_good();
+            tasks::finish(&mut tx, &task, user.settings.now().date(), at).await?;
+            if counts {
+                tasks::insert_completion(&mut tx, &user.id, &task, at).await?;
+            }
+            completed += 1;
+        }
+        all_added += added;
+        all_finished += completed;
+        if let Some(before) = before {
+            results.push(json!({
+                "id": file_id, "at": before.at, "own": before.own,
+                "added": added, "completed": completed,
+            }));
+        }
+        changed.push(project_id);
     }
-    let action = format!("Imported {count} tasks");
+    let result = json!({ "tasks": all_added, "completed": all_finished, "known": results });
+    // Leaves everything as it was.
+    if input.preview {
+        return Ok(Json(result));
+    }
+    let action = format!("Imported {all_added} tasks");
     audit::record(&mut tx, Area::Data, &user.id, &action).await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
-    Ok(Json(json!({ "tasks": count })))
+    for project_id in changed {
+        app.notify_project(&project_id).await?;
+    }
+    Ok(Json(result))
+}
+
+/// Remember what something in the file became, or that it is gone.
+async fn remember(
+    conn: &mut Conn,
+    project_id: &str,
+    source: &str,
+    task_id: &str,
+    done: bool,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO imported_tasks (project_id, source, task_id, done) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (project_id, source) DO UPDATE SET done = $4",
+    )
+    .bind(project_id)
+    .bind(source)
+    .bind(task_id)
+    .bind(i64::from(done))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Add a section, or find the one with this name.
+async fn section(conn: &mut Conn, project_id: &str, name: &str, reuse: bool) -> Result<String> {
+    let name = clean_text(name, "Section name", 120)?;
+    if reuse {
+        let found: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM sections WHERE project_id = $1 AND name = $2 ORDER BY position LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(&name)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some(id) = found {
+            return Ok(id);
+        }
+    }
+    projects::insert_section(conn, new_id(), project_id, &name).await
 }

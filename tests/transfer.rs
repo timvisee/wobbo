@@ -21,16 +21,15 @@ async fn import_restores_what_an_export_has() {
             { "task": { "content": "By someone else" }, "completed_at": done, "done": [], "comments": [] },
         ],
     });
-    let keys = json!({ "keys": ["wobbo:old", "other"] });
-    assert_eq!(
-        anna.ok("POST", "/import/known", keys.clone()).await,
-        json!({})
-    );
+    let mut again = project.clone();
+    again["id"] = json!(uuid::Uuid::now_v7().to_string());
+    let preview = json!({ "projects": [again], "preview": true });
+    let known = anna.ok("POST", "/import", preview.clone()).await;
+    assert_eq!(known["known"], json!([]));
     anna.ok("POST", "/import", json!({ "projects": [project] }))
         .await;
-    let known = anna.ok("POST", "/import/known", keys.clone()).await;
-    assert_eq!(known.as_object().unwrap().len(), 1);
-    assert!(known["wobbo:old"].is_i64());
+    let known = anna.ok("POST", "/import", preview.clone()).await;
+    assert!(known["known"][0]["at"].is_i64());
 
     let export = anna.ok("GET", "/export", Value::Null).await;
     let projects = export["projects"].as_array().unwrap();
@@ -55,7 +54,8 @@ async fn import_restores_what_an_export_has() {
     // Once it is gone there is nothing to warn about.
     anna.ok("DELETE", &format!("/projects/{id}"), Value::Null)
         .await;
-    assert_eq!(anna.ok("POST", "/import/known", keys).await, json!({}));
+    let known = anna.ok("POST", "/import", preview).await;
+    assert_eq!(known["known"], json!([]));
 }
 
 /// What someone completed takes little space in a file, but others have to wait

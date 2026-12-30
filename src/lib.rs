@@ -313,7 +313,6 @@ impl App {
                 "/import",
                 post(import::import).layer(DefaultBodyLimit::max(import::MAX_BYTES)),
             )
-            .route("/import/known", post(import::known))
             .route("/export", get(stats::export))
             .route("/state", get(projects::state))
             .route("/events", get(events::stream))
@@ -445,9 +444,12 @@ impl App {
                 header::REFERRER_POLICY,
                 HeaderValue::from_static("same-origin"),
             ))
+            // The other address is for importing from an account there, which goes
+            // straight from the browser. See web/src/lib/import-account.ts.
             .layer(response_header(
                 "content-security-policy",
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+                 connect-src 'self' https://api.todoist.com; \
                  frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             ))
             // Asks nginx to pass on live updates right away.
