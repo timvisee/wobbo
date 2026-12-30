@@ -1,0 +1,184 @@
+// What the server sends, see `web/src/lib/types.ts`. Dates are `YYYY-MM-DD` and
+// times are `HH:MM`, both in local time.
+@file:OptIn(ExperimentalSerializationApi::class)
+
+package com.timvisee.wobbo.core
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNamingStrategy
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToJsonElement
+
+val json = Json {
+    ignoreUnknownKeys = true
+    // Newer servers can have options that are not known here.
+    coerceInputValues = true
+    encodeDefaults = true
+    namingStrategy = JsonNamingStrategy.SnakeCase
+}
+
+/** Nested tasks, including the one at the top. */
+const val MAX_LEVELS = 6
+
+@Serializable
+data class User(
+    val id: String,
+    val email: String = "",
+    val name: String = "",
+    val isAdmin: Boolean = false,
+    val hasPassword: Boolean = false,
+    val hasSso: Boolean = false,
+    val hasCalendar: Boolean = false,
+    val twoStep: Boolean = false,
+    val createdAt: Long = 0,
+    /** Only what was chosen, see [Settings]. */
+    val settings: JsonObject = JsonObject(emptyMap()),
+)
+
+@Serializable
+data class Member(val id: String, val name: String, val email: String = "", val disabled: Boolean = false)
+
+@Serializable
+data class Project(
+    val id: String,
+    val ownerId: String = "",
+    val name: String,
+    val color: String = "gray",
+    val isInbox: Boolean = false,
+    val archived: Boolean = false,
+    val position: Double = 0.0,
+    val favorite: Boolean = false,
+    val layout: String = "list",
+    val view: JsonObject? = null,
+    val look: Look? = null,
+) {
+    val isBoard get() = layout == "board"
+}
+
+@Serializable
+data class Section(val id: String, val projectId: String, val name: String, val position: Double = 0.0)
+
+@Serializable
+data class Schedule(val dueDate: String? = null, val dueTime: String? = null, val recurrence: String? = null)
+
+@Serializable
+data class Task(
+    val id: String,
+    val projectId: String,
+    val sectionId: String? = null,
+    val parentId: String? = null,
+    val content: String,
+    val description: String = "",
+    /** From 1, most urgent, to 4. */
+    val priority: Int = 4,
+    val dueDate: String? = null,
+    val dueTime: String? = null,
+    val recurrence: String? = null,
+    val assigneeId: String? = null,
+    val createdBy: String? = null,
+    val position: Double = 0.0,
+    val completedAt: Long? = null,
+    val createdAt: Long = 0,
+    /** Left out of lists before this day. */
+    val waitUntil: String? = null,
+    /** Left out of lists until this task in the same project is done. */
+    val waitsFor: String? = null,
+    val labels: List<String> = emptyList(),
+    val commentCount: Int = 0,
+    /** Who take turns when it repeats, in order. */
+    val turns: List<String> = emptyList(),
+    val lastDoneAt: Long? = null,
+    val guestName: String? = null,
+) {
+    val schedule get() = Schedule(dueDate, dueTime, recurrence)
+    val isDone get() = completedAt != null
+}
+
+@Serializable
+data class Comment(val id: String, val userId: String? = null, val userName: String? = null, val content: String, val createdAt: Long = 0)
+
+@Serializable
+data class Label(val name: String, val color: String = "gray", val favorite: Boolean = false)
+
+@Serializable
+data class Template(val id: String, val name: String, val data: TemplateData)
+
+@Serializable
+data class Problem(val name: String, val title: String = "", val detail: String = "", val since: Long = 0)
+
+/** What administrators chose for everyone. */
+@Serializable
+data class Server(
+    val name: String = "Wobbo",
+    val version: String? = null,
+    val announcement: String = "",
+    val guestLinks: Boolean = true,
+    val theme: String = "system",
+    val accent: String = "green",
+    val keepDeletedDays: Int = 30,
+    val mail: Boolean = false,
+    val maintenance: String? = null,
+    val problems: List<Problem> = emptyList(),
+)
+
+@Serializable
+data class AuthInfo(
+    val needsSetup: Boolean = false,
+    val passwordLogin: Boolean = true,
+    val sso: String? = null,
+    val name: String = "Wobbo",
+    val theme: String = "system",
+    val accent: String = "green",
+    val maintenance: String? = null,
+    /** Whether apps can sign in. Older servers don't say. */
+    val app: Boolean = false,
+)
+
+/** Everything that the user can see, which is kept on the device. */
+@Serializable
+data class Data(
+    val user: User? = null,
+    val projects: List<Project> = emptyList(),
+    val sections: List<Section> = emptyList(),
+    /** By project. */
+    val members: Map<String, List<Member>> = emptyMap(),
+    val tasks: List<Task> = emptyList(),
+    /** Only those with settings, tasks can name others. */
+    val labels: List<Label> = emptyList(),
+    val templates: List<Template> = emptyList(),
+    val server: Server = Server(),
+    /** The task or project of each unread notification. */
+    val unread: List<String> = emptyList(),
+    /** By task. */
+    val comments: Map<String, List<Comment>> = emptyMap(),
+)
+
+// Changes are sent as JSON with only the fields that change.
+
+fun jsonOf(vararg fields: Pair<String, Any?>): JsonObject = JsonObject(fields.associate { (name, value) -> name to toJson(value) })
+
+fun toJson(value: Any?): JsonElement = when (value) {
+    null -> JsonNull
+    is JsonElement -> value
+    is String -> JsonPrimitive(value)
+    is Number -> JsonPrimitive(value)
+    is Boolean -> JsonPrimitive(value)
+    is List<*> -> kotlinx.serialization.json.JsonArray(value.map(::toJson))
+    is Schedule -> json.encodeToJsonElement(value)
+    is Look -> json.encodeToJsonElement(value)
+    is TemplateData -> json.encodeToJsonElement(value)
+    else -> error("Can't send $value")
+}
+
+operator fun JsonObject.plus(other: JsonObject) = JsonObject(this.toMap() + other.toMap())
+
+/** The same with other values for some fields. */
+inline fun <reified T> T.with(input: JsonObject): T =
+    json.decodeFromJsonElement(kotlinx.serialization.serializer(), JsonObject((json.encodeToJsonElement(this) as JsonObject).toMap() + input.toMap()))
+
+val JsonElement?.text: String? get() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content

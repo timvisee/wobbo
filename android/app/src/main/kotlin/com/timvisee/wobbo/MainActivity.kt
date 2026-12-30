@@ -1,0 +1,104 @@
+package com.timvisee.wobbo
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.timvisee.wobbo.core.settingsOf
+import com.timvisee.wobbo.data.Space
+import com.timvisee.wobbo.notify.PushReceiver
+import com.timvisee.wobbo.ui.Device
+import com.timvisee.wobbo.ui.Loading
+import com.timvisee.wobbo.ui.Main
+import com.timvisee.wobbo.ui.SignInAgain
+import com.timvisee.wobbo.ui.Ui
+import com.timvisee.wobbo.ui.Welcome
+import com.timvisee.wobbo.ui.Welcoming
+import com.timvisee.wobbo.ui.WobboTheme
+import com.timvisee.wobbo.ui.isDark
+import com.timvisee.wobbo.ui.tones
+
+class MainActivity : ComponentActivity() {
+    /** What a notification asks to open: an account and a page. */
+    private var wanted by mutableStateOf<Pair<String, String>?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Device.load(this)
+        setContent {
+            val dark = isDark(Device.theme)
+            LaunchedEffect(dark) {
+                val style = SystemBarStyle.auto(0, 0) { dark }
+                enableEdgeToEdge(style, style)
+            }
+            Content()
+        }
+        if (savedInstanceState == null) handle(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        val uri = intent.data
+        if (intent.action == Intent.ACTION_VIEW && uri?.scheme == "com.timvisee.wobbo") return Welcoming.finish(this, app.accounts, uri)
+        val account = intent.getStringExtra("account") ?: return
+        if (intent.action == OPEN) wanted = account to (intent.getStringExtra("page") ?: "/today")
+    }
+
+    @Composable
+    private fun Content() {
+        val accounts = app.accounts
+        val all by accounts.all.collectAsState()
+        val space by accounts.current.collectAsState()
+        val known = all
+        val current = space
+        LaunchedEffect(wanted, known) { wanted?.let { (id) -> if (known != null) if (known.any { it.id == id }) accounts.open(id) else wanted = null } }
+        when {
+            known == null -> WobboTheme(dark = isDark(Device.theme)) { Box(Modifier.fillMaxSize().background(tones.background)) }
+            current == null || Welcoming.adding -> Welcome(current != null)
+            known.find { it.id == current.id }?.session == null -> SignInAgain(current)
+            current.isEmpty -> WobboTheme(dark = isDark(Device.theme)) { Box(Modifier.fillMaxSize().background(tones.background)) { Loading() } }
+            else -> key(current.id) { Account(current) }
+        }
+    }
+
+    @Composable
+    private fun Account(space: Space) {
+        val scope = rememberCoroutineScope()
+        val ui = remember { Ui(this@MainActivity, space, scope, stacks.getOrPut(space.id) { mutableStateListOf("/${settingsOf(space.state.value.user).home}") }) }
+        LaunchedEffect(wanted) {
+            val (id, page) = wanted ?: return@LaunchedEffect
+            if (id != space.id) return@LaunchedEffect
+            wanted = null
+            ui.open(page)
+        }
+        LaunchedEffect(Unit) { PushReceiver.renew(this@MainActivity, space) }
+        Main(ui)
+    }
+
+    companion object {
+        const val OPEN = "com.timvisee.wobbo.OPEN"
+
+        /** What was open in each account, for as long as the app runs. */
+        private val stacks = HashMap<String, androidx.compose.runtime.snapshots.SnapshotStateList<String>>()
+    }
+}

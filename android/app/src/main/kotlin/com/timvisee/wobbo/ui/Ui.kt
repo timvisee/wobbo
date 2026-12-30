@@ -1,0 +1,220 @@
+// What is on screen: pages, the sheets on top of them, and messages.
+
+package com.timvisee.wobbo.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import com.timvisee.wobbo.app
+import com.timvisee.wobbo.core.Task
+import com.timvisee.wobbo.data.Accounts
+import com.timvisee.wobbo.data.Actions
+import com.timvisee.wobbo.data.Message
+import com.timvisee.wobbo.data.Space
+import com.timvisee.wobbo.data.State
+import com.timvisee.wobbo.data.descendantsOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+val LocalUi = compositionLocalOf<Ui> { error("There is no account") }
+val LocalState = compositionLocalOf<State> { error("There is no account") }
+val ui: Ui @Composable get() = LocalUi.current
+val state: State @Composable get() = LocalState.current
+
+/** Pages that are a tab in the bar at the bottom. */
+val TABS = listOf("/today", "/upcoming", "/search", "/browse")
+
+class SheetEntry(val title: String?, /** Takes all of the height. */ val full: Boolean, val content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    var onClosed: () -> Unit = {}
+}
+class Question(val title: String, val text: String, val button: String, val danger: Boolean, val run: () -> Unit)
+class Toast(val message: Message, val seconds: Int, val action: String? = null, val run: () -> Unit = {})
+
+/** What to start a new task with. */
+data class Defaults(
+    val projectId: String? = null, val sectionId: String? = null, val parentId: String? = null, val dueDate: String? = null, val priority: Int = 4,
+    val assigneeId: String? = null, val labels: List<String> = emptyList(), val text: String = "", val description: String = "",
+)
+
+@Stable
+class Ui(val context: Context, val space: Space, private val scope: CoroutineScope, /** Pages by the path that they have on the website. */ val stack: SnapshotStateList<String>) {
+    val accounts: Accounts get() = context.app.accounts
+    val actions = Actions(space)
+    val prefs = context.getSharedPreferences("account ${space.id}", Context.MODE_PRIVATE)
+    val state get() = space.state.value
+    val origins = Origins(this)
+    val planning = Planning(this)
+
+    fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
+
+    // Pages.
+
+    val page: String get() = stack.last()
+    fun open(path: String) {
+        val target = if (path == "/") "/${state.settings.home}" else path
+        if (target == page) return
+        clearSelection()
+        // Going to where it came from isn't another step.
+        if (stack.size > 1 && stack[stack.size - 2] == target) back()
+        else if (target in TABS) tab(target)
+        else stack += target
+    }
+    fun openTask(id: String) = open("/task/$id")
+    fun openProject(id: String) = open(if (state.project(id)?.isInbox == true) "/inbox" else "/project/$id")
+
+    fun tab(path: String) {
+        clearSelection()
+        val home = homeTab
+        stack.clear()
+        // Back always ends at the start page.
+        if (path != home) stack += home
+        stack += path
+    }
+    val homeTab get() = "/${state.settings.home}"
+    fun back() {
+        clearSelection()
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+    fun leave(path: String) {
+        if (page == path) back()
+        stack.removeAll { it == path }
+        if (stack.isEmpty()) stack += homeTab
+    }
+
+    // Things on top.
+
+    val sheets = mutableStateListOf<SheetEntry>()
+    fun sheet(title: String? = null, full: Boolean = false, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+        sheets += SheetEntry(title, full, content)
+    }
+
+    /** After the sheet that was just opened goes away. */
+    fun onSheetClosed(run: () -> Unit) {
+        sheets.last().onClosed = run
+    }
+
+    var question by mutableStateOf<Question?>(null)
+    fun ask(title: String, text: String, button: String, danger: Boolean = true, run: () -> Unit) {
+        question = Question(title, text, button, danger, run)
+    }
+
+    var toast by mutableStateOf<Toast?>(null)
+    fun show(message: Message) {
+        toast = Toast(message, if (message.undo != null || message.error) 8 else 4, if (message.undo != null) "Undo" else null) { message.undo?.invoke() }
+    }
+    fun tell(text: String, action: String? = null, run: () -> Unit = {}) {
+        toast = Toast(Message(text), if (action != null) 6 else 4, action, run)
+    }
+
+    // Tasks.
+
+    val selection = mutableStateListOf<String>()
+    fun clearSelection() = selection.clear()
+    fun toggleSelected(id: String) {
+        if (!selection.remove(id)) selection += id
+    }
+    /** Those that are still there. */
+    fun selected(state: State): List<Task> = selection.mapNotNull(state::task).filter { !it.isDone }
+
+    /** Whether subtasks are shown, for tasks where someone chose. */
+    val unfolded = mutableStateMapOf<String, Boolean>()
+
+    /** Tasks that were just added here, which light up for a moment. */
+    val fresh = mutableStateMapOf<String, Unit>()
+    fun markFresh(ids: List<String>) {
+        if (ids.size > 30) return
+        ids.forEach { fresh[it] = Unit }
+        launch {
+            delay(1700)
+            ids.forEach(fresh::remove)
+        }
+    }
+
+    /** Completing shows a short animation first. */
+    val completing = mutableStateMapOf<String, Job>()
+    fun toggle(task: Task) {
+        if (task.isDone) return actions.reopen(task)
+        completing.remove(task.id)?.let { return it.cancel() }
+        completing[task.id] = launch {
+            delay(420)
+            finish(task.id)
+        }
+    }
+    private fun finish(id: String) {
+        completing.remove(id) ?: return
+        state.task(id)?.takeIf { !it.isDone }?.let { actions.complete(listOf(it)) }
+    }
+    /** Nothing may be lost when the app closes. */
+    fun finishAll() = completing.keys.toList().forEach { id ->
+        completing[id]?.cancel()
+        finish(id)
+    }
+
+    fun delete(tasks: List<Task>) {
+        val gone = tasks.flatMap { listOf(it) + state.data.descendantsOf(it.id) }.map { "/task/${it.id}" }.toSet()
+        actions.delete(tasks)
+        while (stack.size > 1 && page in gone) stack.removeAt(stack.lastIndex)
+        stack.removeAll { it in gone }
+    }
+
+    // The rest of the device.
+
+    private val tabs by lazy { CustomTabsIntent.Builder().setShowTitle(true).build() }
+
+    /** Open a page of the website, for what isn't in the app. */
+    fun web(path: String) = link(space.account.server + path)
+    fun link(url: String) {
+        val uri = Uri.parse(url)
+        try {
+            if (uri.scheme == "http" || uri.scheme == "https") tabs.launchUrl(context, uri)
+            else context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (error: android.content.ActivityNotFoundException) {
+            tell("There is no app to open this")
+        }
+    }
+
+    fun copy(text: String, done: String = "Copied") {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Wobbo", text))
+        // Newer versions of Android show it themselves.
+        if (android.os.Build.VERSION.SDK_INT < 33) tell(done)
+    }
+    fun share(text: String) = context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+}
+
+/** Which project a template was made from or is being changed in. Remembered on this device. */
+class Origins(private val ui: Ui) {
+    @kotlinx.serialization.Serializable
+    data class Origin(val template: String, val day: String, /** The project is only there to change the template. */ val editing: Boolean = false, val given: Map<String, com.timvisee.wobbo.core.Given> = emptyMap())
+
+    private val type = kotlinx.serialization.builtins.MapSerializer(kotlinx.serialization.serializer<String>(), Origin.serializer())
+    private var all by mutableStateOf(runCatching { com.timvisee.wobbo.core.json.decodeFromString(type, ui.prefs.getString("origins", null) ?: "{}") }.getOrDefault(emptyMap()))
+
+    init {
+        update(all)
+    }
+
+    operator fun get(projectId: String): Origin? = all[projectId]
+    operator fun set(projectId: String, origin: Origin?) = update(if (origin == null) all - projectId else all + (projectId to origin))
+    fun editing(templateId: String): String? = all.entries.find { it.value.editing && it.value.template == templateId && ui.state.project(it.key) != null }?.key
+
+    private fun update(next: Map<String, Origin>) {
+        all = next
+        ui.space.setDrafts(next.filterValues { it.editing }.keys)
+        ui.prefs.edit().putString("origins", com.timvisee.wobbo.core.json.encodeToString(type, next)).apply()
+    }
+}

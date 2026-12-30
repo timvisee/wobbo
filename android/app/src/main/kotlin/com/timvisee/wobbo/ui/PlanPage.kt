@@ -1,0 +1,310 @@
+// Go through what is due one task at a time, to end up with a day that fits. See
+// `Plan.svelte` and `plan.svelte.ts` on the website.
+
+package com.timvisee.wobbo.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.timvisee.wobbo.core.*
+import com.timvisee.wobbo.data.State
+import kotlinx.serialization.json.JsonObject
+
+private class Decision(val id: String, val reason: Reason, /** What it was before, to go back. */ val before: Task, val completed: (() -> Unit)?, val today: Boolean)
+
+/** As many as fit with the other settings. More than that is hardly a plan. */
+private const val MAX_ORDERED = 50
+
+/** This visit. The choices themselves are saved right away, in the tasks. */
+@Stable
+class Planning(private val ui: Ui) {
+    private var date = ""
+    private var decisions by mutableStateOf<List<Decision>>(emptyList())
+    private var finished by mutableStateOf(false)
+
+    /** Start, or continue when that was today. */
+    fun open() {
+        if (date == ui.state.today) return
+        date = ui.state.today
+        decisions = emptyList()
+        finished = ui.state.plannedOrder != null
+    }
+
+    class Progress(val current: ToPlan?, val next: Int, val number: Int, val total: Int, val canGoBack: Boolean)
+
+    /** Completing it was undone in the message about it. */
+    private fun takenBack(decision: Decision, state: State) = decision.completed != null && state.task(decision.id)?.let { !it.isDone && it.dueDate == decision.before.dueDate } == true
+
+    fun progress(state: State): Progress {
+        val made = decisions.filter { !takenBack(it, state) }
+        val decided = made.map { it.id }.toSet()
+        val left = state.toPlan.filter { it.task.id !in decided }
+        val suggestions = left.filter { it.reason.isSuggestion }.take((SUGGESTIONS - made.count { it.reason.isSuggestion }).coerceAtLeast(0))
+        val todo = if (finished) emptyList() else left.filter { !it.reason.isSuggestion } + suggestions
+        return Progress(todo.firstOrNull(), todo.size - 1, made.size + 1, made.size + todo.size, made.isNotEmpty())
+    }
+
+    /** What is for today, without what others are going to do. */
+    fun myDay(state: State): List<Task> = state.todaysTasks(chosen = decisions.filter { it.today }.map { it.id }.toSet()).filter { !isForOther(it, state.me) }
+
+    /** Tasks that were chosen for today so far, or all of them in the end. */
+    fun chosen(state: State): Int {
+        val undecided = if (finished) emptySet() else state.toPlan.map { it.task.id }.toSet() - decisions.map { it.id }.toSet()
+        return myDay(state).count { it.id !in undecided }
+    }
+
+    private fun decide(item: ToPlan, completed: (() -> Unit)? = null, today: Boolean = false) {
+        decisions = decisions.filter { it.id != item.task.id } + Decision(item.task.id, item.reason, item.task, completed, today)
+    }
+    private fun proceed() {
+        if (progress(ui.state).current == null) finish()
+    }
+
+    /** Change the date of a task, or keep what it has. */
+    fun choose(item: ToPlan, input: JsonObject = JsonObject(emptyMap())) {
+        val today = input["due_date"].text == ui.state.today
+        decide(item, today = today)
+        // Now is as good a time as its date, which tells how long it has been.
+        if (input.isNotEmpty() && !(today && item.task.isFlexible)) ui.actions.update(item.task, input)
+        proceed()
+    }
+
+    fun skipTo(task: Task) = if (task.recurrence != null && task.dueDate != null) nextOccurrence(task.recurrence, task.dueDate, ui.state.today) else null
+
+    /** Not this time: leave out this occurrence, or take off the date. */
+    fun letGo(item: ToPlan) {
+        val task = item.task
+        val next = skipTo(task) ?: return choose(item, jsonOf("due_date" to null, "due_time" to null, "recurrence" to null))
+        // The rest moves along just like when it's completed.
+        choose(item, jsonOf("due_date" to next, "recurrence" to ruleAfter(task.recurrence!!, task.dueDate!!, next), "wait_until" to movedAlong(task.waitUntil, task.dueDate, next)))
+    }
+
+    fun complete(item: ToPlan) {
+        decide(item, ui.actions.complete(listOf(item.task)))
+        proceed()
+    }
+
+    fun goBack() {
+        finished = false
+        val last = decisions.lastOrNull { !takenBack(it, ui.state) }
+        decisions = if (last == null) emptyList() else decisions.take(decisions.indexOf(last))
+        if (last == null) return
+        if (last.completed != null) return last.completed.invoke()
+        val task = ui.state.task(last.id) ?: return
+        val before = last.before
+        if (task.schedule != before.schedule || task.waitUntil != before.waitUntil) ui.actions.update(task, jsonOf("due_date" to before.dueDate, "due_time" to before.dueTime, "recurrence" to before.recurrence, "wait_until" to before.waitUntil))
+    }
+
+    fun finish() {
+        finished = true
+        saveOrder(myDay(ui.state).map { it.id })
+    }
+    fun again() {
+        decisions = emptyList()
+        finished = false
+    }
+    fun saveOrder(ids: List<String>) = ui.actions.updateSettings("planned" to jsonOf("date" to ui.state.today, "ids" to ids.take(MAX_ORDERED)))
+}
+
+private class Choice(val name: String, val hint: String, val icon: Symbol, val run: () -> Unit)
+
+@Composable
+fun hourNow(): Float = now().let { localTime(it).split(':').let { (hour, minute) -> hour.toInt() + minute.toInt() / 60f } }
+
+@Composable
+fun PlanPage() {
+    val ui = ui
+    val state = state
+    val tones = tones
+    val planning = ui.planning
+    remember { planning.open() }
+    val today = state.today
+    val hour = hourNow()
+    val progress = planning.progress(state)
+    val current = progress.current
+    var backwards by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    fun act(back: Boolean = false, run: () -> Unit) {
+        backwards = back
+        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        run()
+    }
+    val (stats) = loaded("/stats?days=70", Stats.serializer(), 200)
+    val completed = remember(stats) { stats?.recent.orEmpty().map { localDate(it.at) } }
+    val planned = planning.chosen(state)
+    val done = completed.count { it == today }
+    val pace = remember(completed, today) { usualPace(completed, today) }
+    val fullness = describeDay(planned, done, pace)
+    val day = planning.myDay(state)
+    val list = rememberLazyListState()
+    val groups = rememberGroups(list, if (current == null) listOf(Group("day", day, true, true, drop = { ids, _ -> planning.saveOrder(ids) })) else emptyList())
+
+    Column(Modifier.fillMaxSize().background(tones.background)) {
+        Box(Modifier.fillMaxWidth()) {
+            Landscape(hour, true, Modifier.matchParentSize())
+            val ink = Light.at(hour).ink
+            Column(Modifier.statusBarsPadding()) {
+                IconButton(Symbol.Left, "Back", Modifier.padding(4.dp), ink) { ui.back() }
+                val greeting = if (hour < 5) "Still up" else if (hour < 12) "Good morning" else if (hour < 18) "Good afternoon" else "Good evening"
+                Text(if (current != null) "$greeting, ${state.user?.name?.substringBefore(' ')}" else "Your day", Modifier.padding(horizontal = 20.dp), ink, style = type.headlineMedium)
+                // Below it is for the hills, however large the text is.
+                Text(format(today, "EEEEdMMMM"), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 118.dp), ink)
+            }
+        }
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(top = 14.dp, bottom = 30.dp)) {
+            if (current != null) item("card") {
+                AnimatedContent(
+                    current, Modifier.padding(horizontal = 18.dp), contentKey = { it.task.id },
+                    transitionSpec = {
+                        if (backwards) (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith fadeOut()
+                        else (slideInVertically { it / 12 } + scaleIn(initialScale = 0.96f) + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                    }, label = "card",
+                ) { PlanCard(it, "${progress.number} of ${progress.total}") }
+            }
+            if (current != null) item("choices") { Choices(current, planning) { act(run = it) } }
+            if (current != null) item("quiet") {
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button("Back", kind = Weight.Quiet, icon = Symbol.Left, enabled = progress.canGoBack) { act(true) { planning.goBack() } }
+                    Button("Already done", kind = Weight.Quiet, icon = Symbol.Check) { act { planning.complete(current) } }
+                    Spacer(Modifier.weight(1f))
+                    Button("That’s enough", kind = Weight.Quiet) { act { planning.finish() } }
+                }
+            }
+            if (current == null) {
+                groups(groups)
+                if (day.isEmpty()) item("nothing") { Empty("Nothing planned", "A day off, or room for something new.") }
+                item("add") { AddRow("Add task") { ui.addTask(Defaults(dueDate = today)) } }
+                if (day.size > 1) item("tip") { Small("Hold a task to drag it into the order you want to do them. Those with a time follow the clock.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+                item("end") {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (progress.canGoBack) Button("Back", kind = Weight.Quiet, icon = Symbol.Left) { act(true) { planning.goBack() } }
+                        else Button("Go through it again", kind = Weight.Quiet, icon = Symbol.Repeat) { act { planning.again() } }
+                        Spacer(Modifier.weight(1f))
+                        Button("Start my day", kind = Weight.Primary) {
+                            planning.finish()
+                            ui.tab("/today")
+                        }
+                    }
+                }
+            }
+            val dots = minOf(24, maxOf(planned + done, pace?.count ?: 0))
+            if (dots > 0) item("fullness") {
+                Column(Modifier.fillMaxWidth().padding(20.dp, 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(dots) { i -> Dot(if (i < done) tones.accent.copy(0.4f) else if (i < done + planned) (if (pace != null && i >= pace.count) tones.soon else tones.accent) else tones.line, 9.dp) }
+                    }
+                    Small(fullness.text, color = if (fullness.over) tones.soon else tones.muted)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlanCard(item: ToPlan, count: String) {
+    val ui = ui
+    val state = state
+    val tones = tones
+    val (task, reason) = item
+    val today = state.today
+    val why = when (reason) {
+        Reason.Overdue -> "Was due ${formatDate(task.dueDate!!, today).replace("Yesterday", "yesterday")}"
+        Reason.Today -> "Due today"
+        Reason.Good -> describeRipeness(task, today)
+        else -> if (task.dueDate != null) "Coming up ${formatDate(task.dueDate, today).replace("Tomorrow", "tomorrow")}" else "Important, without a date"
+    }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).shadow(3.dp, shapes.large).clip(shapes.large).background(tones.raised).border(1.dp, tones.line, shapes.large).clickable(onClickLabel = "Open task") { ui.openTask(task.id) }.padding(18.dp), Arrangement.spacedBy(9.dp)) {
+        Row {
+            Text(why, Modifier.weight(1f), if (reason == Reason.Overdue) tones.danger else tones.accent, style = type.labelMedium)
+            Small(count)
+        }
+        Text(task.content, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        if (task.description.isNotEmpty()) Text(task.description, color = tones.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        @Composable
+        fun Detail(icon: Symbol, text: String, color: androidx.compose.ui.graphics.Color = tones.muted) = Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, color, 15.dp)
+            Text(text, color = if (icon == Symbol.Label) color else tones.muted, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val project = state.project(task.projectId)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Dot(colorNamed(project?.color), 9.dp)
+                Small(project?.name.orEmpty())
+            }
+            state.task(task.parentId)?.let { Detail(Symbol.Subtasks, it.content) }
+            if (task.priority < 4) Detail(Symbol.Flag, PRIORITY_NAMES[task.priority], tones.priority(task.priority))
+            if (task.dueTime != null) Detail(Symbol.Clock, formatTime(task.dueTime))
+            if (task.recurrence != null) Detail(Symbol.Repeat, describeRule(task.recurrence))
+            val subtasks = state.subtasksOf(task.id)
+            if (subtasks.isNotEmpty()) Detail(Symbol.Subtasks, "${subtasks.count { !it.isDone }} subtasks to do")
+            for (label in task.labels) Detail(Symbol.Label, label, labelColor(label))
+            val others = state.membersOf(task.projectId).filter { it.id != state.me }
+            if (others.isNotEmpty()) Detail(Symbol.Users, "Also for ${if (others.size == 1) others[0].name else "${others.size} others"}")
+        }
+    }
+}
+
+@Composable
+private fun Choices(item: ToPlan, planning: Planning, act: (() -> Unit) -> Unit) {
+    val ui = ui
+    val tones = tones
+    val today = state.today
+    val (task, reason) = item
+    val skip = planning.skipTo(task)
+    val tomorrow = addDays(today, 1)
+    val choices = listOf(
+        Choice("Today", if (reason.isSuggestion && reason != Reason.Good) "Get ahead" else "I’ll do it", Symbol.Today) { act { planning.choose(item, jsonOf("due_date" to today)) } },
+        Choice("Tomorrow", format(tomorrow, "EEEE"), Symbol.Tomorrow) { act { planning.choose(item, jsonOf("due_date" to tomorrow)) } },
+        // Another date is only applied once the picker closes, as it can take a few steps.
+        Choice("Later", "Pick a day", Symbol.Calendar) { ui.pickDateOnce(task.schedule) { act { planning.choose(item, it) } } },
+        if (reason.isSuggestion) Choice("Not now", "Leave it as it is", Symbol.Right) { act { planning.choose(item) } }
+        else if (skip != null) Choice("Skip it", "Again ${formatDate(skip, today).replace("Tomorrow", "tomorrow")}", Symbol.Repeat) { act { planning.letGo(item) } }
+        else Choice("Let it go", "Takes off the date", Symbol.Close) { act { planning.letGo(item) } },
+    )
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), Arrangement.spacedBy(9.dp)) {
+        for (row in choices.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            for (choice in row) {
+                val main = choice.name == "Today"
+                val ink = if (main) tones.onAccent else tones.text
+                Row(Modifier.weight(1f).clip(shapes.large).background(if (main) tones.accent else tones.hover).clickable(role = Role.Button, onClick = choice.run).padding(13.dp, 12.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
+                    Icon(choice.icon, if (main) ink else tones.accent, 24.dp)
+                    Column {
+                        Text(choice.name, color = ink, style = type.titleSmall)
+                        Text(choice.hint, Modifier.alpha(0.85f), ink, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Gives the date once the picker closes, if it changed. */
+private fun Ui.pickDateOnce(value: Schedule, done: (JsonObject) -> Unit) {
+    var latest = value
+    pickDate(value, removable = false) { latest = it(latest) }
+    onSheetClosed { if (latest != value) done(toJson(latest) as JsonObject) }
+}

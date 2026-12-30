@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="coral">#FF7E67</color>
+    <color name="ink">#3A1420</color>
+    <!-- What shows before the first screen is drawn. -->
+    <color name="background">#FFFFFF</color>
+    <style name="Theme.Wobbo" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorAccent">#23704F</item>
+    </style>
+</resources>

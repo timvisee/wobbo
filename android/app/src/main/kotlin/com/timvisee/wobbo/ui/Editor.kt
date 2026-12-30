@@ -1,0 +1,401 @@
+// Adding tasks, and the name of a task in which details can be typed too.
+
+package com.timvisee.wobbo.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.timvisee.wobbo.core.*
+import com.timvisee.wobbo.data.State
+import com.timvisee.wobbo.data.person
+import com.timvisee.wobbo.data.sectionsOf
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+
+/** What is typed, along with the pieces of it that shouldn't mean anything. */
+@Stable
+class Typed(text: String, ignored: List<Span> = emptyList()) {
+    var field by mutableStateOf(TextFieldValue(text, TextRange(text.length)))
+        private set
+    var ignored by mutableStateOf(ignored)
+    val text get() = field.text
+
+    fun edit(next: TextFieldValue) {
+        if (next.text != text) ignored = moveIgnored(ignored, text, next.text, next.selection.end)
+        field = next
+    }
+
+    fun set(text: String, ignored: List<Span> = emptyList()) {
+        field = TextFieldValue(text, TextRange(text.length))
+        this.ignored = ignored
+    }
+
+    /** Tapping a word that means something makes it plain text, and the other way around. */
+    fun toggle(at: Int, parsed: Parsed): Boolean {
+        val match = parsed.matches.find { at in it.start..it.end }
+        val plain = ignored.find { !it.fixed && at in it.start..it.end }
+        if (match != null) ignored = ignored.filter { it.start < match.start || it.end > match.end } + Span(match.start, match.end)
+        else if (plain != null) ignored = ignored - plain
+        else return false
+        return true
+    }
+}
+
+private val WORD = Regex("""(?:^|\s)([#@+/][^\s#@+/]*)$""")
+
+/** Names of projects and such for the word at the cursor. */
+private fun suggestionsFor(typed: Typed, state: State, projectId: String, subtask: Boolean): Pair<String, List<String>> {
+    val word = WORD.find(typed.text.take(typed.field.selection.end))?.groupValues?.get(1) ?: return "" to emptyList()
+    val names = when (word[0]) {
+        '#' -> if (subtask) emptyList() else state.activeProjects.map { it.name }
+        '@' -> state.labels
+        '+' -> state.membersOf(projectId).map { it.name }
+        else -> if (subtask) emptyList() else state.data.sectionsOf(projectId).map { it.name }
+    }
+    val query = word.drop(1)
+    return word to names.filter { it.contains(query, true) && !it.equals(query, true) }.sortedByDescending { it.startsWith(query, true) }.take(30)
+}
+
+private fun Tones.colorOf(match: Match, parsed: Parsed) = if (match.kind == Kind.Priority) priority(parsed.priority ?: 4) else accent
+
+/** A rounded background behind a part of a text, on each line that it's on. */
+private fun DrawScope.highlight(text: TextLayoutResult, start: Int, end: Int, color: androidx.compose.ui.graphics.Color, radius: Float) {
+    for (line in text.getLineForOffset(start)..text.getLineForOffset(end - 1)) {
+        val from = maxOf(start, text.getLineStart(line))
+        val to = minOf(end, text.getLineEnd(line, true))
+        if (from >= to) continue
+        val left = text.getBoundingBox(from)
+        val right = text.getBoundingBox(to - 1)
+        val aside = 1.5.dp.toPx()
+        val x = minOf(left.left, right.left) - aside
+        drawRoundRect(color, Offset(x, text.getLineTop(line)), Size(maxOf(left.right, right.right) + aside - x, text.getLineBottom(line) - text.getLineTop(line)), CornerRadius(radius))
+    }
+}
+
+@Composable
+fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: String = "", style: TextStyle = type.titleLarge, focus: FocusRequester = remember { FocusRequester() }, action: ImeAction = ImeAction.Done, onFocus: (Boolean) -> Unit = {}, onPaste: (String) -> Boolean = { false }, onSubmit: () -> Unit) {
+    val tones = tones
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val latest by rememberUpdatedState(parsed)
+    val round = LocalStyle.current.round
+    val shown = remember(parsed, tones) {
+        { text: AnnotatedString ->
+            val spans = parsed.matches.filter { it.end <= text.length }.map { AnnotatedString.Range(SpanStyle(lerp(tones.text, tones.colorOf(it, parsed), 0.6f)), it.start, it.end) }
+            TransformedText(AnnotatedString(text.text, spans), OffsetMapping.Identity)
+        }
+    }
+    BasicTextField(
+        typed.field,
+        { next ->
+            val added = next.text.length - typed.text.length
+            if (added > 1 && '\n' in next.text && onPaste(next.text)) return@BasicTextField
+            // Return on a keyboard, as a name has a single line.
+            if (added == 1 && next.text.count { it == '\n' } > typed.text.count { it == '\n' }) onSubmit()
+            else typed.edit(if ('\n' in next.text) next.copy(next.text.replace('\n', ' ')) else next)
+        },
+        modifier.focusRequester(focus).onFocusChanged { onFocus(it.isFocused) }.onPreviewKeyEvent { event ->
+            val isReturn = event.key == Key.Enter || event.key == Key.NumPadEnter
+            if (isReturn && event.type == KeyEventType.KeyDown) onSubmit()
+            isReturn
+        }.semantics { contentDescription = "Task name" }.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(false, PointerEventPass.Initial)
+                val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+                if (up.uptimeMillis - down.uptimeMillis > 300) return@awaitEachGesture
+                val at = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+                // Not when it's in the empty space behind it.
+                val box = layout?.getBoundingBox(at.coerceAtMost((typed.text.length - 1).coerceAtLeast(0)))
+                if (typed.text.isNotEmpty() && box != null && up.position.x <= box.right + 12) typed.toggle(at, latest)
+            }
+        },
+        textStyle = style.copy(color = tones.text), cursorBrush = SolidColor(tones.accent), onTextLayout = { layout = it }, visualTransformation = shown,
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = action), keyboardActions = KeyboardActions { onSubmit() },
+    ) { field ->
+        Box {
+            if (typed.text.isEmpty()) Text(hint, color = tones.muted, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The text itself can only have square backgrounds.
+            Box(Modifier.drawBehind {
+                val text = layout ?: return@drawBehind
+                for (match in parsed.matches) if (match.end <= text.layoutInput.text.length) highlight(text, match.start, match.end, tones.colorOf(match, parsed).copy(0.17f), 4.dp.toPx() * round)
+            }) { field() }
+        }
+    }
+}
+
+/** Names that can be picked instead of typing them. */
+@Composable
+fun Suggestions(typed: Typed, projectId: String, subtask: Boolean, modifier: Modifier = Modifier) {
+    val state = state
+    val (word, names) = remember(typed.field, state, projectId) { suggestionsFor(typed, state, projectId, subtask) }
+    if (names.isEmpty()) return
+    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(7.dp)) {
+        for (name in names) Pill("${word[0]}$name") {
+            val caret = typed.field.selection.end
+            val before = "${typed.text.take(caret - word.length)}${word[0]}$name "
+            typed.edit(TextFieldValue(before + typed.text.drop(caret), TextRange(before.length)))
+        }
+    }
+}
+
+@Composable
+fun Pill(text: String, icon: Symbol? = null, chosen: Boolean = false, color: androidx.compose.ui.graphics.Color? = null, lead: (@Composable () -> Unit)? = null, about: String? = null, onClick: () -> Unit) {
+    val tones = tones
+    Row(
+        Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (chosen) tones.accentSoft else androidx.compose.ui.graphics.Color.Transparent).border(1.dp, if (chosen) tones.accentSoft else tones.line, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick).then(if (about != null) Modifier.semantics { contentDescription = "$about: $text" } else Modifier).padding(horizontal = 12.dp, vertical = 6.dp),
+        Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+    ) {
+        if (lead != null) lead() else if (icon != null) Icon(icon, color ?: if (chosen) tones.accent else tones.muted, 16.dp, color != null)
+        Text(text, Modifier.widthIn(max = 210.dp), if (chosen) tones.text else tones.muted, style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Without bullets, numbers and checkboxes. */
+fun pastedLines(text: String): List<String> = text.split('\n').map { it.replace(Regex("""^\s*(?:(?:[-*•]|\d+[.)])\s+)?(?:\[[ x]?]\s+)?""", RegexOption.IGNORE_CASE), "").trim() }.filter { it.isNotEmpty() }.take(500)
+
+/** What was typed but not added yet, for the next time. */
+private const val DRAFT = "draft"
+
+fun Ui.addTask(defaults: Defaults = Defaults()) = sheet { close -> TaskEditor(defaults, close) }
+
+/** What was chosen with the buttons. Null for what wasn't. */
+private class Picked(val schedule: Schedule?, val priority: Int?, val assigned: Pair<String?, Unit>?, val turns: List<String>, val labels: List<String>?)
+
+/** Everything about a new task as it is now. */
+private class Entry(text: String, ignored: List<Span>, state: State, private val defaults: Defaults, base: Pair<String, String?>, picked: Picked) {
+    private val subtask = defaults.parentId != null
+    val parsed = parse(text, state.context(base.first, subtask, ignored = ignored))
+    val projectId = parsed.projectId ?: base.first
+    val sectionId = parsed.sectionId ?: base.second.takeIf { projectId == base.first }
+    // Not today, as on that page, when it waits until later.
+    val whenDue = picked.schedule ?: Schedule(parsed.dueDate ?: defaults.dueDate.takeIf { parsed.waitUntil == null }, parsed.dueTime, parsed.recurrence)
+    val priority = picked.priority ?: parsed.priority ?: defaults.priority
+    val assignee = (if (picked.assigned != null) picked.assigned.first else parsed.assigneeId ?: defaults.assigneeId)?.let { state.data.person(projectId, it) }
+    val labels = ((picked.labels ?: defaults.labels) + parsed.labels).distinct()
+    val template = Task(id = "", projectId = projectId, content = parsed.content, assigneeId = assignee?.id, turns = picked.turns, recurrence = whenDue.recurrence)
+    /** Only while it repeats, and everyone has access to the project. */
+    private val takes = turnsOf(template, state.membersOf(projectId)).map { it.id }.takeIf { it.size == picked.turns.size }.orEmpty()
+    val next = if (takes.isEmpty()) null else nextTurn(template, state.membersOf(projectId))
+
+    fun input(description: String, content: String = parsed.content): JsonObject {
+        val long = content.length > 2000
+        return jsonOf(
+            "content" to if (long) "${content.take(1990)}…" else content, "description" to if (long) content else description, "priority" to priority, "labels" to labels, "wait_until" to parsed.waitUntil, "assignee_id" to assignee?.id,
+        ) + (json.encodeToJsonElement(whenDue) as JsonObject) + (if (takes.isNotEmpty()) jsonOf("turns" to takes) else JsonObject(emptyMap())) +
+            (if (subtask) jsonOf("parent_id" to defaults.parentId) else jsonOf("project_id" to projectId, "section_id" to sectionId))
+    }
+}
+
+@Composable
+private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
+    val ui = ui
+    val state = state
+    val tones = tones
+    val subtask = defaults.parentId != null
+    val saved = remember { if (defaults.text.isEmpty() && defaults.description.isEmpty() && !subtask) ui.prefs.getString(DRAFT, null).orEmpty() else "" }
+    val typed = remember { Typed(defaults.text.ifEmpty { saved.substringBefore('\n') }) }
+    var description by remember { mutableStateOf(defaults.description.ifEmpty { saved.substringAfter('\n', "") }) }
+    var describing by remember { mutableStateOf(description.isNotEmpty()) }
+    var pasted by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    // Choices made with the buttons, which win over what was typed.
+    var schedule by remember { mutableStateOf<Schedule?>(null) }
+    var pickedPriority by remember { mutableStateOf<Int?>(null) }
+    var place by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var assigned by remember { mutableStateOf<Pair<String?, Unit>?>(null) }
+    var turns by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pickedLabels by remember { mutableStateOf<List<String>?>(null) }
+
+    val base = place ?: ((defaults.projectId ?: state.data.projects.find { it.isInbox }?.id.orEmpty()) to defaults.sectionId)
+
+    val picked = Picked(schedule, pickedPriority, assigned, turns, pickedLabels)
+    fun entry(text: String, ignored: List<Span>) = Entry(text, ignored, state, defaults, base, picked)
+    val now = entry(typed.text, typed.ignored)
+    val parsed = now.parsed
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { focus.requestFocus() }
+    }
+    val finished = remember { booleanArrayOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (subtask) return@onDispose
+            val left = if (finished[0]) "" else "${typed.text}\n$description".takeIf { it.isNotBlank() }.orEmpty()
+            ui.prefs.edit().putString(DRAFT, left).apply()
+        }
+    }
+
+    fun reset() {
+        // Stay open for the next one.
+        typed.set("")
+        description = ""
+        describing = false
+        pasted = emptyList()
+        schedule = null
+        pickedPriority = null
+        assigned = null
+        turns = emptyList()
+        pickedLabels = null
+    }
+    fun submit() {
+        if (pasted.isNotEmpty()) {
+            // A line that is only a date still is a task.
+            val inputs = pasted.map { line -> entry(line, emptyList()).let { it.input(description.trim(), it.parsed.content.ifEmpty { line }) } }
+            ui.markFresh(ui.actions.addTasks(inputs))
+            ui.tell("${inputs.size} tasks added")
+            return reset()
+        }
+        if (parsed.content.isEmpty()) {
+            if (typed.text.isBlank()) close()
+            return
+        }
+        val id = ui.actions.addTask(now.input(description.trim()))
+        ui.markFresh(listOf(id))
+        if (!subtask) {
+            // Say where it went when that isn't obvious.
+            val where = if (now.projectId == defaults.projectId) "Task added" else "Added to ${state.project(now.projectId)?.name}"
+            ui.tell(if (parsed.waitUntil != null) "$where, hidden until ${inText(parsed.waitUntil, state.today)}" else where, "Open") { finished[0] = true; close(); ui.openTask(id) }
+        }
+        reset()
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp)) {
+            if (pasted.isNotEmpty()) {
+                Text("These are ${pasted.size} separate tasks", style = type.titleMedium)
+                for (line in pasted.take(4)) Text("•  $line", color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (pasted.size > 4) Small("and ${pasted.size - 4} more")
+                TextLink("Keep as one") {
+                    typed.set(pasted.joinToString(" "))
+                    pasted = emptyList()
+                }
+            } else TaskText(
+                typed, parsed, Modifier.fillMaxWidth(), if (subtask) "Subtask" else "Water plants every Sunday #home p2", focus = focus, action = ImeAction.Send,
+                onPaste = { text ->
+                    val lines = pastedLines(text)
+                    if (typed.text.isBlank() && lines.size > 1) {
+                        pasted = lines
+                        true
+                    } else false
+                },
+                onSubmit = ::submit,
+            )
+            if (describing) MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth())
+        }
+        Suggestions(typed, now.projectId, subtask)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(7.dp)) {
+            val due = now.whenDue
+            Pill(formatSchedule(due, state.today).ifEmpty { "Date" }, if (due.recurrence != null) Symbol.Repeat else Symbol.Calendar, due.dueDate != null, about = "Date") { ui.pickDate(due) { change -> schedule = change(schedule ?: due) } }
+            Pill(if (now.priority < 4) PRIORITY_NAMES[now.priority] else "Priority", Symbol.Flag, now.priority < 4, tones.priority(now.priority).takeIf { now.priority < 4 }, about = "Priority") { ui.pickPriority(now.priority) { pickedPriority = it } }
+            Pill(now.labels.joinToString().ifEmpty { "Labels" }, Symbol.Label, now.labels.isNotEmpty(), about = "Labels") { ui.pickLabels(now.labels) { pickedLabels = it } }
+            if (state.isShared(now.projectId)) {
+                val person = now.assignee
+                Pill(person?.let { it.name + (now.next?.let { next -> ", then ${next.name}" } ?: "") } ?: "Assign", Symbol.User, person != null, lead = person?.let { { Avatar(it.id, it.name, 19.dp) } }, about = "Assignee") {
+                    ui.pickTurns(now.template, { assigned = it to Unit }, { ids, repeat ->
+                        turns = ids
+                        if (ids.isNotEmpty() && now.assignee?.id !in ids) assigned = ids[0] to Unit
+                        if (repeat != null) schedule = repeating(due, repeat, state.today)
+                    })
+                }
+            }
+            if (!describing) Pill("Description", Symbol.List) { describing = true }
+        }
+        Line()
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), if (subtask) Arrangement.End else Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            if (!subtask) Row(
+                Modifier.weight(1f, false).clip(CircleShape).clickable(role = Role.Button) { ui.pickProject(now.projectId, now.sectionId, "Add to") { project, section -> place = project to section } }.heightIn(min = 44.dp).padding(horizontal = 9.dp),
+                Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+            ) {
+                val project = state.project(now.projectId)
+                val section = state.data.sections.find { it.id == now.sectionId }
+                ProjectMark(project)
+                Text((project?.name ?: "") + (section?.let { " / ${it.name}" } ?: ""), Modifier.weight(1f, false), style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Symbol.Down, tones.muted, 13.dp)
+            }
+            val ready = pasted.isNotEmpty() || parsed.content.isNotEmpty()
+            Button(if (pasted.isNotEmpty()) "Add ${pasted.size} tasks" else "Add", Modifier, Weight.Primary, Symbol.Plus, ready, onClick = ::submit)
+        }
+    }
+}
+
+/** Text of several lines, which continues lists. */
+@Composable
+fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium) {
+    val tones = tones
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    BasicTextField(
+        field,
+        { next ->
+            var result = next.copy(next.text.take(20_000))
+            val caret = next.selection.end
+            // Pressed return.
+            if (next.text.length == field.text.length + 1 && caret > 0 && next.text[caret - 1] == '\n') {
+                continueList(next.text.take(caret - 1))?.let { (remove, add) ->
+                    val before = if (add.isEmpty()) next.text.take(caret - 1).dropLast(remove) else next.text.take(caret) + add
+                    result = TextFieldValue(before + next.text.drop(caret), TextRange(before.length))
+                }
+            }
+            field = result
+            onChange(result.text)
+        },
+        modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = hint },
+        textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+    ) { inner ->
+        Box {
+            if (value.isEmpty()) Text(hint, color = tones.muted, style = style)
+            inner()
+        }
+    }
+}

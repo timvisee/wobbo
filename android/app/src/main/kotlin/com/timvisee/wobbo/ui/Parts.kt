@@ -1,0 +1,386 @@
+// The pieces that all pages are made of.
+
+package com.timvisee.wobbo.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.timvisee.wobbo.core.*
+import kotlinx.coroutines.delay
+
+val type @Composable get() = MaterialTheme.typography
+val shapes @Composable get() = MaterialTheme.shapes
+
+@Composable
+fun Small(text: String, modifier: Modifier = Modifier, color: Color = tones.muted, maxLines: Int = Int.MAX_VALUE, align: TextAlign? = null) =
+    Text(text, modifier, color, style = type.bodySmall, maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align)
+
+@Composable
+fun IconButton(symbol: Symbol, label: String, modifier: Modifier = Modifier, color: Color = tones.muted, size: Dp = 21.dp, enabled: Boolean = true, turned: Float = 0f, onClick: () -> Unit) {
+    Box(
+        modifier.size(44.dp).alpha(if (enabled) 1f else 0.35f)
+            .clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = 22.dp), enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        Alignment.Center,
+    ) { Icon(symbol, color, size, modifier = Modifier.rotate(turned)) }
+}
+
+enum class Weight { Primary, Plain, Danger, Quiet }
+
+@Composable
+fun Button(text: String, modifier: Modifier = Modifier, kind: Weight = Weight.Plain, icon: Symbol? = null, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
+    val tones = tones
+    val color = when (kind) {
+        Weight.Primary -> tones.onAccent
+        Weight.Danger -> tones.danger
+        Weight.Quiet -> tones.muted
+        Weight.Plain -> tones.text
+    }
+    val shape = shapes.medium
+    Row(
+        modifier.heightIn(min = 44.dp).alpha(if (enabled) 1f else 0.45f).clip(shape)
+            .background(if (kind == Weight.Primary) tones.accent else if (kind == Weight.Quiet) Color.Transparent else tones.raised, shape)
+            .then(if (kind == Weight.Plain || kind == Weight.Danger) Modifier.border(1.dp, tones.line, shape) else Modifier)
+            .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(17.dp), color, 2.dp) else if (icon != null) Icon(icon, color, 18.dp)
+        Text(text, color = color, style = type.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun TextLink(text: String, modifier: Modifier = Modifier, color: Color = tones.accent, style: TextStyle = type.labelMedium, onClick: () -> Unit) =
+    Text(text, modifier.clip(shapes.small).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp), color, style = style)
+
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier, count: String = "", style: TextStyle = type.titleMedium) = Row(modifier.semantics(true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
+    Text(text, Modifier.weight(1f, false), style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    if (count.isNotEmpty()) Small(count, Modifier.padding(start = 7.dp), maxLines = 1)
+}
+
+@Composable
+fun Line(modifier: Modifier = Modifier, color: Color = tones.lineSoft) = Box(modifier.fillMaxWidth().height(1.dp).background(color))
+
+@Composable
+fun Dot(color: Color, size: Dp = 10.dp, modifier: Modifier = Modifier) = Box(modifier.size(size).background(color, CircleShape))
+
+/** What tells a project apart: its emoji or its color. */
+@Composable
+fun ProjectMark(project: Project?, modifier: Modifier = Modifier) = Box(modifier.width(20.dp), Alignment.Center) {
+    val emoji = project?.look?.emoji?.takeIf { state.settings.looks }
+    if (project?.isInbox == true && emoji == null) Icon(Symbol.Inbox, tones.muted, 19.dp)
+    else if (emoji != null) Text(emoji, fontSize = 15.sp, maxLines = 1) else Dot(colorNamed(project?.color))
+}
+
+private val personShades = COLORS.values.map { readable(Color(it).toHex(), "#ffffff", 4.5).toColor() }
+
+@Composable
+fun Avatar(id: String?, name: String, size: Dp = 24.dp, modifier: Modifier = Modifier) {
+    val initials = remember(name) {
+        val words = name.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        listOfNotNull(words.firstOrNull(), words.lastOrNull().takeIf { words.size > 1 }).joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)) }.uppercase()
+    }
+    Box(modifier.size(size).background(personShades[state.personColor(id ?: "0") % personShades.size], CircleShape).clearAndSetSemantics { contentDescription = name }, Alignment.Center) {
+        // Has to fit, however large someone wants to read.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Text(initials, color = Color.White, fontSize = with(density) { (size * 0.42f).toSp() }, lineHeight = with(density) { size.toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** A small meter for how much it's time to do something again. */
+@Composable
+fun RipenessBar(ripeness: Ripeness, modifier: Modifier = Modifier) {
+    val tones = tones
+    val color = when (ripeness.phase) { Phase.Early -> tones.priority(4); Phase.Good -> tones.accent; Phase.Late -> tones.soon }
+    Box(modifier.size(30.dp, 6.dp).clip(CircleShape).background(tones.line)) { Box(Modifier.fillMaxHeight().fillMaxWidth(ripeness.level.coerceIn(0.12f, 1f)).background(color, CircleShape)) }
+}
+
+/** An item in a menu. */
+@Composable
+fun Item(
+    text: String, icon: Symbol? = null, modifier: Modifier = Modifier, danger: Boolean = false, chosen: Boolean = false, end: String? = null, about: String? = null, color: Color? = null, fill: Boolean = false,
+    lead: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) {
+    val tones = tones
+    val ink = if (danger) tones.danger else tones.text
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        Arrangement.spacedBy(15.dp), Alignment.CenterVertically,
+    ) {
+        if (lead != null) lead() else if (icon != null) Icon(icon, color ?: if (danger) ink else tones.muted, 21.dp, fill)
+        Column(Modifier.weight(1f)) {
+            Text(text, color = ink, style = type.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (about != null) Small(about)
+        }
+        if (end != null) Small(end, Modifier.widthIn(max = 150.dp), maxLines = 1)
+        if (chosen) Icon(Symbol.Check, tones.accent, 19.dp)
+    }
+}
+
+/** An on or off setting. */
+@Composable
+fun Toggle(title: String, about: String? = null, checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
+    modifier.fillMaxWidth().toggleable(checked, enabled, Role.Switch, onValueChange = onChange).padding(vertical = 9.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, style = type.bodyLarge)
+        if (about != null) Small(about)
+    }
+    val tones = tones
+    Switch(
+        checked, null, enabled = enabled,
+        colors = SwitchDefaults.colors(checkedTrackColor = tones.accent, checkedThumbColor = tones.onAccent, uncheckedTrackColor = tones.hover, uncheckedBorderColor = tones.muted, uncheckedThumbColor = tones.muted),
+    )
+}
+
+/** Pick one of a few, next to each other. */
+@Composable
+fun <T> Choices(options: List<Pair<T, String>>, value: T, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
+    val tones = tones
+    Row(modifier.clip(shapes.medium).background(tones.hover).padding(3.dp)) {
+        for ((option, title) in options) {
+            val chosen = option == value
+            val background by animateColorAsState(if (chosen) (if (tones.dark) tones.muted.copy(0.35f) else tones.raised) else Color.Transparent, label = "choice")
+            Box(Modifier.weight(1f).heightIn(min = 38.dp).clip(shapes.small).background(background).selectable(chosen, role = Role.RadioButton) { onPick(option) }.padding(horizontal = 6.dp), Alignment.Center) {
+                Text(title, color = if (chosen) tones.text else tones.muted, style = type.labelMedium, fontWeight = if (chosen) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Pick one of many, in a sheet. */
+@Composable
+fun <T> Select(title: String, options: List<Pair<T, String>>, value: T, modifier: Modifier = Modifier, about: String? = null, onPick: (T) -> Unit) {
+    val ui = ui
+    Row(
+        modifier.fillMaxWidth().clip(shapes.small).clickable(role = Role.DropdownList) {
+            ui.sheet(title) { close -> for ((option, name) in options) Item(name, chosen = option == value) { close(); onPick(option) } }
+        }.heightIn(min = 48.dp).padding(vertical = 8.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = type.bodyLarge)
+            if (about != null) Small(about)
+        }
+        Text(options.find { it.first == value }?.second ?: "", Modifier.widthIn(max = 190.dp), tones.accent, style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Symbol.Down, tones.muted, 15.dp)
+    }
+}
+
+@Composable
+fun Field(
+    value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, hint: String = "", type: KeyboardType = KeyboardType.Text, secret: Boolean = false, focus: Boolean = false,
+    lines: Int = 1, max: Int = 2000, action: ImeAction = ImeAction.Done, icon: Symbol? = null, sentences: Boolean = type == KeyboardType.Text && !secret, onDone: (() -> Unit)? = null,
+) = Column(modifier, Arrangement.spacedBy(5.dp)) {
+    val tones = tones
+    if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = tones.muted)
+    val requester = remember { FocusRequester() }
+    if (focus) LaunchedEffect(Unit) {
+        // Once the sheet is there.
+        delay(150)
+        runCatching { requester.requestFocus() }
+    }
+    BasicTextField(
+        value, { onChange(it.take(max)) }, Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = label ?: hint },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = tones.text), cursorBrush = SolidColor(tones.accent), singleLine = lines == 1, maxLines = if (lines == 1) 1 else 12, minLines = lines,
+        keyboardOptions = KeyboardOptions(if (sentences) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, sentences, if (secret) KeyboardType.Password else type, if (lines > 1) ImeAction.Default else action),
+        keyboardActions = KeyboardActions { if (onDone != null) onDone() else defaultKeyboardAction(action) },
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+    ) { field ->
+        Row(Modifier.heightIn(min = 46.dp).background(tones.raised, shapes.medium).border(BorderStroke(1.dp, tones.line), shapes.medium).padding(horizontal = 13.dp, vertical = 10.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+            if (icon != null) Icon(icon, tones.muted, 18.dp)
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty()) Text(hint, color = tones.muted, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                field()
+            }
+            if (icon == Symbol.Search && value.isNotEmpty()) Box(Modifier.clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = "Clear" }) { Icon(Symbol.Close, tones.muted, 17.dp) }
+        }
+    }
+}
+
+@Composable
+fun ErrorText(text: String?) {
+    if (!text.isNullOrEmpty()) Small(text, color = tones.danger)
+}
+
+@Composable
+fun Loading(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp), tones.accent, 2.5.dp) }
+
+@Composable
+fun Empty(title: String, text: String = "", mood: Mood? = null, icon: Symbol? = null, modifier: Modifier = Modifier) = Column(
+    modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 36.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
+) {
+    if (mood != null) Mascot(mood) else if (icon != null) Icon(icon, tones.muted, 40.dp)
+    Text(title, Modifier.padding(top = 6.dp), style = type.titleLarge, textAlign = TextAlign.Center)
+    if (text.isNotEmpty()) Text(text, Modifier.widthIn(max = 380.dp), tones.muted, textAlign = TextAlign.Center)
+}
+
+// Text with links.
+
+@Composable
+private fun linkStyle() = TextLinkStyles(SpanStyle(tones.accent, textDecoration = TextDecoration.Underline))
+
+private fun AnnotatedString.Builder.appendLinked(text: String, style: TextLinkStyles, open: (String) -> Unit) {
+    var end = 0
+    for (range in linksIn(text)) {
+        append(text, end, range.first)
+        val url = text.substring(range)
+        withLink(LinkAnnotation.Clickable(url, style) { open(url) }) { append(shortUrl(url)) }
+        end = range.last + 1
+    }
+    append(text, end, text.length)
+}
+
+@Composable
+fun Linked(text: String, modifier: Modifier = Modifier, color: Color = tones.text, style: TextStyle = LocalTextStyle.current, maxLines: Int = Int.MAX_VALUE, struck: Boolean = false) {
+    val ui = ui
+    val links = linkStyle()
+    val shown = remember(text, links) { buildAnnotatedString { appendLinked(text, links, ui::link) } }
+    Text(shown, modifier, color, style = if (struck) style.copy(textDecoration = TextDecoration.LineThrough) else style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+/** Text with lists. [onToggle] gets the line of a checkbox. */
+@Composable
+fun Prose(text: String, modifier: Modifier = Modifier, onToggle: ((Int) -> Unit)? = null) = Column(modifier, Arrangement.spacedBy(3.dp)) {
+    val tones = tones
+    for (block in remember(text) { blocksOf(text) }) when (block) {
+        is Block.Text -> Linked(block.text)
+        is Block.Item -> Row(Modifier.padding(start = (block.depth * 18).dp), Arrangement.spacedBy(9.dp)) {
+            val done = block.done
+            if (done == null) Text(block.marker, color = tones.muted)
+            else Box(
+                Modifier.padding(top = 2.dp).size(18.dp).clip(shapes.extraSmall).background(if (done) tones.accent else Color.Transparent).border(1.5.dp, if (done) tones.accent else tones.muted, shapes.extraSmall)
+                    .then(if (onToggle != null) Modifier.toggleable(done, role = Role.Checkbox) { onToggle(block.line) } else Modifier),
+                Alignment.Center,
+            ) { if (done) Icon(Symbol.Check, tones.onAccent, 13.dp) }
+            Linked(block.text, Modifier.weight(1f), color = if (done == true) tones.muted else tones.text)
+        }
+    }
+}
+
+// Pages.
+
+/** Something at the top of a page that scrolls along, followed by its content. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PageFrame(
+    title: String, modifier: Modifier = Modifier, subtitle: String = "", list: LazyListState = rememberLazyListState(), actions: @Composable RowScope.() -> Unit = {}, header: (@Composable () -> Unit)? = null,
+    bottom: Dp = 110.dp, /** For when the title is part of the header. */ name: String = title, content: LazyListScope.() -> Unit,
+) {
+    val ui = ui
+    val tones = tones
+    var refreshing by remember { mutableStateOf(false) }
+    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
+    Column(modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
+        TopBar(if (scrolled) name else "", actions = actions)
+        if (scrolled) Line()
+        PullToRefreshBox(refreshing, {
+            ui.launch {
+                refreshing = true
+                ui.space.synchronize()
+                refreshing = false
+            }
+        }, Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = bottom)) {
+                item("title") {
+                    Column {
+                        header?.invoke()
+                        if (title.isNotEmpty()) Row(Modifier.padding(horizontal = 20.dp).padding(top = 2.dp, bottom = 10.dp).semantics(true) { heading() }, verticalAlignment = Alignment.Bottom) {
+                            Text(title, Modifier.weight(1f, false), style = type.headlineMedium)
+                            if (subtitle.isNotEmpty()) Small(subtitle, Modifier.padding(start = 9.dp, bottom = 4.dp), maxLines = 1)
+                        }
+                    }
+                }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+fun TopBar(title: String = "", onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    val ui = ui
+    Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null || (ui.stack.size > 1 && ui.page !in TABS)) IconButton(Symbol.Left, "Back", color = tones.text) { (onBack ?: ui::back)() } else Spacer(Modifier.width(14.dp))
+        Text(title, Modifier.weight(1f), style = type.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        actions()
+    }
+}
+
+/** A form or other page that isn't made of tasks. */
+@Composable
+fun FormPage(title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = PageFrame(title, actions = actions, bottom = 40.dp) {
+    item("form") { Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp), content = content) }
+}
+
+/** A titled part of a form. */
+@Composable
+fun Part(title: String, icon: Symbol? = null, about: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.semantics(true) { heading() }, Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+        if (icon != null) Icon(icon, tones.accent, 20.dp)
+        Text(title, style = type.titleMedium)
+    }
+    if (about != null) Text(about, color = tones.muted)
+    content()
+}
+
+@Composable
+fun Modifier.pressable(onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier = combinedClickable(onLongClick = onLongClick, onClick = onClick)

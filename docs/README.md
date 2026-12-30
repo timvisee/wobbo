@@ -4,6 +4,7 @@ For everyone:
 
 - [Features](features.md): everything it can do, and how
 - [Working offline](offline.md): what works without a connection, and what happens when changes clash
+- [Android app](android.md): sign in, reminders, and how to build it
 - [Screenshots](screenshots.md)
 
 For whoever runs the server:
