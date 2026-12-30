@@ -1,6 +1,6 @@
 <script lang="ts">
   import { go, openTask } from '../lib/router.svelte'
-  import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, store, waitingTasks } from '../lib/store.svelte'
+  import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, sorted, store, waitingTasks } from '../lib/store.svelte'
   import { uses } from '../lib/settings.svelte'
   import { fold, startsWords } from '../lib/fold'
   import { ADMIN_TABS, SECTIONS, showHeading, TABS } from '../lib/tabs'
@@ -50,6 +50,8 @@
     })),
     ...SECTIONS.map(({ path, heading, title, words }) => ({ key: `section ${title}`, icon: 'settings' as const, name: title, hint: 'Settings', words, run: () => { go(path); showHeading(heading) } })),
   ]
+  /** What to look in, prepared once as it takes long for thousands of tasks. */
+  const texts = $derived(openTasks().map((task) => ({ task, text: fold(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`) })))
   const results = $derived.by<Result[]>(() => {
     const words = fold(query).split(/[\s/]+/).filter(Boolean)
     const matches = (text: string) => {
@@ -78,10 +80,12 @@
     const archived = store.projects.filter((project) => project.archived).map((project): Result => ({
       key: project.id, icon: 'list', name: project.name, hint: 'Archived', color: color(project.color), run: () => go(`/project/${project.id}`),
     }))
-    const tasks = openTasks()
-      .filter((task) => matches(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`))
-      .sort(byDate)
-      .map((task) => ({ key: task.id, icon: 'done' as const, priority: task.priority, name: task.content, hint: `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}`, run: () => openTask(task.id) }))
+    const found = texts.filter(({ text }) => words.every((word) => text.includes(word))).map(({ task }) => task)
+    const tasks = sorted(found, byDate).map((task) => ({
+      key: task.id, icon: 'done' as const, priority: task.priority, name: task.content, run: () => openTask(task.id),
+      // Only looked up for those that are shown.
+      get hint() { return `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}` },
+    }))
     const text = query.trim()
     // Those with another word for it come after the tasks, or typing a common
     // word would show settings first. So do those with it in the middle of a word.

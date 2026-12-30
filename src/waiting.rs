@@ -89,10 +89,13 @@ pub async fn after_move(conn: &mut Conn, id: &str) -> Result<()> {
 
 /// Let go of what waits for a repeating task, which stays open when it is done.
 /// Its subtasks keep waiting for each other, also the next time.
+// Few tasks wait. PostgreSQL goes through all tasks of everyone unless it knows.
 pub async fn release(conn: &mut Conn, id: &str) -> Result<()> {
     let tree = tasks::tree("$1");
-    let sql =
-        format!("UPDATE tasks SET waits_for = NULL WHERE waits_for IN {tree} AND id NOT IN {tree}");
+    let sql = format!(
+        "UPDATE tasks SET waits_for = NULL
+             WHERE waits_for IS NOT NULL AND waits_for IN {tree} AND id NOT IN {tree}"
+    );
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .execute(conn)
@@ -104,8 +107,10 @@ pub async fn release(conn: &mut Conn, id: &str) -> Result<()> {
 /// pairs of what waits, and for what.
 pub async fn outside(conn: &mut Conn, id: &str) -> Result<Vec<(String, String)>> {
     let tree = tasks::tree("$1");
-    let sql =
-        format!("SELECT id, waits_for FROM tasks WHERE waits_for IN {tree} AND id NOT IN {tree}");
+    let sql = format!(
+        "SELECT id, waits_for FROM tasks
+             WHERE waits_for IS NOT NULL AND waits_for IN {tree} AND id NOT IN {tree}"
+    );
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_all(conn)

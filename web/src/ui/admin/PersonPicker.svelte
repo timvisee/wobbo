@@ -1,6 +1,7 @@
 <script lang="ts">
   // Picks one of everyone here. There can be very many, so the server searches.
   import { ask, type People } from '../../lib/admin'
+  import { fold } from '../../lib/fold'
   import Avatar from '../Avatar.svelte'
   import Icon from '../Icon.svelte'
   import Popover from '../Popover.svelte'
@@ -10,7 +11,10 @@
 
   let open = $state(false)
   let query = $state('')
-  let found = $state.raw<People>()
+  /** With what was searched for. */
+  let found = $state.raw<People & { wanted: string }>()
+  /** Leaves out others right away, or people would move while about to click one. */
+  const shown = $derived(found?.wanted === query ? found.users : (found?.users ?? []).filter(({ name, email }) => fold(`${name} ${email}`).includes(fold(query.trim()))))
   $effect(() => {
     if (!open) {
       query = ''
@@ -19,7 +23,7 @@
     const wanted = query
     const timer = setTimeout(async () => {
       const result = await ask<People>('GET', `/admin/users?limit=8&sort=${wanted ? 'name' : 'active'}&q=${encodeURIComponent(wanted)}`)
-      if (wanted === query && result) found = result
+      if (wanted === query && result) found = { ...result, wanted }
     }, wanted ? 200 : 0)
     return () => clearTimeout(timer)
   })
@@ -33,15 +37,15 @@
     </div>
     <div class="menu">
       {#if !query}<button type="button" onclick={() => { value = undefined; close() }}><Icon name="users" size={18} />Everyone{#if !value}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>{/if}
-      {#each found?.users ?? [] as { id, name, email } (id)}
+      {#each shown as { id, name, email } (id)}
         <button type="button" onclick={() => { value = { id, name }; close() }}>
           <Avatar {id} {name} /><span class="who"><span class="truncate">{name}</span><span class="small muted truncate">{email}</span></span>
           {#if id === value?.id}<span class="end"><Icon name="check" size={16} /></span>{/if}
         </button>
       {/each}
     </div>
-    {#if found && !found.users.length}<p class="small muted">Nobody matches this</p>
-    {:else if found && found.total > found.users.length}<p class="small muted">{(found.total - found.users.length).toLocaleString()} more, type to find them</p>{/if}
+    {#if found?.wanted === query && !found.users.length}<p class="small muted">Nobody matches this</p>
+    {:else if found?.wanted === query && found.total > found.users.length}<p class="small muted">{(found.total - found.users.length).toLocaleString()} more, type to find them</p>{/if}
   {/snippet}
 </Popover>
 

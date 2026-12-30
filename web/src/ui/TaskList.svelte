@@ -31,16 +31,22 @@
   let { tasks, ondrop, ordered = false, showProject, hideDate, card = false, showWaiting = false }: Props = $props()
 
   // Long lists are shown bit by bit, while scrolling.
-  const PORTION = 100
+  const PORTION = untrack(() => (card ? 25 : 100))
   let limit = $state(PORTION)
-  const shown = $derived(tasks.length > limit ? tasks.slice(0, limit) : tasks)
+  let before: Task[] = []
+  const shown = $derived.by(() => {
+    const next = tasks.length > limit ? tasks.slice(0, limit) : tasks
+    // Something else on the page changed. The library would go through all of them.
+    if (next.length === before.length && next.every((task, i) => task === before[i])) return before
+    return (before = next)
+  })
   const showMore = (element: HTMLElement) => {
     // Takes up about as much space as what is left out, or everything below it
     // would move away when getting there.
     const list = element.previousElementSibling as HTMLElement
     element.style.height = `${Math.round((list.offsetHeight / limit) * (tasks.length - limit))}px`
     // The margin only counts for the element that scrolls.
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && (limit += PORTION), { root: element.closest('[data-scrolls], main, dialog'), rootMargin: '1200px' })
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && (limit += PORTION), { root: element.closest('[data-scrolls], main, dialog'), rootMargin: card ? '400px' : '1200px' })
     observer.observe(element)
     return () => observer.disconnect()
   }

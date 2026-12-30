@@ -1,10 +1,11 @@
 //! Database access. All SQL is written in the subset shared by PostgreSQL and
 //! SQLite, so one set of queries and migrations serves both.
 
-use std::{path::PathBuf, str::FromStr};
-
-use sqlx::sqlite::SqliteConnectOptions;
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    str::FromStr,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
@@ -12,6 +13,7 @@ use sqlx::{
     Connection,
     any::AnyPoolOptions,
     migrate::{MigrateError, Migrator},
+    sqlite::SqliteConnectOptions,
 };
 
 pub type Db = sqlx::AnyPool;
@@ -50,6 +52,14 @@ pub async fn open(url: &str) -> Result<Db> {
             // Long enough when it's busy, and people don't wait forever when
             // it's gone.
             .acquire_timeout(Duration::from_secs(10))
+            // Compiling a query only pays off when it takes seconds. Ours are short,
+            // while this takes up to half a second.
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    sqlx::query("SET jit = off").execute(conn).await?;
+                    Ok(())
+                })
+            })
     } else {
         bail!("the address of the database must start with postgres:// or sqlite://");
     };

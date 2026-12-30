@@ -19,7 +19,12 @@ test('columns scroll by themselves, with their name and button in reach', async 
   await project(app, 'board', ['Long', 'Empty'], 30)
   const column = page.locator('.sections section').first()
   await expect(column.getByRole('button', { name: 'Add task' })).toBeInViewport()
-  await app.row('Task 30').scrollIntoViewIfNeeded()
+  // More are shown on the way.
+  await app.row('Task 5').hover()
+  await expect(async () => {
+    await page.mouse.wheel(0, 2000)
+    await expect(app.row('Task 30')).toBeInViewport({ timeout: 200 })
+  }).toPass({ timeout: 6000 })
   await expect(column.getByRole('heading', { name: 'Long' })).toBeInViewport()
   await expect(column.getByRole('button', { name: 'Add task' })).toBeInViewport()
   expect(await page.locator('main').evaluate((main) => main.scrollHeight - main.clientHeight)).toBeLessThan(2)
@@ -32,6 +37,17 @@ test('columns scroll by themselves, with their name and button in reach', async 
     await expect(app.row(name)).toBeVisible()
     await expect(field).toBeInViewport()
   }
+})
+
+test('shows a new task in a long column, without scrolling there first', async ({ app }) => {
+  await project(app, 'board', ['Long'], 60)
+  const column = app.page.locator('.sections section').first()
+  await column.getByRole('button', { name: 'Add task' }).click()
+  const field = column.getByLabel('Task name')
+  await field.fill('Brand new')
+  await field.press('Enter')
+  await expect(app.row('Brand new')).toBeInViewport()
+  await expect(field).toBeInViewport()
 })
 
 test('tasks can be dropped anywhere in a column, also when it is empty', async ({ app }) => {

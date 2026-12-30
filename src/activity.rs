@@ -558,7 +558,8 @@ pub async fn load(conn: &mut Conn, user_id: &str, filter: Filter) -> Result<Page
     }
     match &filter.task_id {
         Some(id) => conditions.push(format!("a.task_id = {}", arg(id.clone()))),
-        None => conditions.push("a.quiet = 0".to_owned()),
+        // With an equals sign, SQLite would use the index on this, which is for everyone.
+        None => conditions.push("a.quiet < 1".to_owned()),
     }
     if let Some(id) = &filter.project_id {
         conditions.push(format!("a.project_id = {}", arg(id.clone())));
@@ -573,19 +574,42 @@ pub async fn load(conn: &mut Conn, user_id: &str, filter: Filter) -> Result<Page
         let id = arg(id.to_owned());
         conditions.push(format!("(a.at < {at} OR (a.at = {at} AND a.id < {id}))"));
     }
+    let conditions = conditions.join(" AND ");
+    let limit = filter.limit + 1;
+    // Look at only the latest ones of each project. Otherwise the database goes
+    // through everything that ever happened, of this user or even of everyone.
+    let (recent, from) = match filter.task_id {
+        Some(_) => (
+            String::new(),
+            "activity a JOIN project_members m ON m.project_id = a.project_id AND m.user_id = $1",
+        ),
+        None => (
+            format!(
+                "WITH recent (project_id, since) AS MATERIALIZED (
+                    SELECT m.project_id, COALESCE((
+                        SELECT a.at FROM activity a WHERE a.project_id = m.project_id AND {conditions}
+                        ORDER BY a.at DESC LIMIT 1 OFFSET {}
+                    ), 0) FROM project_members m WHERE m.user_id = $1
+                 )",
+                filter.limit
+            ),
+            "recent CROSS JOIN activity a",
+        ),
+    };
+    let since = match filter.task_id {
+        Some(_) => "",
+        None => "a.project_id = recent.project_id AND a.at >= recent.since AND",
+    };
     let sql = format!(
-        "SELECT a.id, a.project_id, a.task_id, a.user_id, u.name AS user_name, a.guest, a.at, a.kind,
+        "{recent} SELECT a.id, a.project_id, a.task_id, a.user_id, u.name AS user_name, a.guest, a.at, a.kind,
             a.content, a.changes, CASE WHEN t.completed_at IS NOT NULL THEN 'completed'
                 WHEN t.id IS NOT NULL THEN 'open' WHEN d.id IS NOT NULL THEN 'trash' ELSE 'gone' END AS task
-         FROM activity a
-         JOIN project_members m ON m.project_id = a.project_id AND m.user_id = $1
+         FROM {from}
          LEFT JOIN users u ON u.id = a.user_id
          LEFT JOIN tasks t ON t.id = a.task_id
             AND t.project_id IN (SELECT project_id FROM project_members WHERE user_id = $1)
          LEFT JOIN deleted_tasks d ON d.id = a.task_id AND d.project_id = a.project_id
-         WHERE {} ORDER BY a.at DESC, a.id DESC LIMIT {}",
-        conditions.join(" AND "),
-        filter.limit + 1,
+         WHERE {since} {conditions} ORDER BY a.at DESC, a.id DESC LIMIT {limit}",
     );
     let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(user_id);
     for value in args {

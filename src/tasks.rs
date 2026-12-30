@@ -93,13 +93,14 @@ impl Task {
 }
 
 /// Select tasks in projects that the user, `$1`, has access to.
-const SELECT_TASK: &str = "SELECT t.*,
+/// All of `Task`, except for its labels.
+const TASK_COLUMNS: &str = "t.*,
         (SELECT COUNT(*) FROM comments c WHERE c.task_id = t.id) AS comment_count,
         (SELECT MAX(d.at) FROM (
             SELECT completed_at AS at FROM completions WHERE task_id = t.id
             UNION ALL SELECT completed_at FROM guest_completions WHERE task_id = t.id
-         ) d) AS last_done_at
-     FROM tasks t
+         ) d) AS last_done_at";
+const MINE: &str = "FROM tasks t
      JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1";
 const SELECT_LABELS: &str = "SELECT l.task_id, l.name FROM task_labels l
      JOIN tasks t ON t.id = l.task_id
@@ -188,7 +189,37 @@ pub async fn reopen_above(conn: &mut Conn, id: &str) -> Result<()> {
 
 /// Load tasks matching a condition, which may use `$2`.
 async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Result<Vec<Task>> {
-    let sql = format!("{SELECT_TASK} WHERE CAST($2 AS TEXT) IS NOT NULL AND ({condition})");
+    let condition = format!("CAST($2 AS TEXT) IS NOT NULL AND ({condition})");
+    let tasks = format!("SELECT {TASK_COLUMNS} {MINE} WHERE {condition}");
+    let labels = format!("{SELECT_LABELS} WHERE {condition}");
+    load_with(conn, user_id, tasks, labels, arg).await
+}
+
+/// Load the tasks that a query gives the IDs of, which may use `$2`. SQLite starts
+/// at those because of the cross join, instead of at everything that the user has.
+async fn load_ids(conn: &mut Conn, user_id: &str, ids: &str, arg: &str) -> Result<Vec<Task>> {
+    let condition = format!(
+        "m.project_id = t.project_id AND m.user_id = $1
+         AND CAST($2 AS TEXT) IS NOT NULL AND t.id IN {ids}"
+    );
+    let tasks = format!(
+        "SELECT {TASK_COLUMNS} FROM tasks t CROSS JOIN project_members m WHERE {condition}"
+    );
+    let labels = format!(
+        "SELECT l.task_id, l.name
+         FROM tasks t CROSS JOIN project_members m CROSS JOIN task_labels l
+         WHERE {condition} AND l.task_id = t.id"
+    );
+    load_with(conn, user_id, tasks, labels, arg).await
+}
+
+async fn load_with(
+    conn: &mut Conn,
+    user_id: &str,
+    sql: String,
+    labels: String,
+    arg: &str,
+) -> Result<Vec<Task>> {
     let mut tasks: Vec<Task> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
         .bind(arg)
@@ -196,8 +227,7 @@ async fn load(conn: &mut Conn, user_id: &str, condition: &str, arg: &str) -> Res
         .await?;
     // A lot faster than when the database does it, with all these columns.
     tasks.sort_unstable_by(|a, b| (a.position, &a.id).cmp(&(b.position, &b.id)));
-    let sql = format!("{SELECT_LABELS} WHERE CAST($2 AS TEXT) IS NOT NULL AND ({condition})");
-    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+    let rows: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(labels))
         .bind(user_id)
         .bind(arg)
         .fetch_all(conn)
@@ -346,7 +376,7 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
         conditions.push(format!("t.priority = {priority}"));
     }
     let mut sql = format!(
-        "{SELECT_TASK} WHERE {} ORDER BY {order}{direction}",
+        "SELECT {TASK_COLUMNS} {MINE} WHERE {} ORDER BY {order}{direction}",
         conditions.join(" AND ")
     );
     // The database finds too much then, so stop here instead.
@@ -381,21 +411,21 @@ pub async fn load_page(conn: &mut Conn, user_id: &str, filter: PageFilter) -> Re
     Ok(tasks)
 }
 
-/// Selects open tasks of user `$1`, plus everything below those. Only looks for
-/// what is below when that was completed, as the rest is open itself. Checks access
-/// too, as not every query with this does.
-const OPEN: &str = "(t.completed_at IS NULL AND t.project_id IN (
-            SELECT mine.project_id FROM project_members mine WHERE mine.user_id = $1
-         ) OR t.id IN (WITH RECURSIVE below (id) AS (
-            SELECT child.id FROM tasks child
-            JOIN tasks o ON o.id = child.parent_id AND o.completed_at IS NULL
-            JOIN project_members om ON om.project_id = child.project_id AND om.user_id = $1
-            WHERE child.completed_at IS NOT NULL
+/// The IDs of open tasks of user `$1` and everything below those, to use after `IN`.
+/// Only looks for what is below when that was completed, as the rest is open itself.
+/// Starts at what is open, as there can be many more completed ones.
+const OPEN: &str = "(WITH RECURSIVE below (id) AS (
+            SELECT child.id FROM project_members om CROSS JOIN tasks o CROSS JOIN tasks child
+            WHERE om.user_id = $1 AND o.project_id = om.project_id AND o.completed_at IS NULL
+              AND child.parent_id = o.id AND child.completed_at IS NOT NULL
             UNION SELECT child.id FROM tasks child JOIN below ON child.parent_id = below.id
-         ) SELECT id FROM below))";
+         ) SELECT id FROM below
+         UNION SELECT o.id FROM project_members mine
+            JOIN tasks o ON o.project_id = mine.project_id AND o.completed_at IS NULL
+            WHERE mine.user_id = $1)";
 
 pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
-    load(conn, user_id, OPEN, "").await
+    load_ids(conn, user_id, OPEN, "").await
 }
 
 /// The tasks in one project, with those that were completed since some time.
@@ -405,7 +435,7 @@ pub async fn load_in_project(
     project_id: &str,
     since: i64,
 ) -> Result<Vec<Task>> {
-    let condition = format!("t.project_id = $2 AND ({OPEN} OR t.completed_at > {since})");
+    let condition = format!("t.project_id = $2 AND (t.id IN {OPEN} OR t.completed_at > {since})");
     load(conn, user_id, &condition, project_id).await
 }
 
@@ -925,7 +955,7 @@ pub async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result
     let id = task.id.clone();
     let project_id = task.project_id.clone();
     let mut tasks = vec![task];
-    let mut left = load(conn, user_id, &format!("t.id IN {}", tree("$2")), &id).await?;
+    let mut left = load_ids(conn, user_id, &tree("$2"), &id).await?;
     let mut index = 0;
     while let Some(parent) = tasks.get(index) {
         let is_child = |task: &mut Task| task.parent_id.as_ref() == Some(&parent.id);
@@ -1440,6 +1470,7 @@ pub async fn reorder(
         .map(|(id, project_id, position)| (id.as_str(), (project_id.as_str(), *position)))
         .collect();
     let mut touched = BTreeSet::new();
+    let mut moved = vec![];
     let mut seen = HashSet::new();
     for (position, id) in input.ids.iter().enumerate() {
         // Others would have to wait while it's done over and over.
@@ -1471,11 +1502,24 @@ pub async fn reorder(
         if current == position as i64 {
             continue;
         }
-        sqlx::query("UPDATE tasks SET position = $1 WHERE id = $2")
-            .bind(position as i64)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        moved.push((position, id));
+    }
+    // At once, as others wait for this and a list can be long.
+    for moved in moved.chunks(500) {
+        let rows = moved.iter().zip(1..);
+        let rows: Vec<_> = rows
+            .map(|((position, _), n)| format!("(${n}, {position})"))
+            .collect();
+        // Both databases call the columns this.
+        let sql = format!(
+            "UPDATE tasks SET position = v.column2 FROM (VALUES {}) AS v WHERE tasks.id = v.column1",
+            rows.join(", ")
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for (_, id) in moved {
+            query = query.bind(*id);
+        }
+        query.execute(&mut *tx).await?;
     }
     if touched.is_empty() {
         return Err(Error::not_found());
@@ -1505,7 +1549,7 @@ pub async fn completed(
     let search = query.search.unwrap_or_default().to_lowercase();
     let search = search.trim().to_owned();
     let sql = format!(
-        "{SELECT_TASK} WHERE t.completed_at IS NOT NULL AND ($2 = '' OR t.project_id = $2)
+        "SELECT {TASK_COLUMNS} {MINE} WHERE t.completed_at IS NOT NULL AND ($2 = '' OR t.project_id = $2)
          AND ($3 = '' OR LOWER(t.content) LIKE $3 ESCAPE '!')
          ORDER BY t.completed_at DESC, t.id LIMIT {}",
         if search.is_ascii() { limit } else { 10_000 }
@@ -1550,8 +1594,8 @@ pub async fn all_comments(
     let mut tx = app.db.begin().await?;
     let sql = format!(
         "SELECT c.task_id, c.id, c.user_id, u.name AS user_name, c.content, c.created_at
-         FROM comments c JOIN tasks t ON t.id = c.task_id LEFT JOIN users u ON u.id = c.user_id
-         WHERE {OPEN} ORDER BY c.created_at, c.id"
+         FROM comments c LEFT JOIN users u ON u.id = c.user_id
+         WHERE c.task_id IN {OPEN} ORDER BY c.created_at, c.id"
     );
     let rows: Vec<TaskComment> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(&user.id)
