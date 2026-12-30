@@ -1902,7 +1902,7 @@
               "string",
               "null"
             ],
-            "description": "A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`."
+            "description": "A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules or like `1MO` and `-1FR` (first Monday, last Friday) with monthly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`."
           },
           "assignee_id": {
             "type": [
@@ -2050,7 +2050,7 @@
           },
           "recurrence": {
             "type": "string",
-            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`.",
+            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules or like `1MO` and `-1FR` (first Monday, last Friday) with monthly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`.",
             "example": "FREQ=WEEKLY;BYDAY=MO,TH"
           },
           "turns": {
@@ -2164,7 +2164,7 @@
               "string",
               "null"
             ],
-            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`.",
+            "description": "Needs a due_date. A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules or like `1MO` and `-1FR` (first Monday, last Friday) with monthly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`.",
             "example": "FREQ=WEEKLY;BYDAY=MO,TH"
           },
           "turns": {
@@ -2854,7 +2854,7 @@
               "string",
               "null"
             ],
-            "description": "A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`."
+            "description": "A subset of iCalendar RRULE: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL`, `BYDAY` with weekly rules or like `1MO` and `-1FR` (first Monday, last Friday) with monthly rules, and `BYMONTHDAY` (-1 for the last day) with monthly and yearly rules. `FROM=DONE` counts from the day of completion rather than the due date. `FLEX=1` means roughly this often: it counts from the day of completion too, is never overdue, and only goes with `FREQ` and `INTERVAL`."
           },
           "assignee_id": {
             "type": [

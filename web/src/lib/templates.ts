@@ -1,7 +1,7 @@
 // Templates of projects and tasks. Dates in them count from a day, such as the
 // day you leave for a packing list, which is picked when using the template.
 
-import { DAY_CODES, addDays, daysBetween, daysInMonth, format, weekday } from './dates'
+import { DAY_CODES, addDays, daysBetween, daysInMonth, nthWeekday, format, weekday } from './dates'
 import { withoutImage, type Look } from './looks'
 import type { Task } from './types'
 
@@ -94,11 +94,12 @@ export function fit(rule: string | null | undefined, date: string): string {
   const parts = Object.fromEntries((rule ?? '').split(';').map((part) => part.split('='))) as Record<string, string>
   const month = Number(parts.BYMONTHDAY)
   const fits = (date: string) => {
+    if (/\d/.test(parts.BYDAY ?? '')) return date === nthWeekday(date, parseInt(parts.BYDAY), DAY_CODES.indexOf(parts.BYDAY.slice(-2)))
     if (parts.BYDAY) return parts.BYDAY.split(',').includes(DAY_CODES[weekday(date)])
     if (month && parts.FREQ === 'MONTHLY') return Number(date.slice(8)) === (month < 0 ? daysInMonth(date) : Math.min(month, daysInMonth(date)))
     return true
   }
-  for (let i = 0; i < 31; i++) if (fits(addDays(date, i))) return addDays(date, i)
+  for (let i = 0; i < 36; i++) if (fits(addDays(date, i))) return addDays(date, i)
   return date
 }
 

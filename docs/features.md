@@ -36,6 +36,8 @@ name of a task.
 | `today`, `tomorrow 17:00`, `next friday`, `5 jan`, `5-1-2027`, `in 2 weeks` | Date and time. In numbers, the day comes first. |
 | `tonight`, `tomorrow noon`, `in an hour`, `next weekend`, `end of month` | Also a date, some with a time |
 | `every day`, `every 2 weeks on mon`, `every workday`, `every last day`, `every 15th apr` | Repeat |
+| `every first monday`, `every 2nd friday`, `on the last friday of every month` | A weekday of the month. `every second friday` is every other Friday. |
+| `every evening at 8`, `every sunday morning` | Mornings and evenings tell which 8 o'clock it is |
 | `every 5th day` | The 5th of every month. For every five days, type `every 5 days`. |
 | `every! 3 days` | Repeat, counting from when you complete it |
 | `every ~2 weeks`, `about every month` | Repeat roughly, see [Chores](#chores) |
@@ -68,7 +70,7 @@ Paste several lines to add a task for each. If you close the window by accident,
 
 Show a project as a **list** or **board**. Sections divide it, and are the columns
 of the board. Drag tasks and sections to move them, on a touch screen after holding a task
-for a moment. Drop a task on a project in the sidebar to move it there. When it's one of several
+for a moment. Drop a task on a project in the sidebar to move it there, from a project or *Upcoming*. When it's one of several
 selected tasks, all of them come along. *Move to* on a task
 and the menu of a section do that without dragging. That menu also adds a section right next to it. Projects can be a favorite,
 and be archived when you're done with them.

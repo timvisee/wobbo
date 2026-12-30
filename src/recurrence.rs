@@ -3,6 +3,7 @@
 //! - `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` (required)
 //! - `INTERVAL=n`, up to a century
 //! - `BYDAY=MO,TU,...` with weekly rules
+//! - `BYDAY=1MO` with monthly rules, up to the fourth, `-1MO` is the last one
 //! - `BYMONTHDAY=n` with monthly and yearly rules, `-1` is the last day
 //! - `FROM=DONE`, our own extension: count from the day the task was completed
 //!   rather than from the day it was due
@@ -26,6 +27,8 @@ pub struct Rule {
     freq: Freq,
     interval: u32,
     days: Vec<Weekday>,
+    /// Such as the first Monday of the month, with -1 for the last.
+    nth_day: Option<(i32, Weekday)>,
     month_day: Option<i32>,
     from_done: bool,
     flex: bool,
@@ -33,11 +36,16 @@ pub struct Rule {
 
 impl Rule {
     pub fn parse(text: &str) -> Option<Self> {
+        // Longer than any that makes sense. Every day in a list costs time.
+        if text.len() > 100 {
+            return None;
+        }
         let mut freq = None;
         let mut rule = Rule {
             freq: Freq::Daily,
             interval: 1,
             days: vec![],
+            nth_day: None,
             month_day: None,
             from_done: false,
             flex: false,
@@ -54,6 +62,18 @@ impl Rule {
                     })
                 }
                 ("INTERVAL", value) => rule.interval = value.parse().ok().filter(|n| *n >= 1)?,
+                ("BYDAY", value) if value.contains(|c: char| c.is_ascii_digit()) => {
+                    let (nth, day) = value.split_at_checked(value.len().checked_sub(2)?)?;
+                    let nth = match nth {
+                        "1" => 1,
+                        "2" => 2,
+                        "3" => 3,
+                        "4" => 4,
+                        "-1" => -1,
+                        _ => return None,
+                    };
+                    rule.nth_day = Some((nth, parse_day(day)?));
+                }
                 ("BYDAY", value) => {
                     rule.days = value.split(',').map(parse_day).collect::<Option<_>>()?
                 }
@@ -77,9 +97,13 @@ impl Rule {
         let days_ok = rule.days.is_empty() || rule.freq == Freq::Weekly;
         let month_day_ok =
             rule.month_day.is_none() || matches!(rule.freq, Freq::Monthly | Freq::Yearly);
-        let flex_ok = !rule.flex || (rule.days.is_empty() && rule.month_day.is_none());
+        let nth_ok = rule.nth_day.is_none()
+            || (rule.freq == Freq::Monthly && rule.month_day.is_none() && rule.days.is_empty());
+        let flex_ok = !rule.flex
+            || (rule.days.is_empty() && rule.month_day.is_none() && rule.nth_day.is_none());
         rule.from_done |= rule.flex;
-        (days_ok && month_day_ok && flex_ok && rule.interval <= max_interval).then_some(rule)
+        (days_ok && month_day_ok && nth_ok && flex_ok && rule.interval <= max_interval)
+            .then_some(rule)
     }
 
     /// The same as an iCalendar rule, for a task due on `due`. There is none when
@@ -103,7 +127,9 @@ impl Rule {
         if self.freq == Freq::Yearly {
             rule += &format!(";BYMONTH={}", due.month());
         }
-        if matches!(self.freq, Freq::Monthly | Freq::Yearly) {
+        if let Some((nth, day)) = self.nth_day {
+            rule += &format!(";BYDAY={nth}{}", day.to_string()[..2].to_uppercase());
+        } else if matches!(self.freq, Freq::Monthly | Freq::Yearly) {
             // Calendars skip months without the day, we take the last day.
             rule += &match self.month_day.unwrap_or(due.day() as i32) {
                 day @ ..=28 => format!(";BYMONTHDAY={day}"),
@@ -132,7 +158,8 @@ impl Rule {
     /// that is too short for it. It would stay on that earlier day otherwise.
     pub fn day_to_keep(&self, due: NaiveDate, next: NaiveDate) -> Option<u32> {
         let by_month = matches!(self.freq, Freq::Monthly | Freq::Yearly);
-        let fixed = by_month && self.month_day.is_none() && !self.from_done;
+        let fixed =
+            by_month && self.month_day.is_none() && self.nth_day.is_none() && !self.from_done;
         (fixed && next.day() < due.day()).then(|| due.day())
     }
 
@@ -182,6 +209,9 @@ impl Rule {
                 (0..)
                     .map(|n: u32| {
                         let month = first.checked_add_months(Months::new(n.checked_mul(step)?))?;
+                        if let Some((nth, day)) = self.nth_day {
+                            return nth_weekday(month, nth, day);
+                        }
                         let last = month.num_days_in_month() as u32;
                         let day = if day == -1 {
                             last
@@ -195,6 +225,17 @@ impl Rule {
                     .find(|date| *date > after)
             }
         }
+    }
+}
+
+/// Such as the second Monday in the month of a date, or the last with -1.
+pub fn nth_weekday(date: NaiveDate, nth: i32, day: Weekday) -> Option<NaiveDate> {
+    let (year, month) = (date.year(), date.month());
+    match u8::try_from(nth) {
+        Ok(nth) => NaiveDate::from_weekday_of_month_opt(year, month, day, nth),
+        Err(_) => (4..=5)
+            .rev()
+            .find_map(|nth| NaiveDate::from_weekday_of_month_opt(year, month, day, nth)),
     }
 }
 
@@ -236,6 +277,10 @@ mod tests {
         for (rule, expected) in [
             ("FREQ=DAILY;INTERVAL=3", Some("FREQ=DAILY;INTERVAL=3")),
             ("FREQ=DAILY;FROM=DONE", None),
+            (
+                "FREQ=MONTHLY;BYDAY=-1FR",
+                Some("FREQ=MONTHLY;INTERVAL=1;BYDAY=-1FR"),
+            ),
             ("FREQ=WEEKLY;INTERVAL=2;FLEX=1", None),
             (
                 "FREQ=WEEKLY;BYDAY=MO,SU",
@@ -270,6 +315,13 @@ mod tests {
             "FREQ=YEARLY;INTERVAL=101",
             "FREQ=DAILY;BYDAY=MO",
             "FREQ=WEEKLY;BYDAY=XX",
+            "FREQ=MONTHLY;BYDAY=MO",
+            "FREQ=MONTHLY;BYDAY=5MO",
+            "FREQ=MONTHLY;BYDAY=1MO,2MO",
+            "FREQ=MONTHLY;BYDAY=1",
+            "FREQ=WEEKLY;BYDAY=1MO",
+            "FREQ=MONTHLY;BYDAY=1MO;BYMONTHDAY=1",
+            "FREQ=MONTHLY;BYDAY=1MO;FLEX=1",
             "FREQ=MONTHLY;BYMONTHDAY=32",
             "FREQ=DAILY;X=1",
             "FREQ=DAILY;FLEX=2",

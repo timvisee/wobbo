@@ -112,6 +112,17 @@ export function ordinal(n: number): string {
 }
 
 /** Describe a recurrence rule, in words that quick add understands too. */
+/** Which weekday of a month, as used in rules. */
+export const NTH_NAMES: Record<number, string> = { 1: 'first', 2: 'second', 3: 'third', 4: 'fourth', [-1]: 'last' }
+
+/** Such as the second monday in the month of a date, or the last with -1. */
+export function nthWeekday(date: string, nth: number, day: number): string {
+  const first = `${date.slice(0, 8)}01`
+  const start = addDays(first, (day - weekday(first) + 7) % 7)
+  if (nth > 0) return addDays(start, (nth - 1) * 7)
+  return addDays(start, Math.floor((daysInMonth(first) - Number(start.slice(8))) / 7) * 7)
+}
+
 export function describeRule(rule: string): string {
   const parts = Object.fromEntries(rule.split(';').map((part) => part.split('=')))
   const interval = Number(parts.INTERVAL ?? 1)
@@ -119,6 +130,11 @@ export function describeRule(rule: string): string {
   const unit = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[parts.FREQ as string]
   const period = interval === 1 ? `${every} ${unit}` : `${every} ${interval} ${unit}s`
   if (parts.BYDAY === 'MO,TU,WE,TH,FR' && interval === 1) return `${every} weekday`
+  const [, nth, code] = /^(-?\d)(\w\w)$/.exec(parts.BYDAY ?? '') ?? []
+  if (nth) {
+    const day = `${NTH_NAMES[Number(nth)]} ${DAY_NAMES[DAY_CODES.indexOf(code)]}`
+    return interval === 1 ? `${every} ${day} of the month` : `${period} on the ${day}`
+  }
   if (parts.BYDAY) {
     const codes = (parts.BYDAY as string).split(',')
     const days = codes.map((code) => DAY_NAMES[DAY_CODES.indexOf(code)].slice(0, 3)).join(', ')

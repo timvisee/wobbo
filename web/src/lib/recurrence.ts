@@ -1,7 +1,7 @@
 // Predicts the next occurrence of a recurring task, so that completing one works
 // offline. Has to match src/recurrence.rs, both are tested with the same cases.
 
-import { DAY_CODES, addDays, addMonths, daysBetween, daysInMonth, weekday } from './dates'
+import { DAY_CODES, addDays, addMonths, daysBetween, daysInMonth, nthWeekday, weekday } from './dates'
 
 /** Dates are compared as text, so there is none after the year 9999. */
 export function nextOccurrence(rule: string, due: string, today: string): string | null {
@@ -15,7 +15,7 @@ export function nextOccurrence(rule: string, due: string, today: string): string
  * for it, as it would stay on that earlier day otherwise.
  */
 export function ruleAfter(rule: string, due: string, next: string): string {
-  const fixed = /FREQ=(MONTHLY|YEARLY)/.test(rule) && !/BYMONTHDAY|FROM=DONE|FLEX/.test(rule)
+  const fixed = /FREQ=(MONTHLY|YEARLY)/.test(rule) && !/BYMONTHDAY|BYDAY|FROM=DONE|FLEX/.test(rule)
   return fixed && next.slice(8) < due.slice(8) ? `${rule};BYMONTHDAY=${Number(due.slice(8))}` : rule
 }
 
@@ -49,10 +49,12 @@ function findNext(rule: string, due: string, today: string): string | null {
 
   const step = interval * (parts.FREQ === 'YEARLY' ? 12 : 1)
   const day = Number(parts.BYMONTHDAY ?? base.slice(8))
+  // Such as the first monday, 1MO.
+  const on = parts.BYDAY && { nth: parseInt(parts.BYDAY), day: DAY_CODES.indexOf(parts.BYDAY.slice(-2)) }
   for (let month = `${base.slice(0, 8)}01`; ; month = addMonths(month, step)) {
     const last = daysInMonth(month)
     if (month.startsWith('+')) return null
-    const date = `${month.slice(0, 8)}${String(day === -1 ? last : Math.min(day, last)).padStart(2, '0')}`
+    const date = on ? nthWeekday(month, on.nth, on.day) : `${month.slice(0, 8)}${String(day === -1 ? last : Math.min(day, last)).padStart(2, '0')}`
     if (date > after) return date
   }
 }

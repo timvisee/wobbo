@@ -227,6 +227,10 @@ export function readRule(text: string, due: string): string | undefined {
   let rule = ''
   if (days) {
     if (freq === 'DAILY' && interval === 1) freq = 'WEEKLY'
+    const place = Number(parts.get('BYSETPOS') ?? NaN) || parseInt(days[0])
+    if (freq === 'MONTHLY' && days.length === 1 && !monthDays && [1, 2, 3, 4, -1].includes(place) && /^(?:-?\d)?(?:MO|TU|WE|TH|FR|SA|SU)$/.test(days[0]) && !(parts.has('BYSETPOS') && days[0].length > 2)) {
+      return `FREQ=MONTHLY${interval > 1 ? `;INTERVAL=${interval}` : ''};BYDAY=${place}${days[0].slice(-2)}`
+    }
     if (freq !== 'WEEKLY' || !days.every((day) => /^(MO|TU|WE|TH|FR|SA|SU)$/.test(day)) || monthDays) return
     rule += `;BYDAY=${days.join(',')}`
   }

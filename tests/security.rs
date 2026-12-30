@@ -352,6 +352,11 @@ async fn a_single_request_does_not_keep_the_server_busy() {
     anna.ok("POST", "/tasks/reorder", order).await;
     assert!(start.elapsed() < Duration::from_secs(10));
 
+    let days = vec!["MO"; 20_000].join(",");
+    let rule = format!("FREQ=WEEKLY;INTERVAL=5200;BYDAY={days}");
+    let long = json!({ "content": "D", "due_date": "2026-01-01", "recurrence": rule });
+    anna.err("POST", "/tasks", long, 400).await;
+
     let due = json!({ "content": "D", "due_date": "2026-01-01", "recurrence": "FREQ=DAILY" });
     let daily = anna.task(due).await;
     for name in ["A", "B", "C"] {

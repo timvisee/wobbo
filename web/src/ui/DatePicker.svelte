@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    DAY_CODES, DAY_NAMES, describeRule, format, formatDate, formatTime, ordinal, weekday,
+    DAY_CODES, DAY_NAMES, describeRule, format, formatDate, formatTime, NTH_NAMES, daysInMonth, ordinal, weekday,
   } from '../lib/dates'
   import { uses } from '../lib/settings.svelte'
   import { flexibleRule, isFlexible, strictRule } from '../lib/chores'
@@ -27,11 +27,13 @@
   const repeats = $derived.by(() => {
     const date = value.due_date ?? today
     const day = Number(date.slice(8))
+    const nth = day + 7 > daysInMonth(date) ? -1 : Math.ceil(day / 7)
     const options = [
       ['FREQ=DAILY', 'Every day'],
       ['FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', 'Every weekday'],
       [`FREQ=WEEKLY;BYDAY=${DAY_CODES[weekday(date)]}`, `Every ${DAY_NAMES[weekday(date)]}`],
       [`FREQ=MONTHLY;BYMONTHDAY=${day}`, `Every month on the ${ordinal(day)}`],
+      [`FREQ=MONTHLY;BYDAY=${nth}${DAY_CODES[weekday(date)]}`, `Every ${NTH_NAMES[nth]} ${DAY_NAMES[weekday(date)]} of the month`],
       ['FREQ=YEARLY', `Every year on ${format(date, { day: 'numeric', month: 'long' })}`],
     ]
     if (value.recurrence && !options.some(([rule]) => rule === value.recurrence)) {
@@ -109,13 +111,13 @@
 </div>
 
 <style>
-  .picker { width: 272px; padding: 12px; display: grid; gap: 10px; }
+  .picker { width: min(calc(272px * var(--text-size, 1)), 100vw - 18px); padding: 12px; display: grid; gap: 10px; }
   form p { margin-top: 5px; }
   .options { display: grid; gap: 6px; }
-  .options label { display: grid; grid-template-columns: 56px 1fr; align-items: center; }
+  .options label { display: grid; grid-template-columns: calc(56px * var(--text-size, 1)) 1fr; align-items: center; }
   .time { display: flex; align-items: center; gap: 4px; }
   .time label { flex: 1; min-width: 0; }
-  .options .flex { grid-template-columns: 16px 1fr; align-items: start; gap: 8px; margin-left: 56px; font-size: 14px; }
+  .options .flex { grid-template-columns: 16px 1fr; align-items: start; gap: 8px; margin-left: calc(56px * var(--text-size, 1)); font-size: 14px; }
   .flex input { margin: 3px 0 0; }
   .flex .small { display: block; line-height: 1.35; }
   .options .field { padding: 5px 8px; min-width: 0; }
