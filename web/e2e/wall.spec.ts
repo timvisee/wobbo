@@ -106,6 +106,17 @@ test('has other columns, and shows only some labels', async ({ app, browser }) =
   await wall.context().close()
 })
 
+test('offers labels that arrive after opening the form', async ({ app }) => {
+  const { page } = app
+  await app.open('/settings/data', 'Settings')
+  await page.getByRole('button', { name: 'New display' }).click()
+  await expect(page.getByText('You have no labels yet')).toBeVisible()
+  await app.addTask('Cook dinner', { labels: ['kitchen'] })
+  await page.getByLabel('Only with one of these labels').check()
+  await page.getByLabel('@kitchen').check()
+  await expect(page.getByLabel('@kitchen')).toBeChecked()
+})
+
 test('is calm when there is nothing left', async ({ app, browser }) => {
   await app.saved((state) => state.user.settings?.timezone).toBeTruthy()
   const { token } = await app.api('POST', '/me/walls', { name: 'Kitchen', theme: 'light', clock: '12' })

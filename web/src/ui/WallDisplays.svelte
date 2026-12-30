@@ -40,8 +40,9 @@
   let grouping = $state<Grouping>('person')
   let labeled = $state(false)
   let labels = $state<string[]>([])
-  /** Also those that are no longer on any task. */
-  let known = $state<string[]>([])
+  let before = $state<string[]>([])
+  /** Also those that are no longer on any task. Others can still be loading when the form opens. */
+  const known = $derived([...new Set([...before, ...allLabels()])].sort((a, b) => a.localeCompare(b)))
 
   function edit(display?: Display) {
     editing = display?.id ?? 'new'
@@ -52,7 +53,7 @@
     grouping = display?.group_by ?? 'person'
     labels = [...(display?.labels ?? [])]
     labeled = labels.length > 0
-    known = [...new Set([...labels, ...allLabels()])].sort((a, b) => a.localeCompare(b))
+    before = [...labels]
     chosen = display?.project_ids?.filter((id) => project(id)) ?? []
   }
   async function save(event: SubmitEvent) {
