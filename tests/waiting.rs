@@ -340,3 +340,27 @@ async fn long_chains_do_not_keep_the_server_busy() {
     assert!(!waiting(101));
     assert!(waiting(102));
 }
+
+#[tokio::test]
+async fn waits_again_when_both_come_back() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let first = anna.task(json!({ "content": "Buy paint" })).await;
+    let task = json!({ "content": "Paint", "waits_for": first });
+    let second = anna.task(task).await;
+    let both = [&first, &second];
+    for order in [[0, 1], [1, 0]] {
+        for back in [[0, 1], [1, 0]] {
+            for i in order {
+                anna.ok("DELETE", &format!("/tasks/{}", both[i]), NONE)
+                    .await;
+            }
+            for i in back {
+                anna.ok("POST", &format!("/tasks/{}/restore", both[i]), NONE)
+                    .await;
+            }
+            let task = anna.find(&second).await.unwrap();
+            assert_eq!(task["waits_for"], *first, "{order:?} {back:?}");
+        }
+    }
+}

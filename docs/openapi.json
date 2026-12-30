@@ -1183,8 +1183,18 @@
           "Tasks"
         ],
         "summary": "Reopen a completed task",
-        "description": "Also reopens the subtasks that were completed along with it, and the tasks that it is part of. Needs write access.",
+        "description": "Also reopens the subtasks that were completed along with it, and the tasks that it is part of. A repeating task has moved on instead: pass its `completed_due_date` as `due_date` to go back to that occurrence. Its subtasks stay open, and whose turn it is stays the same. Needs write access.",
         "x-access": "write",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reopening"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The task.",
@@ -2218,6 +2228,19 @@
             "format": "date",
             "example": "2027-01-31",
             "description": "The occurrence that is completed. Nothing happens if the task has moved on already, which makes it safe to send again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Reopening": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "example": "2027-01-31",
+            "description": "The occurrence of a repeating task to go back to. Nothing happens if that one wasn't completed."
           }
         },
         "additionalProperties": false

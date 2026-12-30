@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use crate::{
     App,
+    config::Webhooks,
     db::{Conn, DAY_MS, now},
     error::Result,
 };
@@ -84,6 +85,8 @@ impl Row {
         match self.mailed_at {
             _ if self.fixed_at.is_some() => false,
             None => true,
+            // Only who made it can do something about it.
+            Some(at) if self.name == "webhooks" && at >= self.since => false,
             Some(at) if at < self.since => now - at > QUIET_MS,
             Some(at) => now - at > REMIND_MS,
         }
@@ -117,6 +120,10 @@ impl App {
         for (name, message) in failed {
             // Whoever starts one of the others sees what happens.
             let (name, title) = match name.as_str() {
+                // Nothing tries again, and nobody expects one.
+                "backup" if self.options().backup_days == 0 || self.backup_dir().is_none() => {
+                    continue;
+                }
                 "backup" => ("backup", "The last backup failed"),
                 "clean-up" => ("clean-up", "Cleaning up old data failed"),
                 _ => continue,
@@ -156,18 +163,20 @@ impl App {
                     .into(),
             });
         }
-        let stopped: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM webhooks WHERE problem IS NOT NULL")
-                .fetch_one(&self.db)
-                .await?;
-        if stopped > 0 {
+        let stopped: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM webhooks w JOIN users u ON u.id = w.user_id AND u.disabled = 0
+                 WHERE w.problem IS NOT NULL",
+        )
+        .fetch_one(&self.db)
+        .await?;
+        if stopped > 0 && self.options().webhooks != Webhooks::Off {
             found.push(Found {
                 name: "webhooks",
                 title: match stopped {
                     1 => "A webhook stopped".into(),
                     count => format!("{count} webhooks stopped"),
                 },
-                detail: "It failed too often. Whoever made it can see why in the settings, and \
+                detail: "It failed too often, or was told to stop. Whoever made it can see why in the settings, and \
                          turn it on again."
                     .into(),
             });

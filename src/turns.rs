@@ -42,7 +42,8 @@ impl Turns {
     /// Who follows someone, or the first when they don't take turns.
     pub fn after(&self, current: Option<&str>) -> Option<&String> {
         let at = self.0.iter().position(|id| Some(id.as_str()) == current);
-        self.0.get(at.map_or(0, |at| (at + 1) % self.0.len()))
+        self.0
+            .get(at.map_or(0, |at| (at + 1) % self.0.len().max(1)))
     }
 }
 

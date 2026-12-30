@@ -28,6 +28,8 @@ pub struct Context {
     pub schedule: bool,
     pub priority: bool,
     pub wait: bool,
+    /// Whether schedules can be rough. They are normal ones otherwise.
+    pub flexible: bool,
     pub projects: Vec<Named>,
     pub sections: Vec<Named>,
     pub people: Vec<Named>,
@@ -753,7 +755,7 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
                 ""
             };
             let rough = ROUGH.is_match(groups.get(0)?).unwrap_or(false);
-            match flexible(&rule).filter(|_| rough) {
+            match flexible(&rule).filter(|_| rough && context.flexible) {
                 Some(rule) => Some((rule, start)),
                 None => Some((rule + from_done, start)),
             }
@@ -898,6 +900,7 @@ mod tests {
             schedule: true,
             priority: true,
             wait: true,
+            flexible: true,
             projects: vec![
                 named("home", &["Home"], ""),
                 named("garden", &["Home garden"], ""),

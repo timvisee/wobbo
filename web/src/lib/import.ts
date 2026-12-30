@@ -200,7 +200,8 @@ const COLUMNS = {
   project: ['project', 'projectname', 'projects', 'list', 'listname', 'folder'],
   section: ['section', 'sectionname', 'sectioncolumn', 'column', 'columnname', 'bucket', 'bucketname', 'group', 'heading'],
   completedAt: ['completedat', 'completedon', 'completeddate', 'completiondate', 'completedtime', 'datecompleted', 'doneat'],
-  completed: ['completed', 'complete', 'done', 'isdone', 'iscompleted', 'finished', 'checked', 'status', 'state'],
+  completed: ['completed', 'complete', 'done', 'isdone', 'iscompleted', 'finished', 'checked'],
+  status: ['status', 'state'],
   createdAt: ['createdat', 'created', 'createdon', 'createddate', 'creationdate', 'createdtime', 'datecreated', 'dateadded'],
   id: ['id', 'taskid', 'uid', 'uuid'],
   parent: ['parent', 'parentid', 'parenttask', 'parenttaskid'],
@@ -245,8 +246,7 @@ function readRows(path: string, text: string, rows: string[][], context: Context
   const clear = numbers.every((n) => n >= 1 && n <= 4)
   if (!clear) base.problems.push('Priorities are left out, as only 1 to 4 are known, with 1 as the most urgent')
 
-  const found: { project: ImportProject; item: ImportTask; section: string; parent: string }[] = []
-  const byId = new Map<string, number>()
+  const found: { project: ImportProject; item: ImportTask; section: string; parent: string; id: string }[] = []
   for (const [number, row] of tasks.entries()) {
     const cell = (column: Column) => read(row, column)
     if (!cell('title')) {
@@ -287,29 +287,38 @@ function readRows(path: string, text: string, rows: string[][], context: Context
     const item = newTask(content, notes, {
       ...schedule, priority: priority ?? 4, labels: [...labels, ...cell('labels').split(/[,;|]/)], at: readMoment(cell('createdAt'), context.today, order),
     })
-    const completedAt = cell('completedAt') || (columns.get('completed') !== undefined && readMoment(cell('completed'), context.today, order) ? cell('completed') : '')
-    if (completedAt || DONE.test(cell('completed'))) {
+    const completedAt = cell('completedAt') || (columns.has('completed') && readMoment(cell('completed'), context.today, order) ? cell('completed') : '')
+    if (completedAt || DONE.test(cell('completed')) || DONE.test(cell('status'))) {
       const at = completedAt ? readMoment(completedAt, context.today, order) : undefined
       item.completed_at = at ?? Date.now()
       // Without a date it would count for today.
       if (!at) item.done = []
     }
-    if (cell('id')) byId.set(cell('id'), found.length)
-    found.push({ project, item, section: cell('section'), parent: cell('parent') })
+    found.push({ project, item, section: cell('section'), parent: cell('parent'), id: cell('id') })
   }
   if (base.problems.length && !projects.has('')) [...projects.values()][0]?.problems.unshift(...base.problems)
-  addNested(found, byId)
+  addNested(found)
   return [...projects.values()]
 }
 
 const WORDS: Record<string, string> = { daily: 'FREQ=DAILY', weekly: 'FREQ=WEEKLY', monthly: 'FREQ=MONTHLY', yearly: 'FREQ=YEARLY', annually: 'FREQ=YEARLY' }
 
 /** Add tasks to their projects with parents first, which can be anywhere in the table. */
-function addNested(found: { project: ImportProject; item: ImportTask; section: string; parent: string }[], byId: Map<string, number>) {
-  const byName = new Map(found.map(({ item }, index) => [item.task.content, index]))
+function addNested(found: { project: ImportProject; item: ImportTask; section: string; parent: string; id: string }[]) {
+  // The same names and numbers can be in several projects.
+  const places = new Map<ImportProject, { byId: Map<string, number>; byName: Map<string, number> }>()
+  found.forEach(({ project, item, id }, index) => {
+    if (!places.has(project)) places.set(project, { byId: new Map(), byName: new Map() })
+    const { byId, byName } = places.get(project)!
+    if (id) byId.set(id, index)
+    byName.set(item.task.content, index)
+  })
   const parents = found.map(({ project, parent }, index) => {
-    const at = parent ? byId.get(parent) ?? byName.get(parent) : undefined
-    return at !== undefined && at !== index && found[at].project === project ? at : undefined
+    if (!parent) return undefined
+    const { byId, byName } = places.get(project)!
+    const at = byId.get(parent) ?? byName.get(parent)
+    if (at === undefined) project.problems.push(`${quote(found[index].item.task.content)}: the task ${quote(parent)} that it is part of isn't in this project, so it's on its own`)
+    return at !== index ? at : undefined
   })
   // Those that are part of themselves become tasks of their own.
   parents.forEach((parent, index) => {

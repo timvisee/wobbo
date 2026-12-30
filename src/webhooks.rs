@@ -542,7 +542,10 @@ pub async fn update(
     Path(id): Path<String>,
     Json(input): Json<Input>,
 ) -> Result<StatusCode> {
-    require_enabled(&app)?;
+    // Turning one off is always possible.
+    if input.enabled != Some(false) {
+        require_enabled(&app)?;
+    }
     let mut tx = app.write().await?;
     find(&mut tx, &user, &id).await?;
     if let Some(url) = &input.url {

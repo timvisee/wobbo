@@ -41,8 +41,11 @@ interface Source extends Pick<TemplateData, 'kind' | 'color' | 'layout'> {
 
 const isDefault = (value: unknown) => value == null || value === '' || (Array.isArray(value) && !value.length)
 
-/** Make a template, with dates relative to a day. */
-export function snapshot({ kind, color, layout, look, sections, tasks }: Source, day: string): TemplateData {
+/** What tasks got from a template that is being changed, by ID. */
+export type Given = Record<string, Pick<TemplateTask, 'day' | 'assignee_id' | 'turns'> & { due_date: string | null }>
+
+/** Make a template, with dates relative to a day. Changing one keeps what was `given`, unless that changed. */
+export function snapshot({ kind, color, layout, look, sections, tasks }: Source, day: string, given: Given = {}): TemplateData {
   const included = new Set(tasks.map(({ id }) => id))
   const parentOf = ({ parent_id }: Task) => (parent_id && included.has(parent_id) ? parent_id : null)
   const children = Map.groupBy([...tasks].sort((a, b) => a.position - b.position), parentOf)
@@ -55,6 +58,12 @@ export function snapshot({ kind, color, layout, look, sections, tasks }: Source,
       if (!isDefault(value) && !(field === 'priority' && value === 4)) Object.assign(item, { [field]: value })
     }
     if (task.due_date) item.day = daysBetween(day, task.due_date)
+    const from = given[task.id]
+    // A repeating task got the first day that fits, which isn't the one in the template.
+    if (from && item.day !== undefined && from.day !== undefined && from.due_date === task.due_date) item.day = from.day
+    // Others have no access to the project that is only there to change it.
+    if (from?.assignee_id && !item.assignee_id) item.assignee_id = from.assignee_id
+    if (from?.turns && !item.turns && item.recurrence) item.turns = from.turns
     if (task.wait_until) item.wait = daysBetween(day, task.wait_until)
     const section = sections.findIndex(({ id }) => id === task.section_id)
     if (parent !== undefined) item.parent = parent

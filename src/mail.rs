@@ -1,8 +1,8 @@
 //! Sends email through the SMTP server from the configuration, if there is one.
 
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
 };
 
 use anyhow::{Context, Result, bail};
@@ -57,8 +57,16 @@ struct Sender {
     slots: Semaphore,
     /// Why the last email could not be sent, and when that was.
     problem: Mutex<Option<(i64, String)>>,
-    /// How many failed since the last one that didn't.
-    failures: AtomicU64,
+    failures: Mutex<Failures>,
+}
+
+/// Since the last email that was sent.
+#[derive(Default)]
+struct Failures {
+    count: u64,
+    /// Who the server refused it for. Trying again for the same address, which
+    /// may just be wrong, says nothing about the others.
+    refused: HashSet<String>,
 }
 
 /// Keeps others from answering automatically, such as when they are away.
@@ -141,7 +149,7 @@ impl Mail {
             builder,
             slots: Semaphore::new(MAX_SENDING),
             problem: Mutex::new(None),
-            failures: AtomicU64::new(0),
+            failures: Mutex::default(),
         }))))
     }
 
@@ -158,8 +166,11 @@ impl Mail {
     /// Why, when at least this many emails in a row could not be sent.
     pub fn keeps_failing(&self, many: u64) -> Option<String> {
         let sender = self.0.as_ref()?;
-        if sender.failures.load(Ordering::Relaxed) < many {
-            return None;
+        {
+            let failures = sender.failures.lock().unwrap();
+            if failures.count + (failures.refused.len() as u64) < many {
+                return None;
+            }
         }
         let problem = sender.problem.lock().unwrap();
         problem.as_ref().map(|(_, message)| message.clone())
@@ -209,8 +220,15 @@ impl Mail {
                 }
             };
         match &result {
-            Ok(()) => sender.failures.store(0, Ordering::Relaxed),
-            Err(_) => _ = sender.failures.fetch_add(1, Ordering::Relaxed),
+            Ok(()) => *sender.failures.lock().unwrap() = Failures::default(),
+            Err(error) => {
+                let mut failures = sender.failures.lock().unwrap();
+                if refuses_address(error) {
+                    failures.refused.insert(to.to_owned());
+                } else {
+                    failures.count += 1;
+                }
+            }
         }
         let problem = result.as_ref().err();
         *sender.problem.lock().unwrap() = problem.map(|error| (now(), error.to_string()));
@@ -253,6 +271,14 @@ impl Sender {
 pub fn is_final(error: &anyhow::Error) -> bool {
     let error = error.downcast_ref::<SmtpError>();
     error.is_some_and(SmtpError::is_permanent)
+}
+
+/// Whether the server answered something about an address, like 450 and 550. Not
+/// that it is closed or that the password is wrong.
+fn refuses_address(error: &anyhow::Error) -> bool {
+    let error = error.downcast_ref::<SmtpError>();
+    let code = error.and_then(SmtpError::status);
+    code.is_some_and(|code| matches!(u16::from(code), 450..=452 | 550..=553))
 }
 
 fn describe(error: &SmtpError, place: &str) -> String {

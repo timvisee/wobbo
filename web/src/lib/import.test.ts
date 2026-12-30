@@ -241,3 +241,16 @@ test.each([
 ])('turns %s into a rule', (rule, expected) => {
   expect(readRule(rule, '2027-01-05')).toBe(expected)
 })
+
+test('finds parents within the same project', async () => {
+  const projects = await read('tasks.csv', `Project,Task,Parent task,Status,Completed
+Home,Kitchen,,,
+Home,Clean oven,Kitchen,Done,
+Office,Kitchen,,,
+Office,Fix sink,Kitchen,,
+Office,Lost,Nowhere,,
+`)
+  expect(projects.map(({ tasks }) => tasks.map(({ parent }) => parent))).toEqual([[undefined, 0], [undefined, 0, undefined]])
+  expect(projects[1].problems).toEqual([expect.stringContaining('“Nowhere”')])
+  expect(projects[0].tasks[1].done).toBeDefined()
+})

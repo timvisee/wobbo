@@ -1,4 +1,4 @@
-import { day, expect, test } from './app'
+import { day, expect, joinProject, test } from './app'
 
 test('saves a project as a template and uses it for another day', async ({ app }) => {
   const { page, dialog } = app
@@ -100,6 +100,27 @@ test('changes, renames and deletes a template', async ({ app }) => {
   await app.saved((state) => state.templates.length).toBe(0)
   await app.undo()
   await app.saved((state) => state.templates.length).toBe(1)
+})
+
+test('saving a template without changes leaves it as it was', async ({ app, browser }) => {
+  const { page } = app
+  const { id: project_id } = await app.api('POST', '/projects', { name: 'Chores', color: 'teal', layout: 'list' })
+  const bob = await joinProject(app, browser, project_id)
+  const turns = [(await app.state()).user.id, (await bob.state()).user.id]
+  await bob.page.context().close()
+  const data = { version: 1, kind: 'project', color: 'teal', layout: 'list', sections: [], tasks: [{ content: 'Bins', day: 0, recurrence: `FREQ=WEEKLY;BYDAY=${['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][(new Date().getDay() + 3) % 7]}`, assignee_id: turns[1], turns }] }
+  const id = crypto.randomUUID()
+  await app.api('PUT', `/templates/${id}`, { name: 'Weekly', data })
+  await app.open('/settings/templates', 'Settings')
+  await page.getByRole('button', { name: 'Edit Weekly' }).click()
+  await app.savedTask('Bins').not.toBeNull()
+  // Also when something else changes.
+  await page.getByRole('button', { name: 'Add task' }).last().click()
+  await page.getByLabel('Task name').fill('Sweep')
+  await page.getByLabel('Task name').press('Enter')
+  await app.savedTask('Sweep').not.toBeNull()
+  await page.getByRole('button', { name: 'Save template' }).click()
+  await app.saved((state) => state.templates[0].data.tasks).toEqual([data.tasks[0], { content: 'Sweep' }])
 })
 
 test('a task becomes a template, which is added to a project while offline', async ({ app }) => {

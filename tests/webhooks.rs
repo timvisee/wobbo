@@ -478,6 +478,25 @@ async fn turns_off_when_it_keeps_failing() {
     }
     let state = show(&mut anna, &webhook).await;
     assert_eq!(state["enabled"], false);
+    // Administrators hear about it, unless nobody can turn it on again.
+    let stopped = async |anna: &mut Client<'_>| {
+        app.check_problems().await.unwrap();
+        let problems = anna.state().await["server"]["problems"].clone();
+        problems
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|problem| problem["name"] == "webhooks")
+    };
+    assert!(stopped(&mut anna).await);
+    anna.ok("PATCH", "/admin/options", json!({ "webhooks": "off" }))
+        .await;
+    assert!(!stopped(&mut anna).await);
+    anna.ok("PATCH", &path, json!({ "enabled": false })).await;
+    anna.err("PATCH", &path, json!({ "enabled": true }), 403)
+        .await;
+    anna.ok("PATCH", "/admin/options", json!({ "webhooks": "admins" }))
+        .await;
     let problem = state["problem"].as_str().unwrap();
     assert!(
         problem.contains("20 events") && problem.contains("404"),

@@ -5,7 +5,7 @@ import { askFirst, quoted } from './question.svelte'
 import { go } from './router.svelte'
 import { drafts, isShared, membersOf, project as findProject, sectionsOf, store } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
-import { expand, type TemplateData } from './templates'
+import { expand, type Given, type TemplateData } from './templates'
 import { toast } from './toasts.svelte'
 import type { Project, Task, Template } from './types'
 
@@ -20,6 +20,7 @@ interface Origin {
   day: string
   /** The project is only there to change the template. */
   editing?: boolean
+  given?: Given
 }
 const origins = $state<Record<string, Origin>>(JSON.parse(localStorage.getItem('template-origins') ?? '{}'))
 const updateDrafts = () => (drafts.projects = Object.keys(origins).filter((id) => origins[id].editing))
@@ -111,7 +112,10 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
   }, project?.name ?? data.tasks[0]?.content)
 
   if (template) {
-    if (project) origins[project_id] = { template, day, editing }
+    if (project) {
+      const given = editing ? Object.fromEntries(data.tasks.map(({ day, assignee_id, turns }, i) => [inputs[i].id, { day, assignee_id, turns, due_date: inputs[i].due_date }])) : undefined
+      origins[project_id] = { template, day, editing, given }
+    }
     // Projects can also be deleted elsewhere.
     for (const id of Object.keys(origins)) if (!findProject(id)) delete origins[id]
     saveOrigins()

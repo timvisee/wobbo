@@ -21,6 +21,8 @@ export interface Member {
   id: string
   name: string
   email: string
+  /** Can't sign in. */
+  disabled?: true
 }
 
 export interface Project {

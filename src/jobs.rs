@@ -133,7 +133,7 @@ async fn backups_in(dir: &Path, prefix: &str) -> anyhow::Result<Vec<Backup>> {
 }
 
 impl App {
-    fn backup_dir(&self) -> Option<&PathBuf> {
+    pub fn backup_dir(&self) -> Option<&PathBuf> {
         self.config.backup_dir.as_ref()
     }
 

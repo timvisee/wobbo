@@ -800,6 +800,7 @@ async fn list_tasks(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ActivityFilter {
     project_id: Option<String>,
     task_id: Option<String>,
@@ -898,13 +899,15 @@ async fn recognize(
     text: &str,
     project_id: Option<&str>,
 ) -> Result<Parsed> {
-    let now = key.user.settings.now();
+    let settings = &key.user.settings;
+    let now = settings.now();
     let mut context = quickadd::Context {
         today: now.date(),
         now: now.time(),
         schedule: input.due_date.is_none(),
         priority: input.priority.is_none(),
-        wait: input.wait_until.is_none(),
+        wait: input.wait_until.is_none() && settings.has("waiting"),
+        flexible: settings.has("chores"),
         projects: Vec::new(),
         sections: Vec::new(),
         people: Vec::new(),
@@ -1204,14 +1207,22 @@ async fn complete_task(
     }))
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ReopenIn {
+    due_date: Option<String>,
+}
+
 async fn reopen_task(
     State(app): State<App>,
     key: Key,
     Path(id): Path<String>,
+    input: Option<Json<ReopenIn>>,
 ) -> Result<Json<TaskOut>> {
     key.require_write()?;
     find_task(&app, &key, &id).await?;
-    let (user, input) = (key.user.clone(), Reopen { due_date: None });
+    let Json(ReopenIn { due_date }) = input.unwrap_or_default();
+    let (user, input) = (key.user.clone(), Reopen { due_date });
     tasks::reopen(
         State(app.clone()),
         user,

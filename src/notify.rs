@@ -10,7 +10,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -69,7 +69,7 @@ const MAX_SENDING_PER_USER: usize = 3;
 const MAX_BROWSERS: i64 = 20;
 
 #[derive(Clone, Default)]
-pub struct Wake(Arc<Notify>);
+pub struct Wake(Arc<Notify>, Arc<Mutex<HashMap<String, Settings>>>);
 
 impl Wake {
     /// There may be something to send.
@@ -138,10 +138,10 @@ fn wants(settings: &Settings, kind: &str) -> bool {
     }
 }
 
-/// How many minutes before a task is due someone wants to know, at most a week.
+/// How many minutes before a task is due someone wants to know, at most a day.
 fn minutes_before(settings: &Settings) -> i64 {
     let minutes = settings.number("notify_before").unwrap_or(0);
-    minutes.clamp(0, 7 * 24 * 60)
+    minutes.clamp(0, 24 * 60)
 }
 
 /// What the clock of someone says at a moment, like the date and time of tasks.
@@ -195,13 +195,23 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
             (_, "email") => GATHER_EMAIL_MS,
             _ => GATHER_MS,
         };
+        // Someone may change their mind a few times.
+        if entry.kind == "assigned" {
+            sqlx::query(
+                "DELETE FROM notify_queue WHERE target_id = $1 AND task_id = $2 AND kind = 'assigned'",
+            )
+            .bind(&target)
+            .bind(entry.task_id)
+            .execute(&mut *conn)
+            .await?;
+        }
         sqlx::query(
             "INSERT INTO notify_queue (id, target_id, task_id, comment_id, kind, title, body, due,
                 created_at, attempts, next_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)",
         )
         .bind(new_id())
-        .bind(target)
+        .bind(&target)
         .bind(entry.task_id)
         .bind(entry.comment_id)
         .bind(entry.kind)
@@ -353,10 +363,19 @@ impl App {
         // By how many minutes before it's due they want to know, as that keeps
         // what to look through small.
         let mut groups: BTreeMap<i64, Windows> = BTreeMap::new();
+        let mut checked = self.notifications.1.lock().unwrap().clone();
         for (id, settings) in people {
             let settings = Settings::from(settings);
+            // What the clock skips when someone goes to another timezone still
+            // needs a reminder.
+            let before = checked.insert(id.clone(), settings.clone());
+            let before = before.unwrap_or_else(|| settings.clone());
+            let from = |at: i64, minutes: i64| {
+                clock_after(&settings, at, minutes).min(clock_after(&before, at, minutes))
+            };
             if wants(&settings, "overview") {
-                queue_overview(&mut tx, &id, &settings, overviews_since, until).await?;
+                let since = from(overviews_since, 0);
+                queue_overview(&mut tx, &id, &settings, since, until).await?;
             }
             if !wants(&settings, "due") {
                 continue;
@@ -364,10 +383,7 @@ impl App {
             // Also at the time itself, for what was added too late to know
             // about it earlier.
             for minutes in BTreeSet::from([0, minutes_before(&settings)]) {
-                let window = (
-                    clock_after(&settings, since, minutes),
-                    clock_after(&settings, until, minutes),
-                );
+                let window = (from(since, minutes), clock_after(&settings, until, minutes));
                 let group = groups.entry(minutes).or_default();
                 group.insert(id.clone(), (settings.clone(), window));
             }
@@ -376,6 +392,7 @@ impl App {
             queue_due(&mut tx, people, until).await?;
         }
         tx.commit().await?;
+        *self.notifications.1.lock().unwrap() = checked;
         Ok(())
     }
 }
@@ -385,10 +402,10 @@ async fn queue_overview(
     conn: &mut Conn,
     user_id: &str,
     settings: &Settings,
-    since: i64,
+    since: String,
     until: i64,
 ) -> Result<()> {
-    let (since, until) = (clock(settings, since), clock(settings, until));
+    let until = clock(settings, until);
     let time = settings.text("notify_overview_at");
     let time = time.filter(|time| chrono::NaiveTime::parse_from_str(time, "%H:%M").is_ok());
     let due = format!("{}T{}", &until[..10], time.unwrap_or(OVERVIEW_AT));
@@ -550,6 +567,11 @@ struct QueuedTask {
 impl QueuedTask {
     fn describe(self, now: &str, settings: &Settings) -> Queued {
         let mut row = self.row;
+        // These may have changed since.
+        row.body = match row.kind.as_str() {
+            "assigned" => shorten(&row.content, 500),
+            _ => shorten(&row.body, 500),
+        };
         if let Some(due) = row.due.as_deref().filter(|_| row.kind == "due") {
             row.title = shorten(&row.content, 200);
             row.body = describe_due(due, now, settings);
@@ -879,9 +901,10 @@ impl App {
         let mut rows: Vec<Queued> = vec![];
         if let Some(target) = &target {
             let found: Vec<QueuedTask> = sqlx::query_as(
-                "SELECT q.id, q.task_id, q.kind, q.title, q.body, q.due, q.attempts, t.content,
+                "SELECT q.id, q.task_id, q.kind, q.title, COALESCE(c.content, q.body) AS body, q.due, q.attempts, t.content,
                     p.name AS project, p.is_inbox
                  FROM notify_queue q JOIN tasks t ON t.id = q.task_id
+                 LEFT JOIN comments c ON c.id = q.comment_id
                  JOIN projects p ON p.id = t.project_id AND p.archived = 0
                  JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
                  WHERE q.target_id = $2 AND q.next_at <= $3

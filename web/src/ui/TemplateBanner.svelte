@@ -25,9 +25,9 @@
     const { name, data } = template!
     const { id, color, layout, look } = project
     const tasks = store.tasks.filter((task) => task.project_id === id && !task.completed_at)
-    const { day } = origin!
+    const { day, given } = origin!
     const templateId = template!.id
-    const next = snapshot({ kind: data.kind, color, layout, look, sections: sectionsOf(id), tasks }, day)
+    const next = snapshot({ kind: data.kind, color, layout, look, sections: sectionsOf(id), tasks }, day, given)
     done()
     if (JSON.stringify(next) !== JSON.stringify($state.snapshot(data))) saveTemplate(name, next, templateId)
     return findTemplate(templateId)!

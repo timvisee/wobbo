@@ -184,8 +184,8 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
     .bind(&user.id)
     .fetch_all(&mut *tx)
     .await?;
-    let members: Vec<(String, String, String, String)> = sqlx::query_as(
-        "SELECT o.project_id, u.id, u.name, u.email FROM project_members m
+    let members: Vec<(String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT o.project_id, u.id, u.name, u.email, u.disabled FROM project_members m
          JOIN project_members o ON o.project_id = m.project_id
          JOIN users u ON u.id = o.user_id
          WHERE m.user_id = $1 ORDER BY u.name",
@@ -199,8 +199,12 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
     tx.commit().await?;
 
     let mut by_project: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for (project_id, id, name, email) in members {
-        let member = json!({ "id": id, "name": name, "email": email });
+    for (project_id, id, name, email, disabled) in members {
+        let mut member = json!({ "id": id, "name": name, "email": email });
+        // Most of them aren't.
+        if disabled != 0 {
+            member["disabled"] = json!(true);
+        }
         by_project.entry(project_id).or_default().push(member);
     }
     Ok(Everything {
@@ -401,6 +405,17 @@ pub async fn member_ids(conn: &mut Conn, project_id: &str) -> Result<Vec<String>
             .fetch_all(conn)
             .await?,
     )
+}
+
+/// Those who can sign in.
+pub async fn active_member_ids(conn: &mut Conn, project_id: &str) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.user_id FROM project_members m JOIN users u ON u.id = m.user_id
+         WHERE m.project_id = $1 AND u.disabled = 0",
+    )
+    .bind(project_id)
+    .fetch_all(conn)
+    .await?)
 }
 
 #[derive(Deserialize)]

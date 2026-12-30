@@ -161,6 +161,19 @@ fn levels(tasks: &[Task]) -> usize {
 }
 
 /// Check that a task can become part of another one.
+/// Whether something that a task is part of is still open.
+pub async fn is_in_open(conn: &mut Conn, id: &str) -> Result<bool> {
+    let sql = format!(
+        "SELECT COUNT(*) FROM tasks WHERE id IN {} AND completed_at IS NULL",
+        path("$1")
+    );
+    let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_one(conn)
+        .await?;
+    Ok(count > 0)
+}
+
 async fn check_nesting(conn: &mut Conn, id: &str, parent_id: &str) -> Result<()> {
     let above = ids_above(conn, parent_id).await?;
     if above.iter().any(|above| above == id) {
@@ -928,6 +941,8 @@ pub struct Deleted {
     comments: Vec<DeletedComment>,
     /// Links to statistics, by ID and the ID of the task.
     completions: Vec<(String, String)>,
+    #[serde(default)]
+    guest_completions: Vec<(String, String)>,
     /// Other tasks that waited for one of these, and for which.
     #[serde(default)]
     waiting: Vec<(String, String)>,
@@ -989,10 +1004,16 @@ pub async fn move_to_trash(conn: &mut Conn, user_id: &str, task: Task) -> Result
         .bind(&id)
         .fetch_all(&mut *conn)
         .await?;
+    let sql = format!("SELECT id, task_id FROM guest_completions WHERE {within}");
+    let guest_completions = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(&id)
+        .fetch_all(&mut *conn)
+        .await?;
     let deleted = Deleted {
         tasks,
         comments,
         completions,
+        guest_completions,
         waiting: waiting::outside(conn, &id).await?,
     };
     sqlx::query("DELETE FROM deleted_tasks WHERE id = $1")
@@ -1094,6 +1115,7 @@ pub async fn restore(
         insert(&mut tx, &task).await?;
     }
     waiting::wait_again(&mut tx, &project_id, &waits).await?;
+    wait_in_trash(&mut tx, &id, &waits).await?;
     if is_open {
         reopen_above(&mut tx, &id).await?;
     }
@@ -1114,12 +1136,23 @@ pub async fn restore(
         .execute(&mut *tx)
         .await?;
     }
-    for (completion, task) in deleted.completions {
-        sqlx::query("UPDATE completions SET task_id = $1 WHERE id = $2")
-            .bind(task)
-            .bind(completion)
-            .execute(&mut *tx)
-            .await?;
+    for (sql, completions) in [
+        (
+            "UPDATE completions SET task_id = $1 WHERE id = $2",
+            deleted.completions,
+        ),
+        (
+            "UPDATE guest_completions SET task_id = $1 WHERE id = $2",
+            deleted.guest_completions,
+        ),
+    ] {
+        for (completion, task) in completions {
+            sqlx::query(sql)
+                .bind(task)
+                .bind(completion)
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     sqlx::query("DELETE FROM deleted_tasks WHERE id = $1")
         .bind(&id)
@@ -1128,6 +1161,39 @@ pub async fn restore(
     tx.commit().await?;
     app.notify_project(&project_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Tasks that waited for each other may all be in the trash. Remember that for
+/// when the other one comes back too.
+async fn wait_in_trash(conn: &mut Conn, id: &str, waits: &[(String, String)]) -> Result<()> {
+    for pair in waits {
+        for missing in [&pair.0, &pair.1] {
+            if id_taken(conn, "tasks", missing).await? {
+                continue;
+            }
+            let row: Option<(String, String)> = sqlx::query_as(
+                "SELECT id, data FROM deleted_tasks
+                 WHERE id <> $1 AND data LIKE '%\"id\":\"' || CAST($2 AS TEXT) || '\"%'",
+            )
+            .bind(id)
+            .bind(missing)
+            .fetch_optional(&mut *conn)
+            .await?;
+            let Some((row, data)) = row else { continue };
+            let mut deleted: Deleted =
+                serde_json::from_str(&data).context("invalid deleted task")?;
+            if deleted.waiting.contains(pair) {
+                continue;
+            }
+            deleted.waiting.push(pair.clone());
+            sqlx::query("UPDATE deleted_tasks SET data = $1 WHERE id = $2")
+                .bind(json!(deleted).to_string())
+                .bind(row)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 /// Clear a reference when it points to something that no longer exists.
@@ -1210,7 +1276,9 @@ pub async fn finish(
     let next = next.map(|date| date.format("%Y-%m-%d").to_string());
     if let Some(next) = &next {
         let mut turns = task.turns.clone();
-        turns.retain(&projects::member_ids(conn, &task.project_id).await?);
+        // Who can't sign in keeps their place, for when they come back.
+        let active = projects::active_member_ids(conn, &task.project_id).await?;
+        turns.0.retain(|id| active.contains(id));
         let assignee = turns.after(task.assignee_id.as_deref());
         let due = task.due_date.as_deref().unwrap_or_default();
         let wait_until = waiting::moved_along(task.wait_until.as_deref(), due, next);

@@ -509,8 +509,12 @@ impl Guest {
     /// A task in this project, that the guest can see.
     async fn task(&self, conn: &mut Conn, id: &str) -> Result<Task> {
         let task = tasks::find(conn, &self.owner.id, id).await?;
-        let visible = task.project_id == self.project.id
-            && task.completed_at.is_none_or(|at| at > now() - SHOW_DONE_MS);
+        if task.project_id != self.project.id {
+            return Err(Error::not_found());
+        }
+        // What is part of an open task stays on the page.
+        let visible = task.completed_at.is_none_or(|at| at > now() - SHOW_DONE_MS)
+            || tasks::is_in_open(conn, id).await?;
         visible.then_some(task).ok_or_else(Error::not_found)
     }
 

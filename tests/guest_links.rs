@@ -816,3 +816,34 @@ async fn guests_see_the_look_but_not_the_picture() {
     let view = guest.ok("GET", &inbox, NONE).await;
     assert_eq!(view["look"], NONE);
 }
+
+#[tokio::test]
+async fn chores_done_by_guests_are_remembered() {
+    let server = server().await;
+    let mut home = setup(&server).await;
+    let chore = json!({ "due_date": "2027-01-05", "recurrence": "FREQ=WEEKLY;FLEX=1" });
+    let task = home.add("Water plants", chore).await;
+    let (link, path) = home.link(&["view", "complete"], NONE).await;
+    let done = json!({ "today": "2027-01-05", "due_date": "2027-01-05" });
+    let mut guest = server.client();
+    let (status, _) = guest
+        .call("POST", &format!("{path}/tasks/{task}/complete"), done)
+        .await;
+    assert_eq!(status, 204);
+    let last =
+        async |anna: &mut Client<'_>| anna.find(&task).await.unwrap()["last_done_at"].clone();
+    let before = last(&mut home.anna).await;
+    assert!(before.is_i64());
+    // From the trash.
+    home.anna
+        .ok("DELETE", &format!("/tasks/{task}"), NONE)
+        .await;
+    home.anna
+        .ok("POST", &format!("/tasks/{task}/restore"), NONE)
+        .await;
+    assert_eq!(last(&mut home.anna).await, before);
+    // Without the link.
+    let links = format!("/links/{link}");
+    home.anna.ok("DELETE", &links, NONE).await;
+    assert_eq!(last(&mut home.anna).await, before);
+}

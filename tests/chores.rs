@@ -209,3 +209,35 @@ async fn flexible_tasks_start_over_when_done() {
             .await;
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn skips_who_cannot_sign_in() {
+    household!(server, anna, bob, cleo, project, people);
+    let [a, b, c] = &people;
+    let task = json!({ "assignee_id": a });
+    let mut body = daily(&project, &[a, b, c]);
+    body["assignee_id"] = task["assignee_id"].clone();
+    let task = anna.task(body).await;
+    let path = format!("/admin/users/{b}");
+    anna.ok("PATCH", &path, json!({ "disabled": true })).await;
+    let members = anna.state().await["members"][&project].clone();
+    let disabled = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|member| member["disabled"] == true);
+    assert_eq!(
+        disabled.map(id).collect::<Vec<_>>(),
+        std::slice::from_ref(b)
+    );
+    anna.ok(
+        "POST",
+        &format!("/tasks/{task}/complete"),
+        complete("2027-01-05"),
+    )
+    .await;
+    let after = anna.find(&task).await.unwrap();
+    assert_eq!(after["assignee_id"], *c);
+    // Bob may come back.
+    assert_eq!(after["turns"], json!([a, b, c]));
+}

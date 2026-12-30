@@ -380,13 +380,25 @@ async fn administrators_hear_about_failing_backups() {
 
 #[tokio::test]
 async fn problems_are_kept_until_an_email_arrives() {
-    let (smtp, _) = mail_server(Kind::Refuses).await;
+    // One address that is refused says nothing about the others.
+    keeps_problems(Kind::Refuses, &["clean-up"]).await;
+    keeps_problems(Kind::Slow, &["clean-up", "email"]).await;
+}
+
+async fn keeps_problems(kind: Kind, expected: &[&str]) {
+    let (smtp, _) = mail_server(kind).await;
     let app = app_with(|config| config.smtp = Some(smtp)).await;
     let server = Server(app.clone().router());
     let mut anna = server.register("anna", None).await;
     let fail = "INSERT INTO jobs (name, started_at, finished_at, failed, message)
                 VALUES ('clean-up', 1, 2, 1, 'no luck')";
     sqlx::query(fail).execute(&app.db).await.unwrap();
+    // Without a place for them, nothing makes backups anymore.
+    let old = fail.replace("clean-up", "backup");
+    sqlx::query(sqlx::AssertSqlSafe(old))
+        .execute(&app.db)
+        .await
+        .unwrap();
     for _ in 0..4 {
         app.check_problems().await.unwrap();
     }
@@ -404,7 +416,7 @@ async fn problems_are_kept_until_an_email_arrives() {
         .iter()
         .map(|p| &p["name"])
         .collect();
-    assert_eq!(names, ["clean-up", "email"]);
+    assert_eq!(names, expected);
 
     // Nor when nobody wants these.
     let input = json!({ "problem_emails": false });

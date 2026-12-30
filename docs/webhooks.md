@@ -14,6 +14,7 @@ Pick the events and projects, and press *Send a test* to see if it arrives.
 - Tasks look the same as in the [API](api.md). Its OpenAPI specification describes everything.
 - When there is no answer, it is tried again for about a day. Events stay in order,
   and can arrive twice with the same `id`. The settings show recent deliveries.
+- Deleting a project doesn't send events for its tasks.
 - A webhook that keeps failing is turned off, and says so in the settings.
 - More than 100 tasks changing at once, such as by an import, is a single `project.changed`.
 - Requests are signed as described by [Standard Webhooks](https://www.standardwebhooks.com).

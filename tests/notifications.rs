@@ -371,6 +371,67 @@ async fn tells_what_others_do() {
 }
 
 #[tokio::test]
+async fn tells_how_things_are_by_then() {
+    let (_, server) = start(Webhooks::Everyone).await;
+    let (mut anna, mut bob, project) = share(&server).await;
+    let to = Receiver::start().await;
+    ntfy(&mut bob, &to).await;
+    settings(
+        &mut bob,
+        json!({ "notify_assigned": true, "notify_comments": true }),
+    )
+    .await;
+    let bob_id = my_id(&mut bob).await;
+    let own = bob
+        .task(json!({ "content": "Of Bob", "project_id": project }))
+        .await;
+    let comment = json!({ "content": "Oops, wrong" });
+    let comment = anna
+        .ok("POST", &format!("/tasks/{own}/comments"), comment)
+        .await;
+    let path = format!("/comments/{}", id(&comment));
+    anna.ok("PATCH", &path, json!({ "content": "Right" })).await;
+    // Not sure who should do it.
+    let task = anna
+        .task(json!({ "content": "Dishes", "project_id": project }))
+        .await;
+    let path = format!("/tasks/{task}");
+    for assignee in [json!(bob_id), NONE, json!(bob_id), NONE, json!(bob_id)] {
+        anna.ok("PATCH", &path, json!({ "assignee_id": assignee }))
+            .await;
+    }
+    anna.ok("PATCH", &path, json!({ "content": "Do the dishes" }))
+        .await;
+    let mut texts = to.texts(2).await;
+    texts.sort();
+    assert_eq!(texts[0].1, "Do the dishes");
+    assert_eq!(texts[1].1, "Right");
+    assert!(to.is_quiet().await);
+}
+
+#[tokio::test]
+async fn reminds_of_what_the_clock_skips() {
+    let (app, server) = start(Webhooks::Everyone).await;
+    let mut anna = server.register("anna", None).await;
+    let to = Receiver::start().await;
+    ntfy(&mut anna, &to).await;
+    settings(&mut anna, json!({ "timezone": "Europe/Amsterdam" })).await;
+    check(&app, 1).await;
+    // Half an hour from now, until she lands in Greece.
+    anna.task(ago("Call", -30, chrono_tz::Europe::Amsterdam))
+        .await;
+    check(&app, 1).await;
+    assert!(to.is_quiet().await);
+    settings(&mut anna, json!({ "timezone": "Europe/Athens" })).await;
+    check(&app, 1).await;
+    assert_eq!(to.texts(1).await[0].0, "Call");
+    // Only once, also when going back.
+    settings(&mut anna, json!({ "timezone": "Europe/Amsterdam" })).await;
+    check(&app, 1).await;
+    assert!(to.is_quiet().await);
+}
+
+#[tokio::test]
 async fn tries_again_later() {
     let (app, server) = start(Webhooks::Everyone).await;
     let to = Receiver::start().await;

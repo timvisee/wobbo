@@ -80,7 +80,7 @@ export function turnsOf(task: Pick<Task, 'turns' | 'recurrence'>, members: Membe
 
 /** Whose turn it is after the current one. */
 export function nextTurn(task: Pick<Task, 'turns' | 'recurrence' | 'assignee_id'>, members: Member[]): Member | undefined {
-  const people = turnsOf(task, members)
+  const people = turnsOf(task, members).filter(({ disabled }) => !disabled)
   return people[(people.findIndex(({ id }) => id === task.assignee_id) + 1) % people.length]
 }
 

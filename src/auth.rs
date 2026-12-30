@@ -86,6 +86,12 @@ impl Settings {
         self.0.get(name)?.as_bool()
     }
 
+    /// Whether someone uses a feature. For who didn't choose, everything that the
+    /// server has to know about is on, like in web/src/lib/features.ts.
+    pub fn has(&self, feature: &str) -> bool {
+        self.flag(&format!("feature_{feature}")).unwrap_or(true)
+    }
+
     pub fn number(&self, name: &str) -> Option<i64> {
         self.0.get(name)?.as_i64()
     }

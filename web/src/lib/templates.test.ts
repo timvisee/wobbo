@@ -77,3 +77,15 @@ test('keeps what waits for a day or for another task', () => {
     { id: 'n0', waits_for: 'n1', wait_until: undefined }, { id: 'n1', waits_for: undefined, wait_until: '2026-06-01' },
   ])
 })
+
+test('changing a template keeps what can’t be seen while doing that', () => {
+  const weekly = { content: 'Bins', day: 0, recurrence: 'FREQ=WEEKLY;BYDAY=MO', assignee_id: 'a', turns: ['a', 'b'] }
+  const data = { version: 1 as const, kind: 'project' as const, color: 'blue', layout: 'list' as const, sections: [], tasks: [weekly] }
+  const on = '2026-05-13'
+  const [input] = expand(data, on, { project_id: 'p', sections: [], people: [] }, () => 'n')
+  expect(input.due_date).toBe('2026-05-18')
+  const given = { n: { day: 0, assignee_id: 'a', turns: ['a', 'b'], due_date: input.due_date } }
+  const again = (extra: object) => snapshot({ ...data, tasks: [task('Bins', { ...input, content: 'Bins', ...extra })] }, on, given).tasks[0]
+  expect(again({})).toEqual(weekly)
+  expect(again({ due_date: '2026-05-25' })).toMatchObject({ day: 12, turns: ['a', 'b'] })
+})

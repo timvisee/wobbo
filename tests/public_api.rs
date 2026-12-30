@@ -202,6 +202,18 @@ async fn everything_in_the_spec() {
     let open = api.ok("POST", &format!("{child}/reopen"), NONE).await;
     assert!(open["completed_at"].is_null());
 
+    // Back to the occurrence that was completed by mistake.
+    let input = json!({ "due_date": "2026-01-05" });
+    let back = api.ok("POST", &format!("{path}/reopen"), input).await;
+    assert_eq!(back["due_date"], "2026-01-05");
+    api.ok(
+        "POST",
+        &format!("{path}/complete"),
+        json!({ "today": "2026-01-05" }),
+    )
+    .await;
+    assert_eq!(api.call("GET", "/activity?projectid=1", NONE).await.0, 400);
+
     // Comments.
     let comments = format!("{path}/comments");
     let comment = api
@@ -734,4 +746,26 @@ async fn ids_of_deleted_tasks_stay_taken() {
     api.ok("POST", "/tasks", task.clone()).await;
     api.ok("DELETE", &path, NONE).await;
     api.fails(409, "POST", "/tasks", task).await;
+}
+
+#[tokio::test]
+async fn words_for_features_that_are_off_stay() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let api = Api::new(&mut anna, json!({ "name": "Test", "access": "write" })).await;
+    let add = async |content: &str| {
+        let task = api
+            .ok("POST", "/tasks", json!({ "content": content }))
+            .await;
+        (task["content"].clone(), task["recurrence"].clone())
+    };
+    let (waiting, chore) = ("Paint wait until 2099-01-05", "Mop every ~2 weeks");
+    assert_eq!(add(waiting).await.0, "Paint");
+    assert!(add(chore).await.1.to_string().contains("FLEX=1"));
+    let off = json!({ "settings": { "feature_waiting": false, "feature_chores": false } });
+    anna.ok("PATCH", "/me", off).await;
+    assert_ne!(add(waiting).await.0, "Paint");
+    let (content, recurrence) = add(chore).await;
+    assert_eq!(content, "Mop");
+    assert!(!recurrence.to_string().contains("FLEX"), "{recurrence}");
 }
