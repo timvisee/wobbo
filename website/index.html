@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wobbo, a todo app that keeps the list for you</title>
+<meta name="description" content="Decide what to do today, and let Wobbo remember the rest. A todo app for yourself, your household or your team, on your own server.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ff8b76" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#2e111a" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://wobbo.app/">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta property="og:title" content="Wobbo, a todo app that keeps the list for you">
+<meta property="og:description" content="Decide what to do today, and let Wobbo remember the rest. A todo app for yourself, your household or your team, on your own server.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://wobbo.app/">
+<meta property="og:image" content="https://wobbo.app/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the text</a>
+<header class="hello">
+<nav aria-label="Pages"><div class="wide">
+<a class="logo" href="./"><img src="assets/icon.svg" width="34" height="34" alt="">Wobbo</a>
+<a class="extra" href="./#features">Features</a>
+<a href="kitchen/">Kitchen</a>
+<a href="self-host/">Self-host</a>
+<a href="https://github.com/timvisee/wobbo">GitHub</a>
+</div></nav>
+<div class="words"><div class="wide">
+<h1>Hi, I’m Wobbo.<br>I keep the list.</h1>
+<p class="lead">You decide what to do today, and I remember the rest. For yourself, your household or your team.</p>
+<!-- The main button. Make this “Create an account” once there is a public server. -->
+<div class="buttons"><a class="button" href="self-host/">Run it yourself</a><a class="button plain" href="#try">Try typing a task</a></div>
+</div></div>
+<svg class="face" id="face" viewBox="0 0 860 600" aria-hidden="true">
+<ellipse class="cheek" cx="118" cy="372" rx="74" ry="50"/><ellipse class="cheek" cx="742" cy="372" rx="74" ry="50"/>
+<g class="blink"><g id="look"><circle class="eye" cx="262" cy="196" r="70"/><circle class="shine" cx="284" cy="170" r="17"/></g></g>
+<path class="line" d="M486 200l68 68 138-154"/>
+<path class="line" d="M226 418c92 146 314 146 408 0"/></svg>
+</header>
+<main id="main">
+<section class="try" id="try"><div class="wide">
+<div class="text"><h2>Type it like you say it</h2><p>One line is enough. I pick out the day, the project, the label and who it’s for. Go ahead, this one works.</p></div>
+<div class="demo"><div id="demo-box" hidden>
+<form id="demo"><div class="field"><div id="demo-mirror" aria-hidden="true"></div><input id="demo-input" aria-label="Add a task" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" value="Pay rent every 1st 9:00 #Home @money p1"></div><button>Add</button></form>
+<div id="demo-examples"><button type="button">Clean the oven every ~2 weeks</button><button type="button">Call the dentist tomorrow at noon p2</button><button type="button">Water the plants every sunday #Home +Sam</button></div></div>
+<noscript><p><code>Pay rent every 1st 9:00 #Home @money p1</code> becomes a task for the first of every month at nine, in Home, with a label and the highest priority. With JavaScript you can try it here.</p></noscript>
+<ul id="demo-list" aria-label="Tasks" aria-live="polite"></ul></div>
+</div></section>
+
+<section class="tinted" id="features"><div class="wide pair">
+<div class="text"><h2>Too much for one day? Let’s go through it.</h2><p>I show your tasks one at a time. Do it today, tomorrow, another day, or let it go. We stop once the day is doable.</p></div>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/plan-dark.webp"><img class="screen" src="assets/plan.webp" width="1280" height="800" alt="Plan my day, with one task and the choices Today, Tomorrow, Later and Let it go" loading="lazy"></picture>
+</div></section>
+
+<section><div class="wide">
+<h2>I also know when to be quiet</h2>
+<ul class="three">
+<li><img class="wobble" src="assets/wobbo-sleepy.svg" width="128" height="128" alt="" loading="lazy"><div><h3>Some things can wait</h3><p>Hide a task until Monday, or until another one is done. It comes back by itself.</p></div></li>
+<li><img class="wobble" src="assets/wobbo-calm.svg" width="128" height="128" alt="" loading="lazy"><div><h3>About every two weeks</h3><p>Not everything has a deadline. I tell you when it’s a good time for the oven, and it’s never overdue.</p></div></li>
+<li><img class="wobble" src="assets/wobbo-happy.svg" width="128" height="128" alt="" loading="lazy"><div><h3>That’s all for today</h3><p>When you’re done, you’re done. Tomorrow’s tasks stay with tomorrow.</p></div></li>
+</ul></div></section>
+
+<section class="tinted"><div class="wide pair">
+<div class="text"><h2>On your desk, in your pocket, on the train</h2><p>Lists and boards on a large screen, swipes on your phone. No connection? Keep going, and I’ll catch up later.</p></div>
+<div class="both"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/board-dark.webp"><img class="screen" src="assets/board.webp" width="1280" height="800" alt="The project Trip to Norway as a board with three columns" loading="lazy"></picture><picture><source media="(prefers-color-scheme: dark)" srcset="assets/phone-today-dark.webp"><img class="phone" src="assets/phone-today.webp" width="390" height="844" alt="The tasks for today on a phone" loading="lazy"></picture></div>
+</div></section>
+
+<section class="teal"><div class="wide pair">
+<div class="text"><h2>Whose turn is it to take out the bins?</h2><p>Share a project with the people you live with. Chores take turns, the shopping list works without an account, and a tablet on the wall shows who does what.</p><div class="buttons"><a class="button" href="kitchen/">See Wobbo in the kitchen</a></div></div>
+<div class="tablet"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/wall-dark.webp"><img class="" src="assets/wall.webp" width="1280" height="800" alt="The wall display, with the tasks of today for each person and the days ahead" loading="lazy"></picture></div>
+</div></section>
+
+<section class="home"><div class="wide pair">
+<div class="text"><h2>I live at your place</h2><p>Your tasks stay on your own server, not on mine. Have a look around first, nothing is kept when you stop it:</p>
+<div class="code"><pre><code>docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo-test</code></pre><button type="button" data-copy>Copy</button></div>
+<div class="buttons"><a class="button" href="self-host/">Set it up for real</a></div></div>
+<dl class="facts">
+<div><dt>One program</dt><dd>With SQLite there is nothing else to run. PostgreSQL works too.</dd></div>
+<div><dt>Backups every day</dt><dd>By itself, and I let you know when one fails.</dd></div>
+<div><dt>Safe to sign in</dt><dd>Two-step sign-in with an app, or your own single sign-on.</dd></div>
+<div><dt>Connects to things</dt><dd>With an <a href="https://github.com/timvisee/wobbo/blob/master/docs/api.md">API</a>, <a href="https://github.com/timvisee/wobbo/blob/master/docs/webhooks.md">webhooks</a> and a calendar feed.</dd></div>
+</dl></div></section>
+
+<section><div class="wide"><h2>There’s more in the drawer</h2>
+<ul class="more"><li><h3>Subtasks and comments</h3><p>Break a task down, up to five levels deep, and talk about it right there.</p></li><li><h3>Reminders</h3><p>On your phone or computer, by email or through ntfy, also when the app is closed.</p></li><li><h3>Templates</h3><p>A packing list you only write once. Its dates count from the day you leave.</p></li><li><h3>Your calendar</h3><p>A private feed shows your tasks in the calendar that you use already.</p></li><li><h3>Statistics</h3><p>What you finished, with a daily goal and a streak. Turn it off if that isn’t you.</p></li><li><h3>Keyboard</h3><p>Everything works without a mouse. Press <b>?</b> to see all the keys.</p></li><li><h3>Your own look</h3><p>Light, dark, or your own colors, font and spacing. Projects can have a drawing on top.</p></li><li><h3>Undo and trash</h3><p>I tip over sometimes, and so do you. What you delete stays around for 30 days.</p></li><li><h3>Move in, or out</h3><p>Bring your tasks from another app, Google Tasks or a file. Take everything with you as JSON.</p></li></ul>
+<p class="buttons"><a href="https://github.com/timvisee/wobbo/blob/master/docs/features.md">Read about all features</a></p></div></section>
+<section class="sky">
+<div class="wide"><h2>Shall we start with today?</h2><p class="lead">It takes a few minutes to set up. After that, I’ll remember it.</p><div class="buttons"><a class="button" href="self-host/">Run it yourself</a><a class="button plain" href="https://github.com/timvisee/wobbo">See it on GitHub</a></div></div>
+<svg class="land" viewBox="0 0 1440 680" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<g class="stars" fill="#fff"><circle cx="560" cy="60" r="2"/><circle cx="380" cy="150" r="1.6"/><circle cx="820" cy="40" r="2.4"/><circle cx="1290" cy="90" r="2"/><circle cx="1380" cy="190" r="1.7"/><circle cx="190" cy="80" r="2.2"/><circle cx="60" cy="210" r="1.6"/><circle cx="660" cy="250" r="1.6"/></g>
+<g fill="light-dark(#fff1bd, #f4eccb)"><circle cx="1130" cy="190" r="118" opacity=".18"/><circle cx="1130" cy="190" r="84" opacity=".28"/><circle cx="1130" cy="190" r="54"/></g>
+<path d="M0 400C200 330 330 420 560 390S900 270 1110 300s230 40 330 10V680H0Z" fill="var(--far)"/>
+<path d="M0 500C220 420 360 520 600 490S860 366 1010 372s260 120 430 80V680H0Z" fill="var(--mid)"/>
+<path d="M972 378c30 50-60 90-20 170s-60 90-60 132h130c-10-60 70-80 34-150s0-110-36-152Z" fill="#fff" opacity=".22"/>
+<path d="M930 262h124v116H930Z" fill="#fdf6e9"/><path d="M1012 262h42v116h-42Z" fill="#3a1420" opacity=".1"/><path d="M1030 180h22v56h-22Z" fill="#a8452f"/><path d="M908 266l84-74 84 74Z" fill="#c9563c"/><path d="M992 192l84 74h-42Z" fill="#a8452f"/><path d="M950 288h34v34h-34Z" fill="light-dark(#35576f, #ffd36b)"/><path d="M967 288v34M950 305h34" stroke="#fdf6e9" stroke-width="4"/><path d="M1006 296h30v82h-30Z" fill="#35576f"/>
+<g class="smoke" fill="#fff"><circle cx="1041" cy="168" r="9"/><circle cx="1041" cy="168" r="9"/><circle cx="1041" cy="168" r="9"/></g>
+<path d="M0 600C240 540 420 600 700 572S1180 500 1440 560V680H0Z" fill="var(--near)"/>
+<g fill="var(--near)"><path d="M1240 380l34 84h-18l30 76h-92l30-76h-18Z"/><path d="M1318 430l24 58h-12l22 62h-68l22-62h-12Z"/><path d="M500 470l24 56h-12l22 60h-68l22-60h-12Z"/><path d="M150 420l34 84h-18l30 80h-92l30-80h-18Z"/><path d="M232 480l22 54h-12l22 56h-64l22-56h-12Z"/></g>
+<image class="wobble" href="assets/wobbo-hello.svg" x="622" y="392" width="205" height="205" style="transform-origin:724px 573px"/>
+</svg></section>
+</main>
+<footer><div class="wide">
+<p>Made by <a href="https://github.com/timvisee">timvisee</a></p>
+<a href="kitchen/">Kitchen</a>
+<a href="self-host/">Self-host</a>
+<a href="https://github.com/timvisee/wobbo/blob/master/docs/README.md">Documentation</a>
+<a href="https://github.com/timvisee/wobbo/blob/master/docs/api.md">API</a>
+<a href="https://github.com/timvisee/wobbo">GitHub</a>
+</div></footer>
+<script src="assets/demo.js" defer></script>
+<script>
+// The eye follows the mouse.
+const face = document.getElementById('face'), look = document.getElementById('look')
+if (matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches) addEventListener('pointermove', ({ clientX, clientY }) => {
+  const box = face.getBoundingClientRect(), x = clientX - box.left - box.width * 0.305, y = clientY - box.top - box.height * 0.327
+  const away = Math.hypot(x, y) || 1, much = Math.min(26, away / 12) / away
+  look.style.transform = `translate(${x * much}px, ${y * much}px)`
+}, { passive: true })
+</script>
+<script>
+for (const button of document.querySelectorAll('[data-copy]')) button.onclick = async () => {
+  const code = button.parentElement.querySelector('code')
+  try {
+    await navigator.clipboard.writeText(code.textContent)
+    button.textContent = 'Copied'
+  } catch {
+    getSelection().selectAllChildren(code)
+    button.textContent = 'Selected'
+  }
+  setTimeout(() => (button.textContent = 'Copy'), 2000)
+}
+</script>
+</body>
+</html>

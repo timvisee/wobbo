@@ -8,7 +8,9 @@
     "check": "svelte-check --fail-on-warnings",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "screenshots": "playwright test --config screenshots.config.ts"
+    "screenshots": "playwright test --config screenshots.config.ts docs",
+    "website": "rolldown ../website/demo.ts --file ../website/assets/demo.js --format iife --minify",
+    "website:pictures": "playwright test --config screenshots.config.ts website"
   },
   "devDependencies": {
     "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.0",

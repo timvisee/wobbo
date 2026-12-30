@@ -68,6 +68,24 @@ The app is named after the face in its icon. As a figure, Wobbo is drawn in
 Show Wobbo for a greeting, when everything is done, or when something can't be found or reached.
 Not next to people's tasks, as those are what the app is about. An `Empty` with a `mood` does this.
 
+## The website
+
+`website/` is what is on [wobbo.app](https://wobbo.app): plain files, to put on any web server that shows `index.html` for
+a directory and `404.html` for what doesn't exist. Nothing is loaded from elsewhere. To look at it:
+
+```sh
+python3 -m http.server --directory website 8000
+```
+
+The text field on the start page uses the parser of the app. Build it again after changing `web/src/lib/quickadd.ts`
+or `website/demo.ts`, and take new pictures when the app looks different:
+
+```sh
+cd web
+npm run website            # writes website/assets/demo.js
+npm run website:pictures   # needs the server, like the other screenshots
+```
+
 ## Publish a version
 
 1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and commit both.
