@@ -32,6 +32,8 @@
     shown = panel
     panel.showPopover()
     const place = () => {
+      // Closed in the meantime.
+      if (!panel.isConnected) return
       const rect = at ? new DOMRect(at.x, at.y, 0, 0) : anchor.getBoundingClientRect()
       const { offsetWidth: width, offsetHeight: height } = panel
       // Some keyboards on screen cover the page, others make it smaller.
@@ -44,10 +46,11 @@
       panel.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - width - 8))}px`
     }
     place()
-    const observer = new ResizeObserver(place)
-    observer.observe(panel)
-    // After what else listens to the keyboard.
+    // After what else listens to the keyboard. And moving it can change its size, which
+    // browsers report as an error when that's done while they tell about sizes.
     const later = () => requestAnimationFrame(place)
+    const observer = new ResizeObserver(later)
+    observer.observe(panel)
     addEventListener('resize', later)
     visualViewport?.addEventListener('resize', later)
     enter(panel)

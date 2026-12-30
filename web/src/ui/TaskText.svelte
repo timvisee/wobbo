@@ -114,6 +114,7 @@
   function show(list: HTMLElement) {
     list.showPopover()
     const place = () => {
+      if (!list.isConnected) return
       const { top, bottom, left } = input.getBoundingClientRect()
       const below = innerHeight - bottom - 14
       const above = top - 14
@@ -124,7 +125,8 @@
       list.style.left = `${Math.max(8, Math.min(left - 4, innerWidth - list.offsetWidth - 8))}px`
     }
     place()
-    const observer = new ResizeObserver(place)
+    // Not right away, as this changes its size too.
+    const observer = new ResizeObserver(() => requestAnimationFrame(place))
     observer.observe(input)
     observer.observe(list)
     // Not when the list itself scrolls.
