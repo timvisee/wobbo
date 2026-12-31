@@ -1799,6 +1799,78 @@ impl App {
         Ok(more)
     }
 
+    /// Sync all accounts right away, also those that wait longer after a problem. A few at a
+    /// time, as accounts that are in use have to go on in between.
+    pub async fn sync_all(&self) -> anyhow::Result<String> {
+        const GROUP: i64 = 200;
+        const ALL: &str = "FROM account_syncs WHERE id > $1 AND id <= $2";
+        let (mut after, mut count, mut failed) = (String::new(), 0, 0);
+        loop {
+            let last: Option<String> = sqlx::query_scalar(
+                "SELECT MAX(id) FROM (SELECT id FROM account_syncs WHERE id > $1 AND state = 'on'
+                 AND user_id IN (SELECT id FROM users WHERE disabled = 0) ORDER BY id LIMIT $2) a",
+            )
+            .bind(&after)
+            .bind(GROUP)
+            .fetch_one(&self.db)
+            .await?;
+            let Some(last) = last else { break };
+            let started = now();
+            let done = sqlx::query(
+                "UPDATE account_syncs SET next_at = $3 WHERE id > $1 AND id <= $2 AND state = 'on'
+                 AND user_id IN (SELECT id FROM users WHERE disabled = 0)",
+            )
+            .bind(&after)
+            .bind(&last)
+            .bind(started)
+            .execute(&self.db)
+            .await?;
+            count += done.rows_affected();
+            self.syncs.wake.notify_one();
+            // Something that takes very long goes on by itself.
+            let sql = format!(
+                "SELECT COUNT(*) {ALL} AND state = 'on' AND (next_at <= $3 OR busy_until > $4)
+                 AND user_id IN (SELECT id FROM users WHERE disabled = 0)"
+            );
+            while now() < started + 120_000 {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                let left: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+                    .bind(&after)
+                    .bind(&last)
+                    .bind(started)
+                    .bind(now())
+                    .fetch_one(&self.db)
+                    .await?;
+                if left == 0 || self.shutdown.is_cancelled() || !self.may_sync() {
+                    break;
+                }
+            }
+            let sql = format!("SELECT COUNT(*) {ALL} AND state = 'on' AND failures = 0");
+            let fine: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .bind(&after)
+                .bind(&last)
+                .fetch_one(&self.db)
+                .await?;
+            failed += done.rows_affected().saturating_sub(fine as u64);
+            if self.shutdown.is_cancelled() || !self.may_sync() {
+                anyhow::bail!("Syncing was turned off before all accounts were done");
+            }
+            after = last;
+        }
+        let accounts = |count: u64| match count {
+            1 => "1 account".to_owned(),
+            count => format!("{count} accounts"),
+        };
+        Ok(match (count, failed) {
+            (0, _) => "Nobody syncs with another app".into(),
+            (_, 0) => format!("Synced {}", accounts(count)),
+            _ => format!(
+                "Synced {}, of which {failed} had a problem",
+                accounts(count)
+            ),
+        })
+    }
+
     /// Sync everything that is due once, for tests.
     pub async fn sync_now(&self) -> anyhow::Result<()> {
         let mut running = JoinSet::new();

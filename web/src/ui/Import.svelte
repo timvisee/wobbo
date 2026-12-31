@@ -3,9 +3,8 @@
   import { ApiError, api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
   import { ImportError, readImport, type Import, type ImportProject } from '../lib/import'
-  import { cleanLabel } from '../lib/importing'
   import { updateSettings } from '../lib/settings.svelte'
-  import { allLabels, store } from '../lib/store.svelte'
+  import { store } from '../lib/store.svelte'
   import { importing, synchronize } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import { finishStep } from './GettingStarted.svelte'
@@ -14,6 +13,7 @@
   import ImportGoogle from './ImportGoogle.svelte'
   import Modal from './Modal.svelte'
   import Finished from './Finished.svelte'
+  import LabelPicker from './LabelPicker.svelte'
   import Loading from './Loading.svelte'
 
   /** The server takes this many tasks at once. */
@@ -41,9 +41,8 @@
   /** Take over what changed in the other app since. */
   let updating = $state(false)
   let labeled = $state(false)
-  let labelName = $state('imported')
   /** What to add to all new tasks. */
-  const label = $derived(labeled ? cleanLabel(labelName) : '')
+  let newLabels = $state(['imported'])
   let input: HTMLInputElement
 
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -131,7 +130,7 @@
       const body = batch.map(({ problems, image, ...project }) => (preview ? project : { ...project, image }))
       const id = newId()
       if (!preview) Object.assign(importing, { id, done: 0 })
-      results.push(await api<{ known: Known[] }>('POST', '/import', { projects: body, preview, update: updating, label: label || undefined, progress: preview ? undefined : id }, undefined, 180_000))
+      results.push(await api<{ known: Known[] }>('POST', '/import', { projects: body, preview, update: updating, labels: labeled ? newLabels : [], progress: preview ? undefined : id }, undefined, 180_000))
       if (progress) progress.before += batch.reduce((sum, { tasks }) => sum + tasks.length, 0)
       importing.id = ''
       importing.done = 0
@@ -234,9 +233,8 @@
   {/if}
   {#if projects.length}
     <div class="row label">
-      <label><input type="checkbox" bind:checked={labeled} disabled={busy} />Add a label to all new tasks</label>
-      {#if labeled}<input class="field grow" aria-label="Label for new tasks" list="labels-here" maxlength="60" autocomplete="off" bind:value={labelName} disabled={busy} />{/if}
-      <datalist id="labels-here">{#each allLabels() as name (name)}<option value={name}></option>{/each}</datalist>
+      <label><input type="checkbox" bind:checked={labeled} disabled={busy} />Add labels to all new tasks</label>
+      {#if labeled}<fieldset class="grow" disabled={busy}><LabelPicker label="Labels for new tasks" bind:value={newLabels} /></fieldset>{/if}
     </div>
   {/if}
   {#if progress}
@@ -247,7 +245,7 @@
     </div>
   {/if}
   <div class="row buttons">
-    <button type="button" class="btn primary" disabled={busy || (labeled && !label) || !(selected.length || extras.some(({ id }) => chosen[id]))} onclick={run}>{busy ? 'Importing…' : tasks || !extras.length ? `Import ${count(tasks, 'task')}` : 'Import'}</button>
+    <button type="button" class="btn primary" disabled={busy || (labeled && !newLabels.length) || !(selected.length || extras.some(({ id }) => chosen[id]))} onclick={run}>{busy ? 'Importing…' : tasks || !extras.length ? `Import ${count(tasks, 'task')}` : 'Import'}</button>
     <button type="button" class="btn" disabled={busy} onclick={clear}>Cancel</button>
   </div>
 </div>
@@ -277,7 +275,7 @@
   .label { gap: 10px; flex-wrap: wrap; min-height: 42px; margin-top: 8px; }
   .label > label { padding: 0; }
   .label .about { display: block; margin-top: 2px; }
-  .label .field { min-width: 140px; }
+  fieldset { flex: 1 1 200px; min-width: 0; margin: 0; padding: 0; border: 0; }
   .all .btn { margin-top: 0; }
   .all { gap: 8px; }
   .progress { margin-top: 14px; }

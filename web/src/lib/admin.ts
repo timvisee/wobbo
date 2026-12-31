@@ -44,7 +44,7 @@ export interface Options {
 export interface ShownOptions { options: Options; defaults: Options; changed: (keyof Options)[] }
 
 export interface Job {
-  name: 'clean-up' | 'backup' | 'optimize' | 'webhooks'
+  name: 'clean-up' | 'backup' | 'optimize' | 'webhooks' | 'sync'
   available: boolean
   running: boolean
   every_days: number

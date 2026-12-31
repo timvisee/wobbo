@@ -260,7 +260,7 @@ Dates have to be in English or in numbers. Others are kept in the description, j
 that aren't possible here. In dates such as `05/01/2027`, other dates in the file have to tell whether
 the day or month is first.
 
-To find everything again after importing, choose *Add a label to all new tasks* and pick a name for it.
+To find everything again after importing, choose *Add labels to all new tasks* and pick them, or make a new one.
 
 Completed tasks stay completed, with the day that you completed them when the file has it. Many
 backups leave them out, so choose a full export of your data if the other app has one.

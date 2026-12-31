@@ -1197,3 +1197,59 @@ async fn links_people() {
     assert_eq!(other.named("Hoe")["responsible_uid"], "b");
     assert_eq!(state_of(&mut anna).await["state"], "on");
 }
+
+#[tokio::test]
+async fn administrators_can_sync_everyone_now() {
+    let (app, server, other) = start(&["Rake"]).await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", json!({})).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    async fn run(anna: &mut Client<'_>) -> Value {
+        anna.ok("POST", "/admin/jobs/sync", Value::Null).await;
+        for _ in 0..400 {
+            let shown = anna.ok("GET", "/admin/jobs", Value::Null).await;
+            let mut jobs = shown["jobs"].as_array().unwrap().iter();
+            let job = jobs.find(|job| job["name"] == "sync").unwrap();
+            if job["running"] == false {
+                return job["last"].clone();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        panic!("it doesn't finish");
+    }
+    let last = run(&mut anna).await;
+    assert_eq!(last["message"], "Nobody syncs with another app");
+
+    set_up(&mut anna, json!({ "projects": ["p"] })).await;
+    settle(&app).await;
+    tokio::spawn(app.clone().keep_in_sync());
+    // It would wait for long after a problem.
+    let later = "UPDATE account_syncs SET next_at = next_at + 86400000, failures = 3";
+    sqlx::query(later).execute(&app.db).await.unwrap();
+    let id = other.with(|inner| {
+        let found = inner
+            .things
+            .iter()
+            .find(|(_, (_, t))| t["content"] == "Rake");
+        found.unwrap().0.1.clone()
+    });
+    other.with(|inner| inner.set(&id, json!({ "content": "Rake it" })));
+    let last = run(&mut anna).await;
+    assert_eq!(last["message"], "Synced 1 account", "{last}");
+    task(&mut anna, "Rake it").await;
+    other.with(|inner| inner.status = Some(500));
+    let last = run(&mut anna).await;
+    assert_eq!(
+        last["message"],
+        "Synced 1 account, of which 1 had a problem"
+    );
+    assert_eq!(last["failed"], false);
+
+    ben.err("POST", "/admin/jobs/sync", Value::Null, 403).await;
+    let options = json!({ "maintenance": true });
+    anna.ok("PATCH", "/admin/options", options).await;
+    anna.err("POST", "/admin/jobs/sync", Value::Null, 400).await;
+    let options = json!({ "maintenance": false, "account_sync": false });
+    anna.ok("PATCH", "/admin/options", options).await;
+    anna.err("POST", "/admin/jobs/sync", Value::Null, 400).await;
+}

@@ -103,7 +103,7 @@ function checkEmail({ server: { mail }, ago }: Found): Check {
   return { name: 'Email', level: 'good', text: `Sent from ${mail.from} through ${mail.host}`, link }
 }
 
-const JOBS: Record<Job['name'], string> = { 'clean-up': 'Clean up', backup: 'Backups', optimize: 'Optimize', webhooks: 'Waiting webhooks' }
+const JOBS: Record<Job['name'], string> = { 'clean-up': 'Clean up', backup: 'Backups', optimize: 'Optimize', webhooks: 'Waiting webhooks', sync: 'Sync accounts' }
 
 /** Everything there is to say, what needs attention first. */
 export function checkHealth(found: Found): Check[] {

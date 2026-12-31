@@ -15,6 +15,7 @@
     backup: { icon: 'archive', title: 'Back up', text: 'Saves a copy of the whole database on the server.' },
     optimize: { icon: 'streak', title: 'Optimize the database', text: 'Frees space and makes it faster. Others have to wait while this runs, usually a few seconds.' },
     webhooks: { icon: 'link', title: 'Send waiting webhooks', text: 'Retries the events that a service didn’t accept earlier.' },
+    sync: { icon: 'repeat', title: 'Sync all accounts', text: 'Looks for changes in other apps and Wobbo servers now, for everyone who syncs with them. That happens by itself too, but less often after a problem.' },
   }
   let shown = $state.raw<ShownOptions>()
   let failed = $state(false)
@@ -86,7 +87,7 @@
     <Icon name={ABOUT[job.name].icon} size={20} />
     <div class="grow">
       <strong>{ABOUT[job.name].title}</strong>{#if job.every_days}<span class="muted small often">{often[job.every_days] ?? `Every ${job.every_days} days`}</span>{/if}
-      <p class="muted small">{job.available ? ABOUT[job.name].text : 'This doesn’t work with a database in memory.'}</p>
+      <p class="muted small">{job.available ? ABOUT[job.name].text : job.name === 'sync' ? 'Syncing with other apps is turned off in the settings.' : 'This doesn’t work with a database in memory.'}</p>
       {#if job.available}<p class={['small', { waits: true, failed: job.last?.failed && !job.running }]} aria-busy={job.running} role="status">{status(job)}</p>{/if}
     </div>
     {#if job.available}<button type="button" class="btn" disabled={job.running} aria-label="Run {ABOUT[job.name].title}" onclick={() => start(job.name)}>Run now</button>{/if}

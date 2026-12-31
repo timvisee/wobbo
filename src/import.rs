@@ -48,6 +48,9 @@ pub struct Import {
     update: bool,
     /// Added to all tasks that are new here.
     label: Option<String>,
+    /// More than one. Older versions of the page only know the one above.
+    #[serde(default)]
+    labels: Vec<String>,
     /// Tell how far this is through the live connection, with this ID.
     progress: Option<String>,
 }
@@ -357,10 +360,16 @@ pub async fn import(
     let mut results = vec![];
     let mut changed = vec![];
     let (mut all_added, mut all_finished, mut all_updated) = (0, 0, 0);
-    let label = match &input.label {
-        Some(label) => Some(tasks::clean_label(label)?),
-        None => None,
-    };
+    let mut labels = vec![];
+    for label in input.label.iter().chain(&input.labels) {
+        let label = tasks::clean_label(label)?;
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    if labels.len() > 20 {
+        return Err(Error::bad("Choose at most 20 labels to add"));
+    }
     let has_ids = tasks().any(|task| task.source.is_some());
     let mut elsewhere = match has_ids {
         true => reimport::load_elsewhere(&mut tx, &user.id).await?,
@@ -726,11 +735,11 @@ pub async fn import(
             let guest = item.guest_name;
             task.guest_name =
                 guest.map(|name| name.chars().filter(|c| !c.is_control()).take(120).collect());
-            if let Some(label) = &label {
-                let labels = fields.labels.get_or_insert_default();
-                labels.retain(|other| !other.eq_ignore_ascii_case(label));
-                labels.truncate(99);
-                labels.push(label.clone());
+            if !labels.is_empty() {
+                let all = fields.labels.get_or_insert_default();
+                all.retain(|other| !labels.iter().any(|l| other.eq_ignore_ascii_case(l)));
+                all.truncate(100 - labels.len());
+                all.extend(labels.iter().cloned());
             }
             fields.apply(&mut tx, &user.id, &mut task).await?;
             tasks::insert(&mut tx, &task).await?;

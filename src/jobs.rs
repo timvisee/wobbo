@@ -25,10 +25,17 @@ pub enum Job {
     Backup,
     Optimize,
     Webhooks,
+    Sync,
 }
 
 impl Job {
-    const ALL: [Self; 4] = [Self::CleanUp, Self::Backup, Self::Optimize, Self::Webhooks];
+    const ALL: [Self; 5] = [
+        Self::CleanUp,
+        Self::Backup,
+        Self::Optimize,
+        Self::Webhooks,
+        Self::Sync,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -36,6 +43,7 @@ impl Job {
             Self::Backup => "backup",
             Self::Optimize => "optimize",
             Self::Webhooks => "webhooks",
+            Self::Sync => "sync",
         }
     }
 
@@ -205,7 +213,11 @@ impl App {
     }
 
     fn is_available(&self, job: Job) -> bool {
-        job != Job::Backup || self.backup_dir().is_some()
+        match job {
+            Job::Backup => self.backup_dir().is_some(),
+            Job::Sync => self.options().account_sync,
+            _ => true,
+        }
     }
 
     async fn last_runs(&self) -> Result<Vec<LastRun>> {
@@ -246,6 +258,9 @@ impl App {
     pub fn start_job(&self, job: Job) -> Result<()> {
         if !self.is_available(job) {
             return Err(Error::bad("This isn't available on this server"));
+        }
+        if job == Job::Sync && self.options().maintenance {
+            return Err(Error::bad("Syncing is paused during maintenance"));
         }
         let guard = self.reserve(job)?;
         let app = self.clone();
@@ -289,6 +304,7 @@ impl App {
             Job::Backup => self.back_up().await,
             Job::Optimize => self.optimize().await,
             Job::Webhooks => self.retry_webhooks().await,
+            Job::Sync => self.sync_all().await,
         };
         let failed = result.is_err();
         if let Ok(message) = &result {

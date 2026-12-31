@@ -535,3 +535,18 @@ async fn others_in_a_project_import_the_same() {
     );
     assert_ne!(named(&mut cleo, "Mow").await["project_id"], garden);
 }
+
+#[tokio::test]
+async fn labels_all_that_is_new() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let tasks = [task("Milk", json!({}))];
+    let body = json!({ "projects": [project("csv:1", "Home", &tasks)],
+        "labels": ["@new here", "shop", "shop"] });
+    anna.ok("POST", "/import", body).await;
+    let state = anna.state().await;
+    assert_eq!(state["tasks"][0]["labels"], json!(["new-here", "shop"]));
+    let many: Vec<_> = (0..21).map(|i| format!("l{i}")).collect();
+    let body = json!({ "projects": [project("csv:2", "Work", &tasks)], "labels": many });
+    anna.err("POST", "/import", body, 400).await;
+}

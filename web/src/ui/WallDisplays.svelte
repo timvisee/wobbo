@@ -9,6 +9,7 @@
   import { GROUPINGS, type Grouping } from '../wall/wall'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
+  import LabelPicker from './LabelPicker.svelte'
   import Loading from './Loading.svelte'
 
   interface Display {
@@ -92,7 +93,7 @@
       <label class="row"><input type="radio" name="wall-labels" value={false} bind:group={labeled} />All tasks</label>
       <label class="row"><input type="radio" name="wall-labels" value={true} bind:group={labeled} disabled={!known.length} />Only with one of these labels</label>
       {#if labeled}
-        <div class="projects">{#each known as label (label)}<label class="row"><input type="checkbox" value={label} bind:group={labels} />@{label}</label>{/each}</div>
+        <LabelPicker label="Labels to show" {known} create={false} bind:value={labels} />
       {:else if !known.length}<p class="small muted">You have no labels yet.</p>{/if}
     </fieldset>
     <label class="stack">Columns
