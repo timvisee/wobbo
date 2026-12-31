@@ -152,20 +152,27 @@ dd { margin: 3px 0 0; }
 .more p { color: var(--soft); font-size: 17px; }
 
 /* The page fades into the sky of the sign-in page. */
-.sky { --ink: light-dark(#0f2c3b, #f3f1e4); color: var(--ink); background: linear-gradient(var(--page), light-dark(#a9d3ea, #1a1a3a) 34%, light-dark(#d9ecea, #3c4a78) 78%); position: relative; padding-bottom: clamp(330px, 40vw, 560px); overflow: hidden; text-align: center; }
+.sky { --ink: light-dark(#0f2c3b, #f3f1e4); color: var(--ink); background: linear-gradient(var(--page), light-dark(#a5d3e8, #22335c) 55%, light-dark(#e4f1ec, #43507d) 85%); position: relative; padding-bottom: calc(var(--scene) * 0.285); --scene: max(100vw, 900px); overflow: hidden; text-align: center; }
 .sky .wide { position: relative; z-index: 1; }
-.sky .lead { margin-inline: auto; }
+.sky .lead { margin-inline: auto; text-wrap: balance; }
 .sky .buttons { justify-content: center; }
 .sky .button { background: #ff7e67; color: #3a1420; }
 .sky .button.plain { background: #fff; color: #0f2c3b; box-shadow: none; }
-.land { --far: light-dark(#9cc5ab, #33507a); --mid: light-dark(#5f9e80, #23416a); position: absolute; inset: auto 0 -1px; width: 100%; height: clamp(360px, 46vw, 660px); overflow: visible; }
-.land, footer { --near: light-dark(#2f7259, #172f4d); }
+/* Always as wide as the page or wider, with Wobbo and the house in view on a phone. */
+.land { position: absolute; bottom: -1px; left: calc((100vw - var(--scene)) * 0.72); width: var(--scene); max-width: none; height: auto; }
+.far { fill: light-dark(#9cc5ae, #2c3a63); }
+.mid { fill: light-dark(#5f9d80, #1f2c4e); }
+.near { fill: var(--near); }
+.sun { fill: light-dark(#fff3c0, #f3ecd2); }
+.walls { fill: light-dark(#fbf7ec, #33436f); }
+.roof { fill: light-dark(#c4573c, #0e172c); }
+.lit { fill: light-dark(#35566b, #ffc95c); }
+.smoke, .way { fill: light-dark(#e4f1ec, #43507d); }
+.smoke { opacity: 0.45; }
+.way { opacity: 0.3; }
+.land, footer { --near: light-dark(#2f7059, #141f3a); }
 .stars { display: none; }
 @media (prefers-color-scheme: dark) { .stars { display: block; } }
-.smoke circle { transform-box: fill-box; transform-origin: center; animation: smoke 7s linear infinite; }
-.smoke circle:nth-child(2) { animation-delay: -2.3s; }
-.smoke circle:nth-child(3) { animation-delay: -4.6s; }
-@keyframes smoke { from { opacity: 0.7; } to { transform: translate(46px, -90px) scale(2.2); opacity: 0; } }
 footer { background: var(--near); color: #eef6f0; padding-block: 28px 40px; }
 footer .wide { display: flex; flex-wrap: wrap; gap: 4px 28px; align-items: center; }
 footer a { text-decoration: none; padding-block: 10px; font-size: 16px; }
