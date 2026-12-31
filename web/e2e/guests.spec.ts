@@ -138,6 +138,10 @@ test('does not get in the way of the app', async ({ app, browserName }) => {
   await app.page.goto(url)
   await expect(app.page.getByText('Milk')).toBeVisible()
   await expect(app.page.getByText('Shared with Wobbo')).toBeVisible()
+  const about = app.page.getByRole('link', { name: 'Wobbo' })
+  await expect(about).toHaveAttribute('href', 'https://wobbo.app/')
+  // The address of this page is a secret.
+  await expect(about).toHaveAttribute('rel', /noreferrer/)
   const stored = await app.page.evaluate(async () => {
     const cache = await caches.open('app')
     return { page: await (await cache.match('/'))!.text(), paths: (await cache.keys()).map(({ url }) => url) }

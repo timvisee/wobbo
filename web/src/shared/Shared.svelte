@@ -280,7 +280,8 @@
         {/if}
       </main>
     {/if}
-    <p class="about muted small">Shared with Wobbo</p>
+    <!-- Without a referrer, as the address of this page is a secret. -->
+    <p class="about muted small">Shared with <a href="https://wobbo.app/" target="_blank" rel="noopener noreferrer">Wobbo</a></p>
   </div>
   {#if shown}
     {#key shown.id}
@@ -348,6 +349,8 @@
   .unlock { display: grid; grid-template-columns: 1fr auto; gap: 8px; width: min(320px, 100%); margin-top: 14px; }
   .unlock .problem { grid-column: 1 / -1; min-height: 20px; color: var(--danger); }
   .about { padding: 22px 0 14px; text-align: center; }
+  .about a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+  .about a:hover { color: var(--text); text-decoration-color: currentcolor; }
   footer + .about { padding: 6px 0 10px; }
   @media (min-width: 700px) {
     .sheet { min-height: calc(100dvh - 72px); --pad: 34px; margin: 36px auto; border: 1px solid var(--line); border-radius: 18px; }
