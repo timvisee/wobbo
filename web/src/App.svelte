@@ -393,13 +393,15 @@
 {#if !dialogs.length}<Toasts />{/if}
 
 <style>
-  .app { display: grid; grid-template-columns: 272px 1fr; height: 100dvh; }
+  .app { display: grid; grid-template-columns: var(--sidebar, 272px) 1fr; height: 100dvh; }
   aside { background: var(--bg-side); overflow-y: auto; }
   main { background: var(--bg); overflow-y: auto; min-width: 0; position: relative; }
   .skip { position: fixed; top: 8px; left: 8px; z-index: 30; }
   .skip:not(:focus) { translate: 0 -200%; }
   /* Keeps clear of the camera, when a phone is held sideways. */
   .app { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  /* Dialogs are in the middle of what is next to the sidebar, see Modal.svelte. */
+  :global(:root:has(.app:not(.wide))) { --sidebar: 272px; }
   .wide { grid-template-columns: 1fr; }
   .wide aside { display: none; }
   .show { position: absolute; top: 10px; left: 10px; z-index: 5; background: var(--bg); }
@@ -409,6 +411,7 @@
   .failed .btn { margin-top: -40px; }
   .away { display: block; width: fit-content; margin: -44px auto 0; }
   @media (max-width: 760px) {
+    :global(:root:has(.app)) { --sidebar: 0px !important; }
     .app { grid-template: 1fr auto / 1fr; }
     .wide aside { display: block; }
     .show { display: none; }

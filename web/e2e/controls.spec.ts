@@ -61,3 +61,33 @@ test('controls look the same in every browser, and still work', async ({ app }) 
   await page.getByText('Show the look of projects').click()
   await expect(looks).toBeChecked()
 })
+
+test('dialogs are in the middle of the page next to the sidebar', async ({ app }) => {
+  const { page, dialog } = app
+  await page.setViewportSize({ width: 1400, height: 800 })
+  await app.open('/today', 'Today')
+  const middle = async (selector: string) => {
+    const box = (await page.locator(selector).boundingBox())!
+    return box.x + box.width / 2
+  }
+  const isCentered = async () => {
+    await page.keyboard.press('q')
+    await expect(dialog).toBeVisible()
+    expect(Math.abs(await middle('dialog') - await middle('main'))).toBeLessThan(1)
+  }
+  await isCentered()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Hide sidebar' }).click()
+  await isCentered()
+  expect(Math.abs(await middle('dialog') - 700)).toBeLessThan(1)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Show sidebar' }).click()
+
+  // Without room for that, it stays on the screen.
+  await page.setViewportSize({ width: 800, height: 800 })
+  await page.keyboard.press('q')
+  await expect(dialog).toBeVisible()
+  const { x, width } = (await dialog.boundingBox())!
+  expect(x).toBeGreaterThan(100)
+  expect(x + width).toBeLessThanOrEqual(792)
+})

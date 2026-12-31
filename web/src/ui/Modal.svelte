@@ -69,7 +69,7 @@
   aria-label={title}
   tabindex="-1"
   class={{ full }}
-  style:width="{width}px"
+  style:--width="{width}px"
   {onclose}
   onmousedown={(event) => (pressedOutside = event.target === dialog)}
   onclick={(event) => event.target === dialog && pressedOutside && dialog.close()}
@@ -91,10 +91,13 @@
 
 <style>
   dialog {
-    max-width: calc(100vw - 16px);
+    --fits: min(var(--width), 100vw - 16px);
+    width: var(--fits);
+    max-width: none;
     /* Leaves room for the margin, or the end could not be reached. */
     max-height: calc(90dvh - 16px);
-    margin: 10dvh auto auto;
+    /* In the middle of the page next to the sidebar, as far as there is room. */
+    margin: 10dvh auto auto clamp(8px, (100vw + var(--sidebar, 0px) - var(--fits)) / 2, 100vw - var(--fits) - 8px);
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -113,7 +116,7 @@
   @media (max-width: 760px) {
     /* From the bottom, within reach of a thumb. Pull it down to close it, see lib/touch.ts. */
     dialog:not(.full) {
-      width: 100vw !important; max-width: 560px; max-height: calc(100dvh - 24px - env(safe-area-inset-top) - var(--keyboard, 0px)); margin: auto auto var(--keyboard, 0px);
+      width: 100vw; max-width: 560px; max-height: calc(100dvh - 24px - env(safe-area-inset-top) - var(--keyboard, 0px)); margin: auto auto var(--keyboard, 0px);
       padding-bottom: env(safe-area-inset-bottom); border-width: 1px 0 0; border-radius: 18px 18px 0 0; animation-name: rise;
     }
     dialog { overscroll-behavior: contain; transition: translate 0.17s ease-out; }
@@ -122,6 +125,6 @@
     .grip::before { content: ''; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line); }
     dialog:not(.full) .content { padding-top: 10px; }
     header { padding-top: 10px; }
-    dialog.full { width: 100vw !important; height: calc(100dvh - var(--keyboard, 0px)); max-width: none; max-height: none; margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-radius: 0; }
+    dialog.full { width: 100vw; height: calc(100dvh - var(--keyboard, 0px)); max-width: none; max-height: none; margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border: 0; border-radius: 0; }
   }
 </style>
