@@ -2,7 +2,7 @@
 
 import { tick } from 'svelte'
 import { completeTasks, deleteTasks, reorderTasks, updateTasks } from './actions'
-import { clearSelection, selectRange, selectedTasks, taskRows, toggleSelected } from './selection.svelte'
+import { clearSelection, completedRows, isChoosing, selectCompletedRange, selectRange, selectedCompleted, selectedTasks, taskOfRow, taskRows, toggleCompleted, toggleSelected } from './selection.svelte'
 import { isLost, toContent } from './focus'
 import { announce } from './toasts.svelte'
 import { subtasksOf, task as findTask } from './store.svelte'
@@ -79,8 +79,50 @@ export function onDialogKey(event: KeyboardEvent) {
   if (row && by && event.altKey && !(event.target as Element).closest('[popover]') && moveTask(row, by)) event.preventDefault()
 }
 
+/** Completed tasks can be selected and deleted. */
+function onCompletedKey(event: KeyboardEvent): boolean {
+  const all = completedRows()
+  const row = document.activeElement?.closest<HTMLElement>('main [data-completed]') ?? undefined
+  const selection = selectedCompleted()
+  const { key } = event
+  if (event.altKey || (!row && !selection.length && !isChoosing() && (!all.length || taskRows().length))) return false
+
+  const index = row ? all.indexOf(row) : -1
+  const by = key === 'j' || key === 'ArrowDown' ? 1 : key === 'k' || key === 'ArrowUp' ? -1 : 0
+  const announceCompleted = () => announce(`${selectedCompleted().length} selected`)
+  if (by) {
+    // Back to the open tasks above these.
+    if (!all.length || (index === 0 && by < 0 && !event.shiftKey)) return false
+    const next = all[Math.max(0, Math.min(index + by, all.length - 1))]
+    if (event.shiftKey) {
+      selectCompletedRange(next.dataset.completed!, { from: row?.dataset.completed })
+      announceCompleted()
+    }
+    focus(next)
+  } else if (key === 'Escape') {
+    if (!selection.length && !isChoosing()) return false
+    clearSelection()
+  } else {
+    const task = row && taskOfRow(row)
+    if (key === 's' && task) {
+      toggleCompleted(task)
+      announceCompleted()
+    } else if (key === 'Delete' && (selection.length || task)) {
+      const tasks = selection.length ? selection : [task!]
+      const ids = new Set(tasks.map(({ id }) => id))
+      const stays = (row: HTMLElement) => !ids.has(row.dataset.completed!)
+      focus(all.slice(index + 1).find(stays) ?? all.slice(0, Math.max(index, 0)).findLast(stays))
+      deleteTasks(tasks)
+      clearSelection()
+    } else return false
+  }
+  event.preventDefault()
+  return true
+}
+
 /** Handle a key, returning whether it meant something. */
 export function onTaskKey(event: KeyboardEvent): boolean {
+  if (!selectedTasks().length && onCompletedKey(event)) return true
   const all = taskRows()
   const row = document.activeElement?.closest<HTMLElement>('main [data-task]') ?? undefined
   const index = row ? all.indexOf(row) : -1

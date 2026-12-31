@@ -3,6 +3,7 @@
   import { deleteTasks, reopenTask } from '../lib/actions'
   import { resumeKeys } from '../lib/keys'
   import { openTask } from '../lib/router.svelte'
+  import { clearSelection, completedRow, isChoosing, isSelectedCompleted, selectCompletedRange, toggleCompleted } from '../lib/selection.svelte'
   import { project } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
   import Icon from './Icon.svelte'
@@ -18,13 +19,31 @@
   let { tasks, showProject = false, most = Infinity, card = false }: Props = $props()
   let more = $state(0)
   const shown = $derived(tasks.slice(0, most + more))
+
+  // Like open tasks, see TaskItem.svelte.
+  const selects = (event: MouseEvent) => event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey || isChoosing())
+  function onmousedowncapture(event: MouseEvent) {
+    // Don't select text.
+    if (selects(event)) event.preventDefault()
+  }
+  function onclickcapture(event: MouseEvent, task: Task) {
+    if (!selects(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const from = document.activeElement?.closest<HTMLElement>('[data-completed]')?.dataset.completed
+    if (event.shiftKey) selectCompletedRange(task.id, { from, add: event.ctrlKey || event.metaKey })
+    else toggleCompleted(task)
+    ;(event.currentTarget as Element).querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true })
+  }
 </script>
 
-<ul class={{ card }}>
+<ul class={{ card, choosing: isChoosing() }}>
   {#each shown as task (task.id)}
-    <li class="row">
-      <button type="button" class="reopen" title="Reopen" aria-label="Reopen {task.content}" onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)); void resumeKeys() }}><Icon name="check" size={12} /></button>
-      <button type="button" class="open grow muted" onclick={() => openTask(task.id)}>{task.content}</button>
+    {const selected = $derived(isSelectedCompleted(task.id))}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
+    <li class={['row', { selected }]} data-completed={task.id} {@attach completedRow(task)} {onmousedowncapture} onclickcapture={(event) => onclickcapture(event, task)}>
+      <button type="button" class="reopen" title={isChoosing() ? 'Select' : 'Reopen'} aria-label="{isChoosing() ? 'Select' : 'Reopen'} {task.content}" aria-pressed={isChoosing() ? selected : undefined} onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)); void resumeKeys() }}><Icon name="check" size={12} /></button>
+      <button type="button" class="open grow muted" data-open onclick={() => { clearSelection(); openTask(task.id) }}>{#if selected}<span class="visually-hidden">Selected:</span> {/if}{task.content}</button>
       {#if showProject}<span class="muted small">{project(task.project_id)?.name}</span>{/if}
       <button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {task.content}" onclick={() => { deleteTasks([$state.snapshot(task)]); void resumeKeys() }}><Icon name="trash" size={16} /></button>
     </li>
@@ -43,6 +62,14 @@
   .reopen { position: relative; flex: none; display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; border-radius: 50%; background: var(--p4); color: var(--bg); }
   .reopen::after { content: ''; position: absolute; inset: -10px; }
   .reopen:hover { background: var(--accent); }
+  /* Instead of a circle that is checked already, until it is selected. */
+  .choosing .reopen { border-radius: 5px; background: none; color: transparent; box-shadow: inset 0 0 0 1.5px var(--p4); }
+  .choosing .selected .reopen { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .choosing li { cursor: pointer; }
+  .choosing .delete { visibility: hidden; }
+  li.selected { border-radius: 8px; background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+  li:has([data-open]:focus-visible) { border-radius: 8px; outline: 2px solid var(--accent); outline-offset: -2px; }
+  [data-open]:focus-visible { outline: none; }
   .open:hover { color: var(--text); }
   .grow { overflow-wrap: anywhere; }
   .more { padding: 8px 2px; }

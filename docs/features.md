@@ -350,6 +350,9 @@ Press `?` in the app for this list.
 A right click opens the menu of a task. On a touch screen, choose *Select* in the
 ⋯ menu of a task to select several.
 
+Completed tasks can be selected the same way, to delete many of them at once. The
+*Select* button above the list does this without holding a key.
+
 Keys of a single letter, digit or sign can be turned off in the settings, under **Keyboard**. That helps when you use your voice
 to type. It counts for the device you are on, and all other keys keep working.
 

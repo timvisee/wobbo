@@ -2,7 +2,7 @@
   // What can be done with the selected tasks.
   import { completeTasks, deleteTasks, moveTasks, updateTasks } from '../lib/actions'
   import { resume } from '../lib/keys'
-  import { clearSelection, selectedTasks } from '../lib/selection.svelte'
+  import { clearSelection, isChoosing, selectedCompleted, selectedTasks } from '../lib/selection.svelte'
   import { schedule as scheduleOf } from '../lib/store.svelte'
   import { hint } from '../lib/shortcuts.svelte'
   import type { Schedule, Task } from '../lib/types'
@@ -14,6 +14,7 @@
   import ProjectMenu from './ProjectMenu.svelte'
 
   const tasks = $derived(selectedTasks())
+  const completed = $derived(selectedCompleted())
 
   /** What the tasks have in common. */
   const common = <K extends keyof Task>(key: K) => (tasks.every((task) => task[key] === tasks[0][key]) ? tasks[0][key] : null)
@@ -61,9 +62,20 @@
     </Popover>
     <button type="button" class="icon-btn" aria-label="Delete" title="Delete (Delete)" onclick={() => finish(() => deleteTasks(tasks))}><Icon name="trash" /></button>
     <span class="line"></span>
-    <button type="button" class="icon-btn" aria-label="Clear selection" title="Clear selection (Esc)" onclick={() => finish(() => {})}><Icon name="close" /></button>
+    {@render clear()}
+  </div>
+{:else if completed.length || isChoosing()}
+  <div class="bar" role="toolbar" aria-label="Selected completed tasks">
+    <strong role="status">{completed.length} <span>selected</span></strong>
+    <button type="button" class="btn" disabled={!completed.length} onclick={() => finish(() => deleteTasks($state.snapshot(completed)))}><Icon name="trash" size={16} />Delete</button>
+    <span class="line"></span>
+    {@render clear()}
   </div>
 {/if}
+
+{#snippet clear()}
+  <button type="button" class="icon-btn" aria-label="Clear selection" title="Clear selection (Esc)" onclick={() => finish(() => {})}><Icon name="close" /></button>
+{/snippet}
 
 <style>
   /* At the bottom, in the middle of the page next to the sidebar. */
@@ -73,6 +85,7 @@
   }
   :global(.wide) .bar { left: 50%; }
   strong { margin-right: 8px; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .btn { display: flex; align-items: center; gap: 7px; }
   .line { width: 1px; height: 20px; margin: 0 3px; background: var(--line); }
   @media (max-width: 760px) {
     .bar { left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); gap: 0; padding: 5px 5px 5px 13px; }

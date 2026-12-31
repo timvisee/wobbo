@@ -3,6 +3,7 @@
   import { deleteTask, reopenTask } from '../lib/actions'
   import { formatMoment } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
+  import { startChoosing } from '../lib/selection.svelte'
   import { project } from '../lib/store.svelte'
   import { load } from '../lib/sync.svelte'
   import { color, labelColor } from '../lib/theme.svelte'
@@ -19,6 +20,8 @@
 
   let task = $state.raw<Task>()
   let comments = $state.raw<Comment[]>([])
+  /** Whether it can be seen in the page behind this. */
+  const listed = $derived(!!task && !!document.querySelector(`main [data-completed="${CSS.escape(id)}"]`))
   const where = $derived(task && project(task.project_id))
 
   $effect(() => {
@@ -56,6 +59,7 @@
       <TaskActivity {id} />
       <div class="row">
         <button type="button" class="btn" onclick={() => reopenTask({ ...task! })}><Icon name="repeat" size={16} />Reopen</button>
+        {#if listed}<button type="button" class="btn" onclick={() => { startChoosing({ ...task! }); openTask(null) }}><Icon name="done" size={16} />Select</button>{/if}
         <button type="button" class="btn" onclick={() => { deleteTask({ ...task! }); openTask(null) }}><Icon name="trash" size={16} />Delete</button>
       </div>
     </div>

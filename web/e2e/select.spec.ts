@@ -94,3 +94,94 @@ test('right click changes the whole selection', async ({ app }) => {
   await app.page.getByRole('button', { name: 'Priority Urgent' }).click()
   await withPriority(app, 1).toBe('T3,T5')
 })
+
+test.describe('completed tasks', () => {
+  const rows = (app: App) => app.page.locator('main [data-completed]')
+  const chosen = (app: App) => expect.poll(() => app.page.locator('main [data-completed].selected').count())
+  const row = (app: App, name: string) => rows(app).filter({ hasText: name })
+  const inTrash = (app: App) => expect.poll(async () => (await app.api('GET', '/trash')).length)
+
+  test.beforeEach(async ({ app }) => {
+    const today = await day(app, 0)
+    // The last one is at the top.
+    for (const name of ['D5', 'D4', 'D3', 'D2', 'D1']) {
+      const { id } = await app.addTask(name)
+      await app.api('POST', `/tasks/${id}/complete`, { today })
+    }
+    await app.open('/completed', 'Completed')
+    await expect(rows(app)).toHaveCount(5)
+  })
+
+  test('are selected with modifiers, and deleted at once', async ({ app }) => {
+    const { page } = app
+    const bar = page.getByRole('toolbar')
+    await row(app, 'D1').click({ modifiers: ['ControlOrMeta'] })
+    await expect(app.dialog).toHaveCount(0)
+    await row(app, 'D4').click({ modifiers: ['Shift'] })
+    await chosen(app).toBe(4)
+    await row(app, 'D2').click({ modifiers: ['ControlOrMeta'] })
+    await expect(bar).toContainText('3 selected')
+    await bar.getByRole('button', { name: 'Delete' }).click()
+    await expect(rows(app)).toHaveCount(2)
+    await expect(bar).toHaveCount(0)
+    await inTrash(app).toBe(3)
+    await app.undo()
+    await expect(rows(app)).toHaveCount(5)
+    await inTrash(app).toBe(0)
+  })
+
+  test('are selected with the keyboard', async ({ app }) => {
+    const { page } = app
+    await page.keyboard.press('ArrowDown')
+    await expect(row(app, 'D1').locator('[data-open]')).toBeFocused()
+    await page.keyboard.press('s')
+    await page.keyboard.press('Shift+ArrowDown')
+    await chosen(app).toBe(2)
+    await page.keyboard.press('Escape')
+    await chosen(app).toBe(0)
+    await page.keyboard.press('Shift+ArrowDown')
+    await chosen(app).toBe(2)
+    await page.keyboard.press('Delete')
+    await expect(rows(app)).toHaveCount(3)
+    await expect(row(app, 'D4').locator('[data-open]')).toBeFocused()
+    await inTrash(app).toBe(2)
+  })
+
+  test('are selected without a key, after choosing to', async ({ app }) => {
+    const { page } = app
+    const bar = page.getByRole('toolbar')
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
+    await expect(bar.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Select D2' }).click()
+    await page.getByRole('button', { name: 'D5' }).last().click()
+    await expect(app.dialog).toHaveCount(0)
+    await expect(bar).toContainText('2 selected')
+    // Never delete what can't be seen.
+    await page.getByLabel('Find a completed task').fill('D1')
+    await expect(bar).toHaveCount(0)
+    await expect(rows(app)).toHaveCount(1)
+    // From an open one, such as on a phone.
+    await row(app, 'D1').click()
+    await app.dialog.getByRole('button', { name: 'Select' }).click()
+    await expect(bar).toContainText('1 selected')
+    await bar.getByLabel('Clear selection').click()
+    await expect(page.getByRole('button', { name: 'Reopen D1' })).toBeVisible()
+  })
+
+  test('are selected apart from open ones', async ({ app }) => {
+    const { page } = app
+    await app.open('/inbox', 'Inbox')
+    await page.getByRole('button', { name: 'View' }).click()
+    await page.getByLabel(/completed/i).first().click()
+    await page.keyboard.press('Escape')
+    await expect(rows(app)).toHaveCount(5)
+    await pick(app, 'T1', 'ControlOrMeta')
+    await selected(app).toBe('T1')
+    await row(app, 'D1').click({ modifiers: ['ControlOrMeta'] })
+    await selected(app).toBe('')
+    await chosen(app).toBe(1)
+    await pick(app, 'T3', 'ControlOrMeta')
+    await chosen(app).toBe(0)
+    await selected(app).toBe('T3')
+  })
+})

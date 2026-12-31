@@ -1,6 +1,7 @@
 // Several tasks can be selected, to change them all at once.
 
-import { SvelteSet } from 'svelte/reactivity'
+import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+import { gone } from './actions'
 import { store } from './store.svelte'
 import type { Task } from './types'
 
@@ -19,6 +20,8 @@ export const targetsOf = (task: Task): Task[] => (selected.has(task.id) ? select
 
 export function clearSelection() {
   selected.clear()
+  completed.clear()
+  choosing = false
   anchor = undefined
 }
 
@@ -26,6 +29,8 @@ export function clearSelection() {
 export const taskRows = () => [...document.querySelectorAll<HTMLElement>('main [data-task]')]
 
 export function toggleSelected(id: string) {
+  completed.clear()
+  choosing = false
   if (!selected.delete(id)) selected.add(id)
   anchor = id
 }
@@ -36,6 +41,55 @@ export function selectRange(id: string, { from, add = false }: { from?: string; 
   // The start may be gone from the screen.
   if (!anchor || !ids.includes(anchor)) anchor = from && ids.includes(from) ? from : id
   const [first, last] = [ids.indexOf(anchor), ids.indexOf(id)].sort((a, b) => a - b)
+  completed.clear()
+  choosing = false
   if (!add) selected.clear()
   for (const each of ids.slice(first, last + 1)) selected.add(each)
+}
+
+// Completed tasks are selected apart from the others, as less can be done with them.
+// Most of them aren't part of the state, so this keeps the tasks themselves.
+const completed = new SvelteMap<string, Task>()
+let completedAnchor: string | undefined
+/** Whether clicking on completed tasks selects them, without holding a key. */
+let choosing = $state(false)
+
+export const isChoosing = () => choosing
+export const isSelectedCompleted = (id: string) => completed.has(id)
+
+/** Those that weren't deleted or reopened meanwhile. */
+export const selectedCompleted = (): Task[] =>
+  [...completed.values()].filter(({ id }) => !gone.has(id) && !store.tasks.some((task) => task.id === id && task.completed_at === null))
+
+/** Start selecting completed tasks, possibly with the first one. */
+export function startChoosing(task?: Task) {
+  clearSelection()
+  choosing = true
+  if (task) toggleCompleted(task)
+}
+
+/** Which task each row is about. */
+const rows = new WeakMap<HTMLElement, Task>()
+export const completedRow = (task: Task) => (element: HTMLElement) => void rows.set(element, task)
+export const completedRows = () => [...document.querySelectorAll<HTMLElement>('main [data-completed]')]
+export const taskOfRow = (row: HTMLElement) => rows.get(row)
+
+export function toggleCompleted(task: Task) {
+  selected.clear()
+  if (!completed.delete(task.id)) completed.set(task.id, task)
+  completedAnchor = task.id
+}
+
+export function selectCompletedRange(id: string, { from, add = false }: { from?: string; add?: boolean } = {}) {
+  const all = completedRows()
+  const ids = all.map((row) => row.dataset.completed!)
+  // An earlier start only counts while something is selected.
+  if (!completed.size || !completedAnchor || !ids.includes(completedAnchor)) completedAnchor = from && ids.includes(from) ? from : id
+  const [first, last] = [ids.indexOf(completedAnchor), ids.indexOf(id)].sort((a, b) => a - b)
+  selected.clear()
+  if (!add) completed.clear()
+  for (const row of all.slice(first, last + 1)) {
+    const task = rows.get(row)
+    if (task) completed.set(task.id, task)
+  }
 }
