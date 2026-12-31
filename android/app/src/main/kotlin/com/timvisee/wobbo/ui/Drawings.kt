@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -27,7 +28,10 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.core.Season
@@ -70,6 +74,29 @@ fun Mascot(mood: Mood, size: Dp = 112.dp, modifier: Modifier = Modifier) {
             drawOval(ink, Offset(33f, 102f), Size(54f, 8f), 0.13f)
             rotate(tilt.value, Offset(60f, 104f)) { body(mood, wave?.value ?: 0f) }
             bits(mood)
+        }
+    }
+}
+
+/** The face from the icon, which comes down while pulling and rocks from side to side while refreshing. */
+@Composable
+fun Wobbling(pulled: () -> Float, refreshing: Boolean, modifier: Modifier = Modifier) {
+    val rock = if (!refreshing) null else rememberInfiniteTransition(label = "rock").animateFloat(
+        -11f, 11f, infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "rock",
+    )
+    val said = if (refreshing) Modifier.semantics { contentDescription = "Refreshing" } else Modifier
+    Canvas(modifier.then(said).size(44.dp).graphicsLayer {
+        val far = pulled().coerceIn(0f, 1.4f)
+        alpha = (far * 1.6f).coerceAtMost(1f)
+        translationY = far * 58.dp.toPx() - size.height
+        // Tips over further with every bit that is pulled, as if it's held.
+        rotationZ = rock?.value ?: (-11f * sin(far * 2 * PI.toFloat()))
+        transformOrigin = TransformOrigin(0.5f, 0.92f)
+    }) {
+        scale(size.width / 48, size.height / 48, Offset.Zero) {
+            drawRoundRect(coral, Offset(4f, 4f), Size(40f, 40f), CornerRadius(9.5f))
+            dot(17.4f, 20.1f, 2.7f, ink)
+            line("M26 20.1l2.7 2.7 5.3-6M15.7 28.7c3.9 5.8 12.7 5.8 16.6 0", ink, 3.1f)
         }
     }
 }

@@ -151,4 +151,15 @@ class PagesTest {
         }
         assertTrue(server.changes.isEmpty())
     }
+
+    @Test
+    fun `pulling down looks for changes`() {
+        open("/project/home")
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Kitchen").fetchSemanticsNodes().isNotEmpty() }
+        server.state = server.state.replace("Take out the bins", "Take out the paper")
+        assertTrue(compose.onAllNodesWithText("Take out the paper").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Kitchen").performTouchInput { swipe(center, center.copy(y = center.y + 900f), 300) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Take out the paper").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Refreshing").fetchSemanticsNodes().isEmpty() }
+    }
 }

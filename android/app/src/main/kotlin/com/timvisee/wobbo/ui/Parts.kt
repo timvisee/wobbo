@@ -35,12 +35,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -393,13 +395,14 @@ fun PageFrame(
     Column(modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
         TopBar(if (scrolled) name else "", actions = actions)
         if (scrolled) Line()
+        val pull = rememberPullToRefreshState()
         PullToRefreshBox(refreshing, {
             ui.launch {
                 refreshing = true
                 ui.space.synchronize()
                 refreshing = false
             }
-        }, Modifier.weight(1f)) {
+        }, Modifier.weight(1f).clipToBounds(), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, Modifier.align(Alignment.TopCenter)) }) {
             LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = bottom)) {
                 item("title") {
                     Column {
