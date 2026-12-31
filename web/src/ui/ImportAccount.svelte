@@ -19,6 +19,7 @@
   let choices = $state<Choices>({ completed: true, archived: false, comments: true, labels: true })
   let token = $state('')
   let progress = $state('')
+  let count = $state<number>()
   let error = $state('')
   let loading = $state.raw<AbortController>()
 
@@ -27,9 +28,10 @@
     error = ''
     const controller = (loading = new AbortController())
     try {
-      const found = await loadAccount({ ...$state.snapshot(choices), token: token.trim(), signal: controller.signal, progress: (text) => (progress = text) }, { today: store.today, newId })
+      const found = await loadAccount({ ...$state.snapshot(choices), token: token.trim(), signal: controller.signal, progress: (text, found) => { progress = text; count = found } }, { today: store.today, newId })
       token = ''
       progress = 'Looking for what is here already…'
+      count = undefined
       if (!controller.signal.aborted) await onfound(found)
     } catch (problem) {
       if (!controller.signal.aborted) error = problem instanceof ImportError ? problem.message : 'Something went wrong while reading your tasks'
@@ -61,8 +63,8 @@
       {/each}
     </fieldset>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if loading}<div role="status"><Loading small text={progress} {count} /></div>{/if}
     <div class="row end">
-      {#if loading}<div class="grow" role="status"><Loading small text={progress} /></div>{/if}
       <button type="button" class="btn" onclick={close}>Cancel</button>
       <button class="btn primary" disabled={!!loading || !token.trim()}>Continue</button>
     </div>

@@ -1247,6 +1247,12 @@ impl App {
         let stopped = tell_nothing_syncs(&message.body);
         // The task matters more than who assigned it.
         let assigned = message.kind == "assigned" && message.task.is_some();
+        // Until that is done, for who uses it.
+        let today = target.settings.now().format("%Y-%m-%d").to_string();
+        let planned = target.settings.get("planned");
+        let is_planned = planned.is_some_and(|planned| planned["date"] == *today);
+        let can_plan = message.kind == "overview" && target.settings.has("plan") && !is_planned;
+        let plan = format!("{}/plan", self.config.public_url);
         let letter = Letter {
             subject: &message.title,
             above: assigned.then_some(&*message.title),
@@ -1270,6 +1276,7 @@ impl App {
                 None if message.page == "/today" => ("Open Today", &link),
                 None => ("Open Wobbo", &link),
             }),
+            other: can_plan.then_some(("Plan my day", &plan)),
             stop: Some(&stop),
             accent: Accent::of(&target.settings, &self.options().accent),
         };

@@ -200,6 +200,38 @@ test('imports a file of Google Tasks', async ({ app }) => {
   await app.saved((state) => state.tasks.filter(({ completed_at }) => !completed_at).map(({ content }) => content)).toEqual(['Shop'])
 })
 
+test('the number of tasks stays in its place while loading', async ({ app }) => {
+  const { page, dialog } = app
+  await imitate(page, [], [])
+  // Every page has more, for two periods at the same time.
+  const release: (() => void)[] = []
+  let answers = 0
+  await page.context().route(`${API}/tasks/completed/**`, async (route) => {
+    if (++answers > 4) await new Promise<void>((resolve) => release.push(resolve))
+    const items = Array.from({ length: answers > 4 ? 600 : 7 }, () => ({}))
+    await route.fulfill({ headers: HEADERS, json: { items, next_cursor: 'more' } }).catch(() => {})
+  })
+  await app.open('/settings/data', 'Settings')
+  await page.getByRole('button', { name: 'From Todoist…' }).click()
+  await dialog.getByLabel('Paste it here:').fill('secret-token')
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  const status = dialog.getByRole('progressbar', { name: 'Loading completed tasks…' })
+  const end = async (text: string) => {
+    const box = (await status.getByText(text, { exact: true }).boundingBox())!
+    return [box.x + box.width, box.y].map(Math.round)
+  }
+  await expect(status.getByText('28', { exact: true })).toBeVisible()
+  const before = await end('28')
+  await expect.poll(() => release.length).toBe(2)
+  for (const next of release.splice(0)) next()
+  await expect.poll(() => release.length).toBe(2)
+  for (const next of release.splice(0)) next()
+  await expect(status.getByText('2,428', { exact: true })).toBeVisible()
+  expect(await end('2,428')).toEqual(before)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
 test('shows how far a large import is', async ({ app }) => {
   const { page, dialog } = app
   await app.open('/settings/data', 'Settings')

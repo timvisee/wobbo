@@ -585,15 +585,71 @@ async fn lists_link_to_every_task() {
         "{email}"
     );
     for id in ids {
-        // In the text, and twice in the page.
+        // In the text and in the page.
         let link = format!("http://localhost/today?task={id}");
-        assert_eq!(email.matches(&link).count(), 3, "{email}");
+        assert_eq!(email.matches(&link).count(), 2, "{email}");
     }
     let about = "Overdue · Wednesday 1 January 2020 at 09:30 · Home";
     assert_eq!(email.replace("=C2=B7", "·").matches(about).count(), 14);
     // In words, or as a dot in the page.
     assert_eq!(email.matches("High priority").count(), 7);
-    assert_eq!(email.matches("Priority: High\" title").count(), 7);
+    assert_eq!(email.matches("title=\"Priority: High\"").count(), 7);
     // The color that Bob chose.
     assert!(email.contains("#b03468"));
+}
+
+#[tokio::test]
+async fn overviews_offer_to_plan_the_day() {
+    let (smtp, inbox) = mail_server(Kind::Plain).await;
+    let app = app_with(|config| config.smtp = Some(smtp)).await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    anna.ok("PUT", "/me/notifications/email", NONE).await;
+    let now = chrono::Utc::now();
+    // The minutes before midnight are of another day.
+    let time = now.format("%H:%M").to_string();
+    if !("00:10".."23:55").contains(&time.as_str()) {
+        return;
+    }
+    let today = now.format("%Y-%m-%d").to_string();
+    for priority in [1, 2, 2, 4] {
+        let task = json!({ "content": "Rake", "due_date": today, "priority": priority });
+        anna.ok("POST", "/tasks", task).await;
+    }
+    tokio::spawn(app.clone().send_notifications());
+    let mut minutes = 6;
+    let mut overview = async |anna: &mut common::Client<'_>, count: usize, change: Value| {
+        minutes -= 1;
+        let at = (now - chrono::Duration::minutes(minutes)).format("%H:%M");
+        let mut settings = json!({ "notify_overview": true, "notify_overview_at": at.to_string() });
+        for (name, value) in change.as_object().unwrap() {
+            settings[name] = value.clone();
+        }
+        let settings = json!({ "settings": settings });
+        anna.ok("PATCH", "/me", settings).await;
+        sqlx::query("UPDATE notify_server SET checked_at = $1")
+            .bind(now.timestamp_millis() - 8 * 60_000)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        hurry(&app).await;
+        arrived(&inbox, count).await
+    };
+    let email = overview(&mut anna, 1, json!({})).await;
+    assert!(email.contains("Subject: 4 tasks for today"), "{email}");
+    assert_eq!(email.matches("http://localhost/plan").count(), 2, "{email}");
+    // Every picture comes along once, and only those that are used.
+    for (name, used) in [("priority-1", 1), ("priority-2", 2), ("priority-3", 0)] {
+        let part = email.matches(&format!("Content-ID: <{name}>")).count();
+        assert_eq!(part, used.min(1), "{name}: {email}");
+        assert_eq!(email.matches(&format!("cid:{name}")).count(), used);
+    }
+    // Not when that is done, but the plan of another day doesn't count.
+    let planned = |date: &str| json!({ "planned": { "date": date, "ids": [] } });
+    let email = overview(&mut anna, 2, planned(&today)).await;
+    assert!(!email.contains("/plan"), "{email}");
+    let email = overview(&mut anna, 3, planned("2020-01-01")).await;
+    assert!(email.contains("/plan"), "{email}");
+    let email = overview(&mut anna, 4, json!({ "feature_plan": false })).await;
+    assert!(!email.contains("/plan"), "{email}");
 }

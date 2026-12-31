@@ -19,8 +19,8 @@ export interface Choices {
 interface Loading extends Choices {
   token: string
   signal: AbortSignal
-  /** Tells what is going on. */
-  progress: (text: string) => void
+  /** Tells what is going on, and how many tasks there are so far. */
+  progress: (text: string, count?: number) => void
 }
 
 const DAY = 86_400_000
@@ -36,6 +36,8 @@ class Refused extends ImportError {
 }
 
 export async function loadAccount({ token, signal, progress, ...choices }: Loading, context: Context): Promise<Import> {
+  /** Completed tasks, from all requests. */
+  let count = 0
   const ask = async (path: string, body?: URLSearchParams): Promise<Record<string, unknown>> => {
     for (let tries = 1; ; tries++) {
       let response: Response
@@ -49,7 +51,7 @@ export async function loadAccount({ token, signal, progress, ...choices }: Loadi
       if (response.ok) return content
       // Asked too much. It says how long to wait.
       if (response.status !== 429 || tries > 5) throw new Refused(response.status)
-      progress('Waiting, as the other app limits how fast this can go…')
+      progress('Waiting, the other app limits the speed…', count)
       await sleep(Math.min(Number(content.error_extra?.retry_after) || 10, 120) * 1000, signal)
     }
   }
@@ -93,7 +95,6 @@ export async function loadAccount({ token, signal, progress, ...choices }: Loadi
   }
 
   if (choices.completed) {
-    let count = 0
     const now = Date.now()
     const start = Math.max(Date.parse(user?.joined_at ?? '') || 0, now - 20 * 365 * DAY)
     const periods: number[] = []
@@ -104,7 +105,7 @@ export async function loadAccount({ token, signal, progress, ...choices }: Loadi
       try {
         const tasks = await pages('/tasks/completed/by_completion_date', params, (more) => {
           count += more
-          progress(`Loading completed tasks: ${count.toLocaleString('en')} so far…`)
+          progress('Loading completed tasks…', count)
         })
         collect(lists, 'completed', tasks)
       } catch (error) {

@@ -54,11 +54,12 @@ Emails follow the light or dark theme of the mail program, and use the accent co
 along with the email, so nothing is loaded from your server when someone opens it. Programs that only show text get
 a plain version.
 
-Every task in an email has a link that opens it, and a dot in the color of its priority. The plain version has the
+The name of every task in an email is a link that opens it, and a dot in the color of its priority. The plain version has the
 priority in words.
 
 They are laid out with tables and inline styles, as Outlook and Gmail ignore much else. Some programs don't tell an
 email about the dark theme, like Gmail, and may change the colors themselves. Outlook on Windows shows square corners.
+Thunderbird's dark mode gives links its own color.
 
 ## Check that it works
 

@@ -203,7 +203,8 @@ and shared projects. Not of tasks that are waiting. This is at the time itself, 
 as you choose. A task that you add when it's too late for that still gives a reminder at the time itself.
 
 Turn on *My day starts* to get an overview in the morning, or at any other time that you choose. It has
-what is due today and what is overdue, and isn't sent when there is nothing to do.
+what is due today and what is overdue, and isn't sent when there is nothing to do. The email has a button to plan
+your day, unless you did that already or turned *Plan my day* off.
 
 In most browsers a reminder has buttons, which also work while Wobbo is closed. *Done* completes the task, and
 *In an hour* reminds you again without changing it. iPhones, iPads and Safari don't show these.

@@ -57,8 +57,8 @@
       <p class="small muted">It’s only used now and isn’t saved here. <em>Read</em> is enough, and the key expires by itself after a day.</p>
     </OtherWobbo>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if progress}<div role="status"><Loading small text={progress} /></div>{/if}
     <div class="row end">
-      {#if progress}<div class="grow" role="status"><Loading small text={progress} /></div>{/if}
       <button type="button" class="btn" onclick={close}>Cancel</button>
       {#if checked}<button class="btn primary" disabled={busy || !token.trim()}>Continue</button>{/if}
     </div>
