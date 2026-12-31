@@ -89,7 +89,8 @@ class MainActivity : ComponentActivity() {
             val (id, page) = wanted ?: return@LaunchedEffect
             if (id != space.id) return@LaunchedEffect
             wanted = null
-            ui.open(page)
+            // That is only on the website.
+            if (page.startsWith("/admin")) ui.web(page) else ui.open(page)
         }
         LaunchedEffect(Unit) { PushReceiver.renew(this@MainActivity, space) }
         Main(ui)

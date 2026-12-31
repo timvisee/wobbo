@@ -54,6 +54,9 @@ fun BrowsePage() {
     val archived = state.data.projects.filter { it.archived }
     val favoriteLabels = state.labels.filter { state.label(it)?.favorite == true }
     val labels = state.labels - favoriteLabels.toSet()
+    /** The others only make the list longer. */
+    val unusedLabels = remember(state) { labels - state.open.flatMap { it.labels }.toSet() }
+    var showUnused by rememberSaveable { mutableStateOf(false) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
 
     @Composable
@@ -152,7 +155,11 @@ fun BrowsePage() {
         item("labels") {
             Column {
                 GroupHeader("Labels") { IconButton(Symbol.Plus, "New label", size = 20.dp) { ui.editLabel() } }
-                labels.forEach { LabelItem(it) }
+                (labels - unusedLabels.toSet()).forEach { LabelItem(it) }
+                if (unusedLabels.isNotEmpty()) {
+                    TextLink("${if (showUnused) "Hide" else "Show"} unused (${unusedLabels.size})", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { showUnused = !showUnused }
+                    if (showUnused) unusedLabels.forEach { LabelItem(it) }
+                }
                 if (state.labels.isEmpty()) Small("Add a label to a task by typing @name.", Modifier.padding(horizontal = 20.dp))
             }
         }
@@ -281,13 +288,15 @@ fun NoticesPage() {
             Row(Modifier.animateItem().fillMaxWidth().clickable {
                 ui.actions.readNotices(items.filter { it.id in group.ids && !isRead(it) })
                 read = read + group.ids
-                if (group.ids.size > 1) ui.open("/assigned") else if (first.taskId != null) ui.openTask(first.taskId) else ui.openProject(first.projectId)
+                val problem = PROBLEMS[first.kind]
+                if (problem != null) ui.web(problem) else if (group.ids.size > 1) ui.open("/assigned") else if (first.taskId != null) ui.openTask(first.taskId) else ui.openProject(first.projectId)
             }.background(if (group.unread) tones.accentSoft.copy(0.45f) else tones.background).padding(horizontal = 20.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp)) {
                 if (first.kind == "due" || first.kind == "turn") Box(Modifier.size(30.dp).background(tones.hover, CircleShape), Alignment.Center) { Icon(if (first.kind == "due") Symbol.Clock else Symbol.User, tones.accent, 17.dp) }
+                else if (first.kind in PROBLEMS) Box(Modifier.size(30.dp).background(tones.danger.copy(0.14f), CircleShape), Alignment.Center) { Icon(Symbol.Alert, tones.danger, 17.dp) }
                 else Avatar(first.actorId, first.actor ?: "?", 30.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(if (group.ids.size > 1) "${group.ids.size} tasks" else first.name, style = type.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Small(if (group.ids.size > 1) "${first.actor?.ifEmpty { null } ?: "Someone"} assigned these to you" else describeNotice(first, state.today), maxLines = 3)
+                    Text(if (group.ids.size > 1) "${group.ids.size} tasks" else titleOf(first), style = type.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Small(if (group.ids.size > 1) "${first.actor?.ifEmpty { null } ?: "Someone"} assigned these to you" else describeNotice(first, state.today), maxLines = if (first.kind in PROBLEMS) Int.MAX_VALUE else 3)
                     val where = if (first.taskId != null) state.project(first.projectId) else null
                     if (where != null && !where.isInbox && group.ids.size == 1) Small(where.name, maxLines = 1)
                 }

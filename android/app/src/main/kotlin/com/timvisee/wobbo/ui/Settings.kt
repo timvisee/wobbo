@@ -85,7 +85,7 @@ val SETTINGS = listOf(
     SettingsSection("/settings/labels", "Labels", "Names, colors and favorites", Symbol.Label, "tags"),
     SettingsSection("/settings/templates", "Templates", "Projects and tasks to use again", Symbol.Template, feature = Feature.Templates),
     SettingsSection("/settings/account", "Account", "Name, password and devices", Symbol.User, "email sign out two-step sessions delete security sso"),
-    SettingsSection("/settings/data", "Import, export and calendar", "Move your tasks in or out", Symbol.Download, "backup csv json ics subscribe"),
+    SettingsSection("/settings/data", "Import, export and calendar", "Move your tasks in or out", Symbol.Download, "backup csv json ics subscribe sync account"),
     SettingsSection("/settings/tips", "Tips", "Gestures, and what you can type", Symbol.Help, "help how to gestures swipe"),
     SettingsSection("/settings/about", "About", "Version, source code and problems", Symbol.Sun, "github report"),
 )
@@ -722,6 +722,7 @@ private fun DataSettings() = FormPage("Import, export and calendar") {
     val ui = ui
     val state = state
     Part("Import", Symbol.Upload, "Bring your tasks along from another app, or from an export of Wobbo. You choose what to add on the website, and find it here right after.") { Button("Import on the website", icon = Symbol.Upload) { ui.web("/settings/data") } }
+    if (state.data.server.accountSync) Part("Keep in sync", Symbol.Repeat, "Keep Wobbo and another account the same, both ways or only one. You set it up on the website, and what changes shows up here too.") { Button("Sync on the website", icon = Symbol.Repeat) { ui.web("/settings/data") } }
     Part("Export", Symbol.Download, "Save all projects, tasks and comments you have access to, including completed tasks, as a JSON file.") {
         val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) ui.launch {

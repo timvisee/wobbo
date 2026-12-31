@@ -15,7 +15,9 @@ import androidx.work.WorkerParameters
 import com.timvisee.wobbo.app
 import com.timvisee.wobbo.core.Notice
 import com.timvisee.wobbo.core.NoticePage
+import com.timvisee.wobbo.core.PROBLEMS
 import com.timvisee.wobbo.core.describeNotice
+import com.timvisee.wobbo.core.titleOf
 import com.timvisee.wobbo.data.ApiError
 import com.timvisee.wobbo.data.Space
 import java.util.concurrent.TimeUnit
@@ -57,7 +59,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
         // The first time only finds out where to start.
         if (seen == null) return
         for (notice in newNotices(items, seen, state.settings.notifyAssigned, state.settings.notifyComments).asReversed()) {
-            notifier.show(space.id, Push(notice.name, describeNotice(notice, state.today), notice.taskId, page = "/project/${notice.projectId}", tag = notice.taskId ?: notice.id))
+            notifier.show(space.id, Push(titleOf(notice), describeNotice(notice, state.today), notice.taskId, page = PROBLEMS[notice.kind] ?: "/project/${notice.projectId}", tag = notice.taskId ?: notice.id))
         }
     }
 
@@ -79,4 +81,4 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
 
 /** Those to tell about, the latest first. Their IDs start with the time. */
 fun newNotices(items: List<Notice>, seen: String, assigned: Boolean, comments: Boolean): List<Notice> =
-    items.filter { it.id > seen && it.readAt == null && (if (it.kind == "comment") comments else it.kind != "due" && assigned) }.take(5)
+    items.filter { it.id > seen && it.readAt == null && (it.kind in PROBLEMS || if (it.kind == "comment") comments else it.kind != "due" && assigned) }.take(5)

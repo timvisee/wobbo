@@ -123,6 +123,8 @@ data class Server(
     val keepDeletedDays: Int = 30,
     val mail: Boolean = false,
     val maintenance: String? = null,
+    /** Older servers can't sync. */
+    val accountSync: Boolean = false,
     val problems: List<Problem> = emptyList(),
 )
 

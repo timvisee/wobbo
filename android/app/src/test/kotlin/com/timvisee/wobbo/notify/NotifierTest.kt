@@ -86,6 +86,9 @@ class NotifierTest {
         val items = listOf(Notice("5", "comment"), Notice("4", "due"), Notice("3", "assigned", readAt = 1), Notice("2", "assigned"), Notice("1", "assigned"))
         assertEquals(listOf("5", "2"), newNotices(items, "1", assigned = true, comments = true).map { it.id })
         assertEquals(listOf("5"), newNotices(items, "1", assigned = false, comments = true).map { it.id })
+        // There is no setting for these.
+        val problems = listOf(Notice("3", "problem"), Notice("2", "sync"))
+        assertEquals(listOf("3", "2"), newNotices(problems, "1", assigned = false, comments = false).map { it.id })
     }
 
     private fun signIn(vararg tasks: Task): String = runBlocking {

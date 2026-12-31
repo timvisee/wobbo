@@ -42,6 +42,17 @@ fun groupNotices(items: List<Notice>, isRead: (Notice) -> Boolean): List<NoticeG
         .map { group -> NoticeGroup(group[0], group.map { it.id }, !isRead(group[0])) }
 }
 
+/** Something stopped working, and these can't be turned off. This is where to do something about it, on the website. */
+val PROBLEMS = mapOf("sync" to "/settings/data", "sync_off" to "/settings/data", "problem" to "/admin")
+
+/** The first line, which is the name of the task for most. */
+fun titleOf(notice: Notice): String = when (notice.kind) {
+    "sync" -> "Syncing needs your attention"
+    "sync_off" -> "Syncing is turned off"
+    "problem" -> notice.body.substringBefore('\n')
+    else -> notice.name
+}
+
 fun describeNotice(notice: Notice, today: String): String {
     val who = notice.actor?.ifEmpty { null } ?: "Someone"
     return when (notice.kind) {
@@ -49,6 +60,9 @@ fun describeNotice(notice: Notice, today: String): String {
         "turn" -> "It’s your turn"
         "comment" -> "$who: ${notice.body}"
         "joined" -> "$who joined this project"
+        "sync", "sync_off" -> notice.body
+        // After the title.
+        "problem" -> notice.body.substringAfter('\n')
         else -> {
             val parts = notice.due.orEmpty().split('T')
             if (parts.size > 1) "Due ${if (parts[0] == today) "" else "${inText(parts[0], today)} "}at ${formatTime(parts[1])}" else "Due"

@@ -38,6 +38,17 @@ class CoreTest {
     }
 
     @Test
+    fun `says what stopped working`() {
+        val sync = Notice("1", "sync", name = "Inbox", body = "The key isn’t accepted anymore")
+        assertEquals("Syncing needs your attention", titleOf(sync))
+        assertEquals("The key isn’t accepted anymore", describeNotice(sync, TODAY))
+        val backup = Notice("2", "problem", name = "Inbox", body = "The last backup failed\nThe disk is full.")
+        assertEquals("The last backup failed", titleOf(backup))
+        assertEquals("The disk is full.", describeNotice(backup, TODAY))
+        assertEquals("Bins", titleOf(Notice("3", "due", name = "Bins")))
+    }
+
+    @Test
     fun `leaves ordinary text alone`() {
         for (text in listOf("Read chapter 5", "Email bob@example.com about C#", "Ask #nobody about p5", "Todayish monkeys may march", "Watch https://example.com/#home", "Buy 2 apples at Lidl", "every 0 days")) {
             val parsed = parse(text, quickAddContext)
