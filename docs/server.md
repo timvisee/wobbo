@@ -163,8 +163,60 @@ server {
 ```
 
 Newer versions of nginx warn that `http2` has a line of its own now. Both work.
-With another proxy, make sure that it doesn't hold back responses of the type
-`text/event-stream`. Those are the live updates.
+### Nginx Proxy Manager
+
+1. Make sure the proxy can reach Wobbo. When both run in containers on the same machine, create
+   a network with `docker network create proxy`. Then add it to the `compose.yaml` of Wobbo, and to the one of
+   Nginx Proxy Manager in the same way:
+
+   ```yaml
+   services:
+     wobbo:
+       # What is there already, without `ports`.
+       networks: [default, proxy]
+
+   networks:
+     proxy:
+       external: true
+   ```
+
+2. Set the address that people will use, and run `docker compose up -d` for both:
+
+   ```yaml
+       environment:
+         WOBBO_PUBLIC_URL: https://todo.example.com
+   ```
+
+3. In Nginx Proxy Manager, go to *Hosts, Proxy Hosts, Add Proxy Host*:
+
+   | Tab | Field | Value |
+   | --- | --- | --- |
+   | Details | Domain Names | `todo.example.com` |
+   | | Scheme | `http`, also when people use HTTPS |
+   | | Forward Hostname / IP | `wobbo` |
+   | | Forward Port | `8080` |
+   | | Cache Assets | Off. Wobbo tells browsers what to keep. |
+   | | Block Common Exploits | On |
+   | | Websockets Support | Off, it isn't used. On does no harm. |
+   | | Access List | Publicly Accessible. A password here gets in the way of API keys and apps. |
+   | SSL | SSL Certificate | Request a new certificate |
+   | | Force SSL | On |
+   | | HTTP/2 Support | On |
+
+Nothing is needed under *Advanced*: live updates, large imports and the addresses of visitors work as they are.
+
+Does the proxy run on another machine? Then let Wobbo listen on the address of its own machine in your
+network, such as `WOBBO_LISTEN=192.168.1.10:8080`, or `192.168.1.10:8080:8080` under `ports`. Use that
+address and port in the proxy instead of `wobbo` and `8080`. Others in your network can then go around the
+proxy. Block that with a firewall, and set `WOBBO_TRUSTED_PROXIES` to the address of the proxy, so that nobody
+can pretend to come from elsewhere.
+
+A *502 Bad Gateway* means that the proxy can't reach Wobbo. *Cross-site request refused* when signing in means that
+`WOBBO_PUBLIC_URL` isn't the address in your browser.
+
+### Other proxies
+
+Make sure that the proxy doesn't hold back responses of the type `text/event-stream`. Those are the live updates.
 
 When the proxy is a container too, put it in the same network as Wobbo and let it use
 `http://wobbo:8080`. The `ports` in `compose.yaml` aren't needed then.

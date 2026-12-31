@@ -266,6 +266,11 @@ since are completed here too. Everything else stays as it is, also what you chan
 come back. Tasks are recognized by their ID if the file has those, and otherwise by their name. So one that got
 another name in the other app is added as a new task. You see beforehand how many are new.
 
+So you can use both for a while, and import now and then. It only goes one way, and later changes in the other
+app to the name, date or repeats of a task that is here already don't come along. Nor does removing a task, or
+opening one again. A task that moves to another project there is added to that one, and stays in the old one
+here too.
+
 The other way around, *Your data* also has a download of everything you have, as JSON. In another
 server that brings back your projects with their look and picture, sections, tasks, comments, completed tasks,
 labels, templates and settings. These don't come along:
