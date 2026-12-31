@@ -11,9 +11,14 @@ import com.timvisee.wobbo.core.Data
 import com.timvisee.wobbo.core.jsonOf
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** Where a server may be, given what someone typed. HTTPS comes first, unless they asked for something else. */
 fun serverAddresses(typed: String): List<String> {
@@ -31,22 +36,40 @@ val String.isEncrypted get() = startsWith("https://")
 
 class FoundServer(val address: String, val info: AuthInfo)
 
-/** Look for a server. Throws an error that explains what is wrong. */
-suspend fun findServer(typed: String): FoundServer {
+/** Look for a server, for as long as [patience]. Throws an error that explains what is wrong. */
+suspend fun findServer(typed: String, patience: Duration = 10.seconds): FoundServer = coroutineScope {
     val addresses = serverAddresses(typed).ifEmpty { throw ApiError("That isn’t an address. It looks like todo.example.com", 0) }
-    var blocked = false
-    for (address in addresses) {
-        try {
-            val info = Api(address) { null }.get("/auth", AuthInfo.serializer())
-            if (info.needsSetup) throw ApiError("This server isn’t set up yet. Open it in your browser first", 400)
-            if (!info.app) throw ApiError("This server is too old for the app. It has to be updated first", 400)
-            return FoundServer(address, info)
-        } catch (error: ApiError) {
-            if (!error.isUnreachable) throw error
-            blocked = blocked || error.blocked
+    // All at once, as one that is blocked doesn't answer at all. The first is still the one we want most.
+    val attempts = addresses.map { address ->
+        async {
+            try {
+                val info = withTimeoutOrNull(patience) { Api(address) { null }.get("/auth", AuthInfo.serializer()) }
+                if (info != null) Result.success(FoundServer(address, info)) else Result.failure(ApiError("", 0, reason = "No answer within ${patience.inWholeSeconds} s"))
+            } catch (error: ApiError) {
+                Result.failure(error)
+            }
         }
     }
-    throw ApiError(if (blocked) "There is something else at this address, or it asks to sign in first" else "There is no Wobbo server at this address, or it can’t be reached", 0)
+    try {
+        val errors = mutableListOf<ApiError>()
+        for (attempt in attempts) {
+            val found = attempt.await().getOrElse { errors += it as ApiError; null }
+            if (found == null) {
+                if (!errors.last().isUnreachable) throw errors.last()
+                continue
+            }
+            if (found.info.needsSetup) throw ApiError("This server isn’t set up yet. Open it in your browser first", 400)
+            if (!found.info.app) throw ApiError("This server is too old for the app. It has to be updated first", 400)
+            return@coroutineScope found
+        }
+        val blocked = errors.any { it.blocked }
+        throw ApiError(
+            if (blocked) "There is something else at this address, or it asks to sign in first" else "There is no Wobbo server at this address, or it can’t be reached", 0, blocked,
+            errors.mapIndexedNotNull { index, error -> error.reason?.let { "${addresses[index].substringBefore(':').uppercase()}: $it" } }.joinToString("\n").ifEmpty { null },
+        )
+    } finally {
+        attempts.forEach { it.cancel() }
+    }
 }
 
 /** Someone who went to the browser to sign in. The [verifier] shows that it was us who asked, like PKCE. */

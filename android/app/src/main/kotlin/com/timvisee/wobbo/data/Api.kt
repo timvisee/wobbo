@@ -22,8 +22,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** [status] is zero if the server could not be reached. [blocked] is when something in between answered with a page, most likely to sign in. */
-class ApiError(override val message: String, val status: Int, val blocked: Boolean = false) : Exception(message) {
+/**
+ * [status] is zero if the server could not be reached. [blocked] is when something in between answered with a page, most
+ * likely to sign in. [reason] is what went wrong with the connection, for people who can fix that.
+ */
+class ApiError(override val message: String, val status: Int, val blocked: Boolean = false, val reason: String? = null) : Exception(message) {
     val isUnreachable get() = status == 0
 }
 
@@ -51,7 +54,7 @@ class Api(val server: String, private val session: () -> String?) {
         val (response, bytes) = try {
             (if (quick) impatient else client).newCall(request.build()).await()
         } catch (error: IOException) {
-            throw ApiError(UNREACHABLE, 0)
+            throw ApiError(UNREACHABLE, 0, reason = error.message ?: error.javaClass.simpleName)
         }
         // Something else answered, such as a proxy while the server is down.
         if (response.header("x-wobbo") == null) {

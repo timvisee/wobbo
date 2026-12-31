@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +40,7 @@ import com.timvisee.wobbo.data.serverAddresses
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 /** Signing in, which goes on while the browser is open. */
 object Welcoming {
@@ -47,6 +49,8 @@ object Welcoming {
     var address by mutableStateOf("")
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
+    /** The technical side of it. */
+    var reason by mutableStateOf<String?>(null)
     /** Android doesn't let us reach servers nearby, which may be why it failed. */
     var kept by mutableStateOf(false)
     /** One without encryption, which has to be confirmed. */
@@ -59,16 +63,19 @@ object Welcoming {
         if (busy || typed.isBlank()) return
         busy = true
         error = ""
+        reason = null
         kept = false
         scope.launch {
             try {
                 var asked = false
+                var refused = false
                 if (context.lacksLocalNetwork() && serverAddresses(typed).firstOrNull()?.let { isLocal(it) } == true) {
                     asked = true
-                    allow()
+                    refused = !allow()
                 }
                 val found = try {
-                    findServer(typed)
+                    // It most likely won't answer then, though a VPN may still work.
+                    if (refused) findServer(typed, 3.seconds) else findServer(typed)
                 } catch (failure: ApiError) {
                     // Not everything on the local network looks like it.
                     if (failure.isUnreachable && !asked && context.lacksLocalNetwork() && allow()) findServer(typed) else throw failure
@@ -76,6 +83,7 @@ object Welcoming {
                 if (found.address.isEncrypted) open(context, found.address) else doubtful = found
             } catch (failure: ApiError) {
                 error = failure.message
+                reason = failure.reason
                 kept = failure.isUnreachable && context.lacksLocalNetwork()
             }
             busy = false
@@ -139,10 +147,12 @@ fun Context.openAppSettings() = startActivity(Intent(Settings.ACTION_APPLICATION
 
 @Composable
 private fun KeptAway() {
-    if (!Welcoming.kept) return
     val context = LocalContext.current
-    Small("If your server is on the same network as this device, Android has to let Wobbo reach it. That is under Permissions, Nearby devices.")
-    TextLink("Open settings") { context.openAppSettings() }
+    if (Welcoming.kept) {
+        Text("Android doesn’t let Wobbo reach your local network. If your server is there, open the settings, then Permissions, Nearby devices, and allow it.")
+        Button("Open settings", Modifier.fillMaxWidth()) { context.openAppSettings() }
+    }
+    Welcoming.reason?.let { Small(it) }
 }
 
 @Composable
@@ -151,6 +161,9 @@ fun Welcome(canCancel: Boolean) {
     val allow = rememberLocalNetwork()
     val scope = rememberCoroutineScope()
     if (canCancel) BackHandler { Welcoming.adding = false }
+    // It would cover what we find.
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Welcoming.busy) { if (Welcoming.busy) keyboard?.hide() }
     WobboTheme(dark = isDark(Device.theme), device = Device.colors) {
         Column(Modifier.fillMaxSize().background(tones.background)) {
             Box(Modifier.fillMaxWidth().height(250.dp)) {
@@ -163,11 +176,11 @@ fun Welcome(canCancel: Boolean) {
                 if (doubtful != null) return@Column Doubtful(doubtful)
                 Text(if (canCancel) "Add an account" else "Welcome to Wobbo", style = type.headlineMedium)
                 Text("Wobbo runs on a server of your own, or that of someone you know. Which one do you use?", color = tones.muted)
-                Field(Welcoming.address, { Welcoming.address = it; Welcoming.error = "" }, label = "Address of the server", hint = "todo.example.com", type = KeyboardType.Uri, action = ImeAction.Go) { Welcoming.find(context, scope, allow) }
+                Field(Welcoming.address, { Welcoming.address = it; Welcoming.error = ""; Welcoming.reason = null; Welcoming.kept = false }, label = "Address of the server", hint = "todo.example.com", type = KeyboardType.Uri, action = ImeAction.Go) { Welcoming.find(context, scope, allow) }
                 ErrorText(Welcoming.error)
                 KeptAway()
                 Button("Continue", Modifier.fillMaxWidth(), Weight.Primary, enabled = Welcoming.address.isNotBlank(), busy = Welcoming.busy) { Welcoming.find(context, scope, allow) }
-                Small("Your browser opens to sign in, and brings you back here.", Modifier.fillMaxWidth(), align = TextAlign.Center)
+                Small(if (Welcoming.busy) "Looking for your server…" else "Your browser opens to sign in, and brings you back here.", Modifier.fillMaxWidth(), align = TextAlign.Center)
             }
         }
     }

@@ -15,8 +15,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.Base64
+import kotlin.time.Duration.Companion.seconds
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestApp::class, sdk = [35])
@@ -62,6 +65,20 @@ class SignInTest {
         assertTrue("something else" in problemWith(server.address).message)
         server.isDown = true
         assertTrue("can’t be reached" in problemWith(server.address).message)
+    }
+
+    @Test
+    fun `gives up on what never answers`(): Unit = ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { silent ->
+        val start = System.nanoTime()
+        try {
+            runBlocking { findServer("127.0.0.1:${silent.localPort}", 1.seconds) }
+            fail()
+        } catch (error: ApiError) {
+            assertTrue(error.isUnreachable)
+            assertEquals("HTTPS: No answer within 1 s\nHTTP: No answer within 1 s", error.reason)
+        }
+        // Both at the same time.
+        assertTrue(System.nanoTime() - start < 1_900_000_000)
     }
 
     @Test
