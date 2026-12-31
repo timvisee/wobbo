@@ -140,23 +140,28 @@ fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: 
     // Undoing goes around the transformation of what is typed.
     LaunchedEffect(typed) { snapshotFlow { typed.text }.collect { typed.changed(it, typed.caret) } }
     val round = LocalStyle.current.round
-    val shown = remember(parsed, tones) {
-        OutputTransformation { for (match in parsed.matches) if (match.end <= length) addStyle(SpanStyle(lerp(tones.text, tones.colorOf(match, parsed), 0.6f)), match.start, match.end) }
+    val paste by rememberUpdatedState(onPaste)
+    val inks by rememberUpdatedState(tones)
+    // Always the same ones, as others would interrupt the keyboard at every letter.
+    val shown = remember {
+        OutputTransformation { for (match in latest.matches) if (match.end <= length) addStyle(SpanStyle(lerp(inks.text, inks.colorOf(match, latest), 0.6f)), match.start, match.end) }
     }
-    val change = InputTransformation {
-        val next = asCharSequence().toString()
-        val added = next.length - originalText.length
-        if ('\n' in next) {
-            if (added > 1 && onPaste(next)) return@InputTransformation revertAllChanges()
-            // Return on a keyboard, as a name has a single line. That changes the text, which has to wait for this.
-            if (added == 1) {
-                revertAllChanges()
-                scope.launch { submit() }
-                return@InputTransformation
+    val change = remember(typed) {
+        InputTransformation {
+            val next = asCharSequence().toString()
+            val added = next.length - originalText.length
+            if ('\n' in next) {
+                if (added > 1 && paste(next)) return@InputTransformation revertAllChanges()
+                // Return on a keyboard, as a name has a single line. That changes the text, which has to wait for this.
+                if (added == 1) {
+                    revertAllChanges()
+                    scope.launch { submit() }
+                    return@InputTransformation
+                }
+                become(next.replace('\n', ' '), selection.end)
             }
-            become(next.replace('\n', ' '), selection.end)
+            typed.changed(asCharSequence().toString(), selection.end)
         }
-        typed.changed(asCharSequence().toString(), selection.end)
     }
     BasicTextField(
         typed.field,
@@ -396,11 +401,8 @@ private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
 fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium) {
     val tones = tones
     val field = rememberFieldText(value, onChange)
-    BasicTextField(
-        field.state,
-        modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = hint },
-        textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-        inputTransformation = {
+    val change = remember {
+        InputTransformation {
             val next = asCharSequence().toString()
             val caret = selection.end
             if (next.length > 20_000) become(next.take(20_000))
@@ -409,8 +411,14 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
                 val before = if (add.isEmpty()) next.take(caret - 1).dropLast(remove) else next.take(caret - 1) + add
                 become(before + next.drop(caret), before.length)
             }
-            field.typed(asCharSequence().toString(), onChange)
-        },
+            field.typed(asCharSequence().toString())
+        }
+    }
+    BasicTextField(
+        field.state,
+        modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = hint },
+        textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+        inputTransformation = change,
         decorator = { inner ->
             Box {
                 if (field.state.text.isEmpty()) Text(hint, color = tones.muted, style = style)

@@ -237,6 +237,7 @@ fun <T> Select(title: String, options: List<Pair<T, String>>, value: T, modifier
  */
 class FieldText(value: String) {
     val state = TextFieldState(value)
+    var onChange: (String) -> Unit = {}
     private var known = value
 
     /** Something else than typing changed it. */
@@ -246,20 +247,22 @@ class FieldText(value: String) {
         if (value != state.text.toString()) state.setTextAndPlaceCursorAtEnd(value)
     }
 
-    fun typed(text: String, tell: (String) -> Unit) {
+    fun typed(text: String) {
         if (text == known) return
         known = text
-        tell(text)
+        onChange(text)
     }
 }
 
 @Composable
 fun rememberFieldText(value: String, onChange: (String) -> Unit): FieldText {
     val field = remember { FieldText(value) }
-    val tell by rememberUpdatedState(onChange)
-    SideEffect { field.show(value) }
+    SideEffect {
+        field.onChange = onChange
+        field.show(value)
+    }
     // Undoing goes around the transformation of what is typed.
-    LaunchedEffect(field) { snapshotFlow { field.state.text.toString() }.collect { text -> field.typed(text) { tell(it) } } }
+    LaunchedEffect(field) { snapshotFlow { field.state.text.toString() }.collect(field::typed) }
     return field
 }
 
@@ -283,11 +286,15 @@ fun Field(
         runCatching { requester.requestFocus() }
     }
     val field = rememberFieldText(value, onChange)
-    val change = InputTransformation {
-        val typed = asCharSequence().toString()
-        val cleaned = clean(typed).take(max)
-        if (cleaned != typed) become(cleaned)
-        field.typed(cleaned, onChange)
+    val cleaner by rememberUpdatedState(clean)
+    // Always the same one, as another would interrupt the keyboard.
+    val change = remember {
+        InputTransformation {
+            val typed = asCharSequence().toString()
+            val cleaned = cleaner(typed).take(max)
+            if (cleaned != typed) become(cleaned)
+            field.typed(cleaned)
+        }
     }
     val inside = Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = label ?: hint }
     val style = MaterialTheme.typography.bodyLarge.copy(color = tones.text)
