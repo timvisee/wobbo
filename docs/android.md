@@ -3,7 +3,7 @@
 The app works with Android 8 and newer, and does nearly everything that the website does. It keeps
 your tasks on the device, so it also works [without a connection](offline.md).
 
-It's a beta that you build yourself for now, see below.
+It's a beta. [Build it yourself](#build-it) until there is a release with it.
 
 ## Sign in
 
@@ -42,8 +42,26 @@ cd android
 These install next to each other and next to a release, but only one of them can receive you back
 from the browser without asking which.
 
-For a release, set `ANDROID_KEYSTORE` to the path of a keystore, `ANDROID_KEYSTORE_PASSWORD`, and
+For a release on this computer, set `ANDROID_KEYSTORE` to the path of a keystore, `ANDROID_KEYSTORE_PASSWORD`, and
 `ANDROID_KEY_ALIAS` when it isn't `wobbo`. Then run `./gradlew assembleRelease`.
+
+## Sign releases
+
+GitHub adds a signed APK to every [release](development.md#publish-a-version), once it has a key.
+Android only installs an update that is signed with the same key, so keep the file and its password
+safe. Without them, everyone has to install the app again.
+
+1. Make the key, and choose a password when it asks:
+
+   ```sh
+   keytool -genkeypair -keystore wobbo.keystore -alias wobbo -keyalg RSA -keysize 4096 -validity 20000
+   ```
+2. Add two secrets on GitHub, under **Settings, Secrets and variables, Actions**:
+   `ANDROID_KEYSTORE` with the output of `base64 -w0 wobbo.keystore`, and `ANDROID_KEYSTORE_PASSWORD`.
+
+Without these secrets, releases are published without the app.
+
+## Versions
 
 The version is that of the server in `Cargo.toml`. What typing a date means is tested with the same
 cases as the website, in `tests/`.

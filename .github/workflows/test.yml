@@ -76,3 +76,24 @@ jobs:
         with:
           name: report-${{ matrix.browser }}
           path: web/playwright-report
+
+  android:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: ./gradlew testDebugUnitTest lintDebug
+      # The release leaves out what isn't used, which can go wrong too.
+      - run: ./gradlew assembleRelease
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: report-android
+          path: android/app/build/reports
