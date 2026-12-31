@@ -165,6 +165,7 @@ pub async fn hello(State(app): State<App>) -> Json<Value> {
         "app": "wobbo",
         "version": VERSION,
         "available": app.may_sync(),
+        "exports": !app.options().maintenance,
         "name": app.options().name,
     }))
 }

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './app'
+import { App, expect, startServer, test } from './app'
 
 const API = 'https://api.todoist.com/api/v1'
 const HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type' }
@@ -211,4 +211,49 @@ test('shows how far a large import is', async ({ app }) => {
   await expect(page.getByText('3000 tasks imported')).toBeVisible({ timeout: 40_000 })
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(dialog).toHaveCount(0)
+})
+
+test('imports from another Wobbo with a key', async ({ page, browser }) => {
+  const [here, there] = await Promise.all([startServer(), startServer()])
+  const app = new App(page, here.url)
+  const context = await browser.newContext()
+  const other = new App(await context.newPage(), there.url)
+  const { dialog } = app
+  try {
+    await Promise.all([app.signUp(), other.signUp('Olga', 'olga@example.net')])
+    const garden = await other.api('POST', '/projects', { name: 'Garden', color: 'green', layout: 'list' })
+    await other.addTask('Rake', { project_id: garden.id })
+    await app.open('/settings/data', 'Settings')
+    await page.getByRole('button', { name: 'From another Wobbo…' }).click()
+    await dialog.getByLabel('Address of the other Wobbo').fill('127.0.0.1:1')
+    await dialog.getByRole('button', { name: 'Check' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Check the address')
+    await expect(dialog.getByLabel('API key')).toBeHidden()
+    await dialog.getByLabel('Address of the other Wobbo').fill(there.url.replace('http://', ''))
+    await page.keyboard.press('Enter')
+
+    // The link opens a form that is filled in already.
+    const link = dialog.getByRole('link', { name: 'Create an API key there' })
+    await expect(link).toBeVisible()
+    await other.page.goto((await link.getAttribute('href'))!)
+    await expect(other.page.getByLabel('Name', { exact: true })).toHaveValue(`Import to ${new URL(here.url).host}`)
+    await expect(other.page.getByRole('radio', { name: /^Read Can look/ })).toBeChecked()
+    await expect(other.page.getByLabel('Expires')).toHaveValue('1')
+    await other.page.getByRole('button', { name: 'Create key' }).click()
+    const key = await other.page.getByLabel('API key', { exact: true }).inputValue()
+
+    await dialog.getByLabel('API key').fill('wrong')
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('isn\'t accepted')
+    await dialog.getByLabel('API key').fill(key)
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(dialog.getByRole('checkbox', { name: /Garden/ })).toBeChecked()
+    await dialog.getByRole('button', { name: /^Import 1 task/ }).click()
+    await expect(page.getByText('1 task imported')).toBeVisible()
+    await page.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(async () => (await app.state()).tasks.map(({ content }) => content)).toContain('Rake')
+  } finally {
+    await context.close()
+    await Promise.all([here.stop(), there.stop()])
+  }
 })

@@ -634,6 +634,73 @@ async fn finds_the_other_server_first() {
         .await;
 }
 
+#[tokio::test]
+async fn gives_everything_to_import_once() {
+    let (home, work) = (place().await, place().await);
+    let mut anna = home.server.register("anna", None).await;
+    let mut other = work.server.register("other", None).await;
+    let project = json!({ "name": "Garden", "color": "green", "layout": "list" });
+    let garden = id(&other.ok("POST", "/projects", project).await);
+    let project = json!({ "name": "Secret", "color": "red", "layout": "list" });
+    let secret = id(&other.ok("POST", "/projects", project).await);
+    let task = json!({ "content": "Rake", "project_id": garden, "labels": ["outside"] });
+    let rake = id(&other.ok("POST", "/tasks", task).await);
+    let task = json!({ "content": "Hidden", "project_id": secret, "labels": ["private"] });
+    let hidden = id(&other.ok("POST", "/tasks", task).await);
+    for task in [&rake, &hidden] {
+        let comment = json!({ "content": "About it" });
+        let path = format!("/tasks/{task}/comments");
+        other.ok("POST", &path, comment).await;
+        let path = format!("/tasks/{task}/complete");
+        other
+            .ok("POST", &path, json!({ "today": "2027-01-02" }))
+            .await;
+    }
+    for name in ["outside", "private"] {
+        let label = json!({ "name": name, "color": "blue", "favorite": false });
+        other.ok("PUT", "/labels", label).await;
+    }
+
+    // Also when syncing is turned off there.
+    let off = json!({ "account_sync": false });
+    other.ok("PATCH", "/admin/options", off).await;
+    let address = json!({ "address": work.url });
+    let found = anna
+        .ok("POST", "/import/wobbo/check", address.clone())
+        .await;
+    assert_eq!(found["address"], json!(work.url));
+
+    let with = |token: &str| json!({ "address": work.url, "token": token });
+    let all = key(&mut other, "read", Value::Null).await;
+    let data = anna.ok("POST", "/import/wobbo", with(&all)).await;
+    assert_eq!(data["projects"].as_array().unwrap().len(), 3);
+    assert_eq!(data["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(data["completions"].as_array().unwrap().len(), 2);
+    assert_eq!(data["user"]["name"], "other");
+    assert!(data["user"]["email"].is_null() && data["server"].is_null());
+
+    // Nothing of other projects, wherever it's mentioned.
+    let some = key(&mut other, "read", json!([garden])).await;
+    let data = anna.ok("POST", "/import/wobbo", with(&some)).await;
+    for name in ["projects", "tasks", "comments", "completions", "labels"] {
+        assert_eq!(data[name].as_array().unwrap().len(), 1, "{name}: {data}");
+    }
+    let text = data.to_string();
+    for word in [&secret, &hidden, "Secret", "Hidden", "private", "settings"] {
+        assert!(!text.contains(word), "{word}: {text}");
+    }
+
+    // Keys that can't read, or that don't exist.
+    let add = key(&mut other, "add", Value::Null).await;
+    for token in [&add, "nothing"] {
+        anna.err("POST", "/import/wobbo", with(token), 400).await;
+    }
+    let closed = json!({ "maintenance": true });
+    other.ok("PATCH", "/admin/options", closed).await;
+    anna.err("POST", "/import/wobbo/check", address, 400).await;
+    anna.err("POST", "/import/wobbo", with(&all), 400).await;
+}
+
 struct Random(u64);
 
 impl Random {

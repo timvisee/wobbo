@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte'
   import ImportAccount from './ImportAccount.svelte'
   import ImportGoogle from './ImportGoogle.svelte'
+  import ImportWobbo from './ImportWobbo.svelte'
   import Modal from './Modal.svelte'
   import Finished from './Finished.svelte'
   import LabelPicker from './LabelPicker.svelte'
@@ -34,7 +35,7 @@
   let busy = $state(false)
   /** What was imported, once it's done. */
   let finished = $state('')
-  let asking = $state<'account' | 'google'>()
+  let asking = $state<'account' | 'google' | 'wobbo'>()
   /** While importing: how many tasks there are to go through, and in the requests before this one. */
   let progress = $state<{ total: number; before: number }>()
   const done = $derived(progress ? Math.min(progress.before + importing.done, progress.total) : 0)
@@ -180,11 +181,13 @@
 <input type="file" multiple accept=".zip,.csv,.tsv,.json,.ics,.txt,.md,.markdown" hidden aria-label="Files to import" bind:this={input} onchange={read} />
 <div class="row buttons">
   <button type="button" class="btn" disabled={busy} onclick={() => input.click()}><Icon name="upload" size={16} />Choose files</button>
+  <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'wobbo')}><Icon name="download" size={16} />From another Wobbo…</button>
   <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'account')}><Icon name="download" size={16} />From Todoist…</button>
   <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'google')}><Icon name="download" size={16} />From Google Tasks…</button>
 </div>
 {#if busy && !found && !asking}<Loading small text="Reading your files…" />{/if}
 {#if asking === 'account'}<ImportAccount onfound={showAccount} onclose={() => (asking = undefined)} />
+{:else if asking === 'wobbo'}<ImportWobbo onfound={showAccount} onclose={() => (asking = undefined)} />
 {:else if asking}<ImportGoogle {busy} onchoose={() => input.click()} onclose={() => (asking = undefined)} />{/if}
 {#if found}
 <Modal title="Choose what to import" width={560} onclose={() => !busy && clear()}>

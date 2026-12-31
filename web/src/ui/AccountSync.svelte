@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte'
   import Loading from './Loading.svelte'
   import Modal from './Modal.svelte'
+  import OtherWobbo, { host, type Checked } from './OtherWobbo.svelte'
 
   type Direction = 'both' | 'here' | 'there'
   interface Person {
@@ -83,7 +84,7 @@
   let kind = $state<'todoist' | 'wobbo'>('todoist')
   let address = $state('')
   /** The other Wobbo, once it answered. */
-  let checked = $state.raw<{ address: string; name: string | null }>()
+  let checked = $state.raw<Checked>()
   let token = $state('')
   let busy = $state(false)
   let error = $state('')
@@ -97,7 +98,6 @@
   let newThere = $state(false)
   const fail = (problem: Error) => (error = problem.message)
 
-  const host = (address: string) => address.trim().replace(/^https?:\/\//, '')
   const nameOf = (address?: string | null) => (address ? host(address) : 'Todoist')
   const there = $derived(kind === 'todoist' ? 'Todoist' : nameOf(found?.address ?? address) || 'there')
   const retrieving = $derived(`Retrieving details from ${there === 'there' ? 'the other Wobbo' : there}…`)
@@ -116,7 +116,7 @@
   async function check() {
     error = ''
     busy = true
-    const result = await request<NonNullable<typeof checked>>('POST', '/me/sync/check', { address: address.trim() }, fail)
+    const result = await request<Checked>('POST', '/me/sync/check', { address: address.trim() }, fail)
     busy = false
     if (!result) error ||= 'There’s no connection with the server right now'
     if (!result || !step) return
@@ -271,17 +271,10 @@
       <form onsubmit={look}>
         {#if kind === 'wobbo'}
           <p>For projects on another server, such as one at work or of a friend.</p>
-          <label class="stack">Address of the other Wobbo
-            <span class="row address"><input class="field grow" required autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" placeholder="wobbo.example.com" bind:value={address} oninput={() => { checked = undefined; token = error = '' }} disabled={busy} />
-              {#if !checked}<button class="btn primary" aria-busy={busy} disabled={busy || !address.trim()}>Check</button>{/if}</span></label>
-          {#if checked}
-          <p class="small found" role="status"><Icon name="check" size={16} />Found {checked.name ? `“${checked.name}”` : 'Wobbo'} at {host(checked.address)}</p>
-          {#if checked.address.startsWith('http://')}<p class="small warning">This address doesn’t use HTTPS, so others on the network could read the key and your tasks. Only use it on a network that you trust.</p>{/if}
-          <p class="small"><a class="link" href="{checked.address}/settings/api?sync={encodeURIComponent(location.host)}" target="_blank" rel="noopener noreferrer">Create an API key there</a>, and copy it to here.</p>
-          <p class="small muted">With <em>Read and write</em> it can sync both ways. Choose <em>Only these</em> to share no more than some projects.</p>
-          <label class="stack">API key<input class="field" type="password" required autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" bind:value={token} disabled={busy} /></label>
-          <p class="small muted">This server keeps the key to look for changes. It’s stored encrypted, never shown again, and forgotten when you stop.</p>
-          {/if}
+          <OtherWobbo purpose="sync" bind:address bind:checked bind:token bind:error {busy}>
+            <p class="small muted">With <em>Read and write</em> it can sync both ways. Choose <em>Only these</em> to share no more than some projects.</p>
+          </OtherWobbo>
+          {#if checked}<p class="small muted">This server keeps the key to look for changes. It’s stored encrypted, never shown again, and forgotten when you stop.</p>{/if}
         {:else}
         <ol>
           <li><a class="link" href={TOKEN_PAGE} target="_blank" rel="noopener noreferrer">Open the page with your API token</a>, sign in there and copy it.</li>
@@ -368,7 +361,6 @@
   .people .grow { flex: 1 1 140px; min-width: 0; }
   .people .field { width: auto; max-width: 100%; margin: 0; }
   details p { margin-top: 8px; }
-  .stack { display: grid; }
   form { display: grid; gap: 14px; padding: 6px 18px 18px; }
   form p { margin: 0; }
   ol { display: grid; gap: 10px; margin: 0; padding-left: 20px; }
@@ -378,11 +370,6 @@
   .option { display: flex; align-items: center; gap: 10px; min-height: 40px; }
   .option .grow { min-width: 0; overflow-wrap: anywhere; }
   .under { display: block; }
-  .address { gap: 8px; margin-top: 6px; }
-  .address .field { margin: 0; min-width: 0; }
-  .found { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
-  .found :global(svg) { flex: none; color: var(--accent); }
-  .warning { padding: 9px 12px; border-radius: 9px; background: color-mix(in oklab, var(--p2) 12%, transparent); }
   .option:has(.under) { padding: 5px 0; }
   .end { justify-content: flex-end; align-items: center; }
 </style>

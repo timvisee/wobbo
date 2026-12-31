@@ -20,7 +20,12 @@ use aes_gcm::{
     Aes256Gcm,
     aead::{Aead, KeyInit},
 };
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json,
+    extract::State,
+    http::{StatusCode, header},
+    response::IntoResponse,
+};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -54,7 +59,7 @@ mod todoist;
 
 use format::{Answer, Extra, Of, TaskChange};
 use peer::Peer;
-pub use peer::{HELLO, PATH};
+pub use peer::{EXPORT, HELLO, PATH};
 use people::{linked_people, save_member, save_person};
 use remote::Remote;
 use there::{Ours, Sent};
@@ -2476,6 +2481,39 @@ struct Found {
 #[derive(Deserialize)]
 pub struct Check {
     address: String,
+}
+
+/// The same to import from it once.
+pub async fn check_export(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<Check>,
+) -> Result<Json<Value>> {
+    app.require_open()?;
+    let _permit = app.webhooks.reserve_test()?;
+    let local = delivery::allows_local(&app, user.is_admin.0);
+    let (address, hello) = peer::find_export(&app, &input.address, local).await?;
+    let name = hello.name.and_then(|name| shorten(&name, 100));
+    Ok(Json(json!({ "address": address, "name": name })))
+}
+
+#[derive(Deserialize)]
+pub struct Fetch {
+    address: String,
+    token: String,
+}
+
+/// Get an export from another Wobbo, for the browser to choose from. The key isn't kept.
+pub async fn fetch_export(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<Fetch>,
+) -> Result<impl IntoResponse> {
+    app.require_open()?;
+    let _permit = app.webhooks.reserve_test()?;
+    let local = delivery::allows_local(&app, user.is_admin.0);
+    let body = peer::export(&app, &input.address, local, input.token.trim()).await?;
+    Ok(([(header::CONTENT_TYPE, "application/json")], body))
 }
 
 /// Whether there is a Wobbo at an address that can sync, before making a key there.

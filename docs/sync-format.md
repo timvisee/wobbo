@@ -12,10 +12,12 @@ that key has access to.
 `GET /api/sync/v1` needs no key, and tells whether this is a server that can sync:
 
 ```json
-{ "app": "wobbo", "version": 1, "available": true, "name": "Our home" }
+{ "app": "wobbo", "version": 1, "available": true, "exports": true, "name": "Our home" }
 ```
 
 `available` is `false` when an administrator turned syncing off, or during maintenance. `name` can be `null`.
+`exports` tells whether `GET /api/sync/v1/export` works, which gives everything that a key has access to at once, also
+completed tasks. It's in the format of the export under *Settings, Your data*, and meant to import once.
 
 ## Get changes
 

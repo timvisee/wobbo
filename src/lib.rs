@@ -363,6 +363,8 @@ impl App {
                 "/import",
                 post(import::import).layer(DefaultBodyLimit::max(import::MAX_BYTES)),
             )
+            .route("/import/wobbo", post(sync::fetch_export))
+            .route("/import/wobbo/check", post(sync::check_export))
             .route("/export", get(stats::export))
             .route("/state", get(projects::state))
             .route("/events", get(events::stream))
@@ -492,6 +494,7 @@ impl App {
                         get(sync::server::changes).post(sync::server::apply),
                     )
                     .route(sync::HELLO, get(sync::server::hello))
+                    .route(sync::EXPORT, get(stats::export_with_key))
                     .layer(DefaultBodyLimit::max(sync::server::MAX_BYTES))
                     .layer(middleware::from_fn_with_state(
                         self.clone(),

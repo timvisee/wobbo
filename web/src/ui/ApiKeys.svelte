@@ -44,13 +44,14 @@
   let days = $state(90)
   let limited = $state(false)
   let chosen = $state<string[]>([])
-  // Another Wobbo links here, for a key to sync with.
-  const syncing = new URLSearchParams(location.search).get('sync')?.slice(0, 80)
-  if (syncing) {
+  // Another Wobbo links here, for a key to sync or import with.
+  const query = new URLSearchParams(location.search)
+  const [syncing, importing] = ['sync', 'import'].map((name) => query.get(name)?.slice(0, 80))
+  if (syncing || importing) {
     adding = true
-    name = `Sync with ${syncing}`
-    access = 'write'
-    days = 0
+    name = syncing ? `Sync with ${syncing}` : `Import to ${importing}`
+    access = syncing ? 'write' : 'read'
+    days = syncing ? 0 : 1
     history.replaceState(history.state, '', location.pathname)
   }
   /** Only known right after creating it. */
@@ -145,7 +146,7 @@
       </fieldset>
       <label class="stack">Expires
         <select class="field" bind:value={days}>
-          <option value={7}>In 7 days</option><option value={30}>In 30 days</option><option value={90}>In 90 days</option><option value={365}>In a year</option><option value={0}>Never</option>
+          <option value={1}>In a day</option><option value={7}>In 7 days</option><option value={30}>In 30 days</option><option value={90}>In 90 days</option><option value={365}>In a year</option><option value={0}>Never</option>
         </select>
       </label>
       <div class="row buttons"><button class="btn primary">Create key</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>

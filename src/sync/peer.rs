@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, de::IgnoredAny};
 use serde_json::{Value, json};
 
 use super::{
@@ -20,6 +20,8 @@ use crate::{
 pub const PATH: &str = "/api/sync/v1/changes";
 /// Tells whether there is a server that can sync.
 pub const HELLO: &str = "/api/sync/v1";
+/// Everything that a key has access to, in the format of an export.
+pub const EXPORT: &str = "/api/sync/v1/export";
 const MAX_HELLO: usize = 16 * 1024;
 
 pub struct Peer {
@@ -82,6 +84,9 @@ pub struct Hello {
     app: String,
     version: i64,
     available: bool,
+    /// Whether it can export with a key, which older ones can't.
+    #[serde(default)]
+    exports: bool,
     pub name: Option<String>,
 }
 
@@ -91,8 +96,55 @@ enum Silence {
     Wrong(&'static str),
 }
 
-/// Find the other server, before asking for a key. Without a protocol this prefers HTTPS.
+/// Find the other server, before asking for a key to sync with.
 pub async fn find(app: &App, text: &str, local: bool) -> Result<(String, Hello)> {
+    let (found, hello) = locate(app, text, local).await?;
+    if hello.version > VERSION {
+        return Err(Error::bad(
+            "The other server is newer, update this one to sync with it",
+        ));
+    }
+    if !hello.available {
+        return Err(Error::bad(
+            "There is a Wobbo here, but it doesn't sync right now. It may be turned off by an administrator, or in maintenance",
+        ));
+    }
+    Ok((found, hello))
+}
+
+/// The same for a key to import with.
+pub async fn find_export(app: &App, text: &str, local: bool) -> Result<(String, Hello)> {
+    let (found, hello) = locate(app, text, local).await?;
+    if !hello.exports {
+        return Err(Error::bad(
+            "There is a Wobbo here, but nothing can be imported from it right now. It may be in maintenance, or too old. You can also download an export there, and choose that file here",
+        ));
+    }
+    Ok((found, hello))
+}
+
+/// Everything there that the key has access to.
+pub async fn export(app: &App, address: &str, local: bool, token: &str) -> Result<Vec<u8>> {
+    let address = clean_address(address, local)?;
+    let client = app.webhooks.client(&address, local)?;
+    let request = client.get(format!("{address}{EXPORT}"));
+    let failed = |failure: Failure| {
+        Error::bad(match failure {
+            Failure::Refused => {
+                "This key isn't accepted. It may have expired, or can only add tasks".into()
+            }
+            failure => failure.message(),
+        })
+    };
+    let (body, _permit) = read(app, request, token, MAX_ANSWER)
+        .await
+        .map_err(failed)?;
+    serde_json::from_slice::<IgnoredAny>(&body).map_err(|_| failed(odd()))?;
+    Ok(body)
+}
+
+/// Without a protocol this prefers HTTPS.
+async fn locate(app: &App, text: &str, local: bool) -> Result<(String, Hello)> {
     let address = clean_address(text, local)?;
     let mut answer = hello(app, &address, local).await;
     let mut found = address;
@@ -110,22 +162,11 @@ pub async fn find(app: &App, text: &str, local: bool) -> Result<(String, Hello)>
             Silence::Wrong(why) => why.to_owned(),
         })
     })?;
-    if hello.version > VERSION {
-        return Err(Error::bad(
-            "The other server is newer, update this one to sync with it",
-        ));
-    }
-    if !hello.available {
-        return Err(Error::bad(
-            "There is a Wobbo here, but it doesn't sync right now. It may be turned off by an administrator, or in maintenance",
-        ));
-    }
     Ok((found, hello))
 }
 
 async fn hello(app: &App, address: &str, local: bool) -> Result<Hello, Silence> {
-    let nothing =
-        Silence::Wrong("There is no Wobbo at this address that can sync, or it's too old");
+    let nothing = Silence::Wrong("There is no Wobbo at this address, or it's too old");
     let client = app.webhooks.client(address, local);
     let client = client.map_err(|error| Silence::Unreachable(message(error)))?;
     let unreachable =
@@ -306,9 +347,7 @@ async fn read(
         // The key can also be limited to adding tasks.
         401 | 403 => return Err(Failure::Refused),
         404 | 405 => {
-            return Err(fail(
-                "There is no Wobbo at this address that can sync, or it's too old",
-            ));
+            return Err(fail("There is no Wobbo at this address, or it's too old"));
         }
         300..=399 => {
             return Err(fail(

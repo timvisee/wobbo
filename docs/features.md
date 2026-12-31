@@ -236,10 +236,14 @@ and completed.
 
 Open *Settings, Your data*. You see what was found before anything is added, and what couldn't be understood.
 
-The first button gets everything from the account that you have at another app, through its API. The page has a
+Another button gets everything from the account that you have at another app, through its API. The page has a
 link to where you find the token for that. Choose whether to include completed tasks, archived projects, comments
 and labels, and then which projects. Your browser gets everything straight from the other app, so the
 token is never sent to the server that Wobbo runs on, and it's forgotten once everything is loaded.
+
+*From another Wobbo* gets everything from another server. Enter its address, and follow the link to make an API key
+there. The form is filled in already: the key can only read, and expires after a day. With a key for only some projects,
+you get just those. The server that you import to gets everything from the other one, and doesn't keep the key.
 
 *From Google Tasks* explains how to get a file with all your lists from Google Takeout, including completed tasks and
 subtasks. Google leaves out times, and how often tasks repeat.
