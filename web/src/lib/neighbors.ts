@@ -3,9 +3,12 @@
 // make you end up somewhere else.
 
 import { taskRows } from './selection.svelte'
+import { connection } from './sync.svelte'
 import { subtasksOf, task as findTask } from './store.svelte'
 
 let order: string[] = []
+/** Whether that has the latest tasks, rather than what this device remembered. */
+let latest = false
 let open = false
 
 /** Call when a task opens. Returns whether another one was open right before it. */
@@ -21,7 +24,10 @@ export function onTasksClosed() {
 }
 
 export function neighborsOf(id: string): { previous?: string; next?: string } {
-  if (!order.includes(id)) order = [...new Set(taskRows().map((row) => row.dataset.task!))]
+  if (!order.includes(id) || !latest) {
+    order = [...new Set(taskRows().map((row) => row.dataset.task!))]
+    latest = connection.loaded
+  }
   // Subtasks that are folded in the list have each other.
   const parent = findTask(id)?.parent_id
   const ids = order.includes(id) ? order : parent ? subtasksOf(parent).map(({ id }) => id) : []

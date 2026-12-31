@@ -2,6 +2,9 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { App, expect, startServer, test } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 /** Imitates the other app. `changes` is what it tells the next time. */
 async function otherApp() {
   const other = { url: '', changes: [] as object[], sent: [] as { type: string; args: Record<string, unknown> }[], refuse: false, stop: () => {} }

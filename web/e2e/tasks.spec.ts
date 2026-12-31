@@ -209,7 +209,7 @@ test('all of a row opens the task', async ({ app }) => {
     await page.mouse.click(box.x + box.width * x, box.y + box.height * y)
     await expect(app.dialog.getByLabel('Task name')).toHaveValue('Two')
     await page.keyboard.press('Escape')
-    await expect(app.dialog).toHaveCount(0)
+    await app.closed()
   }
 })
 

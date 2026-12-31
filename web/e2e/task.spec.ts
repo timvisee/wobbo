@@ -1,5 +1,24 @@
 import { day, expect, newPerson, test } from './app'
 
+test('goes to tasks that arrive after opening one', async ({ app }) => {
+  const { page, dialog } = app
+  await app.addTask('One')
+  await app.open('/inbox', 'Inbox')
+  await expect(app.row('One')).toBeVisible()
+  // This device doesn't know about the second one yet.
+  await page.goto('about:blank')
+  await page.request.post(`${app.url}/api/tasks`, { headers: { origin: app.url }, data: { content: 'Two' } })
+  let answer = () => {}
+  const waits = new Promise<void>((done) => (answer = done))
+  await page.route('**/api/state', async (route) => { await waits; await route.continue() })
+  await app.open('/inbox', 'Inbox')
+  await app.nameOf('One').click()
+  await expect(dialog.getByLabel('Task name')).toHaveValue('One')
+  answer()
+  await dialog.getByLabel('Next task').click()
+  await expect(dialog.getByLabel('Task name')).toHaveValue('Two')
+})
+
 test('goes to the next and previous task from an open one', async ({ app }) => {
   const { page, dialog } = app
   for (const content of ['One', 'Two', 'Three']) await app.addTask(content)

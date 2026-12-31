@@ -8,7 +8,7 @@ const HOLD_MS = 250
 const EDGE = 24
 
 /** When something last scrolled. A finger that stops that isn't there to swipe. */
-let scrolledAt = 0
+let scrolledAt = -Infinity
 addEventListener('scroll', () => (scrolledAt = performance.now()), { capture: true, passive: true })
 
 const buzz = () => navigator.vibrate?.(8)

@@ -88,6 +88,11 @@ export class App {
   /** Goes on with what the app asks about first. */
   sure = (button: string) => this.dialog.last().getByRole('button', { name: button, exact: true }).click()
   get dialog() { return this.page.locator('dialog[open]') }
+  /** Wait until a dialog is closed, also for the page, which hears about it a moment later. */
+  async closed() {
+    await expect(this.dialog).toHaveCount(0)
+    await this.page.evaluate(() => new Promise<void>((done) => setTimeout(() => requestAnimationFrame(() => done()), 30)))
+  }
   row = (text: string) => this.page.locator('main [data-task]').filter({ hasText: text })
   nameOf = (text: string) => this.row(text).locator('[data-open]').first()
   undo = () => this.page.getByRole('button', { name: 'Undo' }).last().click()
