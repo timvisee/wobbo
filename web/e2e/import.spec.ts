@@ -75,6 +75,7 @@ test('imports from an account, and again without duplicates', async ({ app }) =>
   await dialog.getByLabel('Label for new tasks').fill('from elsewhere')
   await dialog.getByRole('button', { name: 'Import 5 tasks' }).click()
   await expect(page.getByText('5 tasks imported')).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
   await app.savedTask('Rake').toMatchObject({ priority: 1, labels: expect.arrayContaining(['outside', 'from-elsewhere']), comment_count: 1 })
   const state = await app.state()
   expect(state.projects.map(({ name }) => name).sort()).toEqual(['Garden', 'Inbox'])
@@ -124,6 +125,7 @@ test('importing again can take over what changed and moved', async ({ app }) => 
   await expect(toggle).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Import 3 tasks' }).click()
   await expect(page.getByText('3 tasks imported')).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
 
   Object.assign(items[0], { content: 'Rake it all', due: { date: '2031-05-06' } })
   items[1].project_id = 'q'
@@ -159,6 +161,7 @@ test('importing from an account can leave things out, and be stopped', async ({ 
   await app.savedTask('Rake').toMatchObject({ labels: [] })
   const state = await app.state()
   expect(state.projects.find(({ name }) => name === 'Old house')?.archived).toBe(true)
+  await dialog.getByRole('button', { name: 'Done' }).click()
 
   // Closing while it loads.
   await page.context().route(`${API}/**`, () => {})
@@ -182,6 +185,7 @@ test('imports a file of Google Tasks', async ({ app }) => {
   await (await chooser).setFiles(file([...open, { id: 'c', title: 'Post', status: 'completed', completed: '2026-12-02T10:00:00Z' }]))
   await dialog.getByRole('button', { name: 'Import 3 tasks' }).click()
   await expect(page.getByText('3 tasks imported')).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
   await expect(dialog).toHaveCount(0)
   expect((await app.api('GET', '/stats')).total).toBe(1)
   // A newer file.
@@ -200,5 +204,6 @@ test('shows how far a large import is', async ({ app }) => {
   await expect(dialog.getByRole('progressbar', { name: 'Importing' })).toBeVisible()
   await expect(dialog.getByText(/^[\d.,]+ of 3000 tasks$/)).toBeVisible()
   await expect(page.getByText('3000 tasks imported')).toBeVisible({ timeout: 40_000 })
+  await page.getByRole('button', { name: 'Done' }).click()
   await expect(dialog).toHaveCount(0)
 })

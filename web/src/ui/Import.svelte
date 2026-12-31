@@ -13,6 +13,7 @@
   import ImportAccount from './ImportAccount.svelte'
   import ImportGoogle from './ImportGoogle.svelte'
   import Modal from './Modal.svelte'
+  import Finished from './Finished.svelte'
   import Loading from './Loading.svelte'
 
   /** The server takes this many tasks at once. */
@@ -31,6 +32,8 @@
   let known = $state.raw<Record<string, Known>>({})
   let chosen = $state<Record<string, boolean>>({})
   let busy = $state(false)
+  /** What was imported, once it's done. */
+  let finished = $state('')
   let asking = $state<'account' | 'google'>()
   /** While importing: how many tasks there are to go through, and in the requests before this one. */
   let progress = $state<{ total: number; before: number }>()
@@ -144,8 +147,10 @@
       if (chosen.templates) for (const { id, name, data } of templates) await api('PUT', `/templates/${id}`, { name, data })
       if (chosen.settings && Object.keys(settings).length) updateSettings(settings)
       finishStep('import')
-      toast(tasks || !extras.length ? `${count(tasks, 'task')} imported` : 'Imported')
+      // Taking over the tasks changes what there still is to import.
+      const result = tasks || !extras.length ? `${count(tasks, 'task')} imported` : 'Imported'
       clear()
+      finished = result
       await synchronize()
     } catch (error) {
       showError(error)
@@ -247,9 +252,15 @@
   </div>
 </div>
 </Modal>
+{:else if finished}
+  <Modal title="Import" width={380} onclose={() => (finished = '')}>
+    <Finished text={finished} />
+    <div class="row done"><button type="button" class="btn primary" data-autofocus onclick={() => (finished = '')}>Done</button></div>
+  </Modal>
 {/if}
 
 <style>
+  .done { justify-content: center; padding: 0 18px 22px; }
   .choices { padding: 2px 18px 18px; }
   .found { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; max-height: 320px; overflow: auto; }
   label { display: flex; align-items: center; gap: 10px; padding: 9px 13px; cursor: pointer; }
