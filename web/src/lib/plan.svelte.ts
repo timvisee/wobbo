@@ -1,11 +1,13 @@
 // Going through the tasks of today one by one, see `Plan.svelte`.
 
+import { untrack } from 'svelte'
 import { isFlexible, isGoodTime } from './chores'
 import { completeTasks, updateTask } from './actions'
 import { nextOccurrence, ruleAfter } from './recurrence'
 import { SUGGESTIONS, arrange, isSuggestion, toPlan, type Reason } from './plan'
 import { settings, updateSettings } from './settings.svelte'
 import { availableTasks, byDate, schedule, store, task as findTask } from './store.svelte'
+import { connection } from './sync.svelte'
 import type { Schedule, Task } from './types'
 import { movedAlong } from './waiting'
 
@@ -66,7 +68,15 @@ export function chosen(): Task[] {
 function decide(task: Task, reason: Reason, { completed = false, today = false } = {}) {
   session.decisions = [...session.decisions.filter(({ id }) => id !== task.id), { id: task.id, reason, before: { ...schedule(task), wait_until: task.wait_until }, completed, today }]
 }
-const proceed = () => { if (!progress().current) finishPlan() }
+
+/**
+ * Finish once every task had its turn. Not while the latest tasks are still on their
+ * way, as what this device remembers may not be all of it.
+ */
+export function finishWhenDone() {
+  const latest = connection.loaded || !connection.online
+  if (latest && !session.finished && session.decisions.length && !progress().current) untrack(finishPlan)
+}
 
 /** Change the date of a task, or keep what it has. */
 export function choose(task: Task, reason: Reason, to: Partial<Choice> = {}) {
@@ -76,7 +86,6 @@ export function choose(task: Task, reason: Reason, to: Partial<Choice> = {}) {
   if (today && isFlexible(task)) to = {}
   const changed = (Object.keys(to) as (keyof Choice)[]).some((key) => to[key] !== task[key])
   if (changed) updateTask(task, to)
-  proceed()
 }
 
 /** Not this time: leave out this occurrence, or take off the date. */
@@ -95,7 +104,6 @@ export const skipTo = ({ recurrence, due_date }: Task) => (recurrence && due_dat
 export function completeNow(task: Task, reason: Reason) {
   decide(task, reason, { completed: true })
   uncomplete.set(task.id, completeTasks([task]))
-  proceed()
 }
 
 /** Take back the last choice. */

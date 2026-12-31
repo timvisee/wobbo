@@ -6,7 +6,7 @@
   import { addDays, describeRule, format, formatDate, formatTime, localDate } from '../lib/dates'
   import { isLost, toContent } from '../lib/focus'
   import { describeDay, isSuggestion, usualPace } from '../lib/plan'
-  import { choose, chosen, completeNow, finishPlan, goBack, letGo, myDay, openPlan, planAgain, progress, saveOrder, skipTo } from '../lib/plan.svelte'
+  import { choose, chosen, completeNow, finishPlan, finishWhenDone, goBack, letGo, myDay, openPlan, planAgain, progress, saveOrder, skipTo } from '../lib/plan.svelte'
   import { go, openTask } from '../lib/router.svelte'
   import { hint as shortcut, isOff, lettersWork } from '../lib/shortcuts.svelte'
   import { isShared, membersOf, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
@@ -23,6 +23,7 @@
   import TaskList from '../ui/TaskList.svelte'
 
   $effect.pre(openPlan)
+  $effect(finishWhenDone)
 
   const hourNow = () => new Date().getHours() + new Date().getMinutes() / 60
   let hour = $state(hourNow())

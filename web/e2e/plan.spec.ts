@@ -110,6 +110,8 @@ test('works offline, and across devices', async ({ app, browser }) => {
   await app.addTask('Second', { due_date: await day(app, -1) })
   await app.open('/plan', /^(Good|Still up)/)
   await title(app, 'First')
+  // Both are here before the connection goes away.
+  await expect(card(app)).toContainText('1 of 2')
   await page.context().setOffline(true)
   await page.keyboard.press('2')
   await title(app, 'Second')
@@ -180,4 +182,27 @@ test('skipping moves everything along, like completing does', async ({ app }) =>
   await app.savedTask('Water').toMatchObject({ due_date: await day(app, 1), wait_until: await day(app, -1) })
   await page.keyboard.press('Backspace')
   await app.savedTask('Water').toMatchObject({ due_date: await day(app, -1), wait_until: await day(app, -3) })
+})
+
+test('waits for the latest tasks before the day is finished', async ({ app }) => {
+  const { page } = app
+  await app.addTask('Known', { due_date: await day(app, -1) })
+  await app.open('/plan', /^(Good|Still up)/)
+  await title(app, 'Known')
+  await page.waitForTimeout(1500) // Until it's stored on this device.
+  // The server is slow to tell about another one.
+  let answer = () => {}
+  const slow = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/state*', async (route) => { await slow; await route.continue() })
+  await app.addTask('New elsewhere', { due_date: await day(app, -1) })
+  await page.reload()
+  await title(app, 'Known')
+  await page.keyboard.press('1')
+  await expect(page.getByRole('heading', { name: 'Your day', level: 1 })).toBeVisible()
+  answer()
+  await title(app, 'New elsewhere')
+  await expect(card(app)).toContainText('2 of 2')
+  await page.keyboard.press('1')
+  await expect(page.getByRole('heading', { name: 'Your day', level: 1 })).toBeVisible()
+  await app.saved((state) => state.user.settings.planned?.ids.length).toBe(2)
 })
