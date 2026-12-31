@@ -404,11 +404,11 @@ fun Ui.taskMenu(task: Task) = sheet(task.content) { close ->
         close()
         action()
     }
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
         for ((name, date, icon) in listOf(Triple("Today", state.today, Symbol.Today), Triple("Tomorrow", addDays(state.today, 1), Symbol.Tomorrow), Triple("Next week", nextWeek(state.today), Symbol.Week))) {
-            QuickDate(name, format(date, "EEEd"), icon, current.dueDate == date, Modifier.weight(1f)) { run { actions.update(listOf(current), "rescheduled") { jsonOf("due_date" to date) } } }
+            QuickDate(name, format(date, "EEEd"), icon, current.dueDate == date, Modifier.weight(1f).fillMaxHeight()) { run { actions.update(listOf(current), "rescheduled") { jsonOf("due_date" to date) } } }
         }
-        QuickDate("Other", "", Symbol.Calendar, false, Modifier.weight(1f)) { run { schedule(listOf(current)) } }
+        QuickDate("Other", "", Symbol.Calendar, false, Modifier.weight(1f).fillMaxHeight()) { run { schedule(listOf(current)) } }
     }
     Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
         for (level in 1..4) QuickDate(PRIORITY_NAMES[level], "", Symbol.Flag, current.priority == level, Modifier.weight(1f)) { run { actions.update(current, jsonOf("priority" to level)) } }

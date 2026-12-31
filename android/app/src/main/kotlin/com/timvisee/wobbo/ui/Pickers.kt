@@ -71,9 +71,9 @@ private fun DatePicker(value: Schedule, removable: Boolean, note: String?, close
                     close()
                 }
             } else Small("Try “tomorrow 17:00” or “every 2 weeks”")
-        } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-            for ((name, date, icon) in quickDates(today)) QuickDate(name, format(date, "EEEd"), icon, value.dueDate == date, Modifier.weight(1f)) { pick(date) }
-            if (removable) QuickDate("No date", "", Symbol.Close, false, Modifier.weight(1f)) { pick(null) }
+        } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(6.dp)) {
+            for ((name, date, icon) in quickDates(today)) QuickDate(name, format(date, "EEEd"), icon, value.dueDate == date, Modifier.weight(1f).fillMaxHeight()) { pick(date) }
+            if (removable) QuickDate("No date", "", Symbol.Close, false, Modifier.weight(1f).fillMaxHeight()) { pick(null) }
         }
         Days(value.dueDate, onPick = ::pick)
         Line()
@@ -102,7 +102,7 @@ fun QuickDate(name: String, about: String, icon: Symbol, chosen: Boolean, modifi
     val tones = tones
     Column(
         modifier.clip(shapes.medium).background(if (chosen) tones.accentSoft else tones.hover).selectable(chosen, role = Role.Button, onClick = onClick).padding(horizontal = 3.dp, vertical = 9.dp),
-        Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally,
+        Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         Icon(icon, tones.accent, 21.dp)
         Text(name, style = type.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
