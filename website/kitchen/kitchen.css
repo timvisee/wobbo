@@ -1,12 +1,13 @@
 /* Only for the page about the kitchen, on top of style.css. */
 :root { --wall: light-dark(#1f6f73, #113e42); --tile: light-dark(#ffffff12, #ffffff0a); --page: light-dark(#fffaf0, #0d2325); --ink: light-dark(#3a1420, #fff1d6); --soft: light-dark(#6d4e50, #b9c8bd); --line: light-dark(#eee0c4, #25494b); --card: light-dark(#fff, #16383a); }
 footer { --near: light-dark(#80481d, #4c2c14); }
-.wall { background: linear-gradient(var(--tile) 2px, transparent 2px) 0 0 / 92px 92px, linear-gradient(90deg, var(--tile) 2px, transparent 2px) 0 0 / 92px 92px, var(--wall); color: #fff6df; position: relative; overflow: hidden; }
-.wall .words { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(28px, 4vw, 64px); align-items: start; padding: clamp(16px, 5vh, 60px) max(5vw, 18px) clamp(210px, 17vw, 270px); max-width: calc(1240px + 10vw); margin: auto; }
+.wall { background: linear-gradient(var(--tile) 2px, transparent 2px) 0 0 / 92px 92px, linear-gradient(90deg, var(--tile) 2px, transparent 2px) 0 0 / 92px 92px, var(--wall); color: #fff6df; position: relative; overflow: hidden; --shelf: max(100vw, 1000px); }
+.wall .words { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(28px, 4vw, 64px); align-items: start; padding: clamp(16px, 5vh, 60px) max(5vw, 18px) calc(var(--shelf) / 6 + 20px); max-width: calc(1240px + 10vw); margin: auto; }
 .wall h1 { font-size: clamp(40px, 5vw, 70px); }
 .wall .button, .wood .button { background: #ffc94d; color: #3a1420; }
 .wall .button.plain { background: #0e4a4e; color: #fff6df; box-shadow: none; }
-.counter { position: absolute; inset: auto 0 -1px; width: 100%; height: clamp(200px, 18vw, 270px); }
+/* Never cropped at the top, only at the sides of a phone. Wobbo stays in view there. */
+.counter { position: absolute; bottom: -1px; left: calc((100vw - var(--shelf)) * 0.56); width: var(--shelf); max-width: none; height: auto; overflow: visible; }
 
 .duo { position: relative; padding: 0 0 130px; }
 .show { background: #eff5f2; color: #18241f; border-radius: clamp(7px, 1vw, 14px); padding: clamp(14px, 1.8vw, 24px); }
