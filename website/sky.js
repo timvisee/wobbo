@@ -21,13 +21,13 @@
   }
   const COLORS = ['#ffc94d', '#ff7e67', '#8fd8b8', '#9db4ff', '#e3b3ff', '#fff']
   const bangs = () => party && (light === 'night' || light === 'dusk')
-  const busy = () => seen && !document.hidden && !calm.matches && slow < 25 && stage.classList.contains('ready') && (KINDS[season] || bangs())
+  const busy = () => seen && !document.hidden && !calm.matches && slow < 12 && stage.classList.contains('ready') && (KINDS[season] || bangs())
   const wake = () => { if (!frame && busy()) last = 0, frame = requestAnimationFrame(draw) }
   function draw(time) {
     frame = 0
     const step = Math.min(0.04, (time - (last || time)) / 1000), much = Math.min(1.5, devicePixelRatio), kind = KINDS[season]
     // Leave it out on a device that can't keep up.
-    if (last) slow = Math.max(0, slow + (time - last > 90 ? 1 : -0.5))
+    if (last) slow = Math.max(0, slow + (time - last > 50 ? 1 : -0.25))
     last = time
     if (air.width !== Math.round(stage.clientWidth * much) || air.height !== Math.round(stage.clientHeight * much)) {
       W = stage.clientWidth; H = stage.clientHeight
@@ -90,7 +90,7 @@
     } else rockets = []
     pen.globalAlpha = 1
     if (busy()) frame = requestAnimationFrame(draw)
-    else if (!KINDS[season] || slow >= 25) pen.clearRect(0, 0, W, H)
+    else if (!KINDS[season] || slow >= 12) pen.clearRect(0, 0, W, H)
   }
   const house = [...stage.querySelectorAll('.land g')].find((part) => part.getAttribute('transform') === 'translate(430 664)')
   house.classList.add('house')
