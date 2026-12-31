@@ -43,7 +43,7 @@ There are [more screenshots](docs/screenshots.md).
 ## Try it
 
 ```sh
-docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo-test
+docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo
 ```
 
 Open <http://localhost:8080> and create an account.
@@ -54,7 +54,7 @@ set it up for real.
 To look around with examples instead, load the demo data first. This prints three accounts to sign in with:
 
 ```sh
-docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo-test sh -c 'wobbo demo && exec wobbo'
+docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo sh -c 'wobbo demo && exec wobbo'
 ```
 
 ## Run it

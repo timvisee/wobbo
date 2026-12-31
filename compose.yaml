@@ -9,7 +9,7 @@
 # All settings: https://github.com/timvisee/wobbo/blob/master/docs/configuration.md
 services:
   wobbo:
-    image: docker.io/timvisee/wobbo-test:latest
+    image: docker.io/timvisee/wobbo:latest
     restart: unless-stopped
     # Time to finish what it's doing.
     stop_grace_period: 30s

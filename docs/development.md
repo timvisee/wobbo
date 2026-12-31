@@ -99,12 +99,24 @@ sign in to a server with the examples of `wobbo demo` on an emulator of 1080 by 
 
 ## Publish a version
 
-1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and commit both.
-2. Push a tag with the same version: `git tag v1.2.3 && git push origin v1.2.3`.
+1. Change `version` in `Cargo.toml` and run `cargo check` to update `Cargo.lock`.
+2. Describe the version in [`CHANGELOG.md`](../CHANGELOG.md), under a heading such as `## 1.2.3 (2027-01-31)`.
+   That text goes with the release.
+3. Commit it, and push a tag with the same version: `git tag -s v1.2.3 -m v1.2.3 && git push origin v1.2.3`.
 
-GitHub then runs the tests, publishes an image for amd64 and arm64 to
-`ghcr.io/<owner>/<repository>`, and adds the program for Linux and the
-[Android app](android.md#sign-releases) to a release. A new image is private
-until you change that in its settings on GitHub. Versions like `1.2.3-rc.1` don't become `latest`.
+GitHub then runs all tests, and publishes:
+
+- An image for amd64 and arm64, as `timvisee/wobbo` on Docker Hub and `ghcr.io/timvisee/wobbo`. The page on Docker
+  Hub gets the text of `README.md`.
+- A release with the program for Linux and the [Android app](android.md#sign-releases).
+
+Versions like `1.2.3-rc.1` don't become `latest`. When something fails halfway, **Re-run failed jobs** continues there.
+
+This has to be set up once:
+
+- Create an access token on Docker Hub that can read, write and delete, as changing the page needs that, and add the secrets `DOCKERHUB_USERNAME` and
+  `DOCKERHUB_TOKEN` on GitHub, under **Settings, Secrets and variables, Actions**.
+- Add the [key for the Android app](android.md#sign-releases).
+- After the first release, make the image public on GitHub, in the settings of the package.
 
 See [How it works](how-it-works.md) for where to find things.

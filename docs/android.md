@@ -3,7 +3,9 @@
 The app works with Android 8 and newer, and does nearly everything that the website does. It keeps
 your tasks on the device, so it also works [without a connection](offline.md).
 
-It's a beta. [Build it yourself](#build-it) until there is a release with it.
+It's a beta. Download the APK from the [latest release](https://github.com/timvisee/wobbo/releases/latest) and open
+it on your phone, which asks whether you allow that. Later versions install over it. You can also
+[build it yourself](#build-it).
 
 ## Sign in
 

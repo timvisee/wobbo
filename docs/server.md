@@ -34,11 +34,15 @@ Everything is in two volumes: `db` has the database, and `data` the [daily backu
 ```sh
 docker run -d --name wobbo --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v wobbo:/data \
-  -e WOBBO_PUBLIC_URL=https://todo.example.com docker.io/timvisee/wobbo-test
+  -e WOBBO_PUBLIC_URL=https://todo.example.com docker.io/timvisee/wobbo
 ```
 
 Leave out `WOBBO_PUBLIC_URL` until you have [HTTPS](#https), as signing in only works on
 that address. Podman works the same.
+
+The image is for amd64 and arm64, such as a Raspberry Pi with a 64-bit system. `ghcr.io/timvisee/wobbo` is the
+same image, from GitHub. Instead of `latest` you can ask for a version, such as `0.1.0`, or `0.1` for the latest
+of those.
 
 To build the image yourself, run `docker build -t wobbo .` in the source code. With `podman build`, add
 `--format docker` if you want it to check the health of the server.
@@ -231,7 +235,7 @@ balancer in front of the proxy, let the proxy pass on the real one, or list the 
 
 1. [Make a backup](backups.md), and note the current version from `wobbo version`. To go back
    you need both.
-2. Get the new version. With compose that is `docker compose pull && docker compose up -d`.
+2. Read [what changed](../CHANGELOG.md), and get the new version. With compose that is `docker compose pull && docker compose up -d`.
 3. The database is changed when the server starts. An older version can't use
    it after that, so going back means putting back the backup.
 

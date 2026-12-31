@@ -104,7 +104,7 @@ With the container from [Set up a server](server.md#with-one-container-and-sqlit
 
 ```sh
 docker stop wobbo
-docker run --rm -v wobbo:/data docker.io/timvisee/wobbo-test sh -c '
+docker run --rm -v wobbo:/data docker.io/timvisee/wobbo sh -c '
   mkdir -p old && mv wobbo.db* old/ && cp backups/backup-wobbo-20270131-030000.db wobbo.db'
 docker start wobbo
 ```
