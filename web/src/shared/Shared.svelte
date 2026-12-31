@@ -310,7 +310,7 @@
   h2 { padding: 4px 0 7px; border-bottom: 1px solid var(--line); }
   .badge { display: grid; place-items: center; width: 68px; height: 68px; margin: 0 auto 8px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
   .empty { padding: 60px 0; text-align: center; }
-  .empty :global(.mascot) { margin-bottom: 14px; }
+  .empty :global(.mascot) { margin: 0 auto 14px; }
   details { margin-top: 28px; }
   summary button { margin-left: auto; padding: 4px; }
   summary { display: flex; align-items: center; gap: 5px; padding: 6px 0; cursor: pointer; list-style: none; }

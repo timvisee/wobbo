@@ -316,3 +316,18 @@ test('uses the account of who is signed in', async ({ app }) => {
   await page.getByRole('button', { name: 'Use my account' }).click()
   await expect(page.getByText('Adding as Anna')).toBeVisible()
 })
+
+test('the mascot is in the middle when nothing is left', async ({ app, browser }) => {
+  const { project, url } = await share(app, { view: true, complete: true, add: true })
+  await app.addTask('Milk', { project_id: project })
+  const guest = await visit(browser, app, url)
+  const centered = async (text: string) => {
+    await expect(guest.getByText(text)).toBeVisible()
+    const box = (await guest.locator('.mascot').boundingBox())!
+    expect(Math.abs(box.x + box.width / 2 - guest.viewportSize()!.width / 2)).toBeLessThan(8)
+  }
+  await guest.getByRole('button', { name: /Milk/ }).first().click()
+  await centered('Nothing on the list')
+  await guest.goto(`${app.url}/shared/nothing-here`)
+  await centered('This link doesn’t work anymore')
+})
