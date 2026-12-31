@@ -77,10 +77,12 @@
 
 <style>
   figure { margin: 0; }
-  .scroll { overflow-x: auto; padding-top: 46px; margin-top: -40px; }
+  /* With room for the tooltip, and the outline of the last row. */
+  .scroll { overflow: auto hidden; padding: 46px 0 4px; margin: -40px 0 -4px; }
   .chart { display: flex; gap: 8px; min-width: 700px; border-radius: 6px; }
   .names { display: grid; grid-template-rows: repeat(7, 1fr); gap: 3px; padding-top: 20px; font-size: 11.5px; line-height: 1; color: var(--muted); }
-  .names span { display: flex; align-items: center; }
+  /* Without a height, as the squares decide how high a row is. */
+  .names span { display: flex; align-items: center; align-self: center; height: 0; }
   .weeks { position: relative; flex: 1; display: grid; grid-template-columns: repeat(53, 1fr); gap: 3px; }
   .week { display: grid; grid-template: 17px / minmax(0, 1fr); align-content: start; gap: 3px; min-width: 0; }
   .month { height: 17px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }

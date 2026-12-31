@@ -1,4 +1,4 @@
-import { expect, test } from './app'
+import { day, expect, test } from './app'
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`text can be read in every accent, ${colorScheme}`, async ({ app }) => {
@@ -90,4 +90,24 @@ test('dialogs are in the middle of the page next to the sidebar', async ({ app }
   const { x, width } = (await dialog.boundingBox())!
   expect(x).toBeGreaterThan(100)
   expect(x + width).toBeLessThanOrEqual(792)
+})
+
+test('the calendar of the past year fits, with the days next to their row', async ({ app }) => {
+  const { page } = app
+  const { id } = await app.addTask('Done')
+  await app.api('POST', `/tasks/${id}/complete`, { today: await day(app, 0) })
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await app.open('/statistics', 'Statistics')
+  const chart = page.getByRole('img', { name: /in the past year/ })
+  await expect(chart).toBeVisible()
+  const { tooHigh, off } = await chart.evaluate((element) => {
+    const middle = (part: Element) => part.getBoundingClientRect().y + part.getBoundingClientRect().height / 2
+    const names = element.querySelectorAll('.names span')
+    const days = element.querySelectorAll('.week:nth-child(5) i')
+    const around = element.parentElement!
+    return { tooHigh: around.scrollHeight - around.clientHeight, off: [...names].map((name, row) => Math.abs(middle(name) - middle(days[row]))) }
+  })
+  expect(tooHigh).toBe(0)
+  expect(off).toHaveLength(7)
+  expect(Math.max(...off)).toBeLessThan(1)
 })
