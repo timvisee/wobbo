@@ -861,13 +861,14 @@ async fn administrators_can_turn_it_off() {
     anna.ok("PATCH", "/admin/options", switch).await;
     settle(&app).await;
     assert_eq!(other.names(), ["Rake it"]);
-    assert_eq!(notices(&mut anna).await, 1);
+    assert_eq!(notices(&mut anna).await, 0);
     // The next time counts again.
     let switch = json!({ "account_sync": false });
     anna.ok("PATCH", "/admin/options", switch).await;
     settle(&app).await;
-    assert_eq!(notices(&mut anna).await, 2);
+    assert_eq!(notices(&mut anna).await, 1);
     anna.ok("DELETE", "/me/sync", Value::Null).await;
+    assert_eq!(notices(&mut anna).await, 0);
 }
 
 /// What both should agree about.

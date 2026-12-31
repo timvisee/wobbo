@@ -252,6 +252,10 @@ impl App {
             .filter(|row| found.iter().all(|found| found.name != row.name))
             .collect();
         for row in &over {
+            sqlx::query("DELETE FROM notices WHERE problem = $1")
+                .bind(&row.name)
+                .execute(&mut *tx)
+                .await?;
             sqlx::query("UPDATE problems SET fixed_at = $1 WHERE name = $2")
                 .bind(now)
                 .bind(&row.name)
@@ -272,6 +276,7 @@ impl App {
             for (id, _) in &admins {
                 let problem = notify::Problem {
                     kind: "problem",
+                    name: &row.name,
                     title: &row.title,
                     text: &row.detail,
                 };

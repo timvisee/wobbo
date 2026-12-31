@@ -37,7 +37,7 @@ use crate::{
     changes,
     db::{Conn, DAY_MS, Flag, happened_ever, new_id, now},
     error::{Error, Result},
-    import, notify, projects, quickadd,
+    import, notices, notify, projects, quickadd,
     reimport::{Here, There},
     tasks::{self, Task, TaskInput, clean_label},
 };
@@ -1765,11 +1765,16 @@ impl App {
             return Ok(());
         }
         let mut tx = self.db.begin().await?;
+        let mut solved = vec![];
         for (sync, cursor) in unchanged {
             self.sync_done(&mut tx, &sync, &cursor, sync.quiet + 1)
                 .await?;
+            if sync.failures > 0 {
+                solved.push(sync.user_id);
+            }
         }
         tx.commit().await?;
+        self.hub.notify(solved);
         Ok(())
     }
 
@@ -1789,9 +1794,17 @@ impl App {
                 .fetch_optional(&self.db)
                 .await?;
         if told.is_some() {
+            let mut tx = self.db.begin().await?;
             sqlx::query("UPDATE account_syncs SET told_off = 0 WHERE told_off = 1")
-                .execute(&self.db)
+                .execute(&mut *tx)
                 .await?;
+            let told: Vec<String> = sqlx::query_scalar(
+                "DELETE FROM notices WHERE problem = 'sync_off' RETURNING user_id",
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            self.hub.notify(told);
         }
         let free = AT_ONCE - running.len().min(AT_ONCE);
         if free == 0 {
@@ -2116,6 +2129,9 @@ impl App {
         .execute(&mut *conn)
         .await?;
         if done.rows_affected() > 0 {
+            if sync.failures > 0 {
+                notices::solved(conn, &sync.user_id, "sync").await?;
+            }
             return Ok(());
         }
         // The user changed something in the meantime.
@@ -2264,7 +2280,12 @@ impl App {
         title: &str,
         text: &str,
     ) -> Result<()> {
-        let problem = notify::Problem { kind, title, text };
+        let problem = notify::Problem {
+            kind,
+            name: kind,
+            title,
+            text,
+        };
         notify::tell_problem(self, conn, &sync.user_id, problem).await?;
         log(conn, &sync.id, text).await
     }
@@ -2568,8 +2589,12 @@ pub async fn save(
         let action = "Started to sync with an account at another app";
         audit::record(&mut tx, Area::Data, &user.id, action).await?;
     }
+    let solved = notices::solved(&mut tx, &user.id, "sync").await?;
     tx.commit().await?;
     app.syncs.wake.notify_one();
+    if solved {
+        app.hub.notify([user.id]);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2638,6 +2663,9 @@ pub async fn control(
     if done.rows_affected() == 0 {
         return Err(Error::conflict("This changed in the meantime"));
     }
+    if !matches!(input.action, Action::Now) {
+        notices::solved(&mut tx, &user.id, "sync").await?;
+    }
     tx.commit().await?;
     app.syncs.wake.notify_one();
     app.hub.notify([user.id]);
@@ -2655,6 +2683,10 @@ pub async fn stop(State(app): State<App>, user: User) -> Result<StatusCode> {
         let action = "Stopped syncing with an account at another app";
         audit::record(&mut tx, Area::Data, &user.id, action).await?;
     }
+    for problem in ["sync", "sync_off"] {
+        notices::solved(&mut tx, &user.id, problem).await?;
+    }
     tx.commit().await?;
+    app.hub.notify([user.id]);
     Ok(StatusCode::NO_CONTENT)
 }

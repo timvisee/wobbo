@@ -383,6 +383,8 @@ async fn administrators_hear_about_failing_backups() {
     assert!(email.contains("RCPT TO:<ops@example.com>"), "{email}");
     assert!(email.contains("Solved: The last backup failed"));
     assert_eq!(anna.state().await["server"]["problems"], json!([]));
+    let notices = anna.ok("GET", "/notices", Value::Null).await;
+    assert_eq!(notices["items"], json!([]));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

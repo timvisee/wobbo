@@ -309,7 +309,7 @@ comments.
 - **Projects that are only here** go there when you choose them. You can also have projects that you add
   later go there by themselves.
 - **When it stops working**, such as when the key was replaced, you always get a notification: here, on your devices
-  and by email if the server can send that. There is no setting to turn these off.
+  and by email if the server can send that. There is no setting to turn these off. The notification goes away once it works again, or when you stop syncing.
 - **Administrators** can turn it off for everyone under *Administration → Settings*. Who uses it gets a notification,
   and it goes on when it's turned on again.
 - **The key** is stored encrypted and never shown again. *Stop syncing* erases it, and keeps all tasks on both sides.

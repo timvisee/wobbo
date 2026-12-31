@@ -237,6 +237,8 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
 pub struct Problem<'a> {
     /// 'sync', 'sync_off' or 'problem' for the whole server.
     pub kind: &'a str,
+    /// To take it away once it's solved.
+    pub name: &'a str,
     pub title: &'a str,
     pub text: &'a str,
 }
@@ -248,7 +250,14 @@ pub async fn tell_problem(
     user_id: &str,
     problem: Problem<'_>,
 ) -> Result<()> {
-    let Problem { kind, title, text } = problem;
+    let Problem {
+        kind,
+        name,
+        title,
+        text,
+    } = problem;
+    // Only the latest matters.
+    notices::solved(conn, user_id, name).await?;
     let inbox = projects::inbox_id(conn, user_id).await?;
     let new = notices::New {
         user_id,
@@ -259,6 +268,7 @@ pub async fn tell_problem(
             "problem" => format!("{title}\n{text}"),
             _ => text.to_owned(),
         },
+        problem: Some(name),
         ..Default::default()
     };
     notices::add(conn, new).await?;

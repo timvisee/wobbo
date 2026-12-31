@@ -346,6 +346,8 @@ async fn stops_and_tells_when_something_is_wrong() {
     assert_eq!(notices["items"][0]["kind"], "sync");
     anna.ok("PATCH", "/me/sync", json!({ "action": "confirm" }))
         .await;
+    // It's solved, so there is nothing to look at anymore.
+    assert_eq!(problems(&mut anna).await, 0);
     app.sync_now().await.unwrap();
     assert_eq!(names(&mut anna).await.len(), 0);
 
@@ -362,7 +364,7 @@ async fn stops_and_tells_when_something_is_wrong() {
     let status = anna.ok("GET", "/me/sync", Value::Null).await;
     assert_eq!(status["state"], "failed");
     let notices = anna.ok("GET", "/notices", Value::Null).await;
-    assert_eq!(notices["items"].as_array().unwrap().len(), 2);
+    assert_eq!(notices["items"].as_array().unwrap().len(), 1);
     other.asked();
     app.sync_now().await.unwrap();
     assert!(other.asked().is_empty());
@@ -678,4 +680,45 @@ async fn survives_random_changes() {
         let open = names(&mut anna).await.len();
         assert!(open + gone >= 30, "{open} {gone}");
     }
+}
+
+/// Notifications about syncing that are still there.
+async fn problems(client: &mut Client<'_>) -> usize {
+    let notices = client.ok("GET", "/notices", Value::Null).await;
+    let items = notices["items"].as_array().unwrap();
+    items.iter().filter(|one| one["kind"] == "sync").count()
+}
+
+#[tokio::test]
+async fn a_solved_problem_goes_away() {
+    let (app, server, other) = start(|_| {}).await;
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, &["p"]).await;
+    app.sync_now().await.unwrap();
+
+    // The other app comes back by itself.
+    other.fail(Some(500));
+    for _ in 0..12 {
+        sqlx::query("UPDATE account_syncs SET next_at = 0")
+            .execute(&app.db)
+            .await
+            .unwrap();
+        app.sync_now().await.unwrap();
+    }
+    assert_eq!(problems(&mut anna).await, 1);
+    other.fail(None);
+    sqlx::query("UPDATE account_syncs SET next_at = 0")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.sync_now().await.unwrap();
+    assert_eq!(problems(&mut anna).await, 0);
+
+    // Or someone stops the sync.
+    other.fail(Some(401));
+    sync(&app, &mut anna).await;
+    assert_eq!(problems(&mut anna).await, 1);
+    anna.ok("DELETE", "/me/sync", Value::Null).await;
+    assert_eq!(problems(&mut anna).await, 0);
+    assert_eq!(anna.state().await["unread"], json!([]));
 }

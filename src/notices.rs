@@ -32,13 +32,15 @@ pub struct New<'a> {
     pub actor: Option<&'a str>,
     pub body: String,
     pub due: Option<&'a str>,
+    /// What went wrong, if it goes away once that is solved.
+    pub problem: Option<&'a str>,
 }
 
 pub async fn add(conn: &mut Conn, new: New<'_>) -> Result<()> {
     sqlx::query(
         "INSERT INTO notices (id, user_id, kind, task_id, comment_id, project_id, actor_id, actor,
-            body, due, at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            body, due, at, problem)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(new_id())
     .bind(new.user_id)
@@ -51,9 +53,20 @@ pub async fn add(conn: &mut Conn, new: New<'_>) -> Result<()> {
     .bind(new.body)
     .bind(new.due)
     .bind(now())
+    .bind(new.problem)
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Nobody has to do something about a problem anymore. Tells whether they had to.
+pub async fn solved(conn: &mut Conn, user_id: &str, problem: &str) -> Result<bool> {
+    let done = sqlx::query("DELETE FROM notices WHERE user_id = $1 AND problem = $2")
+        .bind(user_id)
+        .bind(problem)
+        .execute(conn)
+        .await?;
+    Ok(done.rows_affected() > 0)
 }
 
 /// Tell the owner of a project that someone joined.
