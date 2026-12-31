@@ -89,6 +89,10 @@ npm run website            # writes website/assets/demo.js
 npm run website:pictures   # needs the server, like the other screenshots
 ```
 
+Those of the phone, `website/assets/phone-*.webp`, come from the [Android app](android.md) and are taken by hand:
+sign in to a server with the examples of `wobbo demo` on an emulator of 1080 by 2400 pixels, take a picture with
+`adb exec-out screencap -p` in light and dark, and make it 720 pixels wide.
+
 ## Publish a version
 
 1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and commit both.

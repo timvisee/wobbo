@@ -119,7 +119,11 @@ mark { color: transparent; background: var(--tone); border-radius: 3px; box-shad
 /* Text next to a picture. */
 .pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(28px, 5vw, 80px); align-items: center; }
 .screen { border-radius: clamp(8px, 1.2vw, 16px); box-shadow: 0 0 0 1px var(--line), 0 24px 60px light-dark(#7a2c1a26, #0008); }
-.phone { border-radius: clamp(24px, 3vw, 40px); border: clamp(6px, 0.7vw, 9px) solid light-dark(#2a1117, #0b0406); box-shadow: 0 0 0 1px light-dark(transparent, #6a4149), 0 24px 60px light-dark(#7a2c1a40, #000a); }
+/* In percentages, so that the corners fit the picture at every size. */
+.phone { display: flow-root; position: relative; background: light-dark(#2a1117, #0b0406); border-radius: 12.5% / 5.8%; box-shadow: 0 0 0 1px light-dark(#2a1117, #6a4149), 0 24px 60px light-dark(#7a2c1a40, #000a); }
+.phone img { width: 94%; margin: 3%; border-radius: 10.2% / 4.6%; }
+/* The camera. */
+.phone::after { content: ''; position: absolute; top: 2.5%; left: 50%; width: 5.4%; aspect-ratio: 1; translate: -50%; border-radius: 50%; background: #0b0406; }
 .both { position: relative; padding: 0 9% 5% 0; }
 .both .phone { position: absolute; right: 0; bottom: 0; width: 25%; }
 

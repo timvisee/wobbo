@@ -1,5 +1,6 @@
 // Takes the pictures for website/, sharper than those in docs/ and as WebP. Run it
 // with `npm run website:pictures`, after building the app and the server.
+// Those of the phone come from the Android app, see docs/development.md.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,6 @@ const PASSWORD = 'plenty of examples'
 interface Shot {
   file: string
   path: string
-  phone?: boolean
   visitor?: boolean
   prepare?: (page: Page) => Promise<unknown>
 }
@@ -24,8 +24,6 @@ const SHOTS: Shot[] = [
   } },
   { file: 'plan', path: '/plan' },
   { file: 'wall', path: 'wall', visitor: true },
-  { file: 'phone-today', path: '/today', phone: true },
-  { file: 'phone-groceries', path: 'guest', phone: true, visitor: true },
 ]
 
 test('pictures for the website', async ({ browser }) => {
@@ -38,14 +36,12 @@ test('pictures for the website', async ({ browser }) => {
     expect((await login.request.post(server.url + '/api/auth/login', { data: { email: 'robin@example.com', password: PASSWORD } })).ok()).toBe(true)
     const cookies = await login.cookies()
     const get = async (path: string) => (await login.request.get(server.url + '/api' + path)).json()
-    // The private links, which differ each time.
-    const { projects } = await get('/state')
-    const { id } = projects.find(({ name }: { name: string }) => name === 'Groceries')
-    const links: Record<string, string> = { wall: `/wall/${(await get('/me/walls'))[0].token}`, guest: `/shared/${(await get(`/projects/${id}/links`))[0].token}` }
+    // The private link, which differs each time.
+    const links: Record<string, string> = { wall: `/wall/${(await get('/me/walls'))[0].token}` }
 
     await Promise.all(SHOTS.flatMap((shot) => [false, true].map(async (dark) => {
       const context = await browser.newContext({
-        viewport: shot.phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+        viewport: { width: 1280, height: 800 },
         deviceScaleFactor: 2, colorScheme: dark ? 'dark' : 'light', locale: 'en-US', reducedMotion: 'reduce',
       })
       if (!shot.visitor) await context.addCookies(cookies)
