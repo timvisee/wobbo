@@ -18,11 +18,14 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/young-serif.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="show.css">
+<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("moving")</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the text</a>
-<header class="hello">
-<nav aria-label="Pages"><div class="wide">
+<main id="main">
+<div class="show" id="show">
+<div class="hello" id="hello"><nav aria-label="Pages"><div class="wide">
 <a class="logo" href="./"><img src="assets/icon.svg" width="34" height="34" alt="">Wobbo</a>
 <a class="extra" href="./#features">Features</a>
 <a href="kitchen/">Kitchen</a>
@@ -39,21 +42,40 @@
 <ellipse class="cheek" cx="118" cy="372" rx="74" ry="50"/><ellipse class="cheek" cx="742" cy="372" rx="74" ry="50"/>
 <g class="blink"><g id="look"><circle class="eye" cx="262" cy="196" r="70"/><circle class="shine" cx="284" cy="170" r="17"/></g></g>
 <path class="line" d="M486 200l68 68 138-154"/>
-<path class="line" d="M226 418c92 146 314 146 408 0"/></svg>
-</header>
-<main id="main">
-<section class="try" id="try"><div class="wide">
+<path class="line" d="M226 418c92 146 314 146 408 0"/></svg></div>
+<div class="stage" id="stage"><svg class="land" id="land" viewBox="0 440 1600 450" aria-hidden="true">
+<g id="camera"><g class="stars" fill="#fff" opacity=".8"><circle cx="90" cy="470" r="2"/><circle cx="250" cy="530" r="1.6"/><circle cx="400" cy="462" r="2.2"/><circle cx="870" cy="500" r="1.7"/><circle cx="1000" cy="560" r="1.6"/><circle cx="1330" cy="480" r="2.2"/><circle cx="1450" cy="560" r="1.6"/><circle cx="1540" cy="490" r="2"/></g>
+<g class="sun"><circle cx="600" cy="560" r="104" opacity=".14"/><circle cx="600" cy="560" r="74" opacity=".18"/><circle cx="600" cy="560" r="47"/></g>
+<g transform="matrix(-1 0 0 1 1600 0)">
+<path class="far" d="M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V870H0Z"/>
+<g transform="translate(430 664)"><g class="smoke"><circle cx="36" cy="-128" r="7"/><circle cx="45" cy="-148" r="10"/><circle cx="60" cy="-172" r="13"/></g><path class="roof" d="M28-112h15v44H28z"/><path class="walls" d="M-50-60H50V14H-50z"/><path class="roof" d="M-66-54 0-108 66-54z"/><path class="snow" d="M-66-54 0-108 66-54 52-54 34-62 18-52 0-64-16-54-34-64-48-54Z"/><path class="lit" d="M-33-40h11v11h-11zM-20-40h11v11h-11zM-33-27h11v11h-11zM-20-27h11v11h-11zM12-40h22V14H12z"/></g>
+<path class="mid" d="M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z"/>
+<path class="way" d="M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z"/>
+<path class="near" d="M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z"/>
+<g class="near trees"><g transform="translate(150 806) scale(1)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(212 800) scale(0.68)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(860 818) scale(0.64)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(925 820) scale(0.95)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(1330 806) scale(0.8)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(1390 798) scale(0.55)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g></g>
+</g>
+<g id="wobbo" transform="translate(810 616) scale(2)"><ellipse class="shade" cx="60" cy="106" rx="27" ry="4"/><g id="tip">
+<g id="day" class="who"><g class="body"><g class="arms"><path class="left" d="M27 70Q16 74 14 84"/><path class="right" d="M92 64Q105 59 108 44"/></g>
+<path class="skin" d="M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z"/><path class="belly" d="M22.3 70C25 93 39 105 60 105S95 93 97.7 70C92 88 78 96 60 96S28 88 22.3 70Z"/></g>
+<g class="blush"><ellipse cx="35" cy="71" rx="5.5" ry="3.8"/><ellipse cx="85" cy="71" rx="5.5" ry="3.8"/></g>
+<g class="ink"><path class="tick" pathLength="1" d="M64 56l5.6 5.6L81 49"/><path class="mouth" pathLength="2" d="M43 74C51 86 69 86 77 74C69 86 51 86 43 74"/><path class="tongue" d="M54 85q6-5 12 0"/></g>
+<g class="blink"><g class="look"><circle class="dot" cx="46" cy="56" r="5.6"/><circle class="shine" cx="47.8" cy="53.9" r="1.4"/></g></g></g>
+<g id="sparks"></g></g></g>
+</g></svg>
+<canvas id="air" aria-hidden="true"></canvas><section class="try"><div class="wide">
 <div class="text"><h2>Type it like you say it</h2><p>One line is enough. I pick out the day, the project, the label and who it’s for. Go ahead, this one works.</p></div>
 <div class="demo"><div id="demo-box" hidden>
 <form id="demo"><div class="field"><div id="demo-mirror" aria-hidden="true"></div><input id="demo-input" aria-label="Add a task" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" value="Pay rent every 1st 9:00 #Home @money p1"></div><button>Add</button></form>
 <div id="demo-examples"><button type="button">Clean the oven every ~2 weeks</button><button type="button">Call the dentist tomorrow at noon p2</button><button type="button">Water the plants every sunday #Home +Sam</button></div></div>
 <noscript><p><code>Pay rent every 1st 9:00 #Home @money p1</code> becomes a task for the first of every month at nine, in Home, with a label and the highest priority. With JavaScript you can try it here.</p></noscript>
 <ul id="demo-list" aria-label="Tasks" aria-live="polite"></ul></div>
-</div></section>
+</div></section></div>
+<span class="mark" id="try"></span>
+</div>
 
 <section class="tinted" id="features"><div class="wide pair">
-<div class="text"><h2>Too much for one day? Let’s go through it.</h2><p>I show your tasks one at a time. Do it today, tomorrow, another day, or let it go. We stop once the day is doable.</p></div>
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/plan-dark.webp"><img class="screen" src="assets/plan.webp" width="1280" height="800" alt="Plan my day, with one task and the choices Today, Tomorrow, Later and Let it go" loading="lazy"></picture>
+<div class="text"><h2>Too much for one day? Let’s go through it.</h2><p>I show your tasks one at a time. Do it today, tomorrow, another day, or let it go. We stop once the day is doable. Try it with these.</p></div>
+<div id="plan"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/plan-dark.webp"><img class="screen" src="assets/plan.webp" width="1280" height="800" alt="Plan my day, with one task and the choices Today, Tomorrow, Later and Let it go" loading="lazy"></picture></div>
 </div></section>
 
 <section><div class="wide">
@@ -86,23 +108,25 @@
 </dl></div></section>
 
 <section><div class="wide"><h2>There’s more in the drawer</h2>
-<ul class="more"><li><h3>Subtasks and comments</h3><p>Break a task down, up to five levels deep, and talk about it right there.</p></li><li><h3>Reminders</h3><p>On your phone or computer, by email or through ntfy, also when the app is closed.</p></li><li><h3>Templates</h3><p>A packing list you only write once. Its dates count from the day you leave.</p></li><li><h3>Your calendar</h3><p>A private feed shows your tasks in the calendar that you use already.</p></li><li><h3>Statistics</h3><p>What you finished, with a daily goal and a streak. Turn it off if that isn’t you.</p></li><li><h3>Keyboard</h3><p>Everything works without a mouse. Press <b>?</b> to see all the keys.</p></li><li><h3>Your own look</h3><p>Light, dark, or your own colors, font and spacing. Projects can have a drawing on top.</p></li><li><h3>Undo and trash</h3><p>I tip over sometimes, and so do you. What you delete stays around for 30 days.</p></li><li><h3>Move in, or out</h3><p>Bring your tasks from another app, Google Tasks or a file. Take everything with you as JSON.</p></li></ul>
+<ul class="more"><li><h3>Subtasks and comments</h3><p>Break a task down, up to five levels deep, and talk about it right there.</p></li><li><h3>Reminders</h3><p>On your phone or computer, by email or through ntfy, also when the app is closed.</p></li><li><h3>Your calendar</h3><p>A private feed shows your tasks in the calendar that you use already.</p></li><li><h3>Your own look</h3><p>Light, dark, or your own colors, font and spacing. Projects can have a drawing on top.</p></li><li><h3>Undo and trash</h3><p>I tip over sometimes, and so do you. What you delete stays around for 30 days.</p></li><li><h3>Move in, or out</h3><p>Bring your tasks from another app, Google Tasks or a file. Take everything with you as JSON.</p></li></ul>
 <p class="buttons"><a href="https://github.com/timvisee/wobbo/blob/master/docs/features.md">Read about all features</a></p></div></section>
-<section class="sky">
-<div class="wide"><h2>Shall we start with today?</h2><p class="lead">It takes a few minutes to set up. After that, I’ll remember it.</p><div class="buttons"><a class="button" href="self-host/">Run it yourself</a><a class="button plain" href="https://github.com/timvisee/wobbo">See it on GitHub</a></div></div>
+<section class="sky evening">
+<div class="wide"><h2>That was today. I’ll remember tomorrow.</h2><p class="lead">It takes a few minutes to set me up. After that, you can sleep on it too.</p><div class="buttons"><a class="button" href="self-host/">Run it yourself</a><a class="button plain" href="https://github.com/timvisee/wobbo">See it on GitHub</a></div></div>
 <!-- The scene of the sign-in page (web/src/ui/Landscape.svelte) mirrored, in one drawing so that nothing moves apart. -->
 <svg class="land" viewBox="0 440 1600 450" aria-hidden="true">
 <g class="stars" fill="#fff" opacity=".8"><circle cx="90" cy="470" r="2"/><circle cx="250" cy="530" r="1.6"/><circle cx="400" cy="462" r="2.2"/><circle cx="870" cy="500" r="1.7"/><circle cx="1000" cy="560" r="1.6"/><circle cx="1330" cy="480" r="2.2"/><circle cx="1450" cy="560" r="1.6"/><circle cx="1540" cy="490" r="2"/></g>
-<g class="sun"><circle cx="600" cy="560" r="104" opacity=".14"/><circle cx="600" cy="560" r="74" opacity=".18"/><circle cx="600" cy="560" r="47"/></g>
+<g class="sun"><circle cx="600" cy="592" r="104" opacity=".14"/><circle cx="600" cy="592" r="74" opacity=".18"/><circle cx="600" cy="592" r="47"/></g>
 <g transform="matrix(-1 0 0 1 1600 0)">
 <path class="far" d="M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V870H0Z"/>
-<g transform="translate(430 664)"><g class="smoke"><circle cx="36" cy="-128" r="7"/><circle cx="45" cy="-148" r="10"/><circle cx="60" cy="-172" r="13"/></g><path class="roof" d="M28-112h15v44H28z"/><path class="walls" d="M-50-60H50V14H-50z"/><path class="roof" d="M-66-54 0-108 66-54z"/><path class="lit" d="M-33-40h11v11h-11zM-20-40h11v11h-11zM-33-27h11v11h-11zM-20-27h11v11h-11zM12-40h22V14H12z"/></g>
+<g transform="translate(430 664)"><g class="smoke"><circle cx="36" cy="-128" r="7"/><circle cx="45" cy="-148" r="10"/><circle cx="60" cy="-172" r="13"/></g><path class="roof" d="M28-112h15v44H28z"/><path class="walls" d="M-50-60H50V14H-50z"/><path class="roof" d="M-66-54 0-108 66-54z"/><path class="snow" d="M-66-54 0-108 66-54 52-54 34-62 18-52 0-64-16-54-34-64-48-54Z"/><path class="lit" d="M-33-40h11v11h-11zM-20-40h11v11h-11zM-33-27h11v11h-11zM-20-27h11v11h-11zM12-40h22V14H12z"/></g>
 <path class="mid" d="M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z"/>
 <path class="way" d="M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z"/>
 <path class="near" d="M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z"/>
-<g class="near"><path transform="translate(150 806) scale(1)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(212 800) scale(0.68)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(860 818) scale(0.64)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(925 820) scale(0.95)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(1330 806) scale(0.8)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(1390 798) scale(0.55)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/></g>
+<g class="near trees"><g transform="translate(150 806) scale(1)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(212 800) scale(0.68)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(860 818) scale(0.64)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(925 820) scale(0.95)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(1330 806) scale(0.8)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g><g transform="translate(1390 798) scale(0.55)"><path d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path class="snow" d="M0-138 19-94 9-100 0-92-9-100-19-94Z"/></g></g>
 </g>
-<image class="wobble" href="assets/wobbo-hello.svg" x="855" y="695" width="150" height="150" style="transform-origin:930px 826px"/>
+<g id="sleeper" transform="translate(855 695) scale(1.25)"><ellipse class="shade" cx="60" cy="106" rx="27" ry="4"/><g class="breath"><g class="arms"><path d="M27 70Q16 74 14 84"/><path d="M93 70Q104 74 106 84"/></g><path class="skin" d="M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z"/><path class="belly" d="M22.3 70C25 93 39 105 60 105S95 93 97.7 70C92 88 78 96 60 96S28 88 22.3 70Z"/><g class="blush"><ellipse cx="35" cy="71" rx="5.5" ry="3.8"/><ellipse cx="85" cy="71" rx="5.5" ry="3.8"/></g>
+<g class="ink thin"><path class="shut one" d="M39 57q6 5 12 0"/><path class="shut two" d="M69 57q6 5 12 0"/><path class="brow" d="M39 46l13 3"/><path class="hum" d="M55 77q5 3 10 0"/><path class="grumble" d="M50 79q5-5 10-1t10-1"/></g><g class="open one"><circle cx="45" cy="57" r="5.6"/><circle class="shine" cx="46.8" cy="55" r="1.4"/></g><g class="open two"><circle cx="75" cy="57" r="5.6"/><circle class="shine" cx="76.8" cy="55" r="1.4"/></g></g><g class="zz"><path d="M95 27h8l-8 9h8"/><path d="M108 10h6l-6 7h6"/></g></g>
+<g id="bubble"><path d="M736 582h326a22 22 0 0 1 22 22v32a22 22 0 0 1-22 22H954l-22 20-6-20H736a22 22 0 0 1-22-22v-32a22 22 0 0 1 22-22Z"/><text id="mumble" x="899" y="630" text-anchor="middle"></text></g>
 </svg></section>
 </main>
 <footer><div class="wide">
@@ -114,15 +138,9 @@
 <a href="https://github.com/timvisee/wobbo">GitHub</a>
 </div></footer>
 <script src="assets/demo.js" defer></script>
-<script>
-// The eye follows the mouse.
-const face = document.getElementById('face'), look = document.getElementById('look')
-if (matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches) addEventListener('pointermove', ({ clientX, clientY }) => {
-  const box = face.getBoundingClientRect(), x = clientX - box.left - box.width * 0.305, y = clientY - box.top - box.height * 0.327
-  const away = Math.hypot(x, y) || 1, much = Math.min(26, away / 12) / away
-  look.style.transform = `translate(${x * much}px, ${y * much}px)`
-}, { passive: true })
-</script>
+<script src="show.js"></script>
+<script src="sky.js"></script>
+<script src="play.js"></script>
 <script>
 for (const button of document.querySelectorAll('[data-copy]')) button.onclick = async () => {
   const code = button.parentElement.querySelector('code')

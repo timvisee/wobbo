@@ -80,6 +80,10 @@ python3 -m http.server --directory website 8000
 Pushing a change in `website/` to `master` puts it online with GitHub Pages, see `.github/workflows/website.yml`.
 The domain is in the settings of the repository, under *Pages*.
 
+The start page moves: `show.js` pulls the camera back from Wobbo's face, `sky.js` picks the sky and the season, and
+`play.js` has the cards and the Wobbo who sleeps. Add `?hour=23` or `?season=autumn` to the address to see another
+moment, or click the sun and the house. With less motion in the settings of the device, the page stays calm.
+
 The text field on the start page uses the parser of the app. Build it again after changing `web/src/lib/quickadd.ts`
 or `website/demo.ts`, and take new pictures when the app looks different:
 
