@@ -17,7 +17,7 @@ export const isFlexible = ({ recurrence }: Pick<Schedule, 'recurrence'>) => !!re
 export function flexibleRule(rule: string): string | null {
   const parts = partsOf(rule)
   if (parts.some(([name, value]) => name === 'BYDAY' && value.includes(','))) return null
-  return [...parts.filter(([name]) => name === 'FREQ' || name === 'INTERVAL').map((part) => part.join('=')), 'FLEX=1'].join(';')
+  return [...parts.filter(([name]) => name === 'FREQ' || name === 'INTERVAL').map((part) => part.join('=')), 'FLEX=1', ...parts.filter(([name]) => name === 'UNTIL').map((part) => part.join('='))].join(';')
 }
 export const strictRule = (rule: string) => rule.replace(';FLEX=1', '')
 
@@ -39,7 +39,8 @@ export function ripeness({ due_date, recurrence }: Schedule, today: string): Rip
   if (!due_date || !recurrence || !isFlexible({ recurrence })) return null
   const { days, slack } = rhythm(recurrence)
   const past = daysBetween(due_date, today)
-  const phase = past < -slack ? 'early' : past <= slack ? 'good' : 'late'
+  // Never on the day it was done, for what comes back every day.
+  const phase = past < -Math.min(slack, days - 1) ? 'early' : past <= slack ? 'good' : 'late'
   return { phase, level: Math.min(1, Math.max(0, (days + past) / (days + slack))) }
 }
 

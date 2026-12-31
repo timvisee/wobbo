@@ -14,7 +14,7 @@ val Task.isFlexible get() = isFlexible(recurrence)
 /** Turn a rule into one that is flexible, or not when that makes no sense. */
 fun flexibleRule(rule: String): String? {
     if (rule.split(';').any { it.startsWith("BYDAY=") && ',' in it }) return null
-    return (rule.split(';').filter { it.startsWith("FREQ=") || it.startsWith("INTERVAL=") } + "FLEX=1").joinToString(";")
+    return (rule.split(';').filter { it.startsWith("FREQ=") || it.startsWith("INTERVAL=") } + "FLEX=1" + rule.split(';').filter { it.startsWith("UNTIL=") }).joinToString(";")
 }
 
 fun strictRule(rule: String) = rule.replace(";FLEX=1", "")
@@ -36,7 +36,8 @@ fun ripeness(task: Schedule, today: String): Ripeness? {
     val rule = task.recurrence?.takeIf(::isFlexible) ?: return null
     val (days, slack) = rhythm(rule)
     val past = daysBetween(due, today)
-    val phase = if (past < -slack) Phase.Early else if (past <= slack) Phase.Good else Phase.Late
+    // Never on the day it was done, for what comes back every day.
+    val phase = if (past < -min(slack, days - 1)) Phase.Early else if (past <= slack) Phase.Good else Phase.Late
     return Ripeness(phase, min(1f, max(0f, (days + past).toFloat() / (days + slack))))
 }
 

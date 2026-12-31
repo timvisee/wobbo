@@ -44,6 +44,14 @@ function look() {
   if (speed && !frame) frame = requestAnimationFrame(scroll)
 }
 
+/** What is dragged is outside of the page, so it takes the tint of the project along. */
+export function keepTint(element: HTMLElement | undefined) {
+  const page = document.querySelector<HTMLElement>('main[data-tint]')
+  if (!element || !page) return
+  element.dataset.tint = page.dataset.tint
+  for (const name of ['--look-hue', '--look-tint']) element.style.setProperty(name, page.style.getPropertyValue(name))
+}
+
 /** Where a task goes when it's dropped on this. */
 export const dropPlace = (project: string, section?: string) => (section ? `${project}/${section}` : project)
 

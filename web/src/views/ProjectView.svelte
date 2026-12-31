@@ -10,7 +10,7 @@
   import { color } from '../lib/theme.svelte'
   import { go, route } from '../lib/router.svelte'
   import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
-  import { dropPlace } from '../lib/dragging'
+  import { dropPlace, keepTint } from '../lib/dragging'
   import { targetsOf } from '../lib/selection.svelte'
   import { isShared, isWaiting, membersOf, remembered, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
@@ -55,8 +55,8 @@
   const isFolded = (id: string) => !board && folded.value.includes(id)
   const fold = (id: string) => (folded.value = isFolded(id) ? folded.value.replace(id, '') : folded.value + id)
   let addingSection = $state(false)
-  /** The section that a new one goes behind, instead of at the end. */
-  let addingAfter = $state<string | null>(null)
+  /** The section that a new one goes in front of, instead of at the end. */
+  let addingBefore = $state<string | null>(null)
   /** Stands in for a section that doesn't have a name yet. */
   const NEW = 'new'
   let editing = $state<string | null>(null)
@@ -91,8 +91,8 @@
   let grabbed = $state(false)
   let dragging = $state(false)
   $effect.pre(() => {
-    const at = sections.findIndex(({ id }) => id === addingAfter)
-    const next = at < 0 ? sections : sections.toSpliced(at + 1, 0, { id: NEW, project_id: project.id, name: '', position: 0 })
+    const at = sections.findIndex(({ id }) => id === addingBefore)
+    const next = at < 0 ? sections : sections.toSpliced(at, 0, { id: NEW, project_id: project.id, name: '', position: 0 })
     if (!untrack(() => dragging)) items = next
   })
   function grab(event: MouseEvent) {
@@ -146,17 +146,17 @@
     } else if (name) {
       const id = addSection(project, name)
       input.value = ''
-      if (addingAfter) {
-        const ids = sections.flatMap((other) => (other.id === id ? [] : other.id === addingAfter ? [other.id, id] : [other.id]))
+      if (addingBefore) {
+        const ids = sections.flatMap((other) => (other.id === id ? [] : other.id === addingBefore ? [id, other.id] : [other.id]))
         reorderSections(project, ids)
-        addingAfter = null
+        addingBefore = null
       }
     } else {
       void closeForm(null)
     }
   }
   const dismissForm = () => {
-    editing = addingAfter = null
+    editing = addingBefore = null
     addingSection = false
   }
   /** Going elsewhere without typing anything. Switching to another window doesn't count. */
@@ -216,10 +216,10 @@
   }
   /** Where the form for a section was opened, which takes the place of that. */
   async function closeForm(section: Section | null) {
-    const after = sections.find(({ id }) => id === addingAfter)
+    const next = sections.find(({ id }) => id === addingBefore)
     dismissForm()
     await tick()
-    if (section ?? after) focusSection((section ?? after)!.id)
+    if (section ?? next) focusSection((section ?? next)!.id)
     else document.querySelector<HTMLElement>('main .new button, main [aria-label="Project actions"]')?.focus()
   }
   const focusSection = (id: string) =>
@@ -250,7 +250,7 @@
         {#snippet children(close)}
           <div class="menu">
             <button type="button" onclick={() => { close(); editing = section.id }}><Icon name="edit" size={16} />Rename</button>
-            <button type="button" onclick={() => { close(); addingSection = false; addingAfter = section.id }}><Icon name="plus" size={16} />Add section {board ? 'to the right' : 'below'}</button>
+            <button type="button" onclick={() => { close(); addingSection = false; addingBefore = section.id }}><Icon name="plus" size={16} />Add section {board ? 'to the left' : 'above'}</button>
             {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}>{#if board}<Icon name="left" size={16} />{:else}<span class="up"><Icon name="down" size={16} /></span>{/if}Move {board ? 'left' : 'up'}</button>{/if}
             {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name={board ? 'right' : 'down'} size={16} />Move {board ? 'right' : 'down'}</button>{/if}
             <hr />
@@ -290,7 +290,7 @@
       {#snippet button()}<Icon name="more" />{/snippet}
       {#snippet children(close)}
         <div class="menu">
-          <button type="button" onclick={() => { close(); if (view.group !== 'section') changeView('project', { group: 'section' }, project); addingAfter = null; addingSection = true }}><Icon name="plus" size={16} />Add section</button>
+          <button type="button" onclick={() => { close(); if (view.group !== 'section') changeView('project', { group: 'section' }, project); addingBefore = null; addingSection = true }}><Icon name="plus" size={16} />Add section</button>
           <button type="button" onclick={() => { close(); go(`/activity/${project.id}`) }}><Icon name="clock" size={16} />Activity</button>
           {#if !project.is_inbox}
             <button type="button" onclick={() => { close(); dialog = 'share' }}><Icon name="users" size={16} />{owner ? 'Share and guest links…' : 'People…'}</button>
@@ -330,7 +330,7 @@
     {/if}
     {#if items.length}
       <div class="sections" {onconsider} {onfinalize}
-        {@attach fromAction(dndzone, () => ({ items, type: 'section', flipDurationMs: 0, dragDisabled: !grabbed, useCursorForDetection: true, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {} }))}>
+        {@attach fromAction(dndzone, () => ({ items, type: 'section', flipDurationMs: 0, dragDisabled: !grabbed, useCursorForDetection: true, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, transformDraggedElement: keepTint }))}>
         {#each items as section (section.id)}
           <section>
             {#if section.id === NEW}
@@ -346,7 +346,7 @@
     {#if addingSection}
       <section>{@render sectionForm(null)}</section>
     {:else if board}
-      <section class="new"><button type="button" onclick={() => { addingAfter = null; addingSection = true }}><Icon name="plus" size={16} />Add section</button></section>
+      <section class="new"><button type="button" onclick={() => { addingBefore = null; addingSection = true }}><Icon name="plus" size={16} />Add section</button></section>
     {/if}
   </div>
   {:else}

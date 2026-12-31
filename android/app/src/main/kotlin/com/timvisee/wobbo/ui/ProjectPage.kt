@@ -414,16 +414,14 @@ fun Ui.askName(title: String, value: String = "", button: String = "Save", hint:
     }
 }
 
-/** At the end, or right after another. Stays open for the next one. */
-fun Ui.addSection(project: Project, after: String? = null) {
-    var last = after
+/** At the end, or in front of another. Stays open for the next one. */
+fun Ui.addSection(project: Project, before: String? = null) {
     askName("Add section", button = "Add", hint = "Section name", again = true) { name ->
         actions.addSection(project.id, name)
-        val before = last ?: return@askName
+        if (before == null) return@askName
         val ids = state.data.sectionsOf(project.id).map { it.id }
         val added = ids.last()
-        actions.reorderSections(project.id, ids.filter { it != added }.flatMap { if (it == before) listOf(it, added) else listOf(it) })
-        last = added
+        actions.reorderSections(project.id, ids.filter { it != added }.flatMap { if (it == before) listOf(added, it) else listOf(it) })
     }
 }
 
@@ -436,7 +434,7 @@ private fun Ui.sectionMenu(project: Project, section: Section) = sheet(section.n
         actions.reorderSections(project.id, ids.toMutableList().apply { add(index + by, removeAt(index)) })
     }
     Item("Rename", Symbol.Edit) { close(); askName("Rename section", section.name, hint = "Section name") { actions.renameSection(section, it) } }
-    Item("Add section ${if (project.isBoard) "to the right" else "below"}", Symbol.Plus) { close(); addSection(project, section.id) }
+    Item("Add section ${if (project.isBoard) "to the left" else "above"}", Symbol.Plus) { close(); addSection(project, section.id) }
     if (index > 0) Item(if (project.isBoard) "Move left" else "Move up", if (project.isBoard) Symbol.Left else Symbol.Up) { move(-1) }
     if (index in 0 until ids.lastIndex) Item(if (project.isBoard) "Move right" else "Move down", if (project.isBoard) Symbol.Right else Symbol.Down) { move(1) }
     Item("Delete", Symbol.Trash, danger = true) {

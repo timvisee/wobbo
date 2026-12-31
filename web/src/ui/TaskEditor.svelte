@@ -25,7 +25,7 @@
   import { inbox, isShared, membersOf, parseContext, person, project, store } from '../lib/store.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
-  import type { Schedule } from '../lib/types'
+  import type { Schedule, Task } from '../lib/types'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
@@ -39,17 +39,19 @@
   interface Props {
     defaults?: Defaults
     onclose: () => void
+    onadded?: (task: Task) => void
     /** Called when it closes with text that wasn't added. */
     onunfinished?: (text: string, description: string) => void
     /** Without a border, for when it has a window of its own. */
     plain?: boolean
   }
-  let { defaults = {}, onclose, onunfinished, plain = false }: Props = $props()
+  let { defaults = {}, onclose, onadded, onunfinished, plain = false }: Props = $props()
 
   let text = $state(untrack(() => defaults.text ?? ''))
   let description = $state(untrack(() => defaults.description ?? ''))
   let ignored = $state.raw<Ignored[]>([])
   let field: TaskText
+  let about: HTMLTextAreaElement
   let form = $state<HTMLElement>()
 
   // Choices made with the buttons, which win over what was typed.
@@ -129,6 +131,7 @@
     if (separate) return addPasted()
     if (!parsed.content) return
     const task = addTask(input())
+    onadded?.(task)
     // A subtask lights up right above this, which says enough.
     if (!defaults.parent_id) {
       // Say where it went when that isn't obvious.
@@ -183,7 +186,7 @@
   }}>
     <div class="name">
       <TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id}
-        placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} autofocus onsubmit={() => submit()} {onpaste} />
+        placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} autofocus onsubmit={() => submit()} onleave={() => about.focus()} {onpaste} />
     </div>
     {#if separate}
       <p class="pasted small">
@@ -191,8 +194,8 @@
         <button type="button" class="link" onclick={() => { pasted = []; field.focus() }}>Keep as one</button>
       </p>
     {/if}
-    <textarea class="description" rows="1" maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
-      onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
+    <textarea class="description" rows="1" bind:this={about} maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
+      onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } else if (event.key === 'ArrowUp' && !event.shiftKey && !about.selectionEnd) { event.preventDefault(); field.focus() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
     <div class="pills">
       <Popover class="pill {when.due_date ? 'set' : ''}">
         {#snippet button()}

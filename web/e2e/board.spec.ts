@@ -115,8 +115,8 @@ for (const layout of ['list', 'board'] as const)
   test(`adds a section next to another in a ${layout}`, async ({ app }) => {
     const { page } = app
     await project(app, layout, ['One', 'Three'], 1)
-    await page.getByLabel('Section actions').first().click()
-    await page.getByRole('button', { name: layout === 'board' ? 'Add section to the right' : 'Add section below' }).click()
+    await page.getByLabel('Section actions').nth(1).click()
+    await page.getByRole('button', { name: layout === 'board' ? 'Add section to the left' : 'Add section above' }).click()
     await expect(page.getByLabel('Section name')).toBeFocused()
     await expect(page.locator('.section-form').getByRole('button', { name: 'Add' })).toBeInViewport({ ratio: 1 })
     await page.keyboard.type('Two')

@@ -7,8 +7,8 @@
   import { isPressed } from '../lib/pressed'
   import { resumeKeys } from '../lib/keys'
   import { isFresh } from '../lib/fresh.svelte'
-  import { onDestroy } from 'svelte'
-  import { completeTask, reopenTask, updateTasks } from '../lib/actions'
+  import { onDestroy, tick } from 'svelte'
+  import { completeTask, reopenTask, reorderTasks, updateTasks } from '../lib/actions'
   import { describeRipeness, isFlexible, nextTurn, ripeness } from '../lib/chores'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { blocksOf, hasLink } from '../lib/prose'
@@ -26,6 +26,7 @@
   import Popover from './Popover.svelte'
   import Ripeness from './Ripeness.svelte'
   import Self from './TaskItem.svelte'
+  import TaskEditor, { type Defaults } from './TaskEditor.svelte'
   import TaskMenu from './TaskMenu.svelte'
 
   interface Props {
@@ -36,8 +37,10 @@
     hideDate?: boolean
     card?: boolean
     showWaiting?: boolean
+    /** The list that it's in, when the user decides on the order. */
+    siblings?: Task[]
   }
-  let { task, showProject = false, hideDate = false, card = false, showWaiting = false }: Props = $props()
+  let { task, showProject = false, hideDate = false, card = false, showWaiting = false, siblings }: Props = $props()
 
   const textId = $props.id()
   const done = $derived(task.completed_at !== null)
@@ -162,6 +165,26 @@
     openTask(task.id)
   }
 
+  // Adding others in front of it.
+  let adding = $state(false)
+  let unfinished = $state<Defaults>({})
+  function place(added: Task) {
+    // What was typed can put it elsewhere.
+    if (!siblings || added.project_id !== task.project_id || added.section_id !== task.section_id || added.parent_id !== task.parent_id) return
+    reorderTasks(siblings.flatMap(({ id }) => (id === added.id ? [] : id === task.id ? [added.id, id] : [id])))
+  }
+  async function stopAdding() {
+    unfinished = {}
+    adding = false
+    await tick()
+    row?.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true })
+  }
+  /** Not a part of the task to drag it by. Buttons and fields are left alone already. */
+  const still = (element: HTMLElement) => {
+    const stop = (event: Event) => { if (!(event.target as Element).closest('button, a, input, textarea, select')) event.stopPropagation() }
+    for (const name of ['mousedown', 'touchstart']) element.addEventListener(name, stop, { passive: true })
+  }
+
   let menuOpen = $state(false)
   let menuAt = $state<{ x: number; y: number }>()
   function oncontextmenu(event: MouseEvent) {
@@ -203,6 +226,11 @@
       {/if}
 {/snippet}
 
+{#if adding}
+  <div class={['above', { card }]} {@attach still}>
+    <TaskEditor defaults={{ project_id: task.project_id, section_id: task.section_id, parent_id: task.parent_id ?? undefined, ...unfinished }} onadded={place} onclose={stopAdding} onunfinished={(text, description) => (unfinished = { text, description })} />
+  </div>
+{/if}
 <div class={['collapse', { completing }]}>
   {#if swipe || away}
     <div class={['behind', { left: swipe && swipe.x < 0, armed: away || swipe?.armed }]} aria-hidden="true">
@@ -230,7 +258,7 @@
         </Popover>
         <Popover label="More actions" bind:open={menuOpen} bind:at={menuAt}>
           {#snippet button()}<Icon name="more" />{/snippet}
-          {#snippet children(close)}<TaskMenu {task} {close} />{/snippet}
+          {#snippet children(close)}<TaskMenu {task} {close} onabove={siblings && (() => (adding = true))} />{/snippet}
         </Popover>
       </div>
     {/if}
@@ -253,12 +281,14 @@
 </div>
 {#if !card && unfold && open.length}
   <div class="children">
-    {#each remaining as child (child.id)}<Self task={child} {showWaiting} />{/each}
+    {#each remaining as child (child.id)}<Self task={child} {showWaiting} siblings={children} />{/each}
     {#if remaining.length < open.length}<p class="small muted">{open.length - remaining.length} waiting</p>{/if}
   </div>
 {/if}
 
 <style>
+  .above { margin-block: 6px; cursor: auto; }
+  .above.card { margin-block: 0 8px; }
   .collapse { display: grid; grid-template-rows: 1fr; }
   .collapse.completing { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.18s 0.2s ease-in, opacity 0.18s 0.18s; }
   .collapse.completing > .task { min-height: 0; overflow: hidden; padding-block: 0; transition: padding 0.18s 0.2s; }

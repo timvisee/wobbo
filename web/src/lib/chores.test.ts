@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { ago, byRipeness, describeRipeness, flexibleRule, isGoodTime, isOverdue, nextTurn, ripeness, strictRule, turnsOf } from './chores'
-import { describeRule } from './dates'
+import { addDays, describeRule } from './dates'
 import { parse } from './quickadd'
 import type { Task } from './types'
 
@@ -29,8 +29,14 @@ test('fills up over time', () => {
   expect(levels.at(-1)).toBe(1)
 })
 
+test('what comes back every day waits for the next day', () => {
+  const next = (due: string) => ripeness(flex(due, 'FREQ=DAILY'), today)!.phase
+  expect(next(addDays(today, 1))).toBe('early')
+  expect(next(today)).toBe('good')
+  expect(next(addDays(today, -1))).toBe('good')
+})
+
 test('has at least a day of slack', () => {
-  expect(ripeness(flex('2026-01-21', 'FREQ=DAILY'), today)!.phase).toBe('good')
   expect(ripeness(flex('2026-01-21', 'FREQ=DAILY;INTERVAL=2'), today)!.phase).toBe('good')
 })
 

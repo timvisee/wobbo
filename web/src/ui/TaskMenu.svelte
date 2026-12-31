@@ -16,7 +16,13 @@
   import TurnsMenu from './TurnsMenu.svelte'
   import WaitMenu from './WaitMenu.svelte'
 
-  let { task, close }: { task: Task; close: () => void } = $props()
+  interface Props {
+    task: Task
+    close: () => void
+    /** Add another right above it, in lists with an order of their own. */
+    onabove?: () => void
+  }
+  let { task, close, onabove }: Props = $props()
 
   let moving = $state(false)
   let waiting = $state(false)
@@ -87,6 +93,7 @@
     {#if assignable}<button type="button" onclick={() => (assigning = true)}><Icon name="user" size={16} />{several || !(next || uses('chores')) ? 'Assign to…' : 'Assign or take turns…'}</button>{/if}
     {#if uses('waiting') || targets.some(isWaiting)}<button type="button" onclick={() => (waiting = true)}><Icon name="wait" size={16} />Wait until…</button>{/if}
     <button type="button" onclick={() => (moving = true)}><Icon name="move" size={16} />Move to…</button>
+    {#if !several && onabove}<button type="button" onclick={() => { close(); onabove() }}><Icon name="plus" size={16} />Add task above</button>{/if}
     {#if !several}<button type="button" onclick={() => run(duplicate)}><Icon name="copy" size={16} />Duplicate</button>{/if}
     <hr />
     <button type="button" class="danger" onclick={() => run(deleteTasks)}><Icon name="trash" size={16} />Delete</button>

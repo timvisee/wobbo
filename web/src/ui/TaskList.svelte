@@ -10,7 +10,7 @@
   import { tick, untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
-  import { startDragging, stopDragging } from '../lib/dragging'
+  import { keepTint, startDragging, stopDragging } from '../lib/dragging'
   import { targetsOf } from '../lib/selection.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import type { Task } from '../lib/types'
@@ -53,6 +53,7 @@
 
   /** Mention how many there are when the entire selection comes along. */
   function transformDraggedElement(element: HTMLElement | undefined, task: unknown) {
+    keepTint(element)
     const { length } = targetsOf(task as Task)
     if (element && length > 1) element.dataset.count = String(length)
   }
@@ -94,7 +95,7 @@
     {@attach fromAction(dndzone, () => ({ items, type: 'task', flipDurationMs: 0, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, delayTouchStart: 250, useCursorForDetection: true, transformDraggedElement }))}
     {onconsider} {onfinalize}>
     {#each items as task (task.id)}
-      <div class="item"><TaskItem {task} {showProject} {hideDate} {card} {showWaiting} /></div>
+      <div class="item"><TaskItem {task} {showProject} {hideDate} {card} {showWaiting} siblings={ordered ? tasks : undefined} /></div>
     {/each}
   </div>
 {:else}

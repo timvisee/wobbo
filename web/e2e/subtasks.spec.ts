@@ -57,3 +57,38 @@ test('the form for a subtask stands apart from the task around it', async ({ app
   expect(inside).not.toBe(outside)
   await app.dialog.screenshot({ path: process.env.SHOT ?? 'test-results/subtask.png' })
 })
+
+test('adds a subtask above another', async ({ app }) => {
+  const { page, dialog } = app
+  const parent = await app.addTask('Trip')
+  for (const content of ['Book', 'Pack']) await app.addTask(content, { parent_id: parent.id })
+  await app.open('/inbox', 'Inbox')
+  const inOrder = (state: Awaited<ReturnType<typeof app.state>>) => state.tasks.filter((task) => task.parent_id === parent.id).toSorted((a, b) => a.position - b.position).map(({ content }) => content).join()
+  // In the list, and in the task.
+  await app.row('Pack').click({ button: 'right' })
+  await page.getByRole('button', { name: 'Add task above' }).click()
+  await page.keyboard.type('Pay')
+  await page.keyboard.press('Enter')
+  await app.saved(inOrder).toBe('Book,Pay,Pack')
+  await page.keyboard.press('Escape')
+  await app.nameOf('Trip').click()
+  await dialog.locator('[data-task]', { hasText: 'Book' }).click({ button: 'right' })
+  await page.getByRole('button', { name: 'Add task above' }).click()
+  await page.keyboard.type('Plan')
+  await page.keyboard.press('Enter')
+  await app.saved(inOrder).toBe('Plan,Book,Pay,Pack')
+})
+
+test('the arrow down only leaves a long name from its last line', async ({ app }) => {
+  const { page } = app
+  await app.open('/inbox', 'Inbox')
+  await page.getByRole('button', { name: 'Add task' }).last().click()
+  const name = page.getByLabel('Task name')
+  await name.fill('Something long to do '.repeat(14).trim())
+  await name.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(3, 3))
+  await page.keyboard.press('ArrowDown')
+  await expect(name).toBeFocused()
+  await page.keyboard.press('End')
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown')
+  await expect(page.getByLabel('Description')).toBeFocused()
+})

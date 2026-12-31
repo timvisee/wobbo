@@ -23,12 +23,14 @@
     /** Makes links in the text work, as long as it isn't being changed. */
     links?: boolean
     onsubmit: () => void
+    /** Pressing the arrow down on the last line. */
+    onleave?: () => void
     onpaste?: (event: ClipboardEvent) => void
     onfocus?: () => void
     onblur?: () => void
   }
   let {
-    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, placeholder, autofocus = false, links = false, onsubmit, onpaste, onfocus, onblur,
+    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, placeholder, autofocus = false, links = false, onsubmit, onleave, onpaste, onfocus, onblur,
   }: Props = $props()
 
   let input: HTMLTextAreaElement
@@ -76,6 +78,25 @@
     caret = before.length
   }
 
+  /** Whether there is no line below the cursor, also where a long name wraps. */
+  function onLastLine() {
+    if (input.selectionStart !== input.selectionEnd) return false
+    const walker = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let left = input.selectionEnd
+    let node = walker.nextNode() as Text | null
+    while (node && left >= node.length) {
+      left -= node.length
+      node = walker.nextNode() as Text | null
+    }
+    if (!node) return true
+    range.setStart(node, left)
+    range.setEnd(node, left + 1)
+    const { bottom } = range.getBoundingClientRect()
+    range.selectNodeContents(shown)
+    return [...range.getClientRects()].every((rect) => rect.top < bottom)
+  }
+
   function onkeydown(event: KeyboardEvent) {
     if (event.isComposing) return
     if (suggestions.length) {
@@ -95,6 +116,11 @@
         event.stopPropagation()
         return
       }
+    }
+    if (event.key === 'ArrowDown' && onleave && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && onLastLine()) {
+      event.preventDefault()
+      onleave()
+      return
     }
     if (event.key === ' ' && event.ctrlKey) {
       // The same as clicking the word that the cursor is in, or right behind.

@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { expect, test, type App } from './app'
 
 async function board(app: App, layout: 'list' | 'board') {
@@ -53,6 +54,19 @@ for (const layout of ['list', 'board'] as const) {
     await expect(app.page.locator('.sections section').first().getByText('Second')).toBeVisible()
   })
 }
+
+test('a dragged section or task keeps the color of the project', async ({ app }) => {
+  const { project } = await board(app, 'board')
+  await app.api('PUT', `/projects/${project}/look`, { look: { tint: 'brown' } })
+  await app.page.reload()
+  await expect(app.page.locator('main')).toHaveAttribute('data-tint', 'brown')
+  const colors = (card: Locator) => card.evaluate((element) => { const { backgroundColor, borderTopColor } = getComputedStyle(element); return [backgroundColor, borderTopColor] })
+  const before = await colors(app.row('First'))
+  const dragged = app.page.locator('#dnd-action-dragged-el')
+  const name = (text: string) => app.page.getByRole('heading', { name: text, exact: true })
+  await app.drag(name('Two'), name('One'), { x: 60, y: 12 }, async () => expect(await colors(dragged.locator('.task').first())).toEqual(before))
+  await app.drag(app.nameOf('Second'), app.nameOf('First'), { x: 30, y: 8 }, async () => expect(dragged).toHaveAttribute('data-tint', 'brown'))
+})
 
 test('sections move from their menu too', async ({ app }) => {
   await board(app, 'board')
@@ -128,3 +142,33 @@ test('the sidebar hides and shows', async ({ app }) => {
   await app.page.getByLabel('Show sidebar').click()
   await expect(link).toBeVisible()
 })
+
+for (const layout of ['list', 'board'] as const)
+  test(`adds tasks above another in a ${layout}`, async ({ app }) => {
+    const { page } = app
+    const { project, sections } = await board(app, layout)
+    await app.addTask('Last', { project_id: project, section_id: sections[0] })
+    const inOrder = (state: Awaited<ReturnType<App['state']>>) => state.tasks.filter((task) => task.section_id === sections[0]).toSorted((a, b) => a.position - b.position).map(({ content }) => content).join()
+    await app.row('Last').click({ button: 'right' })
+    await page.getByRole('button', { name: 'Add task above' }).click()
+    await expect(page.getByLabel('Task name')).toBeFocused()
+    await page.keyboard.type('Two')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Three')
+    // To the description and back.
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByLabel('Description')).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(page.getByLabel('Task name')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await app.saved(inOrder).toBe('First,Two,Three,Last')
+    await expect(page.locator('.sections section').first().locator('[data-task]')).toHaveText([/First/, /Two/, /Three/, /Last/])
+    await page.keyboard.press('Escape')
+    await expect(page.getByLabel('Task name')).toHaveCount(0)
+    // Not when something else decides on the order.
+    await app.open('/today', 'Today')
+    await app.addTask('Now', { due_date: new Date().toLocaleDateString('sv') })
+    await app.row('Now').click({ button: 'right' })
+    await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add task above' })).toHaveCount(0)
+  })
