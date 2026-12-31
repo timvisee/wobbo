@@ -355,7 +355,7 @@ private fun ReminderSettings() = FormPage("Reminders") {
         if (on && permitted) {
             val alarms = ui.context.getSystemService(AlarmManager::class.java)
             if (Build.VERSION.SDK_INT >= 31 && remember(times) { !alarms.canScheduleExactAlarms() }) Row(verticalAlignment = Alignment.CenterVertically) {
-                Small("Reminders can be some minutes late, as Android doesn’t let Wobbo use exact times yet.", Modifier.weight(1f))
+                Small("Reminders can be up to an hour late, as Android doesn’t let Wobbo use exact times yet.", Modifier.weight(1f))
                 TextLink("Allow") { runCatching { ui.context.startActivity(Intent(ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ui.context.packageName}"))) } }
             }
             if (pushed) {

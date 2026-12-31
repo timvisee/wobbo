@@ -3,8 +3,12 @@
 package com.timvisee.wobbo.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,13 +104,31 @@ fun Ui.askDeleteLabel(name: String) = ask("Delete the label ${quoted(name)}?", "
 private const val MAX_SIDE = 1600
 private const val MAX_BYTES = 600_000
 
+/** For Android 8, which doesn't turn pictures the right way up by itself. */
+private fun Ui.decodeOld(uri: Uri): Bitmap {
+    fun <T> read(block: (java.io.InputStream) -> T): T = context.contentResolver.openInputStream(uri)!!.use(block)
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    read { BitmapFactory.decodeStream(it, null, size) }
+    val side = maxOf(size.outWidth, size.outHeight)
+    // Only divides by powers of two, the rest is done below.
+    val bitmap = read { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((side / MAX_SIDE).coerceAtLeast(1)) }) }!!
+    val turn = when (read { ExifInterface(it) }.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+    val scale = (MAX_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postScale(scale, scale); postRotate(turn) }, true)
+}
+
 /** Make a picture small enough to send. */
 private fun Ui.shrink(uri: Uri): ByteArray? = runCatching {
-    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+    val bitmap = if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val scale = MAX_SIDE.toFloat() / maxOf(info.size.width, info.size.height)
         if (scale < 1) decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
-    }
+    } else decodeOld(uri)
     listOf(82, 70, 55, 40, 25).firstNotNullOfOrNull { quality -> ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray().takeIf { it.size <= MAX_BYTES } }
 }.getOrNull()
 
@@ -118,7 +140,7 @@ fun Ui.editLook(id: String) = sheet("Look", full = true) { close ->
     var problem by remember { mutableStateOf("") }
     var other by remember { mutableStateOf(look.emoji?.takeIf { it !in EMOJI }.orEmpty()) }
     val existing = picture(id, look.image.takeIf { bytes == null })
-    val picture: ImageBitmap? = remember(bytes, existing) { bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } ?: existing }
+    val picture: ImageBitmap? = remember(bytes, existing) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } ?: existing }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) launch {
             val small = withContext(Dispatchers.IO) { shrink(uri) }

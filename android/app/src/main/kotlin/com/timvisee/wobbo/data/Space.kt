@@ -309,9 +309,15 @@ class Space(
             if (!send(changes[0])) break
             changes = changes.drop(1)
             // Shows that it gets somewhere when there are many.
-            connections.update { it.copy(waiting = changes.size + synchronized(lock) { saving }) }
+            countWaiting()
         }
-        connections.update { it.copy(waiting = changes.size + synchronized(lock) { saving }) }
+        countWaiting()
+    }
+
+    /** Not from the list that is being sent, as others may have been added since. */
+    private suspend fun countWaiting() = withContext(writer) {
+        val stored = database.countChanges(id)
+        synchronized(lock) { connections.update { it.copy(waiting = stored + saving) } }
     }
 
     /** Send a change. Returns whether it is dealt with. */

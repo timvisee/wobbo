@@ -1,6 +1,8 @@
 package com.timvisee.wobbo.ui
 
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -92,8 +94,10 @@ fun isDark(theme: String): Boolean = if (theme == "system") isSystemInDarkTheme(
 
 /** What to take from the colors that Android makes of the wallpaper. */
 enum class FromDevice { Nothing, Accent, Everything }
+@get:ChecksSdkIntAtLeast(api = 31)
 val hasDeviceColors = Build.VERSION.SDK_INT >= 31
 
+@RequiresApi(31)
 @Composable
 fun deviceAccent(dark: Boolean): Color {
     val context = LocalContext.current

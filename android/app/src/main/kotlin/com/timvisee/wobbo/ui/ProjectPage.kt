@@ -288,9 +288,9 @@ private fun Board(
                             Heading(column.title ?: project.name, Modifier.weight(1f), if (column.tasks.isEmpty()) "" else "${column.tasks.size}", type.titleSmall)
                             if (column.section != null) IconButton(Symbol.More, "Section actions", size = 18.dp) { ui.sectionMenu(project, column.section) }
                         }
-                        Column(Modifier.weight(1f, false).verticalScroll(scroll).padding(horizontal = 8.dp), Arrangement.spacedBy(7.dp)) {
+                        Column(Modifier.weight(1f, false).verticalScroll(scroll).padding(horizontal = 8.dp)) {
                             val others = column.tasks.filter { it.id != held?.task?.id }
-                            val gap: @Composable () -> Unit = { held?.let { Box(Modifier.fillMaxWidth().height(with(density) { it.start.height.toDp() }).border(1.5.dp, tones.accent.copy(0.5f), shapes.medium)) } }
+                            val gap: @Composable () -> Unit = { held?.let { Box(Modifier.padding(bottom = 7.dp).fillMaxWidth().height(with(density) { it.start.height.toDp() }).border(1.5.dp, tones.accent.copy(0.5f), shapes.medium)) } }
                             column.tasks.forEach { task ->
                                 val index = others.indexOf(task)
                                 if (aimed && held?.target?.second == index && index >= 0) gap()
@@ -298,7 +298,8 @@ private fun Board(
                                     // Stays part of the page while it is held, as it gets the touches.
                                     val away = held?.task?.id == task.id
                                     Box(
-                                        Modifier.onGloballyPositioned { if (held?.task?.id != task.id) cardBounds[task.id] = it.boundsInRoot() }.then(if (away) Modifier.height(0.dp).alpha(0f) else Modifier).pointerInput(task.id) {
+                                        // Without the space below it when it is away, or the others would move.
+                                        Modifier.padding(bottom = if (away) 0.dp else 7.dp).onGloballyPositioned { if (held?.task?.id != task.id) cardBounds[task.id] = it.boundsInRoot() }.then(if (away) Modifier.height(0.dp).alpha(0f) else Modifier).pointerInput(task.id) {
                                             detectDragGesturesAfterLongPress(
                                                 { offset ->
                                                     val bounds = cardBounds[task.id] ?: return@detectDragGesturesAfterLongPress
@@ -329,7 +330,7 @@ private fun Board(
                             if (aimed && held?.target?.second == others.size) gap()
                             if (column.completed.isNotEmpty()) CompletedInside(column.completed, completed?.tasks.orEmpty())
                         }
-                        if (column.input != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { ui.addTask(defaultsFor(project, column.input)) }.padding(14.dp, 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        if (column.input != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { ui.addTask(defaultsFor(project, column.input)) }.padding(14.dp, 5.dp, 14.dp, 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                             Icon(Symbol.Plus, tones.muted, 17.dp)
                             Text("Add task", color = tones.muted, style = type.labelMedium)
                         }

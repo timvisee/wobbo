@@ -140,7 +140,10 @@ fun PlanPage() {
     val state = state
     val tones = tones
     val planning = ui.planning
-    remember { planning.open() }
+    remember {
+        planning.open()
+        true
+    }
     val today = state.today
     val hour = hourNow()
     val progress = planning.progress(state)

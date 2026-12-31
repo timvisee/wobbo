@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Everyone who signed in on this device, on any server. */
@@ -25,12 +27,16 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
 
     /** Load the account that was open last. */
     suspend fun start() = withContext(Dispatchers.IO) {
-        if (list.value != null) return@withContext
-        val accounts = database.accounts()
-        val last = prefs.getString("account", null)
-        (accounts.find { it.id == last } ?: accounts.firstOrNull())?.let { show(space(it)) }
-        list.value = accounts
+        // The app and an alarm can both start it.
+        starting.withLock {
+            if (list.value != null) return@withLock
+            val accounts = database.accounts()
+            val last = prefs.getString("account", null)
+            (accounts.find { it.id == last } ?: accounts.firstOrNull())?.let { show(space(it)) }
+            list.value = accounts
+        }
     }
+    private val starting = Mutex()
 
     private fun space(account: Account): Space = synchronized(spaces) { spaces.getOrPut(account.id) { Space(account, database, Files(context, account.id), ::signedOut, onChanged) } }
 

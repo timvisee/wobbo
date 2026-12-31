@@ -69,6 +69,8 @@ class Database(context: Context, private val vault: Vault) : SQLiteOpenHelper(co
         Change(it.getLong(0), it.getString(1), it.getString(2), it.getString(3)?.let(json::parseToJsonElement), it.getString(4), it.getLong(5))
     }
 
+    fun countChanges(accountId: String): Int = read("SELECT count(*) FROM changes WHERE account = ?", accountId) { it.getInt(0) }.single()
+
     fun add(accountId: String, changes: List<Change>) = transaction {
         for (change in changes) insertOrThrow("changes", null, ContentValues().apply {
             put("account", accountId)
