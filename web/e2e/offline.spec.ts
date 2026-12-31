@@ -515,11 +515,14 @@ test('loads everything over a slow connection', async ({ app, connection }) => {
 test('does not store what every search finds', async ({ app }) => {
   const { page } = app
   await page.getByRole('link', { name: 'Completed' }).click()
+  // Searching right away would replace loading the whole list.
+  await expect.poll(async () => (await storedValues(page)).some((key) => key.startsWith('/tasks/completed'))).toBe(true)
+  const found = page.waitForResponse(/completed\?.*search=milk/)
   await page.getByRole('searchbox').fill('milk')
-  await page.waitForTimeout(1000)
-  const values = await storedValues(page)
-  expect(values.some((key) => key.startsWith('/tasks/completed'))).toBe(true)
-  expect(values.filter((key) => key.includes('search='))).toEqual([])
+  await (await found).finished()
+  // Storing it would happen right after.
+  await page.waitForTimeout(500)
+  expect((await storedValues(page)).filter((key) => key.includes('search='))).toEqual([])
 })
 
 test('shows changes that were made right before closing', async ({ app, connection, browserName }) => {
