@@ -44,6 +44,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="com.timvisee.wobbo" />
             </intent-filter>
+            <!-- A link to a page of Wobbo opens it, anything else becomes a task. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <receiver android:name=".notify.AlarmReceiver" android:exported="false" />

@@ -1,6 +1,7 @@
 package com.timvisee.wobbo.ui
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -161,5 +162,49 @@ class PagesTest {
         compose.onNodeWithText("Kitchen").performTouchInput { swipe(center, center.copy(y = center.y + 900f), 300) }
         compose.waitUntil(5000) { compose.onAllNodesWithText("Take out the paper").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Refreshing").fetchSemanticsNodes().isEmpty() }
+    }
+
+    private fun start(intent: Intent) {
+        scenario = ActivityScenario.launch(intent.setClass(app, MainActivity::class.java))
+        compose.waitForIdle()
+    }
+    private fun waitFor(text: String) = compose.waitUntil(8000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun link(server: String, page: String, user: String = "anna") =
+        Intent(Intent.ACTION_VIEW, Uri.Builder().scheme("com.timvisee.wobbo").path("/open").appendQueryParameter("server", server).appendQueryParameter("page", page).appendQueryParameter("user", user).build())
+    private fun share(text: String) = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+
+    @Test
+    fun `opens a link from the website`() {
+        start(link(server.address, "/project/home"))
+        waitFor("Kitchen")
+    }
+
+    @Test
+    fun `asks before going to an unknown server`() = FakeServer().use { other ->
+        start(link(other.address, "/project/home"))
+        waitFor("You opened a link to a server")
+        compose.onNodeWithText(other.address).assertExists()
+        assertTrue(other.received.isEmpty())
+    }
+
+    @Test
+    fun `opens the address of a page that is shared`() {
+        start(share("Fix the stove ${server.address}/today?task=stove"))
+        waitFor("Buy parts")
+    }
+
+    @Test
+    fun `recognizes another server when sharing a page of it`() = FakeServer().use { other ->
+        start(share("${other.address}/project/abc"))
+        waitFor("You opened a link to a server")
+    }
+
+    @Test
+    fun `adds anything else that is shared as a task`() = FakeServer().use { other ->
+        other.answers = mapOf("GET /auth" to other.answer(404))
+        start(share("Nice recipe ${other.address}/project/soup"))
+        waitFor("Nice recipe")
+        compose.onNodeWithText("Add").assertExists()
+        Unit
     }
 }

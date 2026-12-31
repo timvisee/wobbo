@@ -36,6 +36,7 @@ import com.timvisee.wobbo.data.isEncrypted
 import com.timvisee.wobbo.data.isLocal
 import com.timvisee.wobbo.data.lacksLocalNetwork
 import com.timvisee.wobbo.data.LOCAL_NETWORK
+import com.timvisee.wobbo.data.Link
 import com.timvisee.wobbo.data.serverAddresses
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -53,6 +54,8 @@ object Welcoming {
     var reason by mutableStateOf<String?>(null)
     /** Android doesn't let us reach servers nearby, which may be why it failed. */
     var kept by mutableStateOf(false)
+    /** What to open after signing in. */
+    var next by mutableStateOf<Link?>(null)
     /** One without encryption, which has to be confirmed. */
     var doubtful by mutableStateOf<FoundServer?>(null)
 
@@ -102,8 +105,25 @@ object Welcoming {
         }
     }
 
+    /** Someone opened a [link] to a server that they don't use here yet. Nothing is sent there until they continue. */
+    fun offer(link: Link) {
+        next = link
+        address = link.server
+        error = ""
+        reason = null
+        kept = false
+        doubtful = null
+        adding = true
+    }
+
+    /** Not anymore. */
+    fun cancel() {
+        adding = false
+        next = null
+    }
+
     /** The browser came back. */
-    fun finish(context: Context, accounts: Accounts, uri: Uri) {
+    fun finish(context: Context, accounts: Accounts, uri: Uri, open: (String, Link) -> Unit) {
         val saved = prefs(context)
         val server = saved.getString("server", null)
         val state = saved.getString("state", null)
@@ -117,7 +137,9 @@ object Welcoming {
         error = ""
         context.app.scope.launch {
             try {
-                accounts.add(exchange(Attempt(server, state, verifier), code))
+                val space = accounts.add(exchange(Attempt(server, state, verifier), code))
+                next?.let { link -> if (link.accountIn(listOf(space.account), null) != null) open(space.id, link) }
+                next = null
                 adding = false
                 address = ""
             } catch (failure: ApiError) {
@@ -160,7 +182,7 @@ fun Welcome(canCancel: Boolean) {
     val context = LocalContext.current
     val allow = rememberLocalNetwork()
     val scope = rememberCoroutineScope()
-    if (canCancel) BackHandler { Welcoming.adding = false }
+    if (canCancel) BackHandler { Welcoming.cancel() }
     // It would cover what we find.
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Welcoming.busy) { if (Welcoming.busy) keyboard?.hide() }
@@ -169,13 +191,13 @@ fun Welcome(canCancel: Boolean) {
             Box(Modifier.fillMaxWidth().height(250.dp)) {
                 Landscape(hourNow(), modifier = Modifier.matchParentSize())
                 Mascot(Mood.Hello, 128.dp, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
-                if (canCancel) Box(Modifier.statusBarsPadding()) { IconButton(Symbol.Left, "Back", color = Light.at(hourNow()).ink) { Welcoming.adding = false } }
+                if (canCancel) Box(Modifier.statusBarsPadding()) { IconButton(Symbol.Left, "Back", color = Light.at(hourNow()).ink) { Welcoming.cancel() } }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(24.dp).widthIn(max = 460.dp).align(Alignment.CenterHorizontally), Arrangement.spacedBy(14.dp)) {
                 val doubtful = Welcoming.doubtful
                 if (doubtful != null) return@Column Doubtful(doubtful)
                 Text(if (canCancel) "Add an account" else "Welcome to Wobbo", style = type.headlineMedium)
-                Text("Wobbo runs on a server of your own, or that of someone you know. Which one do you use?", color = tones.muted)
+                Text(if (Welcoming.next != null) "You opened a link to a server that you’re not signed in to here. Only continue if you know this server." else "Wobbo runs on a server of your own, or that of someone you know. Which one do you use?", color = tones.muted)
                 Field(Welcoming.address, { Welcoming.address = it; Welcoming.error = ""; Welcoming.reason = null; Welcoming.kept = false }, label = "Address of the server", hint = "todo.example.com", type = KeyboardType.Uri, action = ImeAction.Go) { Welcoming.find(context, scope, allow) }
                 ErrorText(Welcoming.error)
                 KeptAway()

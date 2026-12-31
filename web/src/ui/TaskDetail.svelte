@@ -23,6 +23,7 @@
   import AddTask from './AddTask.svelte'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
+  import AppBar from './AppBar.svelte'
   import Icon from './Icon.svelte'
   import LabelMenu from './LabelMenu.svelte'
   import Linkify from './Linkify.svelte'
@@ -39,6 +40,9 @@
   import WaitMenu from './WaitMenu.svelte'
 
   let { task: given }: { task: Task } = $props()
+
+  /** Opened from a link, instead of from the page behind it. See `openTask`. */
+  const linked = history.state !== 'task'
 
   // Stays the same task while closing, when it isn't passed in anymore, so that
   // what was typed can still be saved.
@@ -254,6 +258,7 @@
 
 <svelte:window {onkeydown} onpagehide={() => keepDraft(taskId, comment)} />
 <Modal title={task.content} bare full width={820} onclose={close}>
+  <div class="app">{#if linked}<AppBar />{/if}</div>
   <div class="detail" bind:this={detail} {@attach calm}>
     <div class="head">
       {#if above.length}
@@ -500,6 +505,9 @@
     aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; max-height: none; overflow: visible; padding: 14px 16px; background: var(--bg-side); position: static; }
     .added, .held, .waiting, .tags { grid-column: 1 / -1; }
     /* A bar at the top. */
+    /* Below those in the corner. */
+    .app:has(:global(div)) { padding-top: 48px; }
+    .app:has(:global(div)) + .detail { padding-top: 12px; }
     .corner { position: fixed; z-index: 1; inset: 0 0 auto; margin: 0; padding: 5px 8px; background: var(--bg-raised); }
     .neighbors { margin-left: 0; }
     .corner :global(.icon-btn) { width: 38px; height: 38px; }

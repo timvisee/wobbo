@@ -27,7 +27,7 @@ fun serverAddresses(typed: String): List<String> {
     return schemes.mapNotNull { "$it$text".toHttpUrlOrNull()?.takeIf { url -> url.host.isNotEmpty() && ' ' !in text }?.let(::originOf) }
 }
 
-private fun originOf(url: HttpUrl): String {
+internal fun originOf(url: HttpUrl): String {
     val host = if (':' in url.host) "[${url.host}]" else url.host
     return "${url.scheme}://$host" + if (url.port == HttpUrl.defaultPort(url.scheme)) "" else ":${url.port}"
 }

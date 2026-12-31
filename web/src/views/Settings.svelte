@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { DAY_NAMES, formatTime } from '../lib/dates'
+  import { appChoice, onAndroid } from '../lib/app-link.svelte'
   import { askFirst } from '../lib/question.svelte'
   import { settings, updateSettings, uses, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
@@ -308,6 +309,17 @@
     </section>
     <Features />
     <Notifications />
+    {#if onAndroid}
+      <section>
+        <h2><Icon name="phone" />Android app</h2>
+        <label class="setting">
+          <span><strong>Open pages in the app</strong><span class="muted small">Only in this browser. Some browsers ask first, or need a tap.</span></span>
+          <select class="field" value={appChoice.value} onchange={(event) => (appChoice.value = event.currentTarget.value as typeof appChoice.value)}>
+            <option value="ask">Show banner</option><option value="always">Automatically open</option><option value="never">Never</option>
+          </select>
+        </label>
+      </section>
+    {/if}
     <section>
       <h2><Icon name="keyboard" />Keyboard</h2>
       <label class="setting">

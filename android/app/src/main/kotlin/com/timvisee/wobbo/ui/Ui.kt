@@ -177,7 +177,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     private val tabs by lazy { CustomTabsIntent.Builder().setShowTitle(true).build() }
 
     /** Open a page of the website, for what isn't in the app. */
-    fun web(path: String) = link(space.account.server + path)
+    fun web(path: String) = link("${space.account.server}$path${if ('?' in path) '&' else '?'}from=app")
     fun link(url: String) {
         val uri = Uri.parse(url)
         try {

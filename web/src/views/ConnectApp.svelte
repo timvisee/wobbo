@@ -1,11 +1,11 @@
 <script lang="ts">
   // Gives the app on this device access to the account, see src/app_sign_in.rs.
   import { api } from '../lib/api'
+  import { APP } from '../lib/app-link'
+  import { foundApp } from '../lib/app-link.svelte'
   import { serverName, store } from '../lib/store.svelte'
   import Empty from '../ui/Empty.svelte'
 
-  /** Only the app listens to addresses that start with this. */
-  const APP = 'com.timvisee.wobbo:/signed-in'
   const query = new URLSearchParams(location.search)
   const challenge = query.get('challenge') ?? ''
   const given = query.get('state') ?? ''
@@ -21,7 +21,8 @@
     error = ''
     try {
       const { code } = await api<{ code: string }>('POST', '/auth/app', { challenge })
-      link = `${APP}?${new URLSearchParams({ code, state: given })}`
+      link = `${APP}/signed-in?${new URLSearchParams({ code, state: given })}`
+      foundApp()
       location.href = link
     } catch (failure) {
       error = (failure as Error).message

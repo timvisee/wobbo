@@ -9,6 +9,7 @@
   import { onDialogKey, onTaskKey } from './lib/keys'
   import { applySettings, settings, shareTimezone, uses } from './lib/settings.svelte'
   import { hint, isOff } from './lib/shortcuts.svelte'
+  import { openByItself } from './lib/app-link.svelte'
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection } from './lib/selection.svelte'
@@ -17,6 +18,7 @@
   import { ADMIN_TABS, TABS } from './lib/tabs'
   import { templateDialog } from './lib/template-actions.svelte'
   import { announce, toast, undoLast } from './lib/toasts.svelte'
+  import AppBar from './ui/AppBar.svelte'
   import AskDialog from './ui/AskDialog.svelte'
   import CompletedTask from './ui/CompletedTask.svelte'
   import CompletedList from './ui/CompletedList.svelte'
@@ -142,6 +144,7 @@
     if (!signedIn) return
     sessionStorage.removeItem('signed-out')
     untrack(shareTimezone)
+    untrack(openByItself)
   })
   $effect(() => {
     void route.path
@@ -318,6 +321,7 @@
       {#if sidebar.value === 'hidden'}
         <button type="button" class="icon-btn show" aria-label={store.unread?.length ? 'Show sidebar, with unread notifications' : 'Show sidebar'} title={hint('Show sidebar', 'm')} onclick={toggleSidebar}><Icon name="sidebar" />{#if store.unread?.length}<span class="new"></span>{/if}</button>
       {/if}
+      <AppBar />
       <ConnectionStatus />
       {#if page === 'today'}
         <Today onadd={() => (overlay = 'add')} />

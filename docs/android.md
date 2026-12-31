@@ -28,6 +28,22 @@ itself, also when it's offline. For comments and assigned tasks there are two wa
 - Right away, with an app that passes on notifications through [UnifiedPush](https://unifiedpush.org), such as ntfy.
 - About every 15 minutes without one, when Android allows it.
 
+## Open links in the app
+
+Android only lets an app open addresses that are built into it, which can't work for your own server.
+There are two other ways:
+
+- **From the website.** Once you signed in to the app, that browser offers **Open in the app**. After it
+  worked once, you can also choose **Always**. Some browsers ask first, or only open an app after a tap.
+  Change it in the settings of the website, under **Android app**: **Show banner**, **Automatically open** or
+  **Never**. That's also where to turn it on when
+  you signed in to the app with another browser.
+- **By sharing.** Share the address of a page to Wobbo from any app. Anything else that you share becomes
+  a new task.
+
+The app opens a link in the account that it belongs to. For a server that you're not signed in to, it
+asks before connecting.
+
 ## What opens the website
 
 The administration, API keys, webhooks, imports, wall displays and connecting single sign-on.

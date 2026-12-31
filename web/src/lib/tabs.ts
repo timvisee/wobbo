@@ -2,7 +2,7 @@ import type { Feature } from './features'
 
 /** The pages of the settings, with other words to find them by. */
 export const TABS: { path: string; title: string; words: string; feature?: Feature }[] = [
-  { path: '/settings', title: 'General', words: 'appearance theme dark light colors font text size planning start page daily goal reminders notifications ntfy push week time format keyboard shortcuts' },
+  { path: '/settings', title: 'General', words: 'appearance theme dark light colors font text size planning start page daily goal reminders notifications ntfy push week time format keyboard shortcuts android app' },
   { path: '/settings/account', title: 'Account', words: 'name email password single sign-on sso sessions devices sign out delete account' },
   { path: '/settings/labels', title: 'Labels', words: 'tags colors' },
   { path: '/settings/templates', title: 'Templates', words: '', feature: 'templates' },
