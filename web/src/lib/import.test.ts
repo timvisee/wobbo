@@ -59,6 +59,8 @@ test.each([
   ['every 15th Apr', { due_date: '2027-04-15', recurrence: 'FREQ=YEARLY' }],
   ['every full moon', undefined],
   ['every day until March', undefined],
+  ['every day ending 2020-10-08', { due_date: today, recurrence: 'FREQ=DAILY;UNTIL=20201008' }],
+  ['every day at 9:00 ending 2027-07-23', { due_date: today, due_time: '09:00', recurrence: 'FREQ=DAILY;UNTIL=20270723' }],
   ['', {}],
 ])('understands %s', (text, expected) => {
   const schedule = readSchedule(text, 'en', today)
@@ -235,7 +237,8 @@ test.each([
   ['FREQ=MONTHLY;INTERVAL=2;BYDAY=FR;BYSETPOS=-1', 'FREQ=MONTHLY;INTERVAL=2;BYDAY=-1FR'],
   ['FREQ=MONTHLY;BYDAY=5MO', undefined],
   ['FREQ=MONTHLY;BYDAY=MO', undefined],
-  ['FREQ=DAILY;UNTIL=20270201', undefined],
+  ['FREQ=DAILY;UNTIL=20270201', 'FREQ=DAILY;UNTIL=20270201'],
+  ['UNTIL=20270201T225959Z;FREQ=DAILY;INTERVAL=2', 'FREQ=DAILY;INTERVAL=2;UNTIL=20270201'],
   ['FREQ=HOURLY', undefined],
   ['nonsense', undefined],
 ])('turns %s into a rule', (rule, expected) => {

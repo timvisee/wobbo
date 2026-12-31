@@ -124,6 +124,12 @@ export function nthWeekday(date: string, nth: number, day: number): string {
 }
 
 export function describeRule(rule: string): string {
+  const [, year, month, day] = /;UNTIL=(\d{4})(\d\d)(\d\d)/.exec(rule) ?? []
+  if (!year) return describeRepeat(rule)
+  return `${describeRepeat(rule.replace(/;UNTIL=\d+/, ''))} until ${format(`${year}-${month}-${day}`, { day: 'numeric', month: 'short', year: 'numeric' })}`
+}
+
+function describeRepeat(rule: string): string {
   const parts = Object.fromEntries(rule.split(';').map((part) => part.split('=')))
   const interval = Number(parts.INTERVAL ?? 1)
   const every = parts.FLEX ? 'about every' : parts.FROM === 'DONE' ? 'every!' : 'every'

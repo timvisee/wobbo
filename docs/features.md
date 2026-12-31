@@ -40,12 +40,15 @@ name of a task.
 | `every evening at 8`, `every sunday morning` | Mornings and evenings tell which 8 o'clock it is |
 | `every 5th day` | The 5th of every month. For every five days, type `every 5 days`. |
 | `every! 3 days` | Repeat, counting from when you complete it |
+| `every day until 8 oct`, `every monday ending 2027-07-01` | Repeat up to that day. Completing the last one is final. |
 | `every ~2 weeks`, `about every month` | Repeat roughly, see [Chores](#chores) |
 | `wait until monday` | Hide it until then, see [Waiting tasks](#waiting-tasks-and-views) |
 | `#project`, `/section` | Where it goes |
 | `@label` | Label |
 | `+name` | Assign it to someone |
 | `p1`, `p2`, `p3` | Priority, `p1` is the most urgent |
+
+[Dates, times and repeats](dates.md) has the full list of what you can type about time.
 
 Paste several lines to add a task for each. If you close the window by accident,
 *Continue* brings back what you typed.
@@ -73,7 +76,7 @@ Show a project as a **list** or **board**. Sections divide it, and are the colum
 of the board. Drag tasks and sections to move them, on a touch screen after holding a task
 for a moment. Drop a task on a project in the sidebar to move it there, from a project or *Upcoming*. When it's one of several
 selected tasks, all of them come along. *Move to* on a task
-and the menu of a section do that without dragging. That menu also adds a section right next to it. Projects can be a favorite,
+and the menu of a section do that without dragging. That menu also adds a section in front of it. The menu of a task adds others above it, in lists that you put in order yourself. Projects can be a favorite,
 and be archived when you're done with them.
 
 ### The look of a project
@@ -290,8 +293,9 @@ labels, templates and settings. These don't come along:
 
 ## Keep in sync with another app
 
-Instead of importing once, Wobbo can stay in sync with your account at another app. Set it up under *Settings → Your
-data*. You need the API key of your account there, and choose which projects to sync and in which direction:
+Instead of importing once, Wobbo can stay in sync with your account at another app, or [on another
+Wobbo](#between-two-wobbo-servers). Set it up under *Settings → Your data*. You need the API key of your account there,
+and choose which projects to sync and in which direction:
 
 - **Both ways**: what changes on one side also changes on the other. If you rename a task here and change its date
   there, both get both. If the same thing changes on both sides at once, the other app wins.
@@ -309,7 +313,11 @@ comments.
 - **Projects that are only here** go there when you choose them. You can also have projects that you add
   later go there by themselves.
 - **When it stops working**, such as when the key was replaced, you always get a notification: here, on your devices
-  and by email if the server can send that. There is no setting to turn these off. The notification goes away once it works again, or when you stop syncing.
+  and by email if the server can send that. There is no setting to turn these off. The notification goes away once it
+  works again, or when you stop syncing.
+- **Who does it**: under *People* you can tell who someone there is here. Tasks are then for the same person on both
+  sides. Wobbo suggests who has the same email address. They have to be in the project here, so share it first: Wobbo
+  never gives someone access by itself.
 - **Administrators** can turn it off for everyone under *Administration → Settings*. Who uses it gets a notification,
   and it goes on when it's turned on again.
 - **The key** is stored encrypted and never shown again. *Stop syncing* erases it, and keeps all tasks on both sides.
@@ -330,10 +338,28 @@ When a project is shared with the same people here and there, each of them can s
 same project if it was shared here first, so nothing is added twice. Otherwise everyone gets a project of their own.
 
 What doesn't go along, in either direction: completed tasks from before (an import can get those), files, filters,
-durations, location reminders, the order of tasks, and changed or deleted comments. Who a task is assigned to only comes
-here if it's you. New names of projects and sections only come here. A deadline there goes in the description. So
+durations, location reminders, the order of tasks, and changed or deleted comments. New names of projects and sections only come here. A deadline there goes in the description. So
 does a repeat that Wobbo doesn't know, and then the date still follows. Repeats that the other app doesn't know, such as
 `every ~2 weeks`, only send their date.
+
+### Between two Wobbo servers
+
+Use this for projects that are on another server, such as one at work or of a friend. Create an API key there, under
+*Settings → API*. It can be limited to some projects, and with one that only reads nothing can change there. Then
+choose *Sync another Wobbo* here, and enter the address and the key. Only set this up on one of both servers.
+
+All of the above goes for this too, with some differences:
+
+- Every repeat goes along, also `every ~2 weeks`.
+- What is deleted goes to the trash on the other server, so it can be restored there. A restored task comes back on
+  both sides.
+- Taking turns, waiting for another task or a date, and the look of a project stay on their own server.
+- A project can go from one server to the next and on to a third, but not back to where it already is. Wobbo leaves out
+  such a project, and says so under *Recent changes*.
+- A server on your own network can only be used by administrators, unless
+  [`WOBBO_WEBHOOKS`](configuration.md) says otherwise.
+
+The two servers talk in a [documented format](sync-format.md).
 
 ## Turn features off
 

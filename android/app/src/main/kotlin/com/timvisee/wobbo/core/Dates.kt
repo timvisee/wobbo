@@ -119,6 +119,11 @@ private val NTH_DAY = Regex("""^(-?\d)(\w\w)$""")
 
 /** Describe a recurrence rule, in words that quick add understands too. */
 fun describeRule(rule: String): String {
+    val end = endOf(rule) ?: return describeRepeat(rule)
+    return "${describeRepeat(withEnd(rule, null))} until ${format(end, "dMMMy")}"
+}
+
+private fun describeRepeat(rule: String): String {
     val parts = ruleParts(rule)
     val interval = parts["INTERVAL"]?.toInt() ?: 1
     val every = if ("FLEX" in parts) "about every" else if (parts["FROM"] == "DONE") "every!" else "every"

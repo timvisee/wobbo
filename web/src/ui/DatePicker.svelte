@@ -5,6 +5,7 @@
   import { uses } from '../lib/settings.svelte'
   import { flexibleRule, isFlexible, strictRule } from '../lib/chores'
   import { parse, reschedule } from '../lib/quickadd'
+  import { endOf, withEnd } from '../lib/recurrence'
   import { store } from '../lib/store.svelte'
   import type { Schedule } from '../lib/types'
   import Days from './Days.svelte'
@@ -21,6 +22,9 @@
   let { value, onchange, close, removable = !!value.due_date }: Props = $props()
 
   const today = $derived(store.today)
+  const rule = $derived(value.recurrence && withEnd(value.recurrence, null))
+  const end = $derived(value.recurrence && endOf(value.recurrence))
+  const setEnd = (date: string | null) => onchange((current) => ({ ...current, recurrence: current.recurrence && withEnd(current.recurrence, date) }))
   let text = $state('')
   const typed = $derived(parse(text, { today, now: new Date().toTimeString().slice(0, 5), flexible: isFlexible(value) || uses('chores') }))
 
@@ -36,9 +40,9 @@
       [`FREQ=MONTHLY;BYDAY=${nth}${DAY_CODES[weekday(date)]}`, `Every ${NTH_NAMES[nth]} ${DAY_NAMES[weekday(date)]} of the month`],
       ['FREQ=YEARLY', `Every year on ${format(date, { day: 'numeric', month: 'long' })}`],
     ]
-    if (value.recurrence && !options.some(([rule]) => rule === value.recurrence)) {
-      const words = describeRule(value.recurrence)
-      options.unshift([value.recurrence, words[0].toUpperCase() + words.slice(1)])
+    if (rule && !options.some(([other]) => other === rule)) {
+      const words = describeRule(rule)
+      options.unshift([rule, words[0].toUpperCase() + words.slice(1)])
     }
     return options
   })
@@ -92,12 +96,21 @@
     </div>
     <label>
       <span>Repeat</span>
-      <select class="field" value={value.recurrence ?? ''}
-        onchange={(event) => { const recurrence = event.currentTarget.value || null; onchange((current) => ({ ...current, due_date: current.due_date ?? today, recurrence })) }}>
+      <select class="field" value={rule ?? ''}
+        onchange={(event) => { const recurrence = event.currentTarget.value || null; onchange((current) => ({ ...current, due_date: current.due_date ?? today, recurrence: recurrence && withEnd(recurrence, current.recurrence && endOf(current.recurrence)) })) }}>
         <option value="">Never</option>
         {#each repeats as [rule, name] (rule)}<option value={rule}>{name}</option>{/each}
       </select>
     </label>
+    {#if rule}
+      <div class="time">
+        <label>
+          <span>Until</span>
+          <input class="field" type="date" min={value.due_date} title="The last day that it can be due" value={end ?? ''} onchange={(event) => setEnd(event.currentTarget.value || null)} />
+        </label>
+        {#if end}<button type="button" class="icon-btn" aria-label="Repeat without an end" title="Without an end" onclick={() => setEnd(null)}><Icon name="close" size={15} /></button>{/if}
+      </div>
+    {/if}
     {#if canFlex && (flex || uses('chores'))}
       <label class="flex">
         <input type="checkbox" checked={flex} onchange={(event) => setFlex(event.currentTarget.checked)} />

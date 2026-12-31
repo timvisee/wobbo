@@ -3,6 +3,7 @@
 
 import type { Schedule } from './types'
 import { flexibleRule } from './chores'
+import { withEnd } from './recurrence'
 import { DAY_CODES, addDays, addMonths, daysInMonth, makeDate, weekday, nthWeekday } from './dates'
 
 interface Named {
@@ -373,6 +374,15 @@ export function parse(text: string, context: Context): Parsed {
     ]),
   )
   parsed.recurrence = repeat?.rule
+  let until: string | undefined
+  const repeated = matches.find(({ kind }) => kind === 'repeat')
+  if (repeated) {
+    // Only after what it's about, unlike “open until friday every week”.
+    const before = { start: 0, end: repeated.end }
+    passed.push(before)
+    until = last('repeat', dates('(?<!wait\\s)(?<!hide\\s)(?:until|till|ending|ends) (?:on )?'))
+    passed.splice(passed.indexOf(before), 1)
+  }
   const onDay: (typeof DATES)[number] = [
     // Not “the 15th floor”.
     `(?<!week\\s)(?<!weeks\\s)(?:due|(?:due )?(?:on|by|from|starting)) (?:the )?${NTH}${DETAIL}`,
@@ -385,6 +395,7 @@ export function parse(text: string, context: Context): Parsed {
   if (day && repeats && parsed.recurrence && !OWN_DAY.test(repeats.text)) {
     parsed.recurrence = parsed.recurrence.replace(/BYMONTHDAY=\d+/, `BYMONTHDAY=${Number(parsed.due_date!.slice(8))}`)
   }
+  if (parsed.recurrence && until) parsed.recurrence = withEnd(parsed.recurrence, until)
   parsed.due_time = last('time', [[TIME, parseTime]])
   if (day && !parsed.due_time) {
     // Only right after a date, unlike “High Noon”.

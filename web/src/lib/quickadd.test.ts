@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import docs from '../../../docs/dates.md?raw'
 import cases from '../../../tests/quickadd.json'
 import { addMonths, describeRule, formatDate } from './dates'
 import { moveIgnored, parse, recognized, reschedule, type Context } from './quickadd'
@@ -235,4 +236,26 @@ test('refuses periods over a century', () => {
   for (const text of ['x every 36501 days', 'x in 101 years', 'x every 0 days']) {
     expect(parse(text, context).due_date).toBeUndefined()
   }
+})
+
+test('understands everything in the documentation', () => {
+  // A Wednesday.
+  const context = { today: '2026-01-07', now: '08:00' }
+  let section = ''
+  let examples = 0
+  const wrong: string[] = []
+  for (const line of docs.split('\n')) {
+    section = /^## (.+)/.exec(line)?.[1] ?? section
+    if (!line.startsWith('| `')) continue
+    for (const [, text] of line.split(' | ')[0].matchAll(/`([^`]+)`/g)) {
+      // Some only mean something behind a name.
+      const { content, due_date, due_time, recurrence, wait_until } = parse(`Task ${text}`, context)
+      const found = { Dates: due_date, Times: due_time, Repeats: recurrence, Waiting: wait_until }[section]
+      const ends = section !== 'Repeats' || /until|ending|ends/.test(text) === !!recurrence?.includes('UNTIL=')
+      if (!found || content !== 'Task' || !ends) wrong.push(text)
+      examples++
+    }
+  }
+  expect(wrong).toEqual([])
+  expect(examples).toBeGreaterThan(100)
 })

@@ -9,6 +9,7 @@
 //!   rather than from the day it was due
 //! - `FLEX=1`, ours as well: roughly this often. Always counts from the day the
 //!   task was completed, and only takes `FREQ` and `INTERVAL`
+//! - `UNTIL=20270131`, the last day that it can be due
 //!
 //! `web/src/lib/recurrence.ts` does the same for use while offline.
 
@@ -32,6 +33,7 @@ pub struct Rule {
     month_day: Option<i32>,
     from_done: bool,
     flex: bool,
+    until: Option<NaiveDate>,
 }
 
 impl Rule {
@@ -49,6 +51,7 @@ impl Rule {
             month_day: None,
             from_done: false,
             flex: false,
+            until: None,
         };
         for part in text.split(';') {
             match part.split_once('=')? {
@@ -83,6 +86,11 @@ impl Rule {
                 }
                 ("FROM", "DONE") => rule.from_done = true,
                 ("FLEX", "1") => rule.flex = true,
+                ("UNTIL", value) => {
+                    let is_date = value.len() == 8 && value.bytes().all(|b| b.is_ascii_digit());
+                    let date = NaiveDate::parse_from_str(value, "%Y%m%d").ok();
+                    rule.until = Some(date.filter(|_| is_date)?);
+                }
                 _ => return None,
             }
         }
@@ -108,7 +116,7 @@ impl Rule {
 
     /// The same as an iCalendar rule, for a task due on `due`. There is none when
     /// the next date depends on when the task gets completed.
-    pub fn ical(&self, due: NaiveDate) -> Option<String> {
+    pub fn ical(&self, due: NaiveDate, has_time: bool) -> Option<String> {
         if self.from_done {
             return None;
         }
@@ -139,12 +147,28 @@ impl Rule {
                 }
             };
         }
+        if let Some(until) = self.until {
+            rule += &format!(";UNTIL={}", until.format("%Y%m%d"));
+            // Has to be the same kind as the start.
+            rule += if has_time { "T235959" } else { "" };
+        }
         Some(rule)
     }
 
     /// The same in English, for a task due on `due`, as other apps understand it.
     /// There is none for what they may take for something else.
-    pub fn words(&self, due: NaiveDate) -> Option<String> {
+    pub fn words(&self, due: NaiveDate, time: Option<&str>) -> Option<String> {
+        let mut words = self.words_without_end(due)?;
+        if let Some(time) = time {
+            words += &format!(" at {time}");
+        }
+        if let Some(until) = self.until {
+            words += &format!(" ending {until}");
+        }
+        Some(words)
+    }
+
+    fn words_without_end(&self, due: NaiveDate) -> Option<String> {
         let nth = |day: u32| {
             let end = match (day % 10, day % 100) {
                 (_, 11..=13) => "th",
@@ -206,10 +230,12 @@ impl Rule {
     /// Flexible schedules start over, which can also be before `due`. It is never
     /// the same day, as that is how we know which occurrence got completed.
     ///
-    /// There is none after the year 9999, as dates are compared as text.
+    /// There is none after its end, nor after the year 9999, as dates are compared
+    /// as text.
     pub fn next(&self, due: NaiveDate, today: NaiveDate) -> Option<NaiveDate> {
         self.find_next(due, today)
             .filter(|date| date.year() <= 9999)
+            .filter(|date| self.until.is_none_or(|until| *date <= until))
     }
 
     /// The day of the month to remember when the next occurrence is in a month
@@ -334,13 +360,15 @@ mod tests {
             "FREQ=YEARLY;INTERVAL=4",
             "FREQ=DAILY;INTERVAL=10;FROM=DONE",
             "FREQ=MONTHLY;FROM=DONE",
+            "FREQ=DAILY;UNTIL=20270126",
+            "FREQ=WEEKLY;BYDAY=MO,TH;UNTIL=20270301",
         ];
         // A Friday.
         let due = NaiveDate::from_ymd_opt(2027, 1, 22).unwrap();
         for text in rules {
             let rule = Rule::parse(text).unwrap();
-            let words = rule.words(due).unwrap();
-            for words in [words.clone(), format!("{words} at 09:30")] {
+            for time in [None, Some("09:30")] {
+                let words = rule.words(due, time).unwrap();
                 let context = crate::quickadd::Context {
                     today: due,
                     now: chrono::NaiveTime::MIN,
@@ -358,9 +386,10 @@ mod tests {
                 // Weekly on a day is the same as weekly for one that is due then.
                 let mut date = (due, due);
                 for _ in 0..12 {
-                    date.0 = rule.next(date.0, date.0).unwrap();
-                    date.1 = read.next(date.1, date.1).unwrap();
-                    assert_eq!(date.0, date.1, "{text} is {words}");
+                    let next = rule.next(date.0, date.0);
+                    assert_eq!(next, read.next(date.1, date.1), "{text} is {words}");
+                    let Some(next) = next else { break };
+                    date = (next, next);
                 }
                 assert_eq!(rule.from_done, read.from_done, "{words}");
             }
@@ -371,7 +400,7 @@ mod tests {
             "FREQ=MONTHLY;INTERVAL=2;BYDAY=2FR",
             "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=3",
         ] {
-            assert_eq!(Rule::parse(text).unwrap().words(due), None, "{text}");
+            assert_eq!(Rule::parse(text).unwrap().words(due, None), None, "{text}");
         }
     }
 
@@ -419,7 +448,7 @@ mod tests {
             ),
         ] {
             let rule = Rule::parse(rule).unwrap();
-            assert_eq!(rule.ical(due).as_deref(), expected);
+            assert_eq!(rule.ical(due, false).as_deref(), expected);
         }
     }
 
@@ -443,6 +472,8 @@ mod tests {
             "FREQ=MONTHLY;BYDAY=1MO;FLEX=1",
             "FREQ=MONTHLY;BYMONTHDAY=32",
             "FREQ=DAILY;X=1",
+            "FREQ=DAILY;UNTIL=20270231",
+            "FREQ=DAILY;UNTIL=2027-02-01",
             "FREQ=DAILY;FLEX=2",
             "FREQ=WEEKLY;BYDAY=MO;FLEX=1",
             "FREQ=MONTHLY;BYMONTHDAY=1;FLEX=1",

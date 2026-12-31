@@ -7,7 +7,13 @@ import java.time.LocalDate
 
 /** Dates are compared as text, so there is none after the year 9999. */
 fun nextOccurrence(rule: String, due: String, today: String): String? =
-    findNext(rule, due.toDate(), today.toDate())?.takeIf { it.year <= 9999 }?.toString()
+    findNext(rule, due.toDate(), today.toDate())?.takeIf { it.year <= 9999 }?.toString()?.takeIf { it <= (endOf(rule) ?: it) }
+
+private val UNTIL = Regex(";UNTIL=(\\d{4})(\\d\\d)(\\d\\d)")
+
+/** The last day that it can be due. */
+fun endOf(rule: String): String? = UNTIL.find(rule)?.groupValues?.drop(1)?.joinToString("-")
+fun withEnd(rule: String, end: String?) = rule.replace(UNTIL, "") + if (end != null) ";UNTIL=${end.replace("-", "")}" else ""
 
 /**
  * The rule to go on with. It remembers the day when the next month is too short

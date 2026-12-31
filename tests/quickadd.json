@@ -206,5 +206,11 @@
   ["Every morning stretch", {"content": "stretch", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY"}],
   ["Feed cat every weekday evening at 7", {"content": "Feed cat", "due_date": "2026-01-07", "due_time": "19:00", "recurrence": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"}],
   ["Call every 2 weeks on monday evening at 7", {"content": "Call", "due_date": "2026-01-12", "due_time": "19:00", "recurrence": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO"}],
-  ["Dinner next friday evening at 7", {"content": "Dinner", "due_date": "2026-01-16", "due_time": "19:00"}]
+  ["Dinner next friday evening at 7", {"content": "Dinner", "due_date": "2026-01-16", "due_time": "19:00"}],
+  ["Feed cat every day ending 2026-10-08", {"content": "Feed cat", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY;UNTIL=20261008"}],
+  ["Feed cat every day ending Dec 24 2026", {"content": "Feed cat", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY;UNTIL=20261224"}],
+  ["Feed cat every day at 19:00 ending 2027-07-23", {"content": "Feed cat", "due_date": "2026-01-07", "due_time": "19:00", "recurrence": "FREQ=DAILY;UNTIL=20270723"}],
+  ["Course every monday from 2 feb until 1 mar", {"content": "Course", "due_date": "2026-02-02", "recurrence": "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260301"}],
+  ["Pills every day until next friday", {"content": "Pills", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY;UNTIL=20260116"}],
+  ["Pills every day until I feel better", {"content": "Pills until I feel better", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY"}]
 ]

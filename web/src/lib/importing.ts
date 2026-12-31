@@ -3,6 +3,7 @@
 import { addMonths, daysBetween, makeDate } from './dates'
 import type { Look } from './looks'
 import { parse } from './quickadd'
+import { withEnd } from './recurrence'
 import { MAX_LEVELS, type Schedule } from './types'
 import type { View } from './views'
 
@@ -218,6 +219,12 @@ export function readMoment(text: string, today: string, order?: DateOrder): numb
 
 /** Turn a rule of iCalendar (RFC 5545) into one of ours, which can do less. */
 export function readRule(text: string, due: string): string | undefined {
+  // Also with a time, which is of less use.
+  const until = /(?:^|;)UNTIL=(\d{4})(\d\d)(\d\d)(?:T\d{6}Z?)?(?=;|$)/i.exec(text.trim())
+  if (until) {
+    const rule = readRule(text.trim().replace(until[0], ''), due)
+    return rule && withEnd(rule, until.slice(1).join('-'))
+  }
   const parts = new Map(text.trim().toUpperCase().replace(/^RRULE:/, '').split(';').filter(Boolean).map((part) => part.split('=') as [string, string]))
   let freq = parts.get('FREQ') ?? ''
   const interval = Number(parts.get('INTERVAL') ?? 1)

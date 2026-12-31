@@ -375,6 +375,14 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
         }
     })
     var recurrence = repeat?.rule
+    var until: String? = null
+    matches.find { it.kind == Kind.Repeat }?.let { repeated ->
+        // Only after what it's about, unlike “open until friday every week”.
+        val before = Span(0, repeated.end)
+        passed += before
+        until = last(Kind.Repeat, dates("(?<!wait\\s)(?<!hide\\s)(?:until|till|ending|ends) (?:on )?"))
+        passed -= before
+    }
     // Not “the 15th floor”.
     val onDay = "(?<!week\\s)(?<!weeks\\s)(?:due|(?:due )?(?:on|by|from|starting)) (?:the )?$NTH$DETAIL" to { (day): Groups, _: String -> monthly(1, day!!.toInt(), today)?.start }
     var dueDate = last(Kind.Date, dates("(?:(?:due )?(?:(?:on|by|from|starting) )?)") + onDay) ?: repeat?.start
@@ -384,6 +392,7 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
     if (day != null && repeats != null && recurrence != null && !OWN_DAY.containsMatchIn(repeats.text)) {
         recurrence = recurrence.replace(Regex("BYMONTHDAY=\\d+"), "BYMONTHDAY=${dayOf(dueDate!!)}")
     }
+    if (recurrence != null && until != null) recurrence = withEnd(recurrence, until)
     var dueTime = last(Kind.Time, listOf(TIME to { groups: Groups, _: String -> parseTime(groups) }))
     if (day != null && dueTime == null) {
         // Only right after a date, unlike “High Noon”.

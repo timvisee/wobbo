@@ -6,9 +6,18 @@ import { DAY_CODES, addDays, addMonths, daysBetween, daysInMonth, nthWeekday, we
 /** Dates are compared as text, so there is none after the year 9999. */
 export function nextOccurrence(rule: string, due: string, today: string): string | null {
   const next = findNext(rule, due, today)
+  const end = endOf(rule)
+  if (next && end && next > end) return null
   // Years with more digits start with a plus.
   return next?.startsWith('+') ? null : next
 }
+
+/** The last day that it can be due. */
+export function endOf(rule: string): string | null {
+  const [, year, month, day] = /(?:^|;)UNTIL=(\d{4})(\d\d)(\d\d)/.exec(rule) ?? []
+  return year ? `${year}-${month}-${day}` : null
+}
+export const withEnd = (rule: string, end: string | null) => rule.replace(/;UNTIL=\d+/, '') + (end ? `;UNTIL=${end.replaceAll('-', '')}` : '')
 
 /**
  * The rule to go on with. It remembers the day when the next month is too short

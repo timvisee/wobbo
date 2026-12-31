@@ -361,3 +361,22 @@ test('opens links in names and descriptions', async ({ app }) => {
   await expect(name).toHaveValue('Read https://example.com/more')
   expect(await app.task('Milk')).toBeTruthy()
 })
+
+test('a repeat can end', async ({ app }) => {
+  const { page } = app
+  await app.addTask('Pills', { due_date: '2027-03-01', recurrence: 'FREQ=DAILY' })
+  await app.open('/inbox', 'Inbox')
+  await app.nameOf('Pills').click()
+  await app.dialog.getByRole('button', { name: /every day/i }).click()
+  await page.getByLabel('Until').fill('2027-03-02')
+  await page.getByLabel('Until').blur()
+  await app.savedTask('Pills').toMatchObject({ recurrence: 'FREQ=DAILY;UNTIL=20270302' })
+  await page.getByRole('combobox', { name: 'Repeat' }).selectOption({ label: 'Every weekday' })
+  await app.savedTask('Pills').toMatchObject({ recurrence: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20270302' })
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await app.row('Pills').getByLabel('Complete Pills').click()
+  await app.savedTask('Pills').toMatchObject({ due_date: '2027-03-02', completed_at: null })
+  await app.row('Pills').getByLabel('Complete Pills').click()
+  await app.saved((state) => state.tasks.filter((task) => task.content === 'Pills' && !task.completed_at).length).toBe(0)
+})

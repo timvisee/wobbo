@@ -123,7 +123,7 @@ impl Calendar {
             self.line("TRANSP", "TRANSPARENT");
         }
         let rule = task.recurrence.as_deref().and_then(Rule::parse);
-        if let Some(rule) = rule.and_then(|rule| rule.ical(date)) {
+        if let Some(rule) = rule.and_then(|rule| rule.ical(date, task.due_time.is_some())) {
             self.line("RRULE", &rule);
         }
         self.line("SUMMARY", &escape(&task.content));

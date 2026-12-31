@@ -416,6 +416,10 @@ static DATES: LazyLock<Vec<Pattern<NaiveDate>>> = LazyLock::new(|| {
 static WAITS: LazyLock<Vec<Pattern<NaiveDate>>> =
     LazyLock::new(|| dates("(?:wait|hide) (?:until|till) (?:on )?"));
 
+/// Such as "until 8 oct", when something repeats.
+static ENDS: LazyLock<Vec<Pattern<NaiveDate>>> =
+    LazyLock::new(|| dates("(?<!wait\\s)(?<!hide\\s)(?:until|till|ending|ends) (?:on )?"));
+
 /// All ways to write a date, after something else.
 fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
     let on = |pattern: &str| words(&format!("{before}{pattern}"));
@@ -761,6 +765,14 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
             }
         });
         let repeat_place = repeat.as_ref().and_then(|_| parser.claimed.last().copied());
+        // Only after what it's about, unlike "open until friday every week".
+        let until = repeat_place.and_then(|(_, end)| {
+            let before = parser.passed.len();
+            parser.passed.push((0, end));
+            let until = parser.last(regexes(&ENDS), |i, groups| ENDS[i].1(groups, today));
+            parser.passed.remove(before);
+            until
+        });
         let date = parser.last(regexes(&DATES), |i, groups| DATES[i].1(groups, today));
         // Where the date is in the text.
         let place = date.and_then(|_| parser.claimed.last().copied());
@@ -818,6 +830,9 @@ pub fn parse(text: &str, context: &Context) -> Parsed {
             }
             (rule, _, _) => rule,
         };
+        if let (Some(rule), Some(until)) = (&mut parsed.recurrence, until) {
+            *rule += &format!(";UNTIL={}", until.format("%Y%m%d"));
+        }
         parsed.due_date = date.or(start);
         if parsed.due_date.is_none() && parsed.due_time.is_none() {
             let soon = parser.last([&*SOON], |_, groups| {
