@@ -38,6 +38,25 @@
     stage.classList.add('set')
   }
 
+  /** Shows as many whole tasks as fit above the house, or above Wobbo on a small screen. The next one peeks out, to scroll to. */
+  const list = get('demo-list'), card = list.closest('.demo')
+  function fit() {
+    let top = 0
+    for (let part = list; part && part !== stage; part = part.offsetParent) top += part.offsetTop
+    const scene = land.getBoundingClientRect().width, free = parseFloat(getComputedStyle(stage).minHeight) - top - parseFloat(getComputedStyle(card).paddingBottom)
+    const rows = [...list.children].map((row) => row.offsetHeight), two = (rows[0] ?? 0) + (rows[1] ?? 0)
+    const room = Math.max(free - scene * 0.215, Math.min(two, free - scene * 0.155))
+    let height = rows[0] ?? 0, count = 1
+    while (count < rows.length && height + rows[count] <= room) height += rows[count++]
+    if (count < rows.length) height += Math.max(12, Math.min(38, free - scene * 0.15 - height))
+    list.style.maxHeight = `${height}px`
+    more(height)
+  }
+  const more = (height) => list.classList.toggle('peeking', list.scrollTop + height < list.scrollHeight - 4)
+  list.addEventListener('scroll', () => more(list.clientHeight), { passive: true })
+  new MutationObserver(() => { fit(); list.scrollTop = 0 }).observe(list, { childList: true })
+  document.fonts.ready.then(fit)
+
   // What changes while he cheers, from a smile to a laugh.
   const points = (text) => text.split(' ').map(Number)
   const blend = (from, to, t) => from.map((value, i) => mix(value, to[i], t).toFixed(2))
@@ -208,6 +227,7 @@
   // Not when only the bars of a mobile browser move.
   let width = 0, height = 0
   const sizes = new ResizeObserver(() => {
+    if (root.clientWidth !== width || Math.abs(stage.clientHeight - height) >= 2) fit()
     if (calm.matches || (root.clientWidth === width && Math.abs(stage.clientHeight - height) < 2)) return
     width = root.clientWidth
     height = stage.clientHeight

@@ -18,10 +18,11 @@
 :root:not(.moving) .mark { bottom: auto; top: 100vh; }
 
 /* The text field, in the sky. */
-.stage .try { position: relative; z-index: 1; width: 100%; padding-block: clamp(28px, 8vh, 96px) calc(var(--scene) * 0.215); }
+.stage .try { position: relative; z-index: 1; width: 100%; padding-block: clamp(28px, 8vh, 96px) calc(var(--scene) * 0.15); }
 .stage .try .text p { color: inherit; }
 .stage .demo { color: var(--ink); box-shadow: 0 24px 60px light-dark(#0f3c5a33, #0008); }
-.stage #demo-list { min-height: 134px; max-height: 134px; overflow: hidden; }
+.stage #demo-list { min-height: 134px; max-height: 134px; overflow: hidden auto; scrollbar-width: none; transition: max-height 0.3s; }
+.stage #demo-list.peeking { -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent); mask: linear-gradient(#000 calc(100% - 44px), transparent); }
 
 /* Wobbo, close and from a distance. */
 #wobbo { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -90,6 +91,11 @@
   #demo-examples { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -14px; }
   #demo-examples button { flex: none; }
   .stage #demo-list { min-height: 71px; max-height: 71px; margin-top: 8px; }
+}
+@media (max-width: 560px) and (max-height: 620px) {
+  .stage .try { padding-top: 18px; }
+  .stage .try .wide { gap: 12px; }
+  .stage .try h2 { font-size: 27px; }
 }
 
 /* The sky of the first scene follows the clock, and the hills the season. */
