@@ -1,5 +1,6 @@
 //! Keeps projects up to date with an account at another app, through its API. The
-//! user gives us a key for that. Changes only come this way for now.
+//! user gives us a key for that. This is about what changes there, see `there` for
+//! the other way.
 //!
 //! The other app tells what changed since the last time. For each task we remember
 //! how it was there, so what someone changed here stays unless the same thing
@@ -40,6 +41,10 @@ use crate::{
     reimport::{Here, There},
     tasks::{self, Task, TaskInput, clean_label},
 };
+
+pub mod there;
+
+use there::{Ours, Sent};
 
 pub const API: &str = "https://api.todoist.com/api/v1";
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -112,6 +117,10 @@ impl Drop for Open {
 }
 
 impl App {
+    pub fn wake_syncs(&self) {
+        self.syncs.wake.notify_one();
+    }
+
     /// Someone opened the app, so what they see should be up to date soon.
     pub fn opened(&self, user_id: &str) -> Open {
         let mut open = self.syncs.open.lock().unwrap();
@@ -294,6 +303,7 @@ struct Item {
 
 #[derive(Clone, Deserialize)]
 struct Due {
+    lang: Option<String>,
     date: Option<String>,
     string: Option<String>,
     is_recurring: Option<bool>,
@@ -431,11 +441,22 @@ struct Base {
     parent: Option<String>,
     mine: bool,
     done: bool,
+    /// What we added to the description, as it isn't part of that there.
+    notes: String,
+    /// Labels and the text of a date exactly as they are there.
+    raw_labels: Vec<String>,
+    due_text: Option<String>,
+    due_lang: Option<String>,
+    /// It was deleted there and stayed here, so it isn't sent again.
+    gone: bool,
+    /// We just sent the date, which can be written differently there.
+    echo: bool,
 }
 
 impl Base {
     fn read(item: &Item, before: Option<&Self>, account_id: &str, settings: &Settings) -> Self {
-        let mut notes = vec![item.description.clone().flatten().unwrap_or_default()];
+        let description = item.description.clone().flatten().unwrap_or_default();
+        let mut notes = vec![];
         let (mut date, mut time, mut recurrence) = (None, None, None);
         if let Some(due) = item.due.iter().flatten().next() {
             let written = due.date.as_deref().unwrap_or_default();
@@ -487,11 +508,15 @@ impl Base {
         }
         let content = item.content.as_deref().unwrap_or_default();
         let name = content.strip_prefix("* ").unwrap_or(content);
-        notes.retain(|note| !note.trim().is_empty());
+        let notes = notes.join("\n\n");
+        let written = [description.trim(), &notes].map(str::to_owned);
+        let written = written.into_iter().filter(|text| !text.is_empty());
+        let due = item.due.iter().flatten().next();
         let labels = item.labels.iter().flatten();
         let mut read = Self {
             name: shorten(name, tasks::MAX_CONTENT).unwrap_or("Task without a name".into()),
-            description: (notes.join("\n\n").chars().filter(|c| *c != '\0'))
+            description: (written.collect::<Vec<_>>().join("\n\n").chars())
+                .filter(|c| *c != '\0')
                 .take(20_000)
                 .collect::<String>()
                 .trim()
@@ -514,6 +539,12 @@ impl Base {
                 .flatten()
                 .any(|id| id == account_id),
             done: item.checked == Some(true),
+            notes,
+            raw_labels: item.labels.clone().unwrap_or_default(),
+            due_text: due.and_then(|due| due.string.clone()),
+            due_lang: due.and_then(|due| due.lang.clone()),
+            gone: false,
+            echo: false,
         };
         let Some(before) = before.cloned() else {
             return read;
@@ -529,17 +560,21 @@ impl Base {
         // These are all part of the description.
         if item.description.is_none() || item.due.is_none() || item.deadline.is_none() {
             read.description = before.description;
+            read.notes = before.notes;
         }
         if item.due.is_none() {
             read.due_date = before.due_date;
             read.due_time = before.due_time;
             read.recurrence = before.recurrence;
+            read.due_text = before.due_text;
+            read.due_lang = before.due_lang;
         }
         if item.priority.is_none() {
             read.priority = before.priority;
         }
         if item.labels.is_none() {
             read.labels = before.labels;
+            read.raw_labels = before.raw_labels;
         }
         if item.project_id.is_none() {
             read.project = before.project;
@@ -637,6 +672,11 @@ struct Sync {
     new_projects: Flag,
     #[sqlx(try_from = "i64")]
     deletes: Flag,
+    direction: String,
+    #[sqlx(try_from = "i64")]
+    deletes_there: Flag,
+    sending: Option<String>,
+    sent: Option<String>,
     toll: Option<String>,
     toll_since: i64,
     asked: Option<String>,
@@ -647,6 +687,18 @@ struct Sync {
     failures: i64,
     quiet: i64,
     synced_at: Option<i64>,
+}
+
+impl Sync {
+    /// Whether changes there come here.
+    fn is_here(&self) -> bool {
+        self.direction != "there"
+    }
+
+    /// Whether changes here go there.
+    fn is_there(&self) -> bool {
+        self.direction != "here"
+    }
 }
 
 #[derive(Default)]
@@ -686,6 +738,8 @@ impl Counts {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Toll {
+    /// Only for what goes there.
+    added: usize,
     deleted: usize,
     completed: usize,
     /// With another name, or without the description or labels they had.
@@ -699,6 +753,7 @@ impl Toll {
 
     fn plus(&self, other: &Self) -> Self {
         Self {
+            added: self.added + other.added,
             deleted: self.deleted + other.deleted,
             completed: self.completed + other.completed,
             overwritten: self.overwritten + other.overwritten,
@@ -706,7 +761,8 @@ impl Toll {
     }
 
     fn within(&self, other: &Self) -> bool {
-        self.deleted <= other.deleted
+        self.added <= other.added
+            && self.deleted <= other.deleted
             && self.completed <= other.completed
             && self.overwritten <= other.overwritten
     }
@@ -716,13 +772,15 @@ impl Toll {
         let over = |count: usize, few: usize, most: usize| {
             count > most || (count >= few && count * 2 > all)
         };
-        over(self.deleted, 3, (all / 10).clamp(10, 50))
+        self.added > 300
+            || over(self.deleted, 3, (all / 10).clamp(10, 50))
             || over(self.completed, 10, (all / 4).clamp(30, 100))
             || over(self.overwritten, 10, (all / 4).clamp(30, 100))
     }
 
-    fn describe(&self, names: &[String]) -> String {
+    fn describe(&self, names: &[String], from: &str, to: &str) -> String {
         let parts = [
+            (self.added, "add"),
             (self.deleted, "delete"),
             (self.completed, "complete"),
             (self.overwritten, "overwrite"),
@@ -733,11 +791,12 @@ impl Toll {
                 _ => format!("{what} {count} tasks"),
             })
             .collect();
-        format!(
-            "Changes there would {} here, such as {}. Nothing happened yet. Is that right?",
-            parts.join(" and "),
-            names.join(", ")
-        )
+        let such = match names {
+            [] => String::new(),
+            _ => format!(", such as {}", names.join(", ")),
+        };
+        let parts = parts.join(" and ");
+        format!("Changes {from} would {parts} {to}{such}. That didn’t happen yet. Is it right?")
     }
 }
 
@@ -788,6 +847,9 @@ impl Apply<'_> {
         items: &[Item],
         known: &Known,
     ) -> Result<Option<(Toll, String)>> {
+        if !self.sync.is_here() {
+            return Ok(None);
+        }
         let (toll, names) = self.count(conn, items, known).await?;
         self.toll = toll;
         if self.toll == Toll::default() {
@@ -809,7 +871,7 @@ impl Apply<'_> {
         let today = before.plus(&self.toll);
         let all = open as usize + before.deleted + before.completed;
         if today.is_too_much(all) {
-            let text = self.toll.describe(&names);
+            let text = self.toll.describe(&names, "there", "here");
             return Ok(Some((self.toll.clone(), text)));
         }
         Ok(None)
@@ -869,6 +931,7 @@ impl Apply<'_> {
             }
         }
         let toll = Toll {
+            added: 0,
             deleted: deleted.len(),
             completed: completed.len(),
             overwritten,
@@ -929,14 +992,21 @@ impl Apply<'_> {
                 self.places.insert(project.id, None);
                 continue;
             }
-            let included = row.map_or(self.sync.new_projects.0, |row| row.1 != 0);
+            let mut included = row.map_or(self.sync.new_projects.0, |row| row.1 != 0);
             let made = row.is_some_and(|row| row.2 != 0);
-            if included && !made {
+            if included && !made && !self.sync.is_here() {
+                // Only what is here already goes there.
+                let key = format!("csv:{}", project.id);
+                let place = imported_to(conn, &self.sync.user_id, &key).await?;
+                included = place.is_some();
+                self.places.insert(project.id.clone(), place);
+            } else if included && !made {
                 let id = self.make_project(conn, &project, &name).await?;
                 self.changed.insert(id.clone());
                 self.places.insert(project.id.clone(), Some(id));
             } else if let (Some(row), Some(Some(id))) = (row, self.places.get(&project.id))
                 && row.4 != name
+                && self.sync.is_here()
                 && project.inbox_project != Some(true)
             {
                 sqlx::query("UPDATE projects SET name = $1 WHERE id = $2")
@@ -950,7 +1020,7 @@ impl Apply<'_> {
             sqlx::query(
                 "INSERT INTO sync_projects (sync_id, remote_id, included, made, project_id, name)
                  VALUES ($1, $2, $3, $3, $4, $5)
-                 ON CONFLICT (sync_id, remote_id) DO UPDATE SET name = $5, made = CASE
+                 ON CONFLICT (sync_id, remote_id) DO UPDATE SET name = $5, included = $3, made = CASE
                     WHEN sync_projects.made = 1 THEN 1 ELSE $3 END,
                     project_id = COALESCE($4, sync_projects.project_id)",
             )
@@ -1029,7 +1099,7 @@ impl Apply<'_> {
             };
             let id = match self.sections.get(&section.id) {
                 Some(Some(id)) => {
-                    if self.names.get(&section.id) != Some(&name) {
+                    if self.sync.is_here() && self.names.get(&section.id) != Some(&name) {
                         sqlx::query("UPDATE sections SET name = $1 WHERE id = $2")
                             .bind(&name)
                             .bind(id)
@@ -1041,6 +1111,19 @@ impl Apply<'_> {
                 }
                 // Someone deleted it here.
                 Some(None) => None,
+                None if !self.sync.is_here() => {
+                    let found: Option<String> = sqlx::query_scalar(
+                        "SELECT id FROM sections WHERE project_id = $1 AND name = $2 LIMIT 1",
+                    )
+                    .bind(project_id)
+                    .bind(&name)
+                    .fetch_optional(&mut *conn)
+                    .await?;
+                    if found.is_none() {
+                        continue;
+                    }
+                    found
+                }
                 None => {
                     self.changed.insert(project_id.clone());
                     Some(import::section(conn, project_id, &name, true).await?)
@@ -1141,6 +1224,29 @@ impl Apply<'_> {
         known: Option<&(String, Base)>,
     ) -> Result<()> {
         let user_id = self.sync.user_id.clone();
+        if item.is_deleted == Some(true)
+            && self.sync.is_there()
+            && let Some((id, base)) = known
+        {
+            let task = tasks::find(conn, &user_id, id).await.ok();
+            let stays = match &task {
+                Some(task) => self.reason_to_keep(conn, task).await?.is_some(),
+                None => false,
+            };
+            if !self.sync.is_here() || !self.sync.deletes.0 || stays {
+                let gone = Base {
+                    gone: true,
+                    ..base.clone()
+                };
+                self.remember(conn, &item.id, id, &gone).await?;
+                if stays && let Some(task) = task {
+                    let name = shorten(&task.content, 60).unwrap_or_default();
+                    let remark = format!("“{name}” was deleted there. It stays here");
+                    self.counts.remarks.push(remark);
+                }
+                return Ok(());
+            }
+        }
         if item.is_deleted == Some(true) {
             let included = |known: &&(String, Base)| self.is_included(&known.1.project);
             let Some((id, _)) = known.filter(|_| self.sync.deletes.0).filter(included) else {
@@ -1170,6 +1276,9 @@ impl Apply<'_> {
             return Ok(());
         }
         let there = self.read(item, known.map(|(_, base)| base));
+        if !self.sync.is_here() {
+            return self.follow(conn, item, &there, known).await;
+        }
         let Some(Some(project_id)) = self.places.get(&there.project).cloned() else {
             // It left what we follow, so it stays as it is until it comes back.
             if let Some((id, base)) = known.filter(|(_, base)| self.is_included(&base.project)) {
@@ -1184,16 +1293,24 @@ impl Apply<'_> {
             }
             return Ok(());
         };
-        let Some((id, base)) = known.cloned() else {
+        let Some((id, mut base)) = known.cloned() else {
+            if self.sync.is_there() && self.adopt(conn, item, &there).await? {
+                return Ok(());
+            }
             return self.first_time(conn, item, there, project_id).await;
         };
         if there == base {
             return Ok(());
         }
+        if base.echo {
+            // Ours, in other words.
+            base.recurrence = there.recurrence.clone();
+        }
         // Deleted here, or in a project that they left.
         let Ok(mut task) = tasks::find(conn, &user_id, &id).await else {
             return self.remember(conn, &item.id, &id, &there).await;
         };
+        let ours = Ours::from(&task);
         self.changed.insert(task.project_id.clone());
         if base.done && !there.done && task.completed_at.is_some() {
             tasks::unfinish(conn, &task).await?;
@@ -1206,12 +1323,20 @@ impl Apply<'_> {
         let before = task.clone();
         self.save(conn, input, &mut task, &there.name).await?;
         self.changed.insert(task.project_id.clone());
+        // It repeats here in a way that they don't know, so it goes on there as well.
+        let goes_on =
+            self.sync.is_there() && task.recurrence.is_some() && base.recurrence.is_none();
         if there.done && !base.done && task.completed_at.is_none() {
-            self.finish(conn, item, &task).await?;
+            self.finish(conn, item, &task, goes_on).await?;
         } else if json!(before) != json!(task) || base.done != there.done {
             self.counts.updated += 1;
         }
-        self.remember(conn, &item.id, &id, &there).await
+        self.remember(conn, &item.id, &id, &there).await?;
+        if self.sync.is_there() {
+            let goes_on = goes_on && there.done && !base.done;
+            self.absorb(conn, &item.id, &id, ours, goes_on).await?;
+        }
+        Ok(())
     }
 
     /// Why a task that was deleted there can't go here, if there is a reason.
@@ -1233,13 +1358,22 @@ impl Apply<'_> {
         Ok((only_here > 0).then_some("as it has subtasks that are only here"))
     }
 
-    async fn finish(&mut self, conn: &mut Conn, item: &Item, task: &Task) -> Result<()> {
+    async fn finish(
+        &mut self,
+        conn: &mut Conn,
+        item: &Item,
+        task: &Task,
+        goes_on: bool,
+    ) -> Result<()> {
         self.completed.extend(open_below(conn, &task.id).await?);
         if self.completed.len() > self.toll.completed {
             return Err(anyhow::anyhow!("a sync completes more than it told").into());
         }
         let at = happened_ever(moment(item.completed_at.as_deref()));
-        let task = task.clone().for_good();
+        let task = match goes_on {
+            true => task.clone(),
+            false => task.clone().for_good(),
+        };
         tasks::finish(conn, &task, self.settings.now().date(), at).await?;
         tasks::insert_completion(conn, &self.sync.user_id, &task, at).await?;
         self.counts.completed += 1;
@@ -1388,7 +1522,8 @@ impl Apply<'_> {
                     }
                 }
             }
-            return self.remember(conn, &item.id, &id, &there).await;
+            self.remember(conn, &item.id, &id, &there).await?;
+            return self.look_here(conn, &item.id, &id).await;
         }
         // So that an import doesn't add it again.
         let above = there.parent.as_ref().map(|id| format!("id:{id}"));
@@ -1430,11 +1565,12 @@ impl Apply<'_> {
         self.counts.added += 1;
         let seen = other.seen_now(None, fits);
         import::remember(conn, &project_id, &source, &task.id, false, Some(&seen)).await?;
-        self.remember(conn, &item.id, &task.id, &there).await
+        self.remember(conn, &item.id, &task.id, &there).await?;
+        self.look_here(conn, &item.id, &task.id).await
     }
 
     async fn note(&mut self, conn: &mut Conn, note: Note) -> Result<()> {
-        let Some(item_id) = &note.item_id else {
+        let Some(item_id) = note.item_id.as_ref().filter(|_| self.sync.is_here()) else {
             return Ok(());
         };
         let Some((task_id, _)) = self.find(conn, item_id).await? else {
@@ -1664,6 +1800,7 @@ impl App {
             let app = self.clone();
             running.spawn(async move {
                 if let Err(error) = app.sync(sync).await {
+                    eprintln!("DBG2 {error:?}");
                     tracing::warn!("failed to sync: {error:?}");
                 }
             });
@@ -1682,45 +1819,77 @@ impl App {
     }
 
     async fn sync(&self, sync: Sync) -> Result<()> {
-        let answer = match decrypt(self, &sync.user_id, &sync.token)? {
-            Some(token) => ask(self, &token, sync.cursor.as_deref()).await,
+        let Some(token) = decrypt(self, &sync.user_id, &sync.token)? else {
             // The secret of the server changed.
-            None => Err(Failure::Refused),
+            return self.sync_failed(&sync, Failure::Refused).await;
         };
-        let answer = match answer {
+        let app = self.clone();
+        let work = changes::keep_actor(async move {
+            changes::set_actor(&sync.user_id);
+            changes::set_sync(&sync.id);
+            app.sync_as_user(sync, &token).await
+        });
+        for project_id in work.await? {
+            self.notify_project(&project_id).await?;
+        }
+        Ok(())
+    }
+
+    async fn sync_as_user(&self, mut sync: Sync, token: &str) -> Result<BTreeSet<String>> {
+        let nothing = BTreeSet::new();
+        if sync.sending.is_some() {
+            // Before anything else, to recognize what we sent.
+            if let Err(failure) = self.send(&sync, token).await? {
+                self.sync_failed(&sync, failure).await?;
+                return Ok(nothing);
+            }
+            let mut conn = self.db.acquire().await?;
+            match find(&mut conn, &sync.user_id).await? {
+                Some(latest) => sync = latest,
+                None => return Ok(nothing),
+            }
+        }
+        let answer = match ask(
+            self,
+            token,
+            sync.cursor.as_deref().filter(|_| !sync.reload.0),
+        )
+        .await
+        {
             // Everything there would be different.
             Ok(Answer {
                 user: Some(user), ..
             }) if user.id != sync.account_id => {
                 let problem = "The key is for another account now, so nothing was changed";
-                return self.stop_sync(&sync, "failed", problem).await;
+                self.stop_sync(&sync, "failed", problem).await?;
+                return Ok(nothing);
             }
             Ok(answer) => answer,
-            Err(failure) => return self.sync_failed(&sync, failure).await,
+            Err(failure) => {
+                self.sync_failed(&sync, failure).await?;
+                return Ok(nothing);
+            }
         };
-        let (app, id) = (self.clone(), sync.id.clone());
-        let done = changes::keep_actor(async move {
-            changes::set_actor(&sync.user_id);
-            let done = app.apply_sync(&sync, answer).await;
-            (sync, done)
-        });
-        match done.await {
-            (_, Ok(changed)) => {
-                for project_id in changed {
-                    self.notify_project(&project_id).await?;
+        let failure = match self.apply_sync(&sync, answer).await {
+            Ok(changed) => {
+                if sync.is_there()
+                    && let Err(error) = self.send_changes(&sync, token).await
+                {
+                    tracing::warn!("failed to send changes of a sync {}: {error:?}", sync.id);
+                    let message = "Something went wrong on this server".to_owned();
+                    self.sync_failed(&sync, Failure::Temporary(message)).await?;
                 }
-                Ok(())
+                return Ok(changed);
             }
             // Such as when there is no room for more.
-            (sync, Err(Error::Client(_, message))) => {
-                self.sync_failed(&sync, Failure::Temporary(message)).await
+            Err(Error::Client(_, message)) => Failure::Temporary(message),
+            Err(error) => {
+                tracing::warn!("failed to apply a sync {}: {error:?}", sync.id);
+                Failure::Temporary("Something went wrong on this server".to_owned())
             }
-            (sync, Err(error)) => {
-                tracing::warn!("failed to apply a sync {id}: {error:?}");
-                let message = "Something went wrong on this server".to_owned();
-                self.sync_failed(&sync, Failure::Temporary(message)).await
-            }
-        }
+        };
+        self.sync_failed(&sync, failure).await?;
+        Ok(nothing)
     }
 
     /// Start to change something, unless this sync was changed or paused while the
@@ -1751,7 +1920,14 @@ impl App {
             && answer.sections.is_empty()
             && answer.items.is_empty()
             && answer.notes.is_empty();
-        let cursor = answer.sync_token;
+        // Everything doesn't include what was completed or deleted. So after loading it
+        // again we go on from where we were, to not miss any of that.
+        let cursor = match &sync.cursor {
+            Some(cursor) if sync.reload.0 => cursor.clone(),
+            _ => answer.sync_token,
+        };
+        // These need to be stored before anything is sent.
+        let empty = empty && !(sync.is_there() && there::has_queue(self, sync).await?);
         if empty {
             let mut unchanged = self.syncs.unchanged.lock().unwrap();
             unchanged.push((sync.clone(), cursor));
@@ -1854,6 +2030,9 @@ impl App {
         .bind(&sync.id)
         .execute(&mut *tx)
         .await?;
+        if sync.is_there() && (sync.cursor.is_none() || sync.reload.0) {
+            apply.loaded_all(&mut tx).await?;
+        }
         self.sync_done(&mut tx, sync, &cursor, 0).await?;
         tx.commit().await?;
         self.hub.notify([sync.user_id.clone()]);
@@ -1872,16 +2051,17 @@ impl App {
             true => OFTEN_MS,
             false => (SELDOM_MS << (quiet / 5).min(5)).min(RARELY_MS),
         };
-        // It went on from before, now everything has to be loaded.
         let again = sync.reload.0 && sync.cursor.is_some();
         let wait = if again { 0 } else { wait };
         let done = sqlx::query(
-            "UPDATE account_syncs SET cursor = $1, quiet = $2, next_at = $3, synced_at = $4,
+            // Earlier when there is something to send.
+            "UPDATE account_syncs SET cursor = $1, quiet = $2, synced_at = $4, next_at = COALESCE(
+                    (SELECT MIN(q.at) FROM sync_queue q WHERE q.sync_id = $5 AND q.at < $3), $3),
                 busy_until = 0, failures = 0, problem = NULL,
                 reload = 0
              WHERE id = $5 AND version = $6",
         )
-        .bind((!again).then_some(cursor))
+        .bind(cursor)
         .bind(quiet)
         .bind(now() + spread(wait))
         .bind(now())
@@ -2046,6 +2226,9 @@ pub async fn show(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "state": sync.state,
         "problem": sync.problem,
         "asked": Toll::read(sync.asked.as_deref()),
+        "asked_there": Sent::read(&sync).asked,
+        "direction": sync.direction,
+        "deletes_there": sync.deletes_there,
         "new_projects": sync.new_projects,
         "deletes": sync.deletes,
         "synced_at": sync.synced_at,
@@ -2142,8 +2325,9 @@ pub async fn look(
             "project_id": place,
         }));
     }
+    let here = there::only_here(&mut conn, &user.id, &answer.projects).await?;
     Ok(Json(
-        json!({ "account": account.name(), "projects": projects }),
+        json!({ "account": account.name(), "projects": projects, "here": here }),
     ))
 }
 
@@ -2154,6 +2338,33 @@ pub struct Save {
     projects: HashSet<String>,
     new_projects: bool,
     deletes: bool,
+    #[serde(default)]
+    direction: Direction,
+    /// Delete there what is deleted here.
+    #[serde(default)]
+    deletes_there: bool,
+    /// Projects that are only here, to add there.
+    #[serde(default)]
+    here: BTreeSet<String>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Direction {
+    #[default]
+    Here,
+    There,
+    Both,
+}
+
+impl Direction {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Here => "here",
+            Self::There => "there",
+            Self::Both => "both",
+        }
+    }
 }
 
 pub async fn save(
@@ -2181,13 +2392,16 @@ pub async fn save(
     .bind(&id)
     .fetch_all(&mut *tx)
     .await?;
-    let more = input.projects.iter().any(|id| !included.contains(id));
+    let turned = before
+        .as_ref()
+        .is_some_and(|sync| sync.direction != input.direction.name());
+    let more = turned || input.projects.iter().any(|id| !included.contains(id));
     sqlx::query(
         "INSERT INTO account_syncs (id, user_id, token, account_id, account_name, direction,
-            new_projects, deletes, state, next_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, 'here', $6, $7, 'on', $8, $8)
+            new_projects, deletes, state, next_at, created_at, deletes_there)
+         VALUES ($1, $2, $3, $4, $5, $10, $6, $7, 'on', $8, $8, $11)
          ON CONFLICT (user_id) DO UPDATE SET token = $3, account_name = $5, new_projects = $6,
-            deletes = $7, state = 'on', next_at = $8, problem = NULL, failures = 0,
+            deletes = $7, direction = $10, deletes_there = $11, state = 'on', next_at = $8, problem = NULL, failures = 0,
             quiet = 0, version = account_syncs.version + 1,
             reload = CASE WHEN account_syncs.cursor IS NULL THEN 0 WHEN $9 = 1 THEN 1
                 ELSE account_syncs.reload END",
@@ -2201,8 +2415,14 @@ pub async fn save(
     .bind(i64::from(input.deletes))
     .bind(now())
     .bind(i64::from(more))
+    .bind(input.direction.name())
+    .bind(i64::from(input.deletes_there))
     .execute(&mut *tx)
     .await?;
+    if turned {
+        // What changed before stays as it is.
+        there::forget(&mut tx, &id).await?;
+    }
     for project in answer.projects.iter().filter(|project| !project.is_gone()) {
         sqlx::query(
             "INSERT INTO sync_projects (sync_id, remote_id, included, name) VALUES ($1, $2, $3, $4)
@@ -2214,6 +2434,9 @@ pub async fn save(
         .bind(project.name())
         .execute(&mut *tx)
         .await?;
+    }
+    if input.direction != Direction::Here {
+        there::choose(&mut tx, &user.id, &id, &input.here).await?;
     }
     if before.is_none() {
         let action = "Started to sync with an account at another app";
@@ -2247,7 +2470,24 @@ pub async fn control(
     user: User,
     Json(input): Json<Control>,
 ) -> Result<StatusCode> {
+    let mut conn = app.db.acquire().await?;
+    let sync = find(&mut conn, &user.id)
+        .await?
+        .ok_or_else(Error::not_found)?;
+    drop(conn);
+    let mut sent = Sent::read(&sync);
+    let is_there = sent.asked.is_some();
     let change = match input.action {
+        // This was about what goes there.
+        Action::Confirm if is_there => {
+            sent.allow();
+            "state = 'on', problem = NULL WHERE state = 'held'"
+        }
+        Action::Keep if is_there => {
+            sent.asked = None;
+            "state = 'on', deletes_there = 0, version = version + 1, problem = NULL
+             WHERE state = 'held'"
+        }
         Action::Pause => "state = 'paused', version = version + 1 WHERE state <> 'failed'",
         Action::Resume => "state = 'on', failures = 0, problem = NULL WHERE state = 'paused'",
         Action::Keep => {
@@ -2256,11 +2496,13 @@ pub async fn control(
         Action::Now => "quiet = 0 WHERE state = 'on'",
         Action::Confirm => "state = 'on', confirmed = asked, problem = NULL WHERE state = 'held'",
     };
-    let sql = format!("UPDATE account_syncs SET next_at = $1, {change} AND user_id = $2");
+    let sql =
+        format!("UPDATE account_syncs SET next_at = $1, sent = $3, {change} AND user_id = $2");
     let mut tx = app.write().await?;
     let done = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(now())
         .bind(&user.id)
+        .bind(json!(sent).to_string())
         .execute(&mut *tx)
         .await?;
     if done.rows_affected() == 0 {

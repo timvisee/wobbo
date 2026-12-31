@@ -25,7 +25,7 @@ use crate::{
     auth::ClientIp,
     db::{Conn, Db, now},
     error::Result,
-    notify,
+    notify, sync,
     tasks::{self, Task},
     turns::Turns,
     webhooks,
@@ -125,6 +125,8 @@ pub struct Actor {
     pub at: Option<i64>,
     /// The address that the request comes from.
     pub ip: String,
+    /// The sync with another app that makes these changes, if one does.
+    pub sync: Option<String>,
 }
 
 tokio::task_local! {
@@ -171,6 +173,11 @@ pub fn client_ip() -> String {
 pub fn set_actor(user_id: &str) {
     // There is none outside of requests.
     let _ = ACTOR.try_with(|actor| actor.borrow_mut().user_id = Some(user_id.to_owned()));
+}
+
+/// Changes from here on come from another app, through this sync.
+pub fn set_sync(sync_id: &str) {
+    let _ = ACTOR.try_with(|actor| actor.borrow_mut().sync = Some(sync_id.to_owned()));
 }
 
 /// Changes from here on are made by someone without an account.
@@ -249,12 +256,21 @@ impl Write {
                 tracing::error!("failed to queue notifications: {error:?}");
             }
         }
+        let mut nested = self.tx.begin().await?;
+        match sync::there::queue(&mut nested, actor.sync.as_deref()).await {
+            Ok(()) => nested.commit().await?,
+            Err(error) => {
+                nested.rollback().await?;
+                tracing::error!("failed to queue changes for another app: {error:?}");
+            }
+        }
         sqlx::query("DELETE FROM task_changes")
             .execute(&mut *self.tx)
             .await?;
         self.tx.commit().await?;
         self.app.webhooks.wake();
         self.app.notifications.wake();
+        self.app.wake_syncs();
         Ok(())
     }
 }

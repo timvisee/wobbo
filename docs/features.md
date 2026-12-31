@@ -289,26 +289,44 @@ labels, templates and settings. These don't come along:
 
 ## Keep in sync with another app
 
-Instead of importing once, Wobbo can follow your account at another app. What you add, change, move, complete, reopen
-or delete there then also changes here. Turn on *Keep in sync* under *Settings → General → Features* first, and set it
-up under *Settings → Your data*. You need the API key of your account there, and choose which projects to follow.
+Instead of importing once, Wobbo can stay in sync with your account at another app. Turn on *Keep in sync* under
+*Settings → General → Features* first, and set it up under *Settings → Your data*. You need the API key of your account
+there, and choose which projects to sync and in which direction:
 
-- **One way for now**: what you change here doesn't go to the other app. It stays here, until the same thing changes
-  there. So if you rename a task here and change its date there, you get both.
+- **Both ways**: what changes on one side also changes on the other. If you rename a task here and change its date
+  there, both get both. If the same thing changes on both sides at once, the other app wins.
+- **To Wobbo**: nothing changes there. What you change here stays, until the same thing changes there.
+- **From Wobbo**: nothing changes here.
+
+What goes along: adding, changing, moving, completing, reopening and deleting tasks, subtasks, new sections and new
+comments.
+
 - **How fast**: within about ten seconds while you have Wobbo open, and as soon as you open it. Otherwise once a
-  minute, and less often when nothing changes for a while, up to half an hour.
-- **Imported before**: those projects and tasks are recognized, so nothing is added twice.
-- **Deleted there**: goes to the trash here, unless you turn that off. A task stays if it has subtasks that are only
-  here, or if you moved it to another project. Comments that are deleted there always stay.
-- **Much at once**: Wobbo changes nothing and asks you first if more than a small part of your tasks would be deleted
-  (at most 10 to 50 in a day), completed, or lose their name, description or labels (30 to 100). For a few
-  tasks that is more than half. What happened earlier that day counts too.
+  minute, and less often when nothing changes for a while, up to half an hour. What you change here goes there after
+  a few seconds.
+- **Same tasks**: projects and tasks that you imported before are recognized, so nothing is added twice. What differed
+  before you started stays like that until it changes again.
+- **Projects that are only here** go there when you choose them. New ones don't by themselves.
 - **When it stops working**, such as when the key was replaced, you get a notification here and on your devices.
-- **The key** is stored encrypted and never shown again. *Stop syncing* erases it, and keeps all tasks.
+- **The key** is stored encrypted and never shown again. *Stop syncing* erases it, and keeps all tasks on both sides.
 
-What doesn't come along: completed tasks from before (an import can get those), files, filters, durations, location
-reminders, the order of tasks, and who tasks are assigned to, except for you. A deadline goes in the description. So
-does a repeat that Wobbo doesn't know, and then the date still follows.
+It's careful with what can't be undone:
+
+- **Deleted there**: goes to the trash here, unless you turn that off. A task stays if it has subtasks that are only
+  here, or if you moved it to another project.
+- **Deleted here**: stays there, unless you choose otherwise, as the other app has no trash. Even then it waits ten
+  minutes, so you can undo it, and only counts for tasks that you or someone else in the project deleted. Deleting,
+  archiving or leaving a project, or emptying the trash, deletes nothing there.
+- **Much at once**: Wobbo changes nothing and asks you first if more than a small part of your tasks would be deleted
+  (at most 10 to 50 in a day), completed, or lose their name, description or labels (30 to 100). For a few tasks that
+  is more than half. It also asks before adding more than 300 tasks there. This goes for both directions, and what
+  happened earlier that day counts too.
+
+What doesn't go along, in either direction: completed tasks from before (an import can get those), files, filters,
+durations, location reminders, the order of tasks, and changed or deleted comments. Who a task is assigned to only comes
+here if it's you. New names of projects and sections only come here. A deadline there goes in the description. So
+does a repeat that Wobbo doesn't know, and then the date still follows. Repeats that the other app doesn't know, such as
+`every ~2 weeks`, only send their date.
 
 ## Turn features off
 

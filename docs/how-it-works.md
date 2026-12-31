@@ -53,6 +53,10 @@ that is still open during an upgrade.
 - `src/sync.rs` follows accounts at another app. It asks what changed, often for who has the app open and
   less and less for who doesn't. When to ask next is in the database, so several servers can share the work.
   Set `WOBBO_SYNC_API` to use an imitation of that app, like `tests/sync.rs` does.
+  `src/sync/there.rs` sends changes to it. Each task keeps what it was on both sides when they were last the same, so
+  only what changed since goes along. What is sent is stored first, and sent again with the same IDs if no answer
+  comes, which does nothing the second time. `tests/sync_both.rs` makes random changes on both sides, with lost
+  answers and errors in between, and checks that both end up the same.
 - `src/transfer.rs` copies everything to another database. It finds the tables by itself, but
   only knows `TEXT` and `BIGINT`, so use those in migrations.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.

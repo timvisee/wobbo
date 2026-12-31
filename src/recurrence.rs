@@ -142,6 +142,64 @@ impl Rule {
         Some(rule)
     }
 
+    /// The same in English, for a task due on `due`, as other apps understand it.
+    /// There is none for what they may take for something else.
+    pub fn words(&self, due: NaiveDate) -> Option<String> {
+        let nth = |day: u32| {
+            let end = match (day % 10, day % 100) {
+                (_, 11..=13) => "th",
+                (1, _) => "st",
+                (2, _) => "nd",
+                (3, _) => "rd",
+                _ => "th",
+            };
+            format!("{day}{end}")
+        };
+        let name = |day: &Weekday| day.to_string().to_lowercase();
+        let n = self.interval;
+        let plain = self.days.is_empty() && self.nth_day.is_none() && self.month_day.is_none();
+        let unit = match self.freq {
+            Freq::Daily => "day",
+            Freq::Weekly => "week",
+            Freq::Monthly => "month",
+            Freq::Yearly => "year",
+        };
+        let every = match n {
+            1 => unit.to_owned(),
+            _ => format!("{n} {unit}s"),
+        };
+        if self.flex {
+            return None;
+        }
+        if self.from_done {
+            return plain.then(|| format!("every! {every}"));
+        }
+        let same_day = |day: i32| day == due.day() as i32;
+        let what = match self.freq {
+            Freq::Daily => every,
+            Freq::Weekly if self.days.is_empty() => every,
+            Freq::Weekly if n == 1 => {
+                let days: Vec<_> = self.days.iter().map(name).collect();
+                days.join(", ")
+            }
+            Freq::Weekly => (self.days == [due.weekday()]).then_some(every)?,
+            Freq::Monthly => match (self.nth_day, self.month_day) {
+                (Some((-1, day)), _) if n == 1 => format!("last {}", name(&day)),
+                (Some((place, day)), _) if n == 1 => {
+                    format!("{} {}", nth(place as u32), name(&day))
+                }
+                (Some(_), _) => return None,
+                (None, Some(-1)) => (n == 1).then(|| "last day".to_owned())?,
+                (None, day) if n == 1 => nth(day.map_or(due.day(), |day| day as u32)),
+                (None, day) => day.is_none_or(same_day).then_some(every)?,
+            },
+            Freq::Yearly if !self.month_day.is_none_or(same_day) => return None,
+            Freq::Yearly if n == 1 => due.format("%-d %b").to_string().to_lowercase(),
+            Freq::Yearly => every,
+        };
+        Some(format!("every {what}"))
+    }
+
     /// The occurrence that follows once the one at `due` is completed on
     /// `today`. Always later than both, so an overdue task catches up at once.
     ///
@@ -255,6 +313,67 @@ fn parse_day(text: &str) -> Option<Weekday> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_mean_the_same() {
+        let rules = [
+            "FREQ=DAILY",
+            "FREQ=DAILY;INTERVAL=3",
+            "FREQ=WEEKLY",
+            "FREQ=WEEKLY;INTERVAL=2",
+            "FREQ=WEEKLY;BYDAY=MO,TH",
+            "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+            "FREQ=WEEKLY;INTERVAL=3;BYDAY=FR",
+            "FREQ=MONTHLY",
+            "FREQ=MONTHLY;INTERVAL=2",
+            "FREQ=MONTHLY;BYMONTHDAY=3",
+            "FREQ=MONTHLY;BYMONTHDAY=-1",
+            "FREQ=MONTHLY;BYDAY=2FR",
+            "FREQ=MONTHLY;BYDAY=-1MO",
+            "FREQ=YEARLY",
+            "FREQ=YEARLY;INTERVAL=4",
+            "FREQ=DAILY;INTERVAL=10;FROM=DONE",
+            "FREQ=MONTHLY;FROM=DONE",
+        ];
+        // A Friday.
+        let due = NaiveDate::from_ymd_opt(2027, 1, 22).unwrap();
+        for text in rules {
+            let rule = Rule::parse(text).unwrap();
+            let words = rule.words(due).unwrap();
+            for words in [words.clone(), format!("{words} at 09:30")] {
+                let context = crate::quickadd::Context {
+                    today: due,
+                    now: chrono::NaiveTime::MIN,
+                    schedule: true,
+                    priority: false,
+                    wait: false,
+                    flexible: false,
+                    projects: vec![],
+                    sections: vec![],
+                    people: vec![],
+                    project_id: String::new(),
+                };
+                let read = crate::quickadd::parse(&words, &context).recurrence;
+                let read = Rule::parse(&read.expect(&words)).unwrap();
+                // Weekly on a day is the same as weekly for one that is due then.
+                let mut date = (due, due);
+                for _ in 0..12 {
+                    date.0 = rule.next(date.0, date.0).unwrap();
+                    date.1 = read.next(date.1, date.1).unwrap();
+                    assert_eq!(date.0, date.1, "{text} is {words}");
+                }
+                assert_eq!(rule.from_done, read.from_done, "{words}");
+            }
+        }
+        for text in [
+            "FREQ=WEEKLY;FLEX=1",
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH",
+            "FREQ=MONTHLY;INTERVAL=2;BYDAY=2FR",
+            "FREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=3",
+        ] {
+            assert_eq!(Rule::parse(text).unwrap().words(due), None, "{text}");
+        }
+    }
 
     /// Cases are shared with the web interface, which has to predict the same
     /// dates while offline. Rule, due, today, expected. 2026-01-05 is a Monday.

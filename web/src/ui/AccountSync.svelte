@@ -12,12 +12,17 @@
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
 
+  type Direction = 'both' | 'here' | 'there'
   interface Status {
     account: string
     state: 'on' | 'paused' | 'held' | 'failed'
     problem: string | null
     /** What it wants to know about, when it's held. */
     asked: { deleted: number } | null
+    /** The same for what would change there. */
+    asked_there: { deleted: number } | null
+    direction: Direction
+    deletes_there: boolean
     new_projects: boolean
     deletes: boolean
     synced_at: number | null
@@ -27,6 +32,8 @@
   interface Found {
     account: string
     projects: { id: string; name: string; inbox: boolean; tasks: number; new: number; project_id: string | null }[]
+    /** Projects that aren't there yet. */
+    here: { id: string; name: string; tasks: number }[]
   }
 
   let status = $state<Status | null>()
@@ -60,6 +67,9 @@
   let chosen = $state<string[]>([])
   let newProjects = $state(true)
   let deletes = $state(true)
+  let direction = $state<Direction>('here')
+  let chosenHere = $state<string[]>([])
+  let deletesThere = $state(false)
   const fail = (problem: Error) => (error = problem.message)
 
   function open(next: typeof step) {
@@ -80,13 +90,17 @@
     chosen = result.projects.filter(({ id }) => (status ? known.get(id) : true)).map(({ id }) => id)
     newProjects = status?.new_projects ?? true
     deletes = status?.deletes ?? true
+    direction = status?.direction ?? 'here'
+    deletesThere = status?.deletes_there ?? false
+    chosenHere = []
     step = 'choose'
   }
   async function save(event: SubmitEvent) {
     event.preventDefault()
     error = ''
     busy = true
-    const done = await request('PUT', '/me/sync', { ...(token.trim() && { token: token.trim() }), projects: chosen, new_projects: newProjects, deletes }, fail)
+    const choices = { projects: chosen, new_projects: newProjects && direction !== 'there', deletes, direction, deletes_there: deletesThere, here: direction === 'here' ? [] : chosenHere }
+    const done = await request('PUT', '/me/sync', { ...(token.trim() && { token: token.trim() }), ...choices }, fail)
     busy = false
     if (!done) return
     step = undefined
@@ -103,19 +117,30 @@
     if (await request('DELETE', '/me/sync')) toast('Syncing stopped')
     refresh()
   }
+  const DIRECTIONS: [Direction, string, string][] = [
+    ['both', 'Both ways', 'What changes on one side also changes on the other'],
+    ['here', 'From Todoist to Wobbo', 'Nothing changes in Todoist'],
+    ['there', 'From Wobbo to Todoist', 'Nothing changes in Wobbo'],
+  ]
+  const CONFLICTS = {
+    both: 'If the same thing changes on both sides, Todoist wins.',
+    here: 'What you change here stays until the same thing changes in Todoist.',
+    there: '',
+  }
+  const count = (tasks: number) => (tasks === 1 ? '1 task' : `${tasks} tasks`)
   const STATES = { on: 'In sync', paused: 'Paused', held: 'Waiting for you', failed: 'Stopped' }
 </script>
 
 {#if uses('sync') || status}
   <section aria-labelledby="sync">
     <h2 id="sync"><Icon name="repeat" />Keep in sync</h2>
-    <p class="muted">Follow your Todoist account, so that what you add, change or complete there also changes here. That takes a few seconds while you use Wobbo. Changes that you make here don’t go there yet.</p>
+    <p class="muted">Keep Wobbo and your Todoist account the same, both ways or only one. While you use Wobbo, changes take a few seconds.</p>
     {#if status}
       <div class="card">
         <div class="row">
           <div class="grow">
             <strong>{status.state === 'on' && status.problem ? 'Trying again soon' : status.state === 'on' && !status.synced_at ? 'Getting everything…' : STATES[status.state]}</strong>
-            <span class="muted small about">{status.account}{status.synced_at ? ` · checked ${formatMoment(status.synced_at)}` : ''}</span>
+            <span class="muted small about">{DIRECTIONS.find(([id]) => id === status?.direction)?.[1]} · {status.account}{status.synced_at ? ` · checked ${formatMoment(status.synced_at)}` : ''}</span>
           </div>
           {#if status.state === 'on'}<button type="button" class="btn" onclick={() => control('now')}>Sync now</button>
           {:else if status.state === 'paused'}<button type="button" class="btn primary" onclick={() => control('resume')}>Resume</button>{/if}
@@ -124,8 +149,8 @@
           <p class={['problem', { muted: status.state === 'on' }]} role="status">{status.problem}</p>
           {#if status.state === 'held'}
             <div class="row buttons">
-              <button type="button" class="btn" onclick={() => control('confirm')}>Yes, do the same here</button>
-              {#if status.asked?.deleted}<button type="button" class="btn" onclick={() => control('keep')}>Keep them, and never delete here</button>{/if}
+              <button type="button" class="btn" onclick={() => control('confirm')}>Yes, do the same {status.asked_there ? 'there' : 'here'}</button>
+              {#if (status.asked_there ?? status.asked)?.deleted}<button type="button" class="btn" onclick={() => control('keep')}>Keep them, and never delete {status.asked_there ? 'there' : 'here'}</button>{/if}
               <button type="button" class="btn" onclick={() => control('pause')}>Pause</button>
             </div>
           {:else if status.state === 'failed'}<button type="button" class="btn primary" onclick={() => open('key')}>Enter a new key</button>{/if}
@@ -175,26 +200,41 @@
         {#if found}
           <p class="small muted">Account: {found.account}</p>
           <fieldset disabled={busy}>
+            <legend>Direction</legend>
+            {#each DIRECTIONS as [id, name, about] (id)}
+              <label class="option"><input type="radio" name="direction" value={id} bind:group={direction} /><span class="grow">{name}<span class="small muted under">{about}</span></span></label>
+            {/each}
+          </fieldset>
+          <fieldset disabled={busy}>
             <legend>What to sync</legend>
             {#each found.projects as { id, name, inbox, tasks, new: more } (id)}
               <label class="option">
                 <input type="checkbox" value={id} bind:group={chosen} />
                 <span class="grow">{name}{#if inbox}<span class="small muted beside">goes to your inbox</span>{/if}</span>
-                <span class="small muted">{tasks === 1 ? '1 task' : `${tasks} tasks`}{#if more < tasks}, {tasks - more} here already{/if}</span>
+                <span class="small muted">{count(tasks)}{#if more < tasks}, {tasks - more} here already{/if}</span>
               </label>
             {/each}
-            <label class="option"><input type="checkbox" bind:checked={newProjects} /><span class="grow">Also projects that I add there later</span></label>
+            {#if direction !== 'there'}<label class="option"><input type="checkbox" bind:checked={newProjects} /><span class="grow">Also projects that I add in Todoist later</span></label>{/if}
           </fieldset>
+          {#if direction !== 'here' && found.here.length}
+            <fieldset disabled={busy}>
+              <legend>Add these projects to Todoist</legend>
+              {#each found.here as { id, name, tasks } (id)}
+                <label class="option"><input type="checkbox" value={id} bind:group={chosenHere} /><span class="grow">{name}</span><span class="small muted">{count(tasks)}</span></label>
+              {/each}
+            </fieldset>
+          {/if}
           <fieldset disabled={busy}>
-            <legend>What is deleted there</legend>
-            <label class="option"><input type="checkbox" bind:checked={deletes} /><span class="grow">Move it to the trash here too</span></label>
+            <legend>Deleted tasks</legend>
+            {#if direction !== 'there'}<label class="option"><input type="checkbox" bind:checked={deletes} /><span class="grow">Deleted in Todoist: move to the trash here</span></label>{/if}
+            {#if direction !== 'here'}<label class="option"><input type="checkbox" bind:checked={deletesThere} /><span class="grow">Deleted here: delete in Todoist too<span class="small muted under">After 10 minutes. Todoist can’t undo this</span></span></label>{/if}
           </fieldset>
-          <p class="small muted">If you change something here, it stays until the same thing changes there. Only open tasks are added, get completed ones with an import.</p>
+          <p class="small muted">{CONFLICTS[direction]} Only open tasks are added. If a lot would be deleted or changed at once, Wobbo asks you first.</p>
         {:else if !error}<p class="muted" role="status">Looking at your account…</p>{/if}
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="row end">
           <button type="button" class="btn" onclick={() => (step = undefined)}>Cancel</button>
-          <button class="btn primary" disabled={busy || !found || (!chosen.length && !newProjects)}>{status ? 'Save' : 'Start syncing'}</button>
+          <button class="btn primary" disabled={busy || !found || (!chosen.length && !(newProjects && direction !== 'there') && !(chosenHere.length && direction !== 'here'))}>{status ? 'Save' : 'Start syncing'}</button>
         </div>
       </form>
     {/if}
@@ -226,5 +266,7 @@
   legend { padding: 0; margin-bottom: 4px; font-weight: 500; }
   .option { display: flex; align-items: center; gap: 10px; min-height: 40px; }
   .option .grow { min-width: 0; overflow-wrap: anywhere; }
+  .under { display: block; }
+  .option:has(.under) { padding: 5px 0; }
   .end { justify-content: flex-end; align-items: center; }
 </style>

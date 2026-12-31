@@ -250,14 +250,16 @@ async fn adds_projects_later_without_missing_anything() {
     other
         .change(json!({ "items": [with(item("3", "p", "Water"), json!({ "is_deleted": true }))] }));
     set_up(&mut anna, &["p", "q"]).await;
-    // It goes on first, as loading everything doesn't tell what is gone.
+    assert!(names(&mut anna).await.contains(&"Water".to_owned()));
+    // It goes on from before after that, as loading everything doesn't tell what is gone.
     app.sync_now().await.unwrap();
     app.sync_now().await.unwrap();
     let asked = other.asked();
     assert_eq!(asked.len(), 3);
-    assert_ne!(asked[1], "*");
-    assert_eq!(asked[2], "*");
+    assert_eq!(asked[1], "*");
+    assert_ne!(asked[2], "*");
     assert!(names(&mut anna).await.contains(&"Report".to_owned()));
+    assert!(!names(&mut anna).await.contains(&"Water".to_owned()));
 
     // A project that is new there only joins if they want that.
     other.change(

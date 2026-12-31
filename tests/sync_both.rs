@@ -1,0 +1,976 @@
+//! Syncing both ways, with an imitation of the other app that does what we send.
+
+mod common;
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    sync::{Arc, Mutex},
+};
+
+use axum::{
+    Form, Json, Router, extract::State, http::StatusCode, response::IntoResponse, routing::post,
+};
+use common::{Client, Server, app_with};
+use serde_json::{Value, json};
+use wobbo::App;
+
+#[derive(Clone, Default)]
+struct Other(Arc<Mutex<Inner>>);
+
+#[derive(Default)]
+struct Inner {
+    version: i64,
+    next: i64,
+    /// By kind and ID, with the version that it last changed in.
+    things: BTreeMap<(&'static str, String), (i64, Value)>,
+    /// Commands that were done, by ID.
+    done: HashSet<String>,
+    /// All that did something, in order.
+    log: Vec<(String, Value)>,
+    /// Do what is asked, but answer with an error.
+    lose_answer: bool,
+    /// Don't tell the IDs of what is new.
+    no_ids: bool,
+    refuse: Option<Value>,
+    status: Option<u16>,
+}
+
+impl Inner {
+    fn put(&mut self, kind: &'static str, id: &str, thing: Value) {
+        self.version += 1;
+        let version = self.version;
+        self.things.insert((kind, id.to_owned()), (version, thing));
+    }
+
+    fn get(&self, id: &str) -> Option<Value> {
+        let found = self.things.get(&("items", id.to_owned()));
+        found.map(|(_, thing)| thing.clone())
+    }
+
+    fn set(&mut self, id: &str, change: Value) {
+        let mut thing = self.get(id).unwrap();
+        for (name, value) in change.as_object().unwrap() {
+            thing[name] = value.clone();
+        }
+        self.put("items", id, thing);
+    }
+
+    fn below(&self, id: &str) -> Vec<String> {
+        let mut ids = vec![id.to_owned()];
+        let mut index = 0;
+        while let Some(parent) = ids.get(index).cloned() {
+            for ((kind, id), (_, thing)) in &self.things {
+                if *kind == "items" && thing["parent_id"] == parent.as_str() && !ids.contains(id) {
+                    ids.push(id.clone());
+                }
+            }
+            index += 1;
+        }
+        ids
+    }
+
+    fn new_id(&mut self) -> String {
+        self.next += 1;
+        format!("r{}", self.next)
+    }
+
+    fn command(&mut self, command: &Value, ids: &mut serde_json::Map<String, Value>) -> Value {
+        let uuid = command["uuid"].as_str().unwrap().to_owned();
+        if self.done.contains(&uuid) {
+            return json!("ok");
+        }
+        if let Some(problem) = &self.refuse {
+            return problem.clone();
+        }
+        let mut args = command["args"].clone();
+        for name in ["id", "project_id", "section_id", "parent_id", "item_id"] {
+            if let Some(real) = args[name].as_str().and_then(|id| ids.get(id)) {
+                args[name] = real.clone();
+            }
+        }
+        let missing =
+            json!({ "error": "Not found", "error_tag": "ITEM_NOT_FOUND", "http_code": 404 });
+        let kind = command["type"].as_str().unwrap();
+        let id = args["id"].as_str().unwrap_or_default().to_owned();
+        let is_there = self.get(&id).is_some_and(|item| item["is_deleted"] != true);
+        if kind.starts_with("item_") && kind != "item_add" && !is_there {
+            return missing;
+        }
+        match kind {
+            "project_add" | "section_add" | "item_add" | "note_add" => {
+                let id = self.new_id();
+                args["id"] = json!(id);
+                let table = match kind {
+                    "project_add" => "projects",
+                    "section_add" => "sections",
+                    "note_add" => "notes",
+                    _ => "items",
+                };
+                if table == "items" {
+                    let full = item(&id, "", "");
+                    for (name, value) in full.as_object().unwrap() {
+                        if args[name].is_null() {
+                            args[name] = value.clone();
+                        }
+                    }
+                    if let Some(parent) = args["parent_id"].as_str() {
+                        let parent = self.get(parent);
+                        if parent.is_none_or(|parent| parent["project_id"] != args["project_id"]) {
+                            return missing;
+                        }
+                    }
+                }
+                self.put(table, &id, args.clone());
+                ids.insert(command["temp_id"].as_str().unwrap().into(), json!(id));
+            }
+            "item_update" | "item_update_date_complete" => {
+                for name in ["is_forward", "reset_subtasks", "id"] {
+                    args.as_object_mut().unwrap().remove(name);
+                }
+                self.set(&id, args.clone());
+            }
+            "item_move" => {
+                let ids = self.below(&id);
+                let mut place = json!({ "parent_id": null, "section_id": null });
+                if let Some(parent) = args["parent_id"].as_str() {
+                    let parent = self.get(parent).unwrap();
+                    place["parent_id"] = parent["id"].clone();
+                    place["project_id"] = parent["project_id"].clone();
+                } else if let Some(section) = args["section_id"].as_str() {
+                    let section = &self.things[&("sections", section.to_owned())].1;
+                    place["section_id"] = section["id"].clone();
+                    place["project_id"] = section["project_id"].clone();
+                } else {
+                    place["project_id"] = args["project_id"].clone();
+                }
+                let project = place["project_id"].clone();
+                self.set(&id, place);
+                for id in &ids[1..] {
+                    self.set(id, json!({ "project_id": project }));
+                }
+            }
+            "item_complete" => {
+                for id in self.below(&id) {
+                    self.set(&id, json!({ "checked": true }));
+                }
+            }
+            "item_close" => {
+                assert_eq!(self.get(&id).unwrap()["due"]["is_recurring"], true);
+                let mut due = self.get(&id).unwrap()["due"].clone();
+                due["date"] = json!("2027-05-05");
+                self.set(&id, json!({ "due": due }));
+            }
+            "item_uncomplete" => {
+                let mut next = Some(id);
+                while let Some(id) = next {
+                    self.set(&id, json!({ "checked": false }));
+                    next = self.get(&id).unwrap()["parent_id"]
+                        .as_str()
+                        .map(str::to_owned);
+                }
+            }
+            "item_delete" => {
+                for id in self.below(&id) {
+                    self.set(&id, json!({ "is_deleted": true }));
+                }
+            }
+            other => panic!("unknown command {other}"),
+        }
+        self.done.insert(uuid);
+        self.log.push((kind.to_owned(), args));
+        json!("ok")
+    }
+
+    fn open(&self) -> Vec<Value> {
+        let items = self.things.iter().filter(|((kind, _), _)| *kind == "items");
+        items
+            .map(|(_, (_, item))| item.clone())
+            .filter(|item| item["checked"] != true && item["is_deleted"] != true)
+            .collect()
+    }
+}
+
+async fn answer(
+    State(other): State<Other>,
+    Form(form): Form<BTreeMap<String, String>>,
+) -> axum::response::Response {
+    let mut other = other.0.lock().unwrap();
+    if let Some(status) = other.status {
+        return (StatusCode::from_u16(status).unwrap(), "no").into_response();
+    }
+    if let Some(commands) = form.get("commands") {
+        let commands: Vec<Value> = serde_json::from_str(commands).unwrap();
+        assert!(commands.len() <= 100);
+        let mut ids = serde_json::Map::new();
+        let mut status = serde_json::Map::new();
+        for command in &commands {
+            let result = other.command(command, &mut ids);
+            status.insert(command["uuid"].as_str().unwrap().into(), result);
+        }
+        if std::mem::take(&mut other.lose_answer) {
+            return (StatusCode::BAD_GATEWAY, "lost").into_response();
+        }
+        if std::mem::take(&mut other.no_ids) {
+            ids.clear();
+        }
+        return Json(json!({ "sync_status": status, "temp_id_mapping": ids })).into_response();
+    }
+    let since = form["sync_token"].parse::<i64>().ok();
+    let mut answer = json!({
+        "sync_token": other.version.to_string(),
+        "user": { "id": "me", "email": "anna@example.net" },
+    });
+    for kind in ["projects", "sections", "items", "notes"] {
+        let things = other.things.iter().filter(|((k, _), _)| *k == kind);
+        let things = things.filter(|(_, (version, thing))| match since {
+            Some(since) => *version > since,
+            None => thing["is_deleted"] != true && thing["checked"] != true,
+        });
+        answer[kind] = things.map(|(_, (_, thing))| thing.clone()).collect();
+    }
+    Json(answer).into_response()
+}
+
+fn item(id: &str, project: &str, name: &str) -> Value {
+    json!({ "id": id, "project_id": project, "content": name, "description": "", "priority": 1,
+        "due": null, "deadline": null, "section_id": null, "parent_id": null,
+        "responsible_uid": null, "labels": [], "checked": false, "is_deleted": false })
+}
+
+/// With projects p and q there, and these tasks in p.
+async fn start(names: &[&str]) -> (App, Server, Other) {
+    let other = Other::default();
+    {
+        let mut inner = other.0.lock().unwrap();
+        inner.put(
+            "projects",
+            "in",
+            json!({ "id": "in", "name": "Inbox", "inbox_project": true }),
+        );
+        inner.put("projects", "p", json!({ "id": "p", "name": "Garden" }));
+        inner.put("projects", "q", json!({ "id": "q", "name": "Work" }));
+        for name in names {
+            let id = name.to_lowercase();
+            inner.put("items", &id, item(&id, "p", name));
+        }
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let router = Router::new().route("/sync", post(answer));
+    let router = router.with_state(other.clone());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let app = app_with(|config| config.sync_api = url).await;
+    (app.clone(), Server(app.router()), other)
+}
+
+async fn set_up(client: &mut Client<'_>, change: Value) {
+    let mut input = json!({ "token": "secret", "projects": ["p", "q", "in"], "new_projects": false,
+        "deletes": true, "direction": "both", "deletes_there": true });
+    for (name, value) in change.as_object().unwrap() {
+        input[name] = value.clone();
+    }
+    client.ok("PUT", "/me/sync", input).await;
+}
+
+/// Sync a few times without waiting, to hear what became of what was sent.
+async fn settle(app: &App) {
+    for _ in 0..4 {
+        for sql in [
+            "UPDATE sync_queue SET at = 0",
+            "UPDATE account_syncs SET next_at = 0",
+        ] {
+            sqlx::query(sql).execute(&app.db).await.unwrap();
+        }
+        app.sync_now().await.unwrap();
+    }
+}
+
+async fn tasks(client: &mut Client<'_>) -> Vec<Value> {
+    let state = client.ok("GET", "/state", Value::Null).await;
+    // Completed ones are part of it as long as what they belong to is open.
+    let open = state["tasks"].as_array().unwrap().iter();
+    open.filter(|task| task["completed_at"].is_null())
+        .cloned()
+        .collect()
+}
+
+async fn task(client: &mut Client<'_>, name: &str) -> Value {
+    let tasks = tasks(client).await;
+    let found = tasks.into_iter().find(|task| task["content"] == name);
+    found.unwrap_or_else(|| panic!("there is no {name}"))
+}
+
+async fn change(client: &mut Client<'_>, name: &str, change: Value) {
+    let id = task(client, name).await["id"].clone();
+    let path = format!("/tasks/{}", id.as_str().unwrap());
+    client.ok("PATCH", &path, change).await;
+}
+
+async fn delete(client: &mut Client<'_>, name: &str) -> String {
+    let id = task(client, name).await["id"].as_str().unwrap().to_owned();
+    let path = format!("/tasks/{id}");
+    client.ok("DELETE", &path, Value::Null).await;
+    id
+}
+
+async fn state_of(client: &mut Client<'_>) -> Value {
+    client.ok("GET", "/me/sync", Value::Null).await
+}
+
+impl Other {
+    /// Change something there.
+    fn with<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
+        change(&mut self.0.lock().unwrap())
+    }
+
+    fn named(&self, name: &str) -> Value {
+        let found = self.0.lock().unwrap().open();
+        let mut found = found.into_iter().filter(|item| item["content"] == name);
+        let item = found.next().unwrap_or_default();
+        assert!(found.next().is_none(), "{name} is there twice");
+        item
+    }
+
+    fn names(&self) -> Vec<String> {
+        let open = self.0.lock().unwrap().open();
+        let names = open.iter().map(|item| item["content"].as_str().unwrap());
+        let mut names: Vec<_> = names.map(str::to_owned).collect();
+        names.sort();
+        names
+    }
+
+    fn log(&self) -> Vec<String> {
+        let log = std::mem::take(&mut self.0.lock().unwrap().log);
+        log.into_iter().map(|(kind, _)| kind).collect()
+    }
+}
+
+#[tokio::test]
+async fn sends_only_what_changed() {
+    let (app, server, other) = start(&["Rake", "Water"]).await;
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    assert_eq!(other.log(), [""; 0]);
+
+    // New, with everything that it can have.
+    let rake = task(&mut anna, "Rake").await;
+    let project = &rake["project_id"];
+    let path = format!("/projects/{}/sections", project.as_str().unwrap());
+    let section = anna.ok("POST", &path, json!({ "name": "Later" })).await;
+    let new = json!({ "content": "Mow", "project_id": project, "section_id": section["id"],
+        "priority": 1, "labels": ["outside"], "description": "All of it",
+        "due_date": "2027-03-01", "due_time": "09:30", "recurrence": "FREQ=WEEKLY;INTERVAL=2" });
+    let mow = anna.ok("POST", "/tasks", new).await;
+    let part = json!({ "content": "Edges", "parent_id": mow["id"] });
+    anna.ok("POST", "/tasks", part).await;
+    let path = format!("/tasks/{}/comments", mow["id"].as_str().unwrap());
+    anna.ok("POST", &path, json!({ "content": "With care" }))
+        .await;
+    settle(&app).await;
+    let there = other.named("Mow");
+    assert_eq!(there["priority"], 4);
+    assert_eq!(there["description"], "All of it");
+    assert_eq!(there["labels"], json!(["outside"]));
+    assert_eq!(there["due"]["date"], "2027-03-01T09:30:00");
+    assert_eq!(there["due"]["string"], "every 2 weeks at 09:30");
+    assert_eq!(other.named("Edges")["parent_id"], there["id"]);
+    let mut log = other.log();
+    log.sort();
+    assert_eq!(log, ["item_add", "item_add", "note_add", "section_add"]);
+    // Nothing more, and nothing twice.
+    settle(&app).await;
+    assert_eq!(other.log(), [""; 0]);
+    assert_eq!(tasks(&mut anna).await.len(), 4);
+
+    // One field each, on both sides.
+    change(&mut anna, "Rake", json!({ "priority": 2 })).await;
+    other.with(|inner| {
+        inner.set("rake", json!({ "content": "Rake it", "labels": ["tools"] }));
+    });
+    settle(&app).await;
+    let (here, there) = (task(&mut anna, "Rake it").await, other.named("Rake it"));
+    assert_eq!(
+        (&here["priority"], &there["priority"]),
+        (&json!(2), &json!(3))
+    );
+    assert_eq!(
+        (&here["labels"], &there["labels"]),
+        (&json!(["tools"]), &json!(["tools"]))
+    );
+
+    // The same field: theirs stays.
+    change(&mut anna, "Water", json!({ "content": "Mine" })).await;
+    other
+        .0
+        .lock()
+        .unwrap()
+        .set("water", json!({ "content": "Theirs" }));
+    settle(&app).await;
+    assert_eq!(task(&mut anna, "Theirs").await["content"], "Theirs");
+    assert_eq!(other.named("Theirs")["id"], "water");
+    other.log();
+
+    // Completing one that repeats, moving, completing and reopening.
+    let id = mow["id"].as_str().unwrap();
+    let today = json!({ "today": "2027-03-01" });
+    anna.ok("POST", &format!("/tasks/{id}/complete"), today.clone())
+        .await;
+    settle(&app).await;
+    assert_eq!(other.named("Mow")["due"]["date"], "2027-03-15T09:30:00");
+    assert_eq!(other.log(), ["item_update_date_complete"]);
+    change(&mut anna, "Rake it", json!({ "parent_id": id })).await;
+    settle(&app).await;
+    assert_eq!(
+        other.named("Rake it")["parent_id"],
+        other.named("Mow")["id"]
+    );
+    let water = task(&mut anna, "Theirs").await["id"].clone();
+    let path = format!("/tasks/{}", water.as_str().unwrap());
+    anna.ok("POST", &format!("{path}/complete"), today).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["Edges", "Mow", "Rake it"]);
+    anna.ok("POST", &format!("{path}/reopen"), json!({})).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["Edges", "Mow", "Rake it", "Theirs"]);
+    assert_eq!(tasks(&mut anna).await.len(), 4);
+}
+
+#[tokio::test]
+async fn deletes_there_only_with_proof() {
+    let (app, server, other) = start(&["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]).await;
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, json!({ "deletes_there": false })).await;
+    settle(&app).await;
+    delete(&mut anna, "A").await;
+    settle(&app).await;
+    assert_eq!(other.names().len(), 10);
+
+    // Not right away, as someone can undo it.
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    let id = delete(&mut anna, "B").await;
+    settle(&app).await;
+    assert_eq!(other.names().len(), 10);
+    anna.ok("POST", &format!("/tasks/{id}/restore"), json!({}))
+        .await;
+    let later = async || {
+        let sql = "UPDATE deleted_tasks SET deleted_at = 1";
+        sqlx::query(sql).execute(&app.db).await.unwrap();
+        settle(&app).await;
+    };
+    later().await;
+    assert_eq!(other.names().len(), 10);
+    delete(&mut anna, "B").await;
+    later().await;
+    assert!(!other.names().contains(&"B".into()));
+    // Restoring it adds it there again.
+    anna.ok("POST", &format!("/tasks/{id}/restore"), json!({}))
+        .await;
+    settle(&app).await;
+    assert_ne!(other.named("B")["id"], "b");
+
+    // With something in it that is still here, because it was added since.
+    delete(&mut anna, "C").await;
+    let mut part = item("new", "p", "New");
+    part["parent_id"] = json!("c");
+    other.0.lock().unwrap().put("items", "new", part);
+    later().await;
+    assert_eq!(other.named("New")["parent_id"], "c");
+    assert_eq!(other.named("C")["id"], "c");
+
+    // Emptying the trash, or deleting or leaving the project, is no reason.
+    delete(&mut anna, "D").await;
+    anna.ok("DELETE", "/trash", Value::Null).await;
+    later().await;
+    let project = task(&mut anna, "E").await["project_id"].clone();
+    let path = format!("/projects/{}", project.as_str().unwrap());
+    let before = other.names();
+    assert!(before.contains(&"D".into()));
+    anna.ok("DELETE", &path, Value::Null).await;
+    later().await;
+    assert_eq!(other.names(), before);
+}
+
+#[tokio::test]
+async fn asks_before_much_changes_there() {
+    let names: Vec<_> = (0..60).map(|i| format!("Task {i}")).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let (app, server, other) = start(&names).await;
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    for i in 0..60 {
+        delete(&mut anna, &format!("Task {i}")).await;
+    }
+    sqlx::query("UPDATE deleted_tasks SET deleted_at = 1")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    settle(&app).await;
+    assert_eq!(other.names().len(), 60);
+    let status = state_of(&mut anna).await;
+    assert_eq!(status["state"], "held");
+    assert_eq!(status["asked_there"]["deleted"], 60);
+    let problem = status["problem"].as_str().unwrap();
+    assert!(problem.starts_with("Changes here would delete 60 tasks there, such as “Task"));
+    // Not that, and nothing else gets lost.
+    anna.ok("PATCH", "/me/sync", json!({ "action": "keep" }))
+        .await;
+    settle(&app).await;
+    assert_eq!(other.names().len(), 60);
+    assert_eq!(state_of(&mut anna).await["state"], "on");
+
+    // Completing too, which is fine this time.
+    let (app, server, other) = start(&names).await;
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    for i in 0..60 {
+        let id = task(&mut anna, &format!("Task {i}")).await["id"].clone();
+        let path = format!("/tasks/{}/complete", id.as_str().unwrap());
+        anna.ok("POST", &path, json!({ "today": "2027-01-01" }))
+            .await;
+    }
+    settle(&app).await;
+    assert_eq!(other.names().len(), 60);
+    assert_eq!(state_of(&mut anna).await["state"], "held");
+    anna.ok("PATCH", "/me/sync", json!({ "action": "confirm" }))
+        .await;
+    settle(&app).await;
+    assert_eq!(state_of(&mut anna).await["state"], "on");
+    assert_eq!(other.names(), [""; 0]);
+}
+
+#[tokio::test]
+async fn never_adds_anything_twice() {
+    for (lose_answer, no_ids) in [(true, false), (false, true), (true, true)] {
+        let (app, server, other) = start(&["Rake"]).await;
+        let mut anna = server.register("anna", None).await;
+        set_up(&mut anna, json!({})).await;
+        settle(&app).await;
+        let project = task(&mut anna, "Rake").await["project_id"].clone();
+        for name in ["One", "Two", "Three"] {
+            let new = json!({ "content": name, "project_id": project });
+            anna.ok("POST", "/tasks", new).await;
+        }
+        {
+            let mut inner = other.0.lock().unwrap();
+            inner.lose_answer = lose_answer;
+            inner.no_ids = no_ids;
+        }
+        settle(&app).await;
+        settle(&app).await;
+        let all = ["One", "Rake", "Three", "Two"];
+        assert_eq!(other.names(), all);
+        assert_eq!(tasks(&mut anna).await.len(), 4);
+        // They are linked after all.
+        change(&mut anna, "Two", json!({ "priority": 1 })).await;
+        settle(&app).await;
+        assert_eq!(other.named("Two")["priority"], 4);
+    }
+}
+
+#[tokio::test]
+async fn adds_projects_and_only_sends() {
+    let (app, server, other) = start(&["Rake"]).await;
+    let mut anna = server.register("anna", None).await;
+    let new = json!({ "name": "Books", "color": "purple", "layout": "board" });
+    let books = anna.ok("POST", "/projects", new).await;
+    let secret = json!({ "name": "Private", "color": "red", "layout": "list" });
+    let secret = anna.ok("POST", "/projects", secret).await;
+    for (name, project) in [("Dune", &books), ("Diary", &secret)] {
+        let new = json!({ "content": name, "project_id": project["id"] });
+        anna.ok("POST", "/tasks", new).await;
+    }
+    let found = anna
+        .ok("POST", "/me/sync/look", json!({ "token": "secret" }))
+        .await;
+    assert_eq!(found["here"][0]["name"], "Books");
+    assert_eq!(found["here"][0]["tasks"], 1);
+    let chosen = json!({ "projects": ["p"], "direction": "there", "here": [books["id"]] });
+    set_up(&mut anna, chosen).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["Dune", "Rake"]);
+    let project = other.named("Dune")["project_id"].clone();
+    assert_eq!(
+        other.0.lock().unwrap().things[&("projects", project.as_str().unwrap().into())].1["name"],
+        "Books"
+    );
+    // Nothing comes from there, whatever happens.
+    let id = other.named("Dune")["id"].as_str().unwrap().to_owned();
+    other.with(|inner| {
+        inner.set(&id, json!({ "content": "Dune 2", "checked": true }));
+        inner.put("items", "new", item("new", "p", "New"));
+    });
+    settle(&app).await;
+    assert_eq!(tasks(&mut anna).await.len(), 2);
+    let status = state_of(&mut anna).await;
+    assert_eq!(status["direction"], "there");
+    // What they deleted doesn't come back.
+    other.with(|inner| {
+        inner.set(&id, json!({ "is_deleted": true }));
+    });
+    settle(&app).await;
+    change(&mut anna, "Dune", json!({ "priority": 1 })).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["New", "Rake"]);
+}
+
+#[tokio::test]
+async fn keeps_schedules_that_only_one_knows() {
+    let (app, server, other) = start(&["Rake", "Water"]).await;
+    other.with(|inner| {
+    let due = json!({ "date": "2027-01-05", "string": "every full moon", "is_recurring": true, "lang": "en" });
+    inner.set("rake", json!({ "due": due, "description": "Mine" }));
+    });
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    let rake = task(&mut anna, "Rake").await;
+    assert_eq!(rake["description"], "Mine\n\nRepeats: every full moon");
+    // What we added to it isn't sent.
+    let text = "Yours\n\nRepeats: every full moon";
+    change(
+        &mut anna,
+        "Rake",
+        json!({ "description": text, "due_date": "2027-01-08" }),
+    )
+    .await;
+    settle(&app).await;
+    let there = other.named("Rake");
+    assert_eq!(there["description"], "Yours");
+    assert_eq!(there["due"]["string"], "every full moon");
+    assert_eq!(there["due"]["date"], "2027-01-08");
+    // The next one opens when this one is done.
+    let path = format!("/tasks/{}/complete", rake["id"].as_str().unwrap());
+    anna.ok("POST", &path, json!({ "today": "2027-01-08" }))
+        .await;
+    settle(&app).await;
+    assert_eq!(task(&mut anna, "Rake").await["due_date"], "2027-05-05");
+
+    // The same the other way.
+    let rule = json!({ "due_date": "2027-02-01", "recurrence": "FREQ=WEEKLY;FLEX=1" });
+    change(&mut anna, "Water", rule).await;
+    settle(&app).await;
+    assert_eq!(other.named("Water")["due"], json!({ "date": "2027-02-01" }));
+    other
+        .0
+        .lock()
+        .unwrap()
+        .set("water", json!({ "checked": true }));
+    settle(&app).await;
+    let water = task(&mut anna, "Water").await;
+    assert_ne!(water["due_date"], "2027-02-01");
+    assert_eq!(water["recurrence"], "FREQ=WEEKLY;FLEX=1");
+    assert_eq!(other.named("Water")["due"]["date"], water["due_date"]);
+}
+
+#[tokio::test]
+async fn goes_on_when_something_is_refused() {
+    let (app, server, other) = start(&["Rake"]).await;
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    let project = task(&mut anna, "Rake").await["project_id"].clone();
+    let new = json!({ "content": "One", "project_id": project });
+    anna.ok("POST", "/tasks", new).await;
+    change(&mut anna, "Rake", json!({ "content": "Mine" })).await;
+    let refuse = json!({ "error": "Maximum number of tasks reached", "http_code": 403 });
+    other.0.lock().unwrap().refuse = Some(refuse);
+    settle(&app).await;
+    let status = state_of(&mut anna).await;
+    assert_eq!(status["state"], "on");
+    let log = status["log"].to_string();
+    assert!(log.contains("“One” couldn’t be added there: Maximum number of tasks reached"));
+    other.0.lock().unwrap().refuse = None;
+    change(&mut anna, "One", json!({ "priority": 1 })).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["One", "Rake"]);
+
+    // Someone deleted it there at the same time.
+    other.with(|inner| {
+        inner.things.remove(&("items", "rake".into()));
+    });
+    change(&mut anna, "Mine", json!({ "priority": 1 })).await;
+    settle(&app).await;
+    change(&mut anna, "Mine", json!({ "priority": 2 })).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["One"]);
+    assert_eq!(tasks(&mut anna).await.len(), 2);
+}
+
+/// What both should agree about.
+fn compare(here: &[Value], there: &[Value]) {
+    let name = |all: &[Value], id: &Value, field: &str| {
+        let found = all.iter().find(|one| one["id"] == *id && !id.is_null());
+        found.map_or(Value::Null, |one| one[field].clone())
+    };
+    let ours: BTreeSet<String> = here
+        .iter()
+        .map(|task| {
+            let labels = &task["labels"];
+            let parent = name(here, &task["parent_id"], "content");
+            json!([
+                task["content"],
+                task["priority"],
+                task["due_date"],
+                labels,
+                parent
+            ])
+            .to_string()
+        })
+        .collect();
+    let theirs: BTreeSet<String> = there
+        .iter()
+        .map(|item| {
+            let priority = 5 - item["priority"].as_i64().unwrap();
+            let mut labels: Vec<_> = item["labels"].as_array().unwrap().clone();
+            labels.sort_by_key(|label| label.to_string());
+            let parent = name(there, &item["parent_id"], "content");
+            json!([
+                item["content"],
+                priority,
+                item["due"]["date"],
+                labels,
+                parent
+            ])
+            .to_string()
+        })
+        .collect();
+    assert_eq!(ours, theirs);
+    assert_eq!(here.len(), there.len());
+}
+
+/// Show what differs, along with what we know about it.
+async fn explain(app: &App, here: &[Value], there: &[Value], other: &Other) {
+    let rows: Vec<(String, String, String, Option<String>)> =
+        sqlx::query_as("SELECT remote_id, task_id, base, seen FROM sync_tasks")
+            .fetch_all(&app.db)
+            .await
+            .unwrap();
+    let mut linked = HashSet::new();
+    for one in here {
+        let row = rows.iter().find(|row| row.1 == one["id"]);
+        let remote = row.map(|row| row.0.as_str()).unwrap_or_default();
+        linked.insert(remote.to_owned());
+        let theirs = there.iter().find(|item| item["id"] == remote);
+        let same = theirs.is_some_and(|theirs| {
+            theirs["content"] == one["content"]
+                && theirs["due"]["date"] == one["due_date"]
+                && theirs["labels"] == one["labels"]
+                && theirs["priority"] == 5 - one["priority"].as_i64().unwrap()
+                && theirs["parent_id"].is_null() == one["parent_id"].is_null()
+        });
+        if !same {
+            println!("HERE {one}\nROW {row:?}");
+            let inner = other.0.lock().unwrap();
+            println!("THERE {:?}", inner.get(remote).map(|item| item.to_string()));
+            for (kind, args) in &inner.log {
+                if args.to_string().contains(&format!("\"{remote}\"")) {
+                    println!("  {kind} {args}");
+                }
+            }
+        }
+    }
+    for item in there
+        .iter()
+        .filter(|item| !linked.contains(item["id"].as_str().unwrap()))
+    {
+        let row = rows.iter().find(|row| row.0 == item["id"]);
+        println!("ONLY THERE {item}\nROW {row:?}");
+    }
+}
+
+/// Whatever happens on both sides, they end up the same without anything twice.
+#[tokio::test]
+async fn both_end_up_the_same() {
+    let rounds = std::env::var("SYNC_ROUNDS").map_or(5, |rounds| rounds.parse().unwrap());
+    let mut seed = 11u64 + rounds;
+    let mut random = move |below: u64| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) % below
+    };
+    for round in 0..rounds {
+        let names: Vec<_> = (0..25).map(|i| format!("T{i}")).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let (app, server, other) = start(&names).await;
+        let mut anna = server.register("anna", None).await;
+        set_up(&mut anna, json!({})).await;
+        settle(&app).await;
+        let project = task(&mut anna, "T0").await["project_id"].clone();
+        let mut count = 100;
+        for _ in 0..40 {
+            for _ in 0..random(4) {
+                count += 1;
+                let here = tasks(&mut anna).await;
+                let there = other.0.lock().unwrap().open();
+                if here.is_empty() || there.is_empty() {
+                    break;
+                }
+                let one = here[random(here.len() as u64) as usize].clone();
+                let two = there[random(there.len() as u64) as usize].clone();
+                let path = format!("/tasks/{}", one["id"].as_str().unwrap());
+                let id = two["id"].as_str().unwrap().to_owned();
+                let day = format!("2027-02-{:02}", 1 + random(28));
+                let label = format!("l{}", random(4));
+                match random(16) {
+                    0 | 1 => {
+                        let new = json!({ "content": format!("H{count}"), "project_id": project });
+                        anna.ok("POST", "/tasks", new).await;
+                    }
+                    2 => {
+                        let new = json!({ "content": format!("P{count}"), "parent_id": one["id"] });
+                        // It can be too deep.
+                        anna.call("POST", &path[..6], new).await;
+                    }
+                    3 => drop(
+                        anna.ok("PATCH", &path, json!({ "content": format!("N{count}") }))
+                            .await,
+                    ),
+                    4 => drop(anna.ok("PATCH", &path, json!({ "due_date": day })).await),
+                    5 => drop(anna.ok("PATCH", &path, json!({ "labels": [label] })).await),
+                    6 => {
+                        let done = json!({ "today": "2027-01-01" });
+                        anna.ok("POST", &format!("{path}/complete"), done).await;
+                    }
+                    7 => drop(anna.ok("PATCH", &path, json!({ "parent_id": null })).await),
+                    8 => drop(anna.ok("DELETE", &path, Value::Null).await),
+                    9 => {
+                        let id = format!("x{count}");
+                        let new = item(&id, "p", &format!("X{count}"));
+                        other.0.lock().unwrap().put("items", &id, new);
+                    }
+                    10 => other
+                        .0
+                        .lock()
+                        .unwrap()
+                        .set(&id, json!({ "content": format!("M{count}") })),
+                    11 => other
+                        .0
+                        .lock()
+                        .unwrap()
+                        .set(&id, json!({ "due": { "date": day } })),
+                    12 => other
+                        .0
+                        .lock()
+                        .unwrap()
+                        .set(&id, json!({ "labels": [label], "priority": 1 + random(4) })),
+                    13 => {
+                        let command = json!({ "type": "item_complete", "uuid": format!("u{count}"), "args": { "id": id } });
+                        other
+                            .0
+                            .lock()
+                            .unwrap()
+                            .command(&command, &mut Default::default());
+                    }
+                    14 => {
+                        let command = json!({ "type": "item_delete", "uuid": format!("u{count}"), "args": { "id": id } });
+                        other
+                            .0
+                            .lock()
+                            .unwrap()
+                            .command(&command, &mut Default::default());
+                    }
+                    _ => {
+                        let command = json!({ "type": "item_move", "uuid": format!("u{count}"), "args": { "id": id, "project_id": "p" } });
+                        other
+                            .0
+                            .lock()
+                            .unwrap()
+                            .command(&command, &mut Default::default());
+                    }
+                }
+            }
+            {
+                let mut inner = other.0.lock().unwrap();
+                inner.lose_answer = random(6) == 0;
+                inner.no_ids = random(8) == 0;
+                inner.status = (random(8) == 0).then_some(500);
+            }
+            for sql in [
+                "UPDATE deleted_tasks SET deleted_at = 1",
+                "UPDATE sync_queue SET at = 0",
+                "UPDATE account_syncs SET next_at = 0",
+            ] {
+                sqlx::query(sql).execute(&app.db).await.unwrap();
+            }
+            let is_lost = {
+                let inner = other.0.lock().unwrap();
+                inner.lose_answer || inner.no_ids
+            };
+            app.sync_now().await.unwrap();
+            if is_lost {
+                // Without IDs, they are only recognized by their names. So nobody
+                // should change those in between.
+                other.with(|inner| {
+                    (inner.lose_answer, inner.no_ids, inner.status) = (false, false, None);
+                });
+                settle(&app).await;
+            }
+            if state_of(&mut anna).await["state"] == "held" {
+                anna.ok("PATCH", "/me/sync", json!({ "action": "confirm" }))
+                    .await;
+            }
+        }
+        {
+            let mut inner = other.0.lock().unwrap();
+            (inner.lose_answer, inner.no_ids, inner.status) = (false, false, None);
+        }
+        for _ in 0..6 {
+            settle(&app).await;
+            if state_of(&mut anna).await["state"] == "held" {
+                anna.ok("PATCH", "/me/sync", json!({ "action": "confirm" }))
+                    .await;
+            }
+        }
+        let status = state_of(&mut anna).await;
+        assert_eq!(status["state"], "on", "{round}: {status}");
+        assert_eq!(status["problem"], Value::Null, "{round}: {status}");
+        let mut there = other.0.lock().unwrap().open();
+        let log = status["log"].to_string();
+        for line in status["log"].as_array().unwrap() {
+            let text = line["text"].as_str().unwrap();
+            if text.contains('“') {
+                println!("{text}");
+            }
+        }
+        // Deleted there, but it stays here when it has something that wasn't.
+        let gone: Vec<String> = sqlx::query_scalar(
+            "SELECT task_id FROM sync_tasks
+             WHERE base LIKE '%\"gone\":true%' AND remote_id NOT LIKE 'lost:%'",
+        )
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+        let all = anna.ok("GET", "/state", Value::Null).await["tasks"].clone();
+        let is_gone = |task: &Value| gone.iter().any(|id| task["id"] == id.as_str());
+        let mut here = tasks(&mut anna).await;
+        for task in here.iter().filter(|task| is_gone(task)) {
+            let mut others = all.as_array().unwrap().iter();
+            let holds = others.any(|other| other["parent_id"] == task["id"]);
+            assert!(
+                holds || log.contains("subtasks that are only here"),
+                "{task}"
+            );
+        }
+        here.retain(|task| !is_gone(task));
+        // Deleted here as a part of something, while someone moved it out of that there.
+        let moved: Vec<String> = sqlx::query_scalar(
+            "SELECT s.remote_id FROM sync_tasks s WHERE s.task_id NOT IN (SELECT id FROM tasks)
+                AND EXISTS (SELECT 1 FROM deleted_tasks d
+                WHERE d.id <> s.task_id AND d.data LIKE '%' || s.task_id || '%')",
+        )
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+        there.retain(|item| !moved.iter().any(|id| item["id"] == id.as_str()));
+        explain(&app, &here, &there, &other).await;
+        compare(&here, &there);
+        other.log();
+        settle(&app).await;
+        assert_eq!(other.log(), [""; 0], "it goes on forever");
+    }
+}
