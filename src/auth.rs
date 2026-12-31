@@ -754,13 +754,20 @@ pub async fn update_me(
         .bind(&user.id)
         .execute(&mut *tx)
         .await?;
-    if let Some(changes) = input.settings {
+    if let Some(mut changes) = input.settings {
         // Read these again now that the row is locked.
         let current: String = sqlx::query_scalar("SELECT settings FROM users WHERE id = $1")
             .bind(&user.id)
             .fetch_one(&mut *tx)
             .await?;
         let mut settings = Settings::from(current).0;
+        // Views of other pages stay too, as the client may not know the latest ones.
+        if let (Some(serde_json::Value::Object(views)), Some(serde_json::Value::Object(changed))) =
+            (settings.get_mut("views"), changes.get_mut("views"))
+        {
+            views.append(changed);
+            changes.remove("views");
+        }
         settings.extend(changes);
         let text = serde_json::Value::Object(settings).to_string();
         if text.len() > 4000 {

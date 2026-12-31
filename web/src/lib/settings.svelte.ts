@@ -66,9 +66,12 @@ const usual = () => (store.user ? store.server : store.auth) ?? { accent: DEFAUL
 /** Whether the user has a feature turned on. */
 export const uses = (feature: Feature) => isOn(store.user?.settings, feature)
 
+/** Change some. Of `views`, only the pages that are given change. */
 export function updateSettings(input: Partial<Settings>) {
   change('PATCH', '/me', { settings: input }, () => {
-    store.user!.settings = { ...store.user!.settings, ...input }
+    const before = store.user!.settings
+    const views = input.views && { views: { ...before?.views, ...input.views } }
+    store.user!.settings = { ...before, ...input, ...views }
   }, 'your settings')
 }
 

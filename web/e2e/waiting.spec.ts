@@ -155,6 +155,23 @@ test('groups today and other pages', async ({ app }) => {
   await app.saved((state) => state.user.settings.views).toEqual({ today: { group: 'label' }, label: { group: 'priority' } })
 })
 
+test('keeps the view of a page that was changed on another device', async ({ app }) => {
+  const { page } = app
+  await app.addTask('Write', { priority: 1, labels: ['desk'] })
+  await app.open('/label/desk', '@desk')
+  await expect(app.row('Write')).toBeVisible()
+  // This page doesn't hear about it.
+  await page.route('**/api/events', (route) => route.abort())
+  await page.route('**/api/state', (route) => route.abort())
+  await app.api('PATCH', '/me', { settings: { views: { today: { group: 'label' } } } })
+  await page.getByRole('button', { name: 'View' }).click()
+  const sent = page.waitForResponse((response) => response.url().endsWith('/api/me') && response.request().method() === 'PATCH')
+  await page.getByLabel('Group by').selectOption('Priority')
+  await sent
+  await page.unroute('**/api/state')
+  await app.saved((state) => state.user.settings.views).toEqual({ today: { group: 'label' }, label: { group: 'priority' } })
+})
+
 test('shows what is waiting, and for what', async ({ app }) => {
   const { page } = app
   const main = page.getByRole('navigation', { name: 'Main' })

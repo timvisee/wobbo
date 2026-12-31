@@ -19,7 +19,7 @@ export const viewOf = (page: Page, project?: Project): View =>
 export function changeView(page: Page, changes: Partial<View>, project?: Project) {
   const view = changesOf(page, { ...viewOf(page, project), ...changes })
   if (project) updateProject(project, { view })
-  else updateSettings({ views: { ...settings().views, [page]: view } })
+  else updateSettings({ views: { [page]: view } })
 }
 
 /** Tasks for a page that can leave out those of others. */

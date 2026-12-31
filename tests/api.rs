@@ -853,6 +853,24 @@ async fn account_settings() {
     let user = &anna.state().await["user"];
     assert_eq!(user["settings"], json!({ "goal": 5, "home": "inbox" }));
     assert_eq!(user["name"], "Annie");
+    // Views are combined, for a client that doesn't know the latest ones.
+    let views = |views: Value| set(json!({ "views": views }));
+    let by_label = json!({ "today": { "group": "label", "sort": "name" } });
+    anna.ok("PATCH", "/me", views(by_label)).await;
+    let changed = json!({ "today": { "group": "date" }, "label": {} });
+    anna.ok("PATCH", "/me", views(changed.clone())).await;
+    let settings = &anna.state().await["user"]["settings"];
+    assert_eq!(settings["views"], changed);
+    anna.ok(
+        "PATCH",
+        "/me",
+        views(json!({ "label": { "sort": "name" } })),
+    )
+    .await;
+    let settings = &anna.state().await["user"]["settings"];
+    let both = json!({ "today": { "group": "date" }, "label": { "sort": "name" } });
+    assert_eq!(settings["views"], both);
+    assert_eq!(settings["goal"], 5);
     let large = set(json!({ "goal": "x".repeat(5000) }));
     anna.err("PATCH", "/me", large, 400).await;
 
