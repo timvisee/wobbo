@@ -6,25 +6,52 @@
 <meta name="robots" content="noindex">
 <meta name="description" content="This page does not exist.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#ff8b76" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#2e111a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0b1329">
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="preload" href="/assets/young-serif.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/lost.css">
 </head>
-<body class="lost">
-<a class="skip" href="#main">Skip to the text</a>
-<header class="top">
+<body class="astray">
+<!-- The hills in the dark never change. Only the lit part above them is drawn again. -->
+<svg class="woods" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2a55"/><stop offset=".45" stop-color="#40548c"/><stop offset=".75" stop-color="#6f7cae"/></linearGradient>
+<radialGradient id="near"><stop offset="0" stop-color="#7fb8a0" stop-opacity=".3"/><stop offset="1" stop-color="#7fb8a0" stop-opacity="0"/></radialGradient></defs>
+<g id="scene"><rect x="-400" width="2400" height="900" fill="url(#sky)"/>
+<path fill="#5d8f86" d="M-10 640C160 590 300 560 470 590s330 70 540 4 390-64 610 6V870H-10Z"/>
+<g transform="translate(985 606) scale(.8)"><path class="roof" d="M28-112h15v44H28z"/><path class="walls" d="M-50-60H50V14H-50z"/><path class="roof" d="M-66-54 0-108 66-54z"/><path class="lit" d="M-33-40h11v11h-11zM-20-40h11v11h-11zM-33-27h11v11h-11zM-20-27h11v11h-11zM12-40h22V14H12z"/></g>
+<path fill="#3f7a6b" d="M-10 738C130 700 280 662 430 662S740 744 960 706s420-86 650-14V870H-10Z"/>
+<g fill="#24564c"><path transform="translate(120 760) scale(1.25)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(205 748) scale(0.8)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(330 742) scale(1.05)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(520 744) scale(0.7)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(1150 718) scale(0.75)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(1270 722) scale(1.2)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(1365 716) scale(0.85)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/><path transform="translate(1500 724) scale(1.3)" d="M0-138 27-76H15L40 6H-40L-15-76H-27Z"/></g>
+<path fill="#2c6353" d="M-10 820C220 770 420 792 640 808S1160 812 1610 768V910H-10Z"/>
+<g transform="translate(612 800) rotate(-4)"><path fill="#6b4630" d="M-7-92H7V14H-7z"/><path fill="#b07a4e" d="M-58-96H40L62-72 40-48H-58Z"/><text x="-6" y="-61" text-anchor="middle" class="sign">404</text></g>
+<g transform="translate(1010 838) rotate(8)"><path fill="#fffaf0" d="M-44-30H44V26H-30L-44 12Z"/><path fill="#d9cdb8" d="M-44 12H-30V26Z"/><path d="M-32-16h10M-32 0h10" stroke="#23704f" stroke-width="4"/><path d="M-14-16h46M-14 0h34" stroke="#76505a" stroke-width="4"/></g>
+<g transform="translate(330 838) rotate(-14)"><path fill="#ff8b76" d="M-16-44H12V-6L40 8Q46 26 26 26L-6 20Q-16 16-16 2Z"/><path fill="#fff1ec" d="M-17-46H13V-34H-17ZM22 26Q46 28 41 9 28 8 22 26Z"/></g>
+<g transform="translate(1330 846)"><path fill="#e8536a" d="M-28 0Q-28-40 0-40T28 0Z"/><path fill="#fff1ec" d="M-9 0H9V28Q0 34-9 28Z"/><g fill="#fff1ec"><circle cx="-12" cy="-16" r="5"/><circle cx="8" cy="-26" r="6"/><circle cx="16" cy="-8" r="4"/></g></g></g>
+<rect x="-400" y="-200" width="2400" height="1200" fill="#060b1b" opacity=".9"/><ellipse cx="766" cy="770" rx="240" ry="120" fill="url(#near)"/>
+</svg>
+<svg class="woods" id="light" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><clipPath id="beam"><path class="ray"/></clipPath></defs>
+<g clip-path="url(#beam)"><use href="#scene"/><g class="eyes" fill="#ffd98a"><circle cx="1262" cy="655" r="7"/><circle cx="1282" cy="655" r="7"/><circle cx="1262" cy="655" r="3" fill="#10192f"/><circle cx="1282" cy="655" r="3" fill="#10192f"/></g>
+<g class="eyes late" fill="#ffd98a"><circle cx="113" cy="690" r="6"/><circle cx="130" cy="690" r="6"/><circle cx="113" cy="690" r="2.6" fill="#10192f"/><circle cx="130" cy="690" r="2.6" fill="#10192f"/></g>
+<a href="/" id="home" tabindex="-1"><rect x="925" y="510" width="120" height="112" fill="transparent"/></a></g>
+<path class="ray" fill="#ffe9a8" opacity=".14" pointer-events="none"/>
+<g id="seeker" transform="translate(766 706)"><g id="flip"><g transform="scale(1.75) translate(-60 -66)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<ellipse cx="60" cy="106" rx="27" ry="4" fill="#000" opacity=".3"/><path d="M27 70Q16 74 14 84" stroke="#ec6250" stroke-width="8"/>
+<path fill="#ff7e67" d="M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z"/><path fill="#ec6250" opacity=".55" d="M22.300 70C25 93 39 105 60 105S95 93 97.700 70C92 88 78 96 60 96S28 88 22.300 70Z"/>
+<g fill="#f4543f" opacity=".3"><ellipse cx="35" cy="71" rx="5.500" ry="3.800"/><ellipse cx="85" cy="71" rx="5.500" ry="3.800"/></g>
+<g stroke="#3a1420"><path id="mouth" d="M50 80q5-5 10-1t10-1" stroke-width="5"/><path d="M39 45q6-5 12-1M71 43q6-4 12 1" stroke-width="4"/></g>
+<g class="blinks"><circle cx="46" cy="57" r="7.500" fill="#fff5ef"/><circle cx="76" cy="57" r="7.500" fill="#fff5ef"/><g id="pupils" fill="#3a1420"><circle cx="46" cy="57" r="4.300"/><circle cx="76" cy="57" r="4.300"/></g></g>
+<g transform="translate(94 76)"><g id="torch"><path d="M-8 0H6" stroke="#ec6250" stroke-width="8"/><path fill="#43507d" d="M2-5H22V5H2Z"/><path fill="#8b98c4" d="M22-5 32-9V9L22 5Z"/><path fill="#fff3c0" d="M31.500-9Q36 0 31.500 9Z"/><circle cx="6" cy="0" r="5.500" fill="#ec6250"/></g></g>
+</g></g></g>
+</svg>
 <nav aria-label="Pages"><div class="wide">
 <a class="logo" href="/"><img src="/assets/icon.svg" width="34" height="34" alt="">Wobbo</a>
-<a class="extra" href="/#features">Features</a>
 <a href="/kitchen/">Kitchen</a>
 <a href="/self-host/">Self-host</a>
 <a href="https://github.com/timvisee/wobbo">GitHub</a>
 </div></nav>
-<div class="words"><div class="wide"><div><h1>I can’t find that one</h1><p class="lead">This page doesn’t exist, or it moved. It isn’t on my list, in any case.</p><div class="buttons"><a class="button" href="/">Go to the start page</a></div></div>
-<img class="wobble" src="/assets/wobbo-puzzled.svg" width="290" height="290" alt=""></div></div></header>
-<main id="main"></main>
+<main class="wide"><h1>I can’t find that one</h1><p class="lead" id="line">This page doesn’t exist, or it moved. I’m still looking.</p><p><a class="button" href="/">Go to the start page</a></p></main>
+<script src="/lost.js"></script>
 </body>
 </html>

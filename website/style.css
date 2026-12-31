@@ -183,9 +183,7 @@ footer a { text-decoration: none; padding-block: 10px; font-size: 16px; }
 footer a:hover { text-decoration: underline; }
 footer p { margin-right: auto; font-size: 16px; }
 
-/* The page for people who run it, and the one for what isn't there. */
-.lost { background: #3a1420; }
-@media (prefers-color-scheme: dark) { .lost { background: #260d15; } }
+/* The page for people who run it. */
 /* Dark in light mode too, as Wobbo can't be seen on his own color. */
 .top { background: linear-gradient(#4a1b29, #3a1420); color: #ffe6de; }
 @media (prefers-color-scheme: dark) { .top { background: linear-gradient(#2e111a, #260d15); } }
