@@ -101,6 +101,10 @@ impl Settings {
         self.0.get(name)?.as_i64()
     }
 
+    pub fn get(&self, name: &str) -> Option<&serde_json::Value> {
+        self.0.get(name)
+    }
+
     pub fn text(&self, name: &str) -> Option<&str> {
         self.0.get(name)?.as_str()
     }
@@ -1012,13 +1016,13 @@ async fn mail_reset(app: &App, email: &str) -> Result<()> {
     tx.commit().await?;
     let name = app.options().name.clone();
     let url = &app.config.public_url;
-    let (text, link) = match token {
+    let (text, (label, link)) = match token {
         Some(token) => (
             format!(
                 "Someone asked for a new password for your account on {name}. Open this link to choose one. \
                  It works once, for an hour.\n\nIf this wasn't you, you don't have to do anything."
             ),
-            format!("{url}/reset/{token}"),
+            ("Choose a password", format!("{url}/reset/{token}")),
         ),
         None => {
             let sso = app
@@ -1031,12 +1035,15 @@ async fn mail_reset(app: &App, email: &str) -> Result<()> {
                     "Someone asked for a new password for your account on {name}. \
                      It doesn't have one, as you sign in with {sso}."
                 ),
-                url.clone(),
+                ("Open the app", url.clone()),
             )
         }
     };
     let subject = format!("Your password for {name}");
-    app.mail.send(email, &subject, &text, Some(&link)).await?;
+    let accent = crate::mail::Accent::named(&app.options().accent);
+    app.mail
+        .send(email, &subject, &text, Some((label, &link)), accent)
+        .await?;
     Ok(())
 }
 

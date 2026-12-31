@@ -113,11 +113,17 @@ async fn mail(
         Some(project) => format!("“{project}” on {name}"),
         None => name,
     };
-    let text = format!("{} invited you to {place}.", user.name);
+    let text = match project {
+        Some(_) => "Join to work on its tasks together.",
+        None => "Create your account to get started.",
+    };
     let token = invite["token"].as_str().unwrap_or_default();
     let link = format!("{}/invite/{token}", app.config.public_url);
     let subject = format!("{} invited you to {place}", user.name);
-    if let Err(error) = app.mail.send(&to, &subject, &text, Some(&link)).await {
+    let accent = crate::mail::Accent::named(&app.options().accent);
+    let button = Some(("Join", &*link));
+    let sent = app.mail.send(&to, &subject, text, button, accent);
+    if let Err(error) = sent.await {
         tracing::warn!("failed to mail an invite: {error:#}");
         // Only administrators get to know about the mail server.
         invite["mail_error"] = match user.is_admin.0 {

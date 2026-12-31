@@ -297,6 +297,10 @@ async fn reminders_can_be_mailed() {
     hurry(&app).await;
     let email = arrived(&inbox, 2).await;
     assert!(email.contains("Subject: Call the bank"), "{email}");
+    // As text, and as a page with the icon along with it.
+    assert!(email.contains("Project:  Home"), "{email}");
+    assert!(email.contains("Content-ID: <icon>") && email.contains("cid:icon"));
+    assert!(email.contains("http://localhost/settings#reminders"));
 
     // And off again.
     bob.ok("DELETE", "/me/notifications/email", NONE).await;
@@ -432,6 +436,8 @@ async fn always_tells_that_syncing_stopped() {
     assert!(email.contains("RCPT TO:<anna@example.com>"), "{email}");
     assert!(email.contains("Syncing stopped working"), "{email}");
     assert!(email.contains("http://localhost/settings/data"), "{email}");
+    assert!(email.contains("Last synced:  Today at "), "{email}");
+    assert!(email.contains("New changes are not synced from now on"));
 }
 
 #[tokio::test]
@@ -545,4 +551,49 @@ async fn emails_can_be_turned_off_from_the_email() {
         assert_eq!(visitor.call("POST", &path, NONE).await.0, 200);
     }
     assert!(!is_on(&mut anna).await);
+}
+
+#[tokio::test]
+async fn lists_link_to_every_task() {
+    let (smtp, inbox) = mail_server(Kind::Plain).await;
+    let app = app_with(|config| config.smtp = Some(smtp)).await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let path = format!("/projects/{project}/invites");
+    let invite = anna
+        .ok("POST", &path, json!({ "allow_signup": true }))
+        .await;
+    let mut bob = server.register("bob", Some(&token(&invite))).await;
+    let bob_id = id(&bob.state().await["user"]);
+    bob.ok("PUT", "/me/notifications/email", NONE).await;
+    let settings = json!({ "settings": { "notify_assigned": true, "accent": "rose" } });
+    bob.ok("PATCH", "/me", settings).await;
+    let mut ids = vec![];
+    for n in 1..=7 {
+        let task = json!({
+            "content": format!("Paint wall {n}"), "project_id": project, "assignee_id": bob_id,
+            "priority": 2, "due_date": "2020-01-01", "due_time": "09:30",
+        });
+        ids.push(id(&anna.ok("POST", "/tasks", task).await));
+    }
+    tokio::spawn(app.clone().send_notifications());
+    hurry(&app).await;
+    let email = arrived(&inbox, 1).await;
+    assert!(
+        email.contains("Subject: 7 tasks were assigned to you"),
+        "{email}"
+    );
+    for id in ids {
+        // In the text, and twice in the page.
+        let link = format!("http://localhost/today?task={id}");
+        assert_eq!(email.matches(&link).count(), 3, "{email}");
+    }
+    let about = "Overdue · Wednesday 1 January 2020 at 09:30 · Home";
+    assert_eq!(email.replace("=C2=B7", "·").matches(about).count(), 14);
+    // In words, or as a dot in the page.
+    assert_eq!(email.matches("High priority").count(), 7);
+    assert_eq!(email.matches("Priority: High\" title").count(), 7);
+    // The color that Bob chose.
+    assert!(email.contains("#b03468"));
 }

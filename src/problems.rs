@@ -324,7 +324,10 @@ impl App {
         let link = format!("{}/admin", self.config.public_url);
         let mut arrived = false;
         for to in to {
-            match self.mail.send(&to, &subject, &text, Some(&link)).await {
+            let accent = crate::mail::Accent::named(&options.accent);
+            let button = Some(("Open administration", &*link));
+            let sent = self.mail.send(&to, &subject, &text, button, accent);
+            match sent.await {
                 Ok(()) => arrived = true,
                 Err(error) => tracing::warn!("failed to tell an administrator: {error:#}"),
             }
@@ -351,10 +354,18 @@ fn compose(server: &str, new: &[&Row], over: &[&Row]) -> (String, String) {
         ([], _) => "Problems were solved".into(),
         _ => format!("{} problems", new.len()),
     };
-    let mut parts: Vec<_> = new
-        .iter()
-        .map(|row| format!("{}\n{}", row.title, row.detail))
-        .collect();
+    let mut parts: Vec<_> = match new {
+        // The title is right above it.
+        [one] => vec![one.detail.clone()],
+        _ => (new.iter())
+            .map(|row| format!("{}\n{}", row.title, row.detail))
+            .collect(),
+    };
+    let over = if parts.is_empty() && over.len() == 1 {
+        &[]
+    } else {
+        over
+    };
     parts.extend(over.iter().map(|row| format!("Solved: {}", row.title)));
     parts.push(format!(
         "You get this as an administrator of {server}. You can turn these emails off in its settings."

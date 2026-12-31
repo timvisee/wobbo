@@ -6,7 +6,7 @@
   import { settings, updateSettings, uses, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
-  import { showTab, TABS } from '../lib/tabs'
+  import { showHeading, showTab, TABS } from '../lib/tabs'
   import { chooseTheme, theme, type Theme } from '../lib/theme.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import type { AuthInfo } from '../lib/types'
@@ -37,6 +37,9 @@
   /** Picking a color wouldn't show then. */
   const ownAccent = $derived(!!(current.look?.light?.accent || current.look?.dark?.accent))
   const isCurrent = (path: string) => path === `/settings${tab && `/${tab}`}`
+
+  // Emails lead to this.
+  if (location.hash === '#reminders') showHeading('Reminders')
 
   let auth = $state<AuthInfo>()
   api<AuthInfo>('GET', '/auth').then((result) => (auth = result)).catch(() => {})

@@ -48,6 +48,18 @@ Only use `none` on a network that you trust, as passwords and links can be read 
 In a container, `localhost` is the container itself. For a certificate of your own, point `SSL_CERT_FILE` to a
 file with the authority that signed it. That then replaces the usual ones.
 
+## What they look like
+
+Emails follow the light or dark theme of the mail program, and use the accent color of who gets them. The icon comes
+along with the email, so nothing is loaded from your server when someone opens it. Programs that only show text get
+a plain version.
+
+Every task in an email has a link that opens it, and a dot in the color of its priority. The plain version has the
+priority in words.
+
+They are laid out with tables and inline styles, as Outlook and Gmail ignore much else. Some programs don't tell an
+email about the dark theme, like Gmail, and may change the colors themselves. Outlook on Windows shows square corners.
+
 ## Check that it works
 
 Under *Administration, Maintenance*, *Send a test* mails your own address. When that fails
@@ -65,7 +77,7 @@ Administrators get an email when a backup fails or something else needs attentio
 ## When syncing stops
 
 Someone whose sync with another app stops, such as because the key expired, always gets an email. Otherwise they
-might not notice for a long time.
+might not notice for a long time. It says when the last sync was, and that new changes aren't synced until it's solved.
 
 ## Reminders by email
 

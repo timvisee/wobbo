@@ -214,6 +214,7 @@ notification for all of it. A reminder that can't be delivered within an hour is
 
 Notifications in browsers go through a service of the browser's maker, which can't read them. A public ntfy server
 and your email provider can: they get the name of the task, its time and project, or the text of the comment.
+Emails also have the description and priority of the task.
 
 The calendar feed is a link for apps that can subscribe to a calendar. Anyone
 with the link can see your tasks with a date, so create a new one if it leaks.

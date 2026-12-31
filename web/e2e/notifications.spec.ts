@@ -145,3 +145,8 @@ test('chooses when to be told', async ({ app, service }) => {
   await page.getByRole('checkbox', { name: 'A task is due' }).uncheck()
   await expect(page.getByLabel('When to remind')).toHaveCount(0)
 })
+
+test('the link in emails leads to the reminders', async ({ app }) => {
+  await app.open('/settings#reminders', 'Settings')
+  await expect(app.page.getByRole('heading', { name: 'Reminders', exact: true })).toBeFocused()
+})

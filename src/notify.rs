@@ -20,7 +20,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::Html,
 };
-use chrono::DateTime;
+use chrono::{DateTime, Datelike};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Notify, task::JoinSet};
@@ -34,7 +34,7 @@ use crate::{
     db::{Conn, DAY_MS, Flag, new_id, now},
     delivery::{Outcome, allows_local, check_url},
     error::{Error, Result},
-    mail::{self, Letter},
+    mail::{self, Accent, Letter},
     notices, projects, push, tasks, waiting,
 };
 
@@ -86,6 +86,11 @@ struct Message {
     task: Option<String>,
     /// When that is due, for a reminder that can be answered.
     due: Option<String>,
+    /// Those that it's about when there are several, and how many it left out.
+    tasks: Vec<String>,
+    more: usize,
+    /// What this is, for a title that says who did something.
+    kind: String,
     /// Or else this page.
     page: &'static str,
     /// Replaces an earlier one with the same tag.
@@ -309,8 +314,15 @@ pub async fn address_without_email(
 }
 
 /// Mail this without keeping anyone waiting, and try again if that fails.
-pub fn mail_problem(app: &App, to: String, title: &'static str, text: &str, path: &str) {
-    let (app, text) = (app.clone(), text.to_owned());
+pub fn mail_sync_problem(
+    app: &App,
+    to: String,
+    title: &'static str,
+    problem: &str,
+    details: Vec<(&'static str, String)>,
+    path: &str,
+) {
+    let (app, text) = (app.clone(), tell_nothing_syncs(problem));
     let link = format!("{}{path}", app.config.public_url);
     tokio::spawn(async move {
         for wait in [0, 30, 300, 1800] {
@@ -322,8 +334,10 @@ pub fn mail_problem(app: &App, to: String, title: &'static str, text: &str, path
                 subject: title,
                 title: Some(title),
                 text: &text,
+                details: details.clone(),
                 button: Some(("Open settings", &link)),
-                stop: None,
+                accent: Accent::named(&app.options().accent),
+                ..Letter::default()
             };
             match app.mail.send_letter(&to, &letter).await {
                 Ok(()) => return,
@@ -691,6 +705,27 @@ fn describe_due(due: &str, now: &str, settings: &Settings) -> String {
     }
 }
 
+/// Why syncing stopped, and what that means.
+fn tell_nothing_syncs(problem: &str) -> String {
+    let problem = problem.trim_end_matches('.');
+    format!("{problem}.\n\nNew changes are not synced from now on, until this is solved.")
+}
+
+/// Such as "Tomorrow", for someone whose clock says `now`.
+fn describe_day(date: &str, now: &str) -> String {
+    let read = |text: &str| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d");
+    let (Ok(day), Ok(today)) = (read(date), read(&now[..10])) else {
+        return date.to_owned();
+    };
+    match (day - today).num_days() {
+        0 => "Today".into(),
+        1 => "Tomorrow".into(),
+        -1 => "Yesterday".into(),
+        _ if day.year() == today.year() => day.format("%A %-d %B").to_string(),
+        _ => day.format("%A %-d %B %Y").to_string(),
+    }
+}
+
 /// A time as the user wants to see it.
 fn format_time(time: &str, settings: &Settings) -> String {
     let parsed = chrono::NaiveTime::parse_from_str(time, "%H:%M");
@@ -716,6 +751,11 @@ struct Queued {
     body: String,
     due: Option<String>,
     attempts: i64,
+    /// Of an overview, and how many it left out.
+    #[sqlx(skip)]
+    tasks: Vec<String>,
+    #[sqlx(skip)]
+    more: usize,
 }
 
 /// The same, with what is needed to describe a reminder.
@@ -803,8 +843,10 @@ async fn read_overview(
         _ => MAX_LINES,
     };
     let all = new.len() + late.len();
-    let lines = new.into_iter().chain(late).take(max);
-    let mut lines: Vec<String> = lines
+    let shown: Vec<_> = new.into_iter().chain(late).take(max).collect();
+    let ids = shown.iter().map(|(id, ..)| id.clone()).collect();
+    let mut lines: Vec<String> = shown
+        .into_iter()
         .map(|(_, content, date, time, overdue)| {
             let content = shorten(content, 80);
             match time {
@@ -828,6 +870,8 @@ async fn read_overview(
         body: lines.join("\n"),
         due: None,
         attempts,
+        tasks: ids,
+        more: all.saturating_sub(max),
     }))
 }
 
@@ -857,6 +901,14 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
                 _ => format!("{count} new comments"),
             };
             let mut names: Vec<String> = vec![];
+            let mut tasks: Vec<String> = vec![];
+            for id in rows.iter().filter_map(|row| row.task_id.as_ref()) {
+                if !tasks.contains(id) {
+                    tasks.push(id.clone());
+                }
+            }
+            let left_out = tasks.len().saturating_sub(MAX_LINES_EMAIL);
+            tasks.truncate(MAX_LINES_EMAIL);
             for row in &rows {
                 let name = shorten(&row.content, 80);
                 if !names.contains(&name) {
@@ -873,6 +925,9 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
                 body: names.join("\n"),
                 task: None,
                 due: None,
+                tasks,
+                more: left_out,
+                kind,
                 page,
                 tag: rows[0].id.clone(),
                 urgent,
@@ -886,6 +941,9 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
                 body: row.body.clone(),
                 task: row.task_id.clone(),
                 due: row.due.clone().filter(|_| urgent),
+                tasks: row.tasks.clone(),
+                more: row.more,
+                kind: row.kind.clone(),
                 page,
                 // The app uses the ID of the task for reminders as well.
                 tag: row
@@ -1163,15 +1221,57 @@ impl App {
             .await?;
         let stop = self.stop_link(&target.id).await?;
         let link = self.link(message);
+        let details = match &message.task {
+            Some(id) => self.details(target, id).await?,
+            None if message.kind == "sync" => self.last_synced(&target.user_id).await?,
+            None => vec![],
+        };
+        let mut list = self.items(target, &message.tasks).await?;
+        if list.is_empty() && message.task.is_none() && message.kind != "sync" {
+            // Gone in the meantime, or not about tasks.
+            let lines = message.body.lines().filter(|_| message.body.contains('\n'));
+            list.extend(lines.map(|line| mail::Item {
+                name: line.to_owned(),
+                about: String::new(),
+                priority: 4,
+                link: None,
+            }));
+        } else if message.more > 0 {
+            list.push(mail::Item {
+                name: format!("and {} more", message.more),
+                about: String::new(),
+                priority: 4,
+                link: None,
+            });
+        }
+        let stopped = tell_nothing_syncs(&message.body);
+        // The task matters more than who assigned it.
+        let assigned = message.kind == "assigned" && message.task.is_some();
         let letter = Letter {
             subject: &message.title,
-            title: Some(&message.title),
-            text: &message.body,
+            above: assigned.then_some(&*message.title),
+            title: Some(if assigned {
+                &message.body
+            } else {
+                &message.title
+            }),
+            // Without what is said elsewhere already.
+            text: match message.due {
+                _ if assigned || !list.is_empty() => "",
+                _ if message.kind == "sync" => &stopped,
+                Some(_) if !details.is_empty() => "",
+                _ => &message.body,
+            },
+            list,
+            details,
             button: Some(match message.task {
                 Some(_) => ("Open task", &link),
+                None if message.page.starts_with("/settings") => ("Open settings", &link),
+                None if message.page == "/today" => ("Open Today", &link),
                 None => ("Open Wobbo", &link),
             }),
             stop: Some(&stop),
+            accent: Accent::of(&target.settings, &self.options().accent),
         };
         Ok(match self.mail.send_letter(&to, &letter).await {
             Ok(()) => Outcome::Delivered,
@@ -1186,6 +1286,115 @@ impl App {
                 }
             }
         })
+    }
+
+    /// When their tasks were last the same as in the other app.
+    pub async fn last_synced(&self, user_id: &str) -> Result<Vec<(&'static str, String)>> {
+        let found: Option<(Option<i64>, String)> = sqlx::query_as(
+            "SELECT s.synced_at, u.settings FROM account_syncs s JOIN users u ON u.id = s.user_id
+             WHERE s.user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.db)
+        .await?;
+        Ok(match found {
+            Some((Some(at), settings)) => {
+                let settings = Settings::from(settings);
+                let (at, now) = (clock(&settings, at), clock(&settings, now()));
+                let day = describe_day(&at[..10], &now);
+                let time = format_time(&at[11..], &settings);
+                vec![("Last synced", format!("{day} at {time}"))]
+            }
+            _ => vec![],
+        })
+    }
+
+    /// Tasks for a list, in this order. Only those that someone can see.
+    async fn items(&self, target: &Target, ids: &[String]) -> Result<Vec<mail::Item>> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        type Row = (
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            String,
+            i64,
+        );
+        let places: Vec<_> = (2..ids.len() + 2).map(|n| format!("${n}")).collect();
+        let sql = format!(
+            "SELECT t.id, t.content, t.due_date, t.due_time, t.recurrence, p.name, t.priority
+             FROM tasks t JOIN projects p ON p.id = t.project_id
+             JOIN project_members m ON m.project_id = p.id AND m.user_id = $1
+             WHERE t.id IN ({})",
+            places.join(", ")
+        );
+        let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(&target.user_id);
+        for id in ids {
+            query = query.bind(id);
+        }
+        let mut rows: Vec<Row> = query.fetch_all(&self.db).await?;
+        rows.sort_by_key(|row| ids.iter().position(|id| *id == row.0));
+        let now = clock(&target.settings, now());
+        let item = |(id, content, date, time, rule, project, priority): Row| {
+            let mut about = vec![];
+            if let Some(date) = date {
+                let time = time.map(|time| format_time(&time, &target.settings));
+                let flexible = rule.is_some_and(|rule| rule.contains("FLEX=1"));
+                if *date < now[..10] && !flexible {
+                    about.push("Overdue".to_owned());
+                }
+                about.extend(match (date == now[..10], time) {
+                    (true, time) => time,
+                    (false, None) => Some(describe_day(&date, &now)),
+                    (false, Some(time)) => Some(format!("{} at {time}", describe_day(&date, &now))),
+                });
+            }
+            about.push(project);
+            mail::Item {
+                name: shorten(&content, 200),
+                about: about.join(" · "),
+                priority,
+                link: Some(format!("{}/today?task={id}", self.config.public_url)),
+            }
+        };
+        Ok(rows.into_iter().map(item).collect())
+    }
+
+    /// What there is to know about a task, for someone who can see it.
+    async fn details(&self, target: &Target, task_id: &str) -> Result<Vec<(&'static str, String)>> {
+        type Row = (Option<String>, Option<String>, String, String, i64);
+        let row: Option<Row> = sqlx::query_as(
+            "SELECT t.due_date, t.due_time, t.description, p.name, t.priority
+             FROM tasks t JOIN projects p ON p.id = t.project_id
+             JOIN project_members m ON m.project_id = p.id AND m.user_id = $2
+             WHERE t.id = $1",
+        )
+        .bind(task_id)
+        .bind(&target.user_id)
+        .fetch_optional(&self.db)
+        .await?;
+        let Some((date, time, notes, project, priority)) = row else {
+            return Ok(vec![]);
+        };
+        let mut details = vec![];
+        if let Some(date) = date {
+            let mut when = describe_day(&date, &clock(&target.settings, now()));
+            if let Some(time) = time {
+                when += &format!(" at {}", format_time(&time, &target.settings));
+            }
+            details.push(("Date", when));
+        }
+        details.push(("Project", project));
+        if let Some(name) = mail::priority_name(priority) {
+            details.push(("Priority", name.to_owned()));
+        }
+        if !notes.trim().is_empty() {
+            details.push(("Notes", shorten(notes.trim(), 500)));
+        }
+        Ok(details)
     }
 
     /// Where someone can turn off these emails without signing in.
@@ -1474,6 +1683,9 @@ fn test_message() -> Message {
         body: "This is where your reminders will show up.".into(),
         task: None,
         due: None,
+        tasks: vec![],
+        more: 0,
+        kind: "test".into(),
         page: "/",
         tag: "test".into(),
         urgent: true,
@@ -1542,12 +1754,13 @@ pub async fn ask_to_stop_mail(
     .fetch_optional(&app.db)
     .await?;
     let name = app.options().name.clone();
+    let accent = Accent::named(&app.options().accent);
     Ok(Html(match found {
         Some(email) => {
             let text = format!("{name} sends reminders to {email}.");
-            mail::page("Turn off these emails?", &text, Some("Turn off"))
+            mail::page(&accent, "Turn off these emails?", &text, Some("Turn off"))
         }
-        None => mail::page("These emails are off", STOPPED, None),
+        None => mail::page(&accent, "These emails are off", STOPPED, None),
     }))
 }
 
@@ -1559,7 +1772,13 @@ pub async fn stop_mail(State(app): State<App>, Path(token): Path<String>) -> Res
         .bind(&token)
         .execute(&app.db)
         .await?;
-    Ok(Html(mail::page("These emails are off", STOPPED, None)))
+    let accent = Accent::named(&app.options().accent);
+    Ok(Html(mail::page(
+        &accent,
+        "These emails are off",
+        STOPPED,
+        None,
+    )))
 }
 
 pub async fn delete_email(State(app): State<App>, user: User) -> Result<StatusCode> {
@@ -1749,6 +1968,8 @@ mod tests {
                     body: "9:00".into(),
                     due: Some("2026-03-01T09:00".into()),
                     attempts: 0,
+                    tasks: vec![],
+                    more: 0,
                 })
                 .collect()
         };

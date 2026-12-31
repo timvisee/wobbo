@@ -10,8 +10,8 @@ use axum::{Json, extract::State, http::StatusCode};
 use lettre::{
     Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::{
-        Mailbox, MultiPart,
-        header::{Header, HeaderName, HeaderValue},
+        Attachment, Mailbox, MultiPart, SinglePart,
+        header::{ContentType, Header, HeaderName, HeaderValue},
     },
     transport::smtp::{
         AsyncSmtpTransportBuilder, Error as SmtpError, PoolConfig, extension::ClientId,
@@ -23,7 +23,7 @@ use tokio::sync::Semaphore;
 use crate::{
     App,
     audit::{self, Area},
-    auth::Admin,
+    auth::{Admin, Settings},
     config::{Config, Security, SmtpConfig},
     db::now,
     error::Error,
@@ -31,18 +31,133 @@ use crate::{
 
 const MAX_SENDING: usize = 4;
 
+/// Goes along with every email, as many programs don't load pictures from elsewhere
+/// and none show an SVG.
+const ICON: &[u8] = include_bytes!("mail-icon.png");
+
 type Transport = AsyncSmtpTransport<Tokio1Executor>;
 
 /// What an email says.
+#[derive(Default)]
 pub struct Letter<'a> {
     pub subject: &'a str,
+    /// In small letters above the title, such as who did it.
+    pub above: Option<&'a str>,
     /// In large letters, above the text.
     pub title: Option<&'a str>,
     pub text: &'a str,
+    /// Below the text, such as tasks.
+    pub list: Vec<Item>,
+    /// Such as the project of a task, in a table.
+    pub details: Vec<(&'static str, String)>,
     /// What it says on it, and where it leads to.
     pub button: Option<(&'a str, &'a str)>,
     /// Where to turn off emails like this one.
     pub stop: Option<&'a str>,
+    pub accent: Accent,
+}
+
+/// The color of the button, with that of the text on it. Every color is written
+/// as `#rrggbb`, as it ends up in the page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Accent {
+    light: (String, &'static str),
+    dark: (String, &'static str),
+}
+
+impl Default for Accent {
+    fn default() -> Self {
+        Self::named("green")
+    }
+}
+
+impl Accent {
+    /// One of those to choose from, as in `web/src/app.css`.
+    pub fn named(name: &str) -> Self {
+        let (light, dark) = match name {
+            "blue" => ("#2766b8", "#7fb2f0"),
+            "violet" => ("#6d4bb5", "#b39bea"),
+            "rose" => ("#b03468", "#ef93b7"),
+            "amber" => ("#8f5a00", "#e0b04f"),
+            "slate" => ("#4a5866", "#aebccb"),
+            _ => ("#23704f", "#6cc3a3"),
+        };
+        let with_text = |color: &str| (color.to_owned(), text_on(color));
+        Self {
+            light: with_text(light),
+            dark: with_text(dark),
+        }
+    }
+
+    /// The one that someone chose, or else what is usual on this server.
+    pub fn of(settings: &Settings, usual: &str) -> Self {
+        let mut accent = Self::named(settings.text("accent").unwrap_or(usual));
+        let own = |mode: &str| {
+            let color = settings.get("look")?.get(mode)?.get("accent")?.as_str()?;
+            let digits = color.strip_prefix('#')?;
+            let valid = digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+            valid.then(|| (color.to_owned(), text_on(color)))
+        };
+        accent.light = own("light").unwrap_or(accent.light);
+        accent.dark = own("dark").unwrap_or(accent.dark);
+        accent
+    }
+
+    fn style(&self) -> String {
+        format!("background:{};color:{}", self.light.0, self.light.1)
+    }
+
+    fn dark_style(&self) -> String {
+        format!(
+            " @media (prefers-color-scheme: dark) {{ .button {{ background: {} !important; \
+             color: {} !important }} }}",
+            self.dark.0, self.dark.1
+        )
+    }
+}
+
+/// Dark or white, whichever is easier to read on a color.
+fn text_on(color: &str) -> &'static str {
+    let part = |at: usize| {
+        let value = u8::from_str_radix(&color[at..at + 2], 16).unwrap_or_default();
+        (f64::from(value) / 255.0).powf(2.2)
+    };
+    let light = 0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5);
+    if light > 0.18 { "#101614" } else { "#ffffff" }
+}
+
+/// One of a list.
+pub struct Item {
+    pub name: String,
+    /// In small letters, below the name.
+    pub about: String,
+    /// From 1, which is urgent, to 4 for none.
+    pub priority: i64,
+    pub link: Option<String>,
+}
+
+/// As in `web/src/lib/priorities.ts`.
+pub fn priority_name(priority: i64) -> Option<&'static str> {
+    match priority {
+        1 => Some("Urgent"),
+        2 => Some("High"),
+        3 => Some("Medium"),
+        _ => None,
+    }
+}
+
+/// A dot in the color of a priority, as in `web/src/app.css`.
+fn dot(priority: i64) -> Option<String> {
+    let name = priority_name(priority)?;
+    let color = match priority {
+        1 => "#cf3e40",
+        2 => "#d2701f",
+        _ => "#3176c9",
+    };
+    Some(format!(
+        "<span class=\"p{priority}\" role=\"img\" aria-label=\"Priority: {name}\" title=\"Priority: {name}\" \
+         style=\"color:{color};font-size:13px;line-height:1;vertical-align:2px\">&#9679;</span>"
+    ))
 }
 
 #[derive(Clone)]
@@ -186,14 +301,16 @@ impl Mail {
         to: &str,
         subject: &str,
         text: &str,
-        link: Option<&str>,
+        button: Option<(&str, &str)>,
+        accent: Accent,
     ) -> Result<()> {
         let letter = Letter {
             subject,
-            title: None,
+            title: Some(subject),
             text,
-            button: link.map(|link| ("Open", link)),
-            stop: None,
+            button,
+            accent,
+            ..Letter::default()
         };
         self.send_letter(to, &letter).await
     }
@@ -260,10 +377,13 @@ impl Sender {
                 message = message.header(OneClick);
             }
         }
-        Ok(message.multipart(MultiPart::alternative_plain_html(
-            plain(letter, &self.public_url),
-            html(letter, &self.public_url),
-        ))?)
+        let icon = Attachment::new_inline("icon".to_owned());
+        let icon = icon.body(ICON.to_vec(), ContentType::parse("image/png")?);
+        let page = MultiPart::related()
+            .singlepart(SinglePart::html(html(letter, &self.public_url)))
+            .singlepart(icon);
+        let text = SinglePart::plain(plain(letter, &self.public_url));
+        Ok(message.multipart(MultiPart::alternative().singlepart(text).multipart(page))?)
     }
 }
 
@@ -298,96 +418,270 @@ fn escape(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+/// Text of people, with places to break long words such as links. Not every
+/// program does that by itself, and then the whole email gets wider.
+fn words(text: &str) -> String {
+    let mut parts = vec![String::new()];
+    let mut length = 0;
+    for char in text.chars() {
+        length = if char.is_whitespace() { 0 } else { length + 1 };
+        if length > 24 {
+            parts.push(String::new());
+            length = 1;
+        }
+        parts.last_mut().unwrap().push(char);
+    }
+    let parts: Vec<_> = parts.iter().map(|part| escape(part)).collect();
+    parts.join("<wbr>")
+}
+
+/// The same for programs that only show text.
 fn plain(letter: &Letter, from: &str) -> String {
     let mut parts = vec![];
-    parts.extend(letter.title.map(str::to_owned));
-    parts.push(letter.text.to_owned());
-    parts.extend(letter.button.map(|(_, link)| link.to_owned()));
-    let mut text = parts.join("\n\n") + &format!("\n\n-- \n{from}\n");
-    if let Some(stop) = letter.stop {
-        text += &format!("Turn off these emails: {stop}\n");
+    parts.extend(letter.above.map(str::to_owned));
+    if let Some(title) = letter.title {
+        let width = title.chars().count().min(60);
+        parts.push(format!("{title}\n{}", "=".repeat(width)));
     }
-    text
+    if !letter.text.is_empty() {
+        parts.push(letter.text.to_owned());
+    }
+    // With a link they take several lines.
+    let gap = match letter.list.iter().any(|item| item.link.is_some()) {
+        true => "\n\n",
+        false => "\n",
+    };
+    let item = |item: &Item| {
+        let priority = priority_name(item.priority).map(|name| match name {
+            "Urgent" => name.to_owned(),
+            name => format!("{name} priority"),
+        });
+        let about = Some(item.about.clone()).filter(|about| !about.is_empty());
+        let about: Vec<_> = about.into_iter().chain(priority).collect();
+        let mut lines = vec![item.name.clone()];
+        lines.extend(Some(about.join(" · ")).filter(|about| !about.is_empty()));
+        lines.extend(item.link.clone());
+        format!("- {}", lines.join("\n  "))
+    };
+    if !letter.list.is_empty() {
+        parts.push(letter.list.iter().map(item).collect::<Vec<_>>().join(gap));
+    }
+    if !letter.details.is_empty() {
+        let longest = letter.details.iter().map(|(name, _)| name.len()).max();
+        let width = longest.unwrap_or_default() + 3;
+        let row = |(name, value): &(&str, String)| {
+            // Below each other, also with several lines.
+            let value = value
+                .lines()
+                .collect::<Vec<_>>()
+                .join(&format!("\n{:width$}", ""));
+            format!("{:<width$}{value}", format!("{name}:"))
+        };
+        parts.push(
+            letter
+                .details
+                .iter()
+                .map(row)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+    parts.extend(
+        letter
+            .button
+            .map(|(label, link)| format!("{label}:\n{link}")),
+    );
+    parts.push(match letter.stop {
+        Some(stop) => format!(
+            "-- \nYou get this because you turned on notifications by email.\n\n\
+             Notification settings:\n{from}{SETTINGS}\n\nTurn off these emails:\n{stop}\n"
+        ),
+        None => format!("-- \nSent by {from}\n"),
+    });
+    parts.join("\n\n")
 }
 
 /// Programs that ignore the part for dark still get a page that can be read,
 /// as every color is set along with what is behind it.
 const STYLE: &str = ":root { color-scheme: light dark } \
     @media (prefers-color-scheme: dark) { \
-    .page { background: #1b1d1f !important; color: #e6e6e3 !important } \
+    .page { background: #1b1d1f !important; color: #e6e6e3 !important } .text { color: #e6e6e3 !important } \
     .card { background: #25282a !important; border-color: #35393b !important } \
     .line { border-color: #35393b !important } \
     .quiet, .quiet a { color: #9da3a5 !important } \
-    .button { background: #7cc4a4 !important; color: #14261e !important } }";
-const FONT: &str = "font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
-const BUTTON: &str = "display:inline-block;padding:11px 22px;border:0;border-radius:9px;\
-    background:#2f7d5b;color:#ffffff;font-weight:600;font-size:16px;text-decoration:none";
+    .faint { color: #6f7678 !important } .name { color: #e6e6e3 !important } \
+    .p1 { color: #f07b79 !important } .p2 { color: #f0a05c !important } .p3 { color: #7bb0ee !important } }";
+const SETTINGS: &str = "/settings#reminders";
+/// Outlook on Windows takes Times for every font that it doesn't know.
+const OUTLOOK: &str = "<!--[if mso]><style>table, td, h1, p, a, span \
+    { font-family: 'Segoe UI', Arial, sans-serif !important }</style><![endif]-->";
+const FONT: &str = "font:16px/1.5 -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const TITLE: &str = "margin:0 0 6px;font-size:22px;line-height:1.35;font-weight:600;overflow-wrap:anywhere;word-break:break-word";
+const CELL: &str = "padding:9px 0;border-top:1px solid #ebebe7;font-size:15px;line-height:1.5;vertical-align:top;overflow-wrap:anywhere;word-break:break-word";
+const BUTTON: &str = "display:block;text-align:center;padding:11px 22px;border:0;border-radius:9px;\
+    font-weight:600;font-size:16px;text-decoration:none";
 
 fn html(letter: &Letter, from: &str) -> String {
-    let title = letter.title.map(escape).map_or_else(String::new, |title| {
-        format!("<h1 style=\"margin:0 0 6px;font-size:20px;line-height:1.35;font-weight:650;overflow-wrap:anywhere\">{title}</h1>\n")
+    let title = letter.title.map(words).map_or_else(String::new, |title| {
+        format!("<h1 style=\"{TITLE}\">{title}</h1>\n")
     });
-    let lines: Vec<String> = letter.text.lines().map(escape).collect();
-    // Several lines below a title are a list, such as of tasks.
-    let text = if letter.title.is_some() && lines.len() > 1 {
-        let row = |line: &String| {
-            format!(
-                "<div class=\"line\" style=\"padding:9px 0;border-top:1px solid #ebebe7;overflow-wrap:anywhere\">{line}</div>\n"
-            )
+    let above = letter.above.map(words).map_or_else(String::new, |above| {
+        format!(
+            "<p class=\"quiet\" style=\"margin:0 0 2px;font-size:14px;color:#6b7174\">{above}</p>\n"
+        )
+    });
+    // In a column of their own, to keep the names below each other.
+    let dots = letter.list.iter().any(|item| dot(item.priority).is_some());
+    let item = |item: &Item| {
+        let mut name = words(&item.name);
+        let mut open = String::new();
+        if let Some(link) = item.link.as_deref().map(escape) {
+            name = format!(
+                "<a class=\"name\" href=\"{link}\" style=\"color:#262a2c;text-decoration:none\">{name}</a>"
+            );
+            open = format!(
+                "<a class=\"faint\" href=\"{link}\" title=\"Open\" \
+                 style=\"color:#b4b9b6;font-size:13px;text-decoration:none\">Open</a>"
+            );
+        }
+        let dot = match dots {
+            true => format!(
+                "<td class=\"line\" width=\"12\" style=\"{CELL};width:12px;padding-right:8px\">{}</td>",
+                dot(item.priority).unwrap_or_default()
+            ),
+            false => String::new(),
         };
-        let rows: String = lines.iter().map(row).collect();
-        format!("<div style=\"margin-top:14px\">{rows}</div>\n")
+        if !item.about.is_empty() {
+            name += &format!(
+                "<br><span class=\"quiet\" style=\"font-size:13px;color:#6b7174\">{}</span>",
+                words(&item.about)
+            );
+        }
+        format!(
+            "<tr>{dot}<td class=\"line\" style=\"{CELL}\">{name}</td>\
+             <td class=\"line\" align=\"right\" width=\"34\" style=\"{CELL};width:34px;padding-left:12px\">{open}</td></tr>\n"
+        )
+    };
+    let list = match letter.list.is_empty() {
+        true => String::new(),
+        false => table(&letter.list.iter().map(item).collect::<String>()),
+    };
+    let lines: Vec<String> = letter.text.lines().map(words).collect();
+    let text = if lines.is_empty() {
+        String::new()
     } else {
         let text = lines.join("<br>\n");
-        format!("<p style=\"margin:0;overflow-wrap:anywhere\">{text}</p>\n")
+        format!("<p style=\"margin:0;overflow-wrap:anywhere;word-break:break-word\">{text}</p>\n")
+    };
+    let row = |(name, value): &(&str, String)| {
+        let mut value = words(value).replace('\n', "<br>\n");
+        let priority = (1..=3).find(|n| *name == "Priority" && priority_name(*n) == Some(&*value));
+        if let Some(dot) = priority.and_then(dot) {
+            value = format!("{dot} &nbsp;{value}");
+        }
+        format!(
+            "<tr><td class=\"line quiet\" width=\"82\" style=\"{CELL};width:82px;padding-right:14px;color:#6b7174\">{name}</td>\
+             <td class=\"line\" style=\"{CELL}\">{value}</td></tr>\n"
+        )
+    };
+    let details = match letter.details.is_empty() {
+        true => String::new(),
+        false => table(&letter.details.iter().map(row).collect::<String>()),
     };
     let button = letter.button.map_or_else(String::new, |(label, link)| {
         format!(
-            "<p style=\"margin:22px 0 0\"><a class=\"button\" href=\"{}\" style=\"{BUTTON}\">{}</a></p>\n",
+            "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%\">\
+             <tr>{}</tr><tr><td class=\"button\" align=\"center\" bgcolor=\"{}\" \
+             style=\"border-radius:9px;mso-padding-alt:11px 22px;{style}\">\
+             <a class=\"button\" href=\"{}\" style=\"{BUTTON};{style}\">{}</a></td></tr></table>\n",
+            space(22),
+            letter.accent.light.0,
             escape(link),
-            escape(label)
+            escape(label),
+            style = letter.accent.style(),
         )
     });
-    let mut footer = escape(from);
-    if let Some(stop) = letter.stop {
-        footer += &format!(
-            "<br>\n<a href=\"{}\" style=\"color:#6b7174\">Turn off these emails</a>",
-            escape(stop)
-        );
-    }
-    document(&format!("{title}{text}{button}"), &footer)
+    let from = escape(from);
+    let link =
+        |link: &str, text: &str| format!("<a href=\"{link}\" style=\"color:#6b7174\">{text}</a>");
+    let footer = match letter.stop {
+        Some(stop) => format!(
+            "You get this because you turned on notifications by email.<br>\n{} &nbsp;·&nbsp; {}",
+            link(&format!("{from}{SETTINGS}"), "Notification settings"),
+            link(&escape(stop), "Turn off these emails")
+        ),
+        None => format!("Sent by {}", link(&from, &from)),
+    };
+    document(
+        "cid:icon",
+        &letter.accent,
+        &format!("{above}{title}{text}{list}{details}{button}"),
+        &footer,
+    )
 }
 
-fn document(card: &str, footer: &str) -> String {
+fn table(rows: &str) -> String {
+    format!(
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         style=\"width:100%;border-collapse:collapse\">\n<tr>{}</tr>\n{rows}</table>\n",
+        space(8)
+    )
+}
+
+/// A cell that only takes height, as not every program knows margins of tables.
+fn space(height: u8) -> String {
+    format!(
+        "<td height=\"{height}\" style=\"height:{height}px;font-size:0;line-height:0\">&nbsp;</td>"
+    )
+}
+
+/// Laid out with tables, as some programs for email know little else.
+fn document(icon: &str, accent: &Accent, card: &str, footer: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
          <meta name=\"supported-color-schemes\" content=\"light dark\">\n\
-         <title>Wobbo</title><style>{STYLE}</style></head>\n\
+         <meta name=\"format-detection\" content=\"telephone=no,date=no,address=no,email=no\">\n\
+         <title>Wobbo</title><style>{STYLE}{}</style>{OUTLOOK}</head>\n\
          <body class=\"page\" style=\"margin:0;padding:0;background:#f5f5f2;color:#262a2c;{FONT}\">\n\
-         <div class=\"page\" style=\"padding:28px 14px;background:#f5f5f2;color:#262a2c\">\n\
-         <div class=\"card\" style=\"max-width:480px;margin:0 auto;padding:24px;border:1px solid #e6e6e1;\
-         border-radius:14px;background:#ffffff\">\n{card}</div>\n\
-         <p class=\"quiet\" style=\"max-width:480px;margin:16px auto 0;text-align:center;font-size:13px;color:#6b7174\">\
-         {footer}</p>\n</div>\n</body></html>\n"
+         <table class=\"page\" role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         bgcolor=\"#f5f5f2\" style=\"width:100%;background:#f5f5f2\"><tr>\
+         <td align=\"center\" style=\"padding:28px 14px\">\n\
+         <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"center\"><tr>\
+         <td width=\"32\"><img src=\"{icon}\" width=\"32\" height=\"32\" alt=\"\" style=\"display:block;border:0;width:32px;height:32px\"></td>\
+         <td class=\"text\" style=\"padding-left:10px;{FONT};font-size:17px;font-weight:600;color:#262a2c\">Wobbo</td></tr>\
+         <tr>{}</tr></table>\n\
+         <!--[if mso]><table role=\"presentation\" width=\"480\" align=\"center\" cellpadding=\"0\" cellspacing=\"0\"><tr><td><![endif]-->\n\
+         <table class=\"card\" role=\"presentation\" width=\"100%\" align=\"center\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#ffffff\" \
+         style=\"width:100%;max-width:480px;border:1px solid #e6e6e1;border-collapse:separate;border-radius:14px;background:#ffffff\"><tr>\
+         <td class=\"text\" align=\"left\" style=\"padding:26px;{FONT};color:#262a2c;text-align:left\">\n{card}</td></tr></table>\n\
+         <!--[if mso]></td></tr></table><![endif]-->\n\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%\"><tr>\
+         <td class=\"quiet\" align=\"center\" style=\"padding-top:18px;{FONT};font-size:13px;line-height:1.6;color:#6b7174;text-align:center\">\
+         {footer}</td></tr></table>\n</td></tr></table>\n</body></html>\n",
+        accent.dark_style(),
+        space(16)
     )
 }
 
 /// A page that looks like the emails, with a button that sends a form to the
 /// same address.
-pub fn page(title: &str, text: &str, button: Option<&str>) -> String {
+pub fn page(accent: &Accent, title: &str, text: &str, button: Option<&str>) -> String {
     let button = button.map(escape).map_or_else(String::new, |label| {
         format!(
             "<form method=\"post\" style=\"margin:22px 0 0\">\
-             <button class=\"button\" style=\"{BUTTON};cursor:pointer\">{label}</button></form>\n"
+             <button class=\"button\" style=\"{BUTTON};{};width:100%;cursor:pointer\">{label}</button></form>\n",
+            accent.style()
         )
     });
     let (title, text) = (escape(title), escape(text));
     document(
+        "/icon-192.png",
+        accent,
         &format!(
-            "<h1 style=\"margin:0 0 6px;font-size:20px;line-height:1.35\">{title}</h1>\n\
-             <p style=\"margin:0;overflow-wrap:anywhere\">{text}</p>\n{button}"
+            "<h1 style=\"{TITLE}\">{title}</h1>\n\
+             <p style=\"margin:0;overflow-wrap:anywhere;word-break:break-word\">{text}</p>\n{button}"
         ),
         "",
     )
@@ -411,9 +705,16 @@ pub async fn show(State(app): State<App>, _admin: Admin) -> Json<Value> {
 pub async fn test(State(app): State<App>, admin: Admin) -> Result<StatusCode, Error> {
     let name = app.options().name.clone();
     let text = format!("This is a test from {name}. If you can read this, email works.");
+    let accent = Accent::of(&admin.0.settings, &app.options().accent);
     let result = app
         .mail
-        .send(&admin.0.email, &format!("Test from {name}"), &text, None)
+        .send(
+            &admin.0.email,
+            &format!("Test from {name}"),
+            &text,
+            None,
+            accent,
+        )
         .await;
     let action = match &result {
         Ok(()) => "Sent a test email",
@@ -432,14 +733,57 @@ mod tests {
     #[test]
     fn html_has_no_markup_of_others() {
         let letter = Letter {
-            subject: "",
-            title: None,
             text: "<b>Hi</b>\n\"you\"",
+            details: vec![("Notes", "<i>1</i>\n2".into())],
             button: Some(("Open", "http://a/\"><script>")),
-            stop: None,
+            ..Letter::default()
         };
         let page = html(&letter, "http://a");
         assert!(page.contains("&lt;b&gt;Hi&lt;/b&gt;<br>"));
+        assert!(page.contains("&lt;i&gt;1&lt;/i&gt;<br>"));
         assert!(!page.contains("<script>"));
+        let long = "https://example.com/a&b/something";
+        assert_eq!(words(long), "https://example.com/a&amp;b/<wbr>something");
+        assert_eq!(
+            words("a few normal words, and more"),
+            "a few normal words, and more"
+        );
+    }
+
+    #[test]
+    fn has_the_colors_of_who_gets_it() {
+        let of = |text: &str| Accent::of(&Settings::from(text.to_owned()), "blue");
+        assert_eq!(of("{}"), Accent::named("blue"));
+        assert_eq!(of("{}").light.1, "#ffffff");
+        assert_eq!(of(r#"{"accent":"rose"}"#), Accent::named("rose"));
+        let look = r##"{"light":{"accent":"#ffee00"},"dark":{"accent":"red;}"}}"##;
+        let own = of(&format!(r#"{{"accent":"rose","look":{look}}}"#));
+        assert_eq!(own.style(), "background:#ffee00;color:#101614");
+        assert_eq!(own.dark, Accent::named("rose").dark);
+    }
+
+    #[test]
+    fn plain_text_is_laid_out() {
+        let letter = Letter {
+            title: Some("Water the plants"),
+            above: Some("From Anna"),
+            list: vec![Item {
+                name: "Buy a can".into(),
+                about: "18:00 · Home".into(),
+                priority: 2,
+                link: Some("http://a/today?task=2".into()),
+            }],
+            details: vec![
+                ("Date", "Today at 18:00".into()),
+                ("Notes", "Living room\nBalcony".into()),
+            ],
+            button: Some(("Open task", "http://a/today?task=1")),
+            ..Letter::default()
+        };
+        let expected = "From Anna\n\nWater the plants\n================\n\n\
+            - Buy a can\n  18:00 · Home · High priority\n  http://a/today?task=2\n\n\
+            Date:   Today at 18:00\nNotes:  Living room\n        Balcony\n\n\
+            Open task:\nhttp://a/today?task=1\n\n-- \nSent by http://a\n";
+        assert_eq!(plain(&letter, "http://a"), expected);
     }
 }

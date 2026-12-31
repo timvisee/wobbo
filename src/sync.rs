@@ -2211,11 +2211,13 @@ impl App {
         tx.commit().await?;
         self.notifications.wake();
         if let Some(to) = mail_to {
-            notify::mail_problem(
+            let details = self.last_synced(&sync.user_id).await?;
+            notify::mail_sync_problem(
                 self,
                 to,
                 "Syncing stopped working",
                 problem,
+                details,
                 "/settings/data",
             );
         }
