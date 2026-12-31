@@ -81,6 +81,8 @@ test('opens a link by itself when the connection is back', async ({ app, browser
 test('finds actions, settings and completed tasks in the search', async ({ app }) => {
   const { page } = app
   const find = async (text: string, option: string | RegExp) => {
+    // Search doesn't open on top of another dialog.
+    await expect(app.dialog).toHaveCount(0)
     await page.keyboard.press('Control+k')
     await page.getByRole('combobox', { name: 'Search' }).fill(text)
     await page.getByRole('option', { name: option, exact: true }).click()

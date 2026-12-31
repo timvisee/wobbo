@@ -44,8 +44,12 @@ test('keeps a comment when the task is deleted while writing it', async ({ app }
   await app.nameOf('Short lived').click()
   await app.dialog.getByLabel('Comment', { exact: true }).fill('My thoughts')
   await app.api('DELETE', '/tasks/' + id)
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(page.getByText(/Couldn't save “My thoughts”: it no longer exists/)).toBeVisible()
+  // The task may close right before this, which then offers to send it as well.
+  const refused = page.getByText(/Couldn't save “My thoughts”: it no longer exists/)
+  await expect(async () => {
+    if (!(await refused.isVisible())) await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 1000 })
+    await expect(refused).toBeVisible({ timeout: 1500 })
+  }).toPass({ timeout: 10_000 })
   await expect(page.getByRole('button', { name: 'Copy text' })).toBeVisible()
 })
 
