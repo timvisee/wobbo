@@ -9,6 +9,7 @@
   import { connection, request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
   import Icon from './Icon.svelte'
+  import Loading from './Loading.svelte'
   import Modal from './Modal.svelte'
 
   type Direction = 'both' | 'here' | 'there'
@@ -97,6 +98,7 @@
   const host = (address: string) => address.trim().replace(/^https?:\/\//, '')
   const nameOf = (address?: string | null) => (address ? host(address) : 'Todoist')
   const there = $derived(kind === 'todoist' ? 'Todoist' : nameOf(found?.address ?? address) || 'there')
+  const retrieving = $derived(`Retrieving details from ${there === 'there' ? 'the other Wobbo' : there}…`)
   const key = () => (token.trim() ? { token: token.trim(), ...(kind === 'wobbo' && { address: address.trim() }) } : {})
 
   function open(next: typeof step, what: typeof kind = status?.address ? 'wobbo' : 'todoist') {
@@ -113,6 +115,8 @@
     busy = true
     const result = await request<Found>('POST', '/me/sync/look', key(), fail)
     busy = false
+    // Without a connection nothing told why.
+    if (!result) error ||= 'There’s no connection with the server right now'
     if (!result || !step) return
     found = result
     const known = new Map(status?.projects.map((one) => [one.id, one.included]))
@@ -180,7 +184,7 @@
       <div class="card">
         <div class="row">
           <div class="grow">
-            <strong>{off ? 'Turned off' : status.state === 'on' && status.problem ? 'Trying again soon' : status.state === 'on' && !status.synced_at ? 'Getting everything…' : STATES[status.state]}</strong>
+            <strong class="waits" aria-busy={!off && status.state === 'on' && !status.synced_at && !status.problem}>{off ? 'Turned off' : status.state === 'on' && status.problem ? 'Trying again soon' : status.state === 'on' && !status.synced_at ? 'Getting everything…' : STATES[status.state]}</strong>
             <span class="muted small about">{directions(nameOf(status.address), !!status.address).find(([id]) => id === status?.direction)?.[1]} · {status.account}{status.address ? ` at ${host(status.address)}` : ''}{status.synced_at ? ` · checked ${formatMoment(status.synced_at)}` : ''}</span>
           </div>
           {#if off}{:else if status.state === 'on'}<button type="button" class="btn" onclick={() => control('now')}>Sync now</button>
@@ -241,6 +245,7 @@
         <button type="button" class="btn" onclick={() => open('key', 'todoist')}>Sync Todoist…</button>
         <button type="button" class="btn" onclick={() => open('key', 'wobbo')}>Sync another Wobbo…</button>
       </div>
+    {:else}<Loading small />
     {/if}
   </section>
 {/if}
@@ -266,9 +271,10 @@
         <p class="small muted">Unlike with an import, this server keeps the token to look for changes. It’s stored encrypted, never shown again, and forgotten when you stop. It gives full access to your account there, so only do this on a server that you trust.</p>
         {/if}
         {#if error}<p class="error" role="alert">{error}</p>{/if}
+        {#if busy}<Loading small text={retrieving} />{/if}
         <div class="row end">
           <button type="button" class="btn" onclick={() => (step = undefined)}>Cancel</button>
-          <button class="btn primary" disabled={busy || !token.trim() || (kind === 'wobbo' && !address.trim())}>{busy ? 'Loading…' : 'Continue'}</button>
+          <button class="btn primary" disabled={busy || !token.trim() || (kind === 'wobbo' && !address.trim())}>Continue</button>
         </div>
       </form>
     {:else}
@@ -307,11 +313,12 @@
             {#if direction !== 'here'}<label class="option"><input type="checkbox" bind:checked={deletesThere} /><span class="grow">Deleted here: delete {at} {there} too<span class="small muted under">After 10 minutes. {kind === 'todoist' ? 'Todoist can’t undo this' : 'It goes to the trash there'}</span></span></label>{/if}
           </fieldset>
           <p class="small muted">{conflicts[direction]} Only open tasks are added. If a lot would be deleted or changed at once, Wobbo asks you first.</p>
-        {:else if !error}<p class="muted" role="status">Looking at your account…</p>{/if}
+        {:else if busy}<Loading text={retrieving} />{/if}
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="row end">
           <button type="button" class="btn" onclick={() => (step = undefined)}>Cancel</button>
-          <button class="btn primary" disabled={busy || !found || (!chosen.length && !(newProjects && direction !== 'there') && !((chosenHere.length || newThere) && direction !== 'here'))}>{status ? 'Save' : 'Start syncing'}</button>
+          {#if found}<button class="btn primary" aria-busy={busy} disabled={busy || (!chosen.length && !(newProjects && direction !== 'there') && !((chosenHere.length || newThere) && direction !== 'here'))}>{status ? 'Save' : 'Start syncing'}</button>
+          {:else if !busy}<button type="button" class="btn primary" onclick={() => look()}>Try again</button>{/if}
         </div>
       </form>
     {/if}

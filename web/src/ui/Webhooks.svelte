@@ -8,6 +8,7 @@
   import { showError, toast } from '../lib/toasts.svelte'
   import CopyLink from './CopyLink.svelte'
   import Icon from './Icon.svelte'
+  import Loading from './Loading.svelte'
 
   interface Webhook {
     id: string
@@ -178,13 +179,14 @@
             {/if}
             <div class="row controls small">
               <label class="row"><input type="checkbox" checked={webhook.enabled} onchange={() => toggle(webhook)} aria-label="{webhook.name} is on" />{webhook.enabled ? 'On' : 'Off'}</label>
-              <button type="button" class="link" disabled={!!testing} onclick={() => test(webhook)}>{testing === webhook.id ? 'Sending…' : 'Send a test'}</button>
+              <button type="button" class="link" aria-busy={testing === webhook.id} disabled={!!testing} onclick={() => test(webhook)}>{testing === webhook.id ? 'Sending…' : 'Send a test'}</button>
               <button type="button" class="link" aria-expanded={open === webhook.id} onclick={() => show(webhook)}>Deliveries</button>
               <span class={['status', webhook.last?.error ? 'failed' : 'muted']}>
                 {#if webhook.waiting}{webhook.waiting} waiting{:else if webhook.last}{webhook.last.error ? 'Last one failed' : `Delivered ${formatMoment(webhook.last.at)}`}{:else}Nothing sent yet{/if}
               </span>
             </div>
-            {#if open === webhook.id && deliveries}
+            {#if open === webhook.id && !deliveries}<Loading small />
+            {:else if open === webhook.id && deliveries}
               {#if deliveries.length}
                 <ol class="small" aria-label="Deliveries of {webhook.name}">
                   {#each deliveries as delivery (delivery.id)}

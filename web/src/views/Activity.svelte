@@ -122,7 +122,7 @@
     {:else if loaded}<Empty icon="clock" title="No activity yet" text="Shows who adds, changes and completes tasks." />
     {:else}<Loading />{/if}
   {/each}
-  {#if loaded?.next_cursor && connection.online}<button type="button" class="btn more" disabled={loadingMore} onclick={more}>Show more</button>{/if}
+  {#if loaded?.next_cursor && connection.online}<button type="button" class="btn more" aria-busy={loadingMore} disabled={loadingMore} onclick={more}>Show more</button>{/if}
 </div>
 
 <style>

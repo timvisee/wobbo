@@ -222,7 +222,7 @@
     {#if isInvite && expired}<p class="muted">Used it before? Then you have an account, and can sign in here. Otherwise, ask whoever sent it for a new one.</p>{/if}
 
     {#if leaving}
-      <p class="muted">One moment…</p>
+      <Loading small text="One moment…" />
     {:else if opening}
       <Loading small />
     {:else if asking && sentTo}

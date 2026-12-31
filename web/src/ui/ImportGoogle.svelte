@@ -1,6 +1,7 @@
 <script lang="ts">
   // Explains how to get a file from Google, which has no simple key for this.
   import Modal from './Modal.svelte'
+  import Loading from './Loading.svelte'
 
   let { busy, onchoose, onclose }: { busy: boolean; onchoose: () => void; onclose: () => void } = $props()
 </script>
@@ -15,9 +16,10 @@
       <li>Download the file, and choose it here. You don’t have to unpack it.</li>
     </ol>
     <p class="small muted">Times and how often tasks repeat don’t come along, only their dates. Starred tasks get the highest priority. When you import a newer file later on, only what is new is added.</p>
+    {#if busy}<Loading small text="Reading the file…" />{/if}
     <div class="row end">
       <button type="button" class="btn" onclick={onclose}>Cancel</button>
-      <button type="button" class="btn primary" disabled={busy} onclick={onchoose}>{busy ? 'Reading…' : 'Choose the file'}</button>
+      <button type="button" class="btn primary" disabled={busy} onclick={onchoose}>Choose the file</button>
     </div>
   </div>
 </Modal>

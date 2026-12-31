@@ -42,13 +42,16 @@
     const timer = setInterval(() => (now = Date.now()), 30_000)
     return () => clearInterval(timer)
   })
+  let loadingMore = $state(false)
   async function more() {
+    loadingMore = true
     try {
       const older = await api<Page>('GET', `${path}?cursor=${encodeURIComponent(loaded!.next_cursor!)}`)
       loaded = { items: [...loaded!.items, ...older.items], next_cursor: older.next_cursor }
     } catch (error) {
       showError(error)
     }
+    loadingMore = false
   }
 </script>
 
@@ -66,7 +69,7 @@
           <li class="muted">Nothing happened to this task yet.</li>
         {/each}
       </ul>
-      {#if loaded.next_cursor && connection.online}<button type="button" class="btn small" onclick={more}>Show more</button>{/if}
+      {#if loaded.next_cursor && connection.online}<button type="button" class="btn small" aria-busy={loadingMore} disabled={loadingMore} onclick={more}>Show more</button>{/if}
     {:else if missing}
       <p class="muted">You can see this when you’re connected again.</p>
     {:else}

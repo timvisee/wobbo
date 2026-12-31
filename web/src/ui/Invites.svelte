@@ -100,7 +100,7 @@
       </label>
     {/if}
     <div class="row wide">
-      <button class="btn primary" disabled={busy}>{email ? 'Create and send link' : 'Create link'}</button>
+      <button class="btn primary" aria-busy={busy} disabled={busy}>{email ? 'Create and send link' : 'Create link'}</button>
       <button type="button" class="btn" onclick={() => (oncancel ? oncancel() : (adding = false))}>Cancel</button>
     </div>
   </form>

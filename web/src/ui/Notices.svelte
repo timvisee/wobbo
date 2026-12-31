@@ -127,7 +127,7 @@
         {:else if page}<Empty mood="calm" title="All quiet" text="You’ll see it here when someone assigns you a task or comments, and when a task is due." />
         {:else}<Loading />{/if}
       {/if}
-      {#if page?.next_cursor && connection.online}<button type="button" class="btn more" disabled={loadingMore} onclick={more}>Show more</button>{/if}
+      {#if page?.next_cursor && connection.online}<button type="button" class="btn more" aria-busy={loadingMore} disabled={loadingMore} onclick={more}>Show more</button>{/if}
     </div>
   {/snippet}
 </Popover>

@@ -68,7 +68,7 @@
       {/each}
     </tbody>
   </table>
-  {#if page.next}<button type="button" class="btn more" disabled={busy} onclick={more}>Show older</button>{/if}
+  {#if page.next}<button type="button" class="btn more" aria-busy={busy} disabled={busy} onclick={more}>Show older</button>{/if}
 {:else if page}
   <Empty icon="shield" title={area || words || log.person ? 'Nothing found' : 'Nothing happened yet'} text="Signing in, sharing, access for apps and changes by administrators show up here." />
 {:else}<Loading {failed} retry={load} />{/if}

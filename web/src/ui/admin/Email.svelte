@@ -30,7 +30,7 @@
     {#if mail.enabled}
       <div class="row">
         <p class="grow">Sent through {mail.host}, port {mail.port}{mail.security === 'none' ? ', without encryption' : ''}<br /><span class="muted small">From {mail.from}</span></p>
-        <button type="button" class="btn" disabled={busy} onclick={test}>{busy ? 'Sending…' : 'Send a test'}</button>
+        <button type="button" class="btn" aria-busy={busy} disabled={busy} onclick={test}>{busy ? 'Sending…' : 'Send a test'}</button>
       </div>
       {#if error}<p class="error small" role="alert">That didn’t work. {error}</p>{/if}
     {:else}<p class="muted small">Not set up. With a mail server in the configuration, people can get a link when they forget their password, and invites can be mailed.</p>{/if}

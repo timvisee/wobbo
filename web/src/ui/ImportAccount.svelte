@@ -6,6 +6,7 @@
   import { ImportError } from '../lib/importing'
   import { store } from '../lib/store.svelte'
   import Modal from './Modal.svelte'
+  import Loading from './Loading.svelte'
 
   let { onfound, onclose }: { onfound: (found: Import) => Promise<void>; onclose: () => void } = $props()
 
@@ -61,9 +62,9 @@
     </fieldset>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="row end">
-      {#if loading}<span class="grow small muted" role="status">{progress}</span>{/if}
+      {#if loading}<div class="grow" role="status"><Loading small text={progress} /></div>{/if}
       <button type="button" class="btn" onclick={close}>Cancel</button>
-      <button class="btn primary" disabled={!!loading || !token.trim()}>{loading ? 'Loading…' : 'Continue'}</button>
+      <button class="btn primary" disabled={!!loading || !token.trim()}>Continue</button>
     </div>
   </form>
 </Modal>

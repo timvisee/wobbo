@@ -59,6 +59,18 @@ test('keeps projects in sync with an account at another app', async ({ page }) =
     await section.getByText('Recent changes').click()
     await expect(section).toContainText('Tasks: 1 added, 1 completed')
 
+    // Changing it asks the other app first, which can take a moment or fail.
+    let answer = () => {}
+    const waits = new Promise<void>((done) => (answer = done))
+    await page.route('**/api/me/sync/look', async (route) => { await waits; await route.abort() }, { times: 1 })
+    await section.getByRole('button', { name: 'Change…' }).click()
+    await expect(app.dialog.getByRole('progressbar', { name: 'Retrieving details from Todoist…' })).toBeVisible()
+    answer()
+    await expect(app.dialog.getByRole('alert')).toContainText('no connection')
+    await app.dialog.getByRole('button', { name: 'Try again' }).click()
+    await expect(app.dialog.getByRole('checkbox', { name: /^Garden/ })).toBeChecked()
+    await app.dialog.getByRole('button', { name: 'Cancel' }).click()
+
     // The bell tells when it stops working, and leads back here.
     other.refuse = true
     await section.getByRole('button', { name: 'Sync now' }).click()

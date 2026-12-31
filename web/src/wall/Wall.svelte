@@ -4,6 +4,7 @@
   import { addDays, format, formatTime } from '../lib/dates'
   import Icon from '../ui/Icon.svelte'
   import { type WallTask, type WallView, columns, coming, groups, isDark, late, momentIn, splitTime, width } from './wall'
+  import Loading from '../ui/Loading.svelte'
 
   const token = location.pathname.split('/')[2] ?? ''
   const base = `/wall/${encodeURIComponent(token)}`
@@ -176,7 +177,7 @@
 {:else if gone}
   <main class="message"><h1>{time}</h1><p class="muted">This display was deleted in the settings.</p></main>
 {:else if !view}
-  <main class="message"><p class="muted">{online ? 'Loading…' : 'Waiting for a connection…'}</p></main>
+  <main class="message"><Loading text={online ? 'Loading…' : 'Waiting for a connection…'} /></main>
 {:else}
   <div class={['wall', { night }]} style:translate="{shift[0]}px {shift[1]}px">
     <header>

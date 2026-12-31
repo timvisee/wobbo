@@ -72,7 +72,7 @@
   }
 
   let form = $state<{ url: string; token: string }>()
-  let testing = $state(false)
+  let testing = $state<'ntfy' | 'push'>()
   async function save(event: SubmitEvent) {
     event.preventDefault()
     if (!form) return
@@ -82,9 +82,9 @@
     load()
   }
   async function test(channel: 'ntfy' | 'push') {
-    testing = true
+    testing = channel
     const result = await request<{ error: string | null }>('POST', `/me/notifications/${channel}/test`)
-    testing = false
+    testing = undefined
     if (!result) return
     if (result.error) toast(`That didn’t work. ${result.error}`, { error: true })
     else toast('Sent, it should arrive any moment')
@@ -104,7 +104,7 @@
       <span class="muted small">{explained}</span>
       {#if data?.push_problem && pushed.value === 'on'}<span class="small problem" role="alert">The last one didn't arrive. {data.push_problem}.</span>{/if}
     </label>
-    {#if pushed.value === 'on' && !busy}<button type="button" class="link small" disabled={testing} aria-label="Send a test to this device" onclick={() => test('push')}>{testing ? 'Sending…' : 'Send a test'}</button>{/if}
+    {#if pushed.value === 'on' && !busy}<button type="button" class="link small" aria-busy={testing === 'push'} disabled={!!testing} aria-label="Send a test to this device" onclick={() => test('push')}>{testing === 'push' ? 'Sending…' : 'Send a test'}</button>{/if}
     <input id="on-device" type="checkbox" disabled={busy} checked={reminders.value === 'on'} onchange={(event) => toggle(event.currentTarget.checked)} />
   </div>
   {#if data?.email}
@@ -122,7 +122,7 @@
         <span class="muted small url">{data.ntfy?.url ?? 'A free app for phones and computers, that also works without HTTPS'}</span>
         {#if data.ntfy?.problem}<span class="small problem" role="alert">The last one didn’t arrive. {data.ntfy.problem}.</span>{/if}
       </span>
-      {#if data.ntfy && !form}<button type="button" class="link small" disabled={testing} onclick={() => test('ntfy')}>{testing ? 'Sending…' : 'Send a test'}</button>{/if}
+      {#if data.ntfy && !form}<button type="button" class="link small" aria-busy={testing === 'ntfy'} disabled={!!testing} onclick={() => test('ntfy')}>{testing === 'ntfy' ? 'Sending…' : 'Send a test'}</button>{/if}
       {#if !form}<button type="button" class="link small" aria-label={data.ntfy ? 'Change ntfy' : 'Set up ntfy'} onclick={() => (form = { url: data?.ntfy?.url ?? '', token: '' })}>{data.ntfy ? 'Change' : 'Set up'}</button>{/if}
     </div>
     {#if form}

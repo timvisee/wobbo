@@ -6,6 +6,7 @@
   import Icon from '../Icon.svelte'
   import Popover from '../Popover.svelte'
   import type { Person } from './shared.svelte'
+  import Loading from '../Loading.svelte'
 
   let { value = $bindable(), label }: { value?: Person; label: string } = $props()
 
@@ -13,6 +14,7 @@
   let query = $state('')
   /** With what was searched for. */
   let found = $state.raw<People & { wanted: string }>()
+  let loading = $state(false)
   /** Leaves out others right away, or people would move while about to click one. */
   const shown = $derived(found?.wanted === query ? found.users : (found?.users ?? []).filter(({ name, email }) => fold(`${name} ${email}`).includes(fold(query.trim()))))
   $effect(() => {
@@ -21,9 +23,12 @@
       return
     }
     const wanted = query
+    loading = true
     const timer = setTimeout(async () => {
       const result = await ask<People>('GET', `/admin/users?limit=8&sort=${wanted ? 'name' : 'active'}&q=${encodeURIComponent(wanted)}`)
-      if (wanted === query && result) found = { ...result, wanted }
+      if (wanted !== query) return
+      loading = false
+      if (result) found = { ...result, wanted }
     }, wanted ? 200 : 0)
     return () => clearTimeout(timer)
   })
@@ -44,7 +49,8 @@
         </button>
       {/each}
     </div>
-    {#if found?.wanted === query && !found.users.length}<p class="small muted">Nobody matches this</p>
+    {#if loading && !shown.length}<Loading small />
+    {:else if found?.wanted === query && !found.users.length}<p class="small muted">Nobody matches this</p>
     {:else if found?.wanted === query && found.total > found.users.length}<p class="small muted">{(found.total - found.users.length).toLocaleString()} more, type to find them</p>{/if}
   {/snippet}
 </Popover>

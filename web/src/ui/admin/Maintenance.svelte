@@ -87,7 +87,7 @@
     <div class="grow">
       <strong>{ABOUT[job.name].title}</strong>{#if job.every_days}<span class="muted small often">{often[job.every_days] ?? `Every ${job.every_days} days`}</span>{/if}
       <p class="muted small">{job.available ? ABOUT[job.name].text : 'This doesn’t work with a database in memory.'}</p>
-      {#if job.available}<p class={['small', { failed: job.last?.failed && !job.running }]} role="status">{status(job)}</p>{/if}
+      {#if job.available}<p class={['small', { waits: true, failed: job.last?.failed && !job.running }]} aria-busy={job.running} role="status">{status(job)}</p>{/if}
     </div>
     {#if job.available}<button type="button" class="btn" disabled={job.running} aria-label="Run {ABOUT[job.name].title}" onclick={() => start(job.name)}>Run now</button>{/if}
   </li>

@@ -46,7 +46,7 @@
   <h2><Icon name="trash" />Delete account</h2>
   <div class="row">
     <p class="muted grow">For good, with everything that only you use. You see what happens to shared projects first.</p>
-    <button type="button" class="btn danger" disabled={loading} onclick={open}>Delete my account…</button>
+    <button type="button" class="btn danger" aria-busy={loading} disabled={loading} onclick={open}>Delete my account…</button>
   </div>
 </section>
 
@@ -73,7 +73,7 @@
             aria-invalid={!!error} aria-describedby={error ? 'delete-error' : undefined} bind:value={confirmation} oninput={() => (error = '')} /></label>
         {#if error}<p id="delete-error" class="error small" role="alert">{error}</p>{/if}
         <div class="row buttons">
-          <button class="btn delete" disabled={busy || !ready}>{busy ? 'Deleting…' : 'Delete my account'}</button>
+          <button class="btn delete" aria-busy={busy} disabled={busy || !ready}>{busy ? 'Deleting…' : 'Delete my account'}</button>
           <button type="button" class="btn" onclick={() => (preview = undefined)}>Cancel</button>
         </div>
       </form>

@@ -221,6 +221,16 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 .btn.danger { color: var(--danger); }
 .btn.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 9%, var(--bg-raised)); }
 .link { color: var(--accent); font-weight: 600; }
+/* The ring of `Loading.svelte`, for a button or a few words that wait for something. */
+[aria-busy='true']:is(.btn, .link, .waits)::before {
+  content: ''; display: inline-block; flex: none; width: 0.9em; height: 0.9em; vertical-align: -0.1em;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%;
+  animation: ring 0.8s linear infinite;
+}
+[aria-busy='true']:is(.link, .waits)::before { margin-right: 0.45em; }
+@keyframes ring { to { transform: rotate(1turn); } }
+@keyframes ring-fade { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { [aria-busy='true']:is(.btn, .link, .waits)::before { animation: ring-fade 2s ease-in-out infinite; } }
 .link:hover { text-decoration: underline; }
 
 .icon-btn {
