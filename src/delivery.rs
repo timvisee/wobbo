@@ -96,6 +96,12 @@ impl Deliveries {
         self.wake.notify_one();
     }
 
+    /// For other requests to an address that a user chose, which is checked first.
+    pub fn client(&self, url: &str, local: bool) -> Result<&reqwest::Client> {
+        check_url(url, local)?;
+        Ok(&self.clients[!local as usize])
+    }
+
     pub async fn send_test(
         &self,
         url: &str,
@@ -161,7 +167,7 @@ impl Deliveries {
 }
 
 /// Explain a failed connection, without details of the network.
-fn describe(error: &reqwest::Error) -> String {
+pub fn describe(error: &reqwest::Error) -> String {
     if error.is_timeout() {
         return "No answer in time".into();
     }

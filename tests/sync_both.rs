@@ -32,6 +32,8 @@ struct Inner {
     /// Don't tell the IDs of what is new.
     no_ids: bool,
     refuse: Option<Value>,
+    /// People, and who is in which project.
+    people: [Value; 2],
     status: Option<u16>,
 }
 
@@ -227,6 +229,10 @@ async fn answer(
             None => thing["is_deleted"] != true && thing["checked"] != true,
         });
         answer[kind] = things.map(|(_, (_, thing))| thing.clone()).collect();
+    }
+    if since.is_none() && !other.people[0].is_null() {
+        answer["collaborators"] = other.people[0].clone();
+        answer["collaborator_states"] = other.people[1].clone();
     }
     Json(answer).into_response()
 }
@@ -1144,4 +1150,50 @@ async fn both_end_up_the_same() {
         settle(&app).await;
         assert_eq!(other.log(), [""; 0], "it goes on forever");
     }
+}
+
+#[tokio::test]
+async fn links_people() {
+    let (app, server, other) = start(&["Rake", "Water"]).await;
+    other.with(|inner| {
+        inner.people = [
+            json!([{ "id": "me", "full_name": "Anna", "email": "anna@example.net" },
+                { "id": "b", "full_name": "Bob", "email": "Bob@example.com" },
+                { "id": "c", "full_name": "Carl", "email": "carl@example.net" }]),
+            json!([{ "project_id": "p", "user_id": "me", "state": "active" },
+                { "project_id": "p", "user_id": "b", "state": "active" },
+                { "project_id": "p", "user_id": "c", "state": "deleted", "is_deleted": true }]),
+        ];
+        inner.set("rake", json!({ "responsible_uid": "b" }));
+    });
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    let garden = task(&mut anna, "Rake").await["project_id"].clone();
+    let invite = anna.ok("POST", "/invites", json!({})).await;
+    let mut bob = server.register("bob", invite["token"].as_str()).await;
+    let path = format!("/projects/{}/members", garden.as_str().unwrap());
+    let join = json!({ "email": "bob@example.com" });
+    anna.ok("POST", &path, join).await;
+    let people = state_of(&mut anna).await["people"].clone();
+    assert_eq!(people.as_array().unwrap().len(), 1, "{people}");
+    let bob_id = bob.state().await["user"]["id"].clone();
+    assert_eq!(
+        (&people[0]["name"], &people[0]["suggested"]),
+        (&json!("Bob"), &bob_id)
+    );
+    let link = json!({ "id": "b", "user_id": bob_id });
+    anna.ok("PUT", "/me/sync/people", link).await;
+    assert_eq!(task(&mut anna, "Rake").await["assignee_id"], bob_id);
+    change(&mut anna, "Water", json!({ "assignee_id": bob_id })).await;
+    change(&mut anna, "Rake", json!({ "assignee_id": null })).await;
+    settle(&app).await;
+    assert_eq!(other.named("Water")["responsible_uid"], "b");
+    assert_eq!(other.named("Rake")["responsible_uid"], Value::Null);
+    // Also for something new.
+    let hoe = json!({ "content": "Hoe", "project_id": garden, "assignee_id": bob_id });
+    anna.ok("POST", "/tasks", hoe).await;
+    settle(&app).await;
+    assert_eq!(other.named("Hoe")["responsible_uid"], "b");
+    assert_eq!(state_of(&mut anna).await["state"], "on");
 }

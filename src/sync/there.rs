@@ -8,7 +8,6 @@
 //! in our trash for a while, and the same limits as for changes that come here.
 
 use super::*;
-use crate::recurrence::Rule;
 
 /// How long to wait after a change, as more may follow.
 const SOON_MS: i64 = 3000;
@@ -22,7 +21,7 @@ const MAX_NOTES: i64 = 10;
 const AT_ONCE: i64 = 200;
 /// How often to go on before looking for changes there again.
 const ROUNDS: usize = 10;
-const MAX_REPLY: usize = 4 * 1024 * 1024;
+pub(super) const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 /// A task as it is here.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -38,6 +37,7 @@ pub(super) struct Ours {
     project: String,
     section: Option<String>,
     parent: Option<String>,
+    pub assignee: Option<String>,
     done: bool,
     done_at: Option<i64>,
 }
@@ -55,6 +55,7 @@ impl From<&Task> for Ours {
             project: task.project_id.clone(),
             section: task.section_id.clone(),
             parent: task.parent_id.clone(),
+            assignee: task.assignee_id.clone(),
             done: task.completed_at.is_some(),
             done_at: task.last_done_at,
         }
@@ -93,6 +94,7 @@ impl Ours {
             project,
             section,
             parent,
+            assignee,
             done,
             done_at
         );
@@ -189,11 +191,24 @@ struct Sending {
     effects: Vec<Effect>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Reply {
-    sync_status: HashMap<String, Value>,
-    temp_id_mapping: HashMap<String, String>,
+/// Something to do there.
+pub(super) struct Command {
+    pub id: String,
+    pub body: Value,
+}
+
+/// What it takes to change a task.
+pub(super) struct Written {
+    pub commands: Vec<Command>,
+    /// Whether nothing of the description is left.
+    pub lost_description: bool,
+}
+
+/// How each command went, and the IDs of what was new.
+#[derive(Default)]
+pub(super) struct Reply {
+    pub results: HashMap<String, Option<Problem>>,
+    pub ids: HashMap<String, String>,
 }
 
 /// Remember which tasks changed for those who sync them, except by this sync itself.
@@ -360,11 +375,12 @@ async fn add_project(conn: &mut Conn, sync_id: &str, id: &str) -> Result<()> {
 pub(super) async fn only_here(
     conn: &mut Conn,
     user_id: &str,
-    there: &[RemoteProject],
+    there: &[Of<format::Project>],
+    is_wobbo: bool,
 ) -> Result<Vec<Value>> {
     let mut linked: HashSet<String> = HashSet::new();
     for project in there {
-        linked.extend(imported_to(conn, user_id, &format!("csv:{}", project.id)).await?);
+        linked.extend(place_of(conn, user_id, &project.id, is_wobbo).await?);
     }
     linked.insert(projects::inbox_id(conn, user_id).await?);
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
@@ -437,7 +453,7 @@ impl Apply<'_> {
     pub(super) async fn follow(
         &self,
         conn: &mut Conn,
-        item: &Item,
+        item: &TaskChange,
         there: &Base,
         known: Option<&(String, Base)>,
     ) -> Result<()> {
@@ -465,7 +481,12 @@ impl Apply<'_> {
     }
 
     /// Whether this is one that we added, without hearing about it then.
-    pub(super) async fn adopt(&self, conn: &mut Conn, item: &Item, there: &Base) -> Result<bool> {
+    pub(super) async fn adopt(
+        &self,
+        conn: &mut Conn,
+        item: &TaskChange,
+        there: &Base,
+    ) -> Result<bool> {
         let found: Option<(String, String)> = sqlx::query_as(
             "SELECT task_id, seen FROM sync_new WHERE sync_id = $1 AND project = $2 AND name = $3
              ORDER BY task_id LIMIT 1",
@@ -531,7 +552,12 @@ impl Apply<'_> {
     }
 }
 
-async fn set_seen(conn: &mut Conn, sync_id: &str, remote_id: &str, seen: &Ours) -> Result<()> {
+pub(super) async fn set_seen(
+    conn: &mut Conn,
+    sync_id: &str,
+    remote_id: &str,
+    seen: &Ours,
+) -> Result<()> {
     sqlx::query("UPDATE sync_tasks SET seen = $1 WHERE sync_id = $2 AND remote_id = $3")
         .bind(json!(seen).to_string())
         .bind(sync_id)
@@ -542,7 +568,7 @@ async fn set_seen(conn: &mut Conn, sync_id: &str, remote_id: &str, seen: &Ours) 
 }
 
 /// Look at a task again later.
-async fn requeue(conn: &mut Conn, sync_id: &str, task_id: &str, at: i64) -> Result<()> {
+pub(super) async fn requeue(conn: &mut Conn, sync_id: &str, task_id: &str, at: i64) -> Result<()> {
     sqlx::query(
         "INSERT INTO sync_queue (sync_id, task_id, at, first) VALUES ($1, $2, $3, 0)
          ON CONFLICT (sync_id, task_id) DO UPDATE SET at = $3",
@@ -565,6 +591,9 @@ struct Known {
 
 struct Plan<'a> {
     sync: &'a Sync,
+    remote: &'a Remote,
+    /// Who people here are there.
+    people: HashMap<String, String>,
     /// The IDs there of our projects and sections.
     projects: HashMap<String, String>,
     sections: HashMap<String, String>,
@@ -577,106 +606,33 @@ struct Plan<'a> {
     remarks: Vec<String>,
 }
 
-/// A date in the way they write it, along with what we should hear back.
-struct Date {
-    value: Value,
-    recurrence: Option<String>,
-    text: Option<String>,
-    lang: Option<String>,
-}
-
-fn write_date(ours: &Ours, base: &Base) -> Date {
-    let none = Date {
-        value: Value::Null,
-        recurrence: None,
-        text: None,
-        lang: None,
-    };
-    let Some(day) = &ours.due_date else {
-        return none;
-    };
-    let date = match &ours.due_time {
-        Some(time) => format!("{day}T{time}:00"),
-        None => day.clone(),
-    };
-    let same = ours.due_time == base.due_time;
-    let theirs = base.due_text.clone().filter(|_| same);
-    let words = match &ours.recurrence {
-        Some(rule) if ours.recurrence == base.recurrence && theirs.is_some() => {
-            theirs.map(|text| (rule.clone(), text, base.due_lang.clone()))
-        }
-        Some(rule) => tasks::parse_date(day).ok().and_then(|due| {
-            let mut words = Rule::parse(rule)?.words(due)?;
-            if let Some(time) = &ours.due_time {
-                words += &format!(" at {time}");
-            }
-            Some((rule.clone(), words, Some("en".to_owned())))
-        }),
-        None => None,
-    };
-    if let Some((rule, text, lang)) = words {
-        return Date {
-            value: json!({ "date": date, "string": text, "lang": lang.as_deref().unwrap_or("en"),
-                "is_recurring": true }),
-            recurrence: Some(rule),
-            text: Some(text),
-            lang,
-        };
-    }
-    // It repeats there in a way that we don't know, which has to stay.
-    if ours.recurrence.is_none()
-        && repeats_there(base)
-        && let Some(text) = &base.due_text
-    {
-        return Date {
-            value: json!({ "date": date, "string": text,
-                "lang": base.due_lang.as_deref().unwrap_or("en"), "is_recurring": true }),
-            recurrence: None,
-            text: Some(text.clone()),
-            lang: base.due_lang.clone(),
-        };
-    }
-    Date {
-        value: json!({ "date": date }),
-        ..none
-    }
-}
-
-fn repeats_there(base: &Base) -> bool {
-    base.notes.contains("Repeats: ")
-}
-
-/// Without what we added to it when it came from there.
-fn own_description(text: &str, notes: &str) -> String {
-    let own = match notes {
-        "" => text,
-        notes => text.strip_suffix(notes).unwrap_or(text),
-    };
-    own.trim().chars().take(16_000).collect()
-}
-
-fn with_notes(own: &str, notes: &str) -> String {
-    match (own, notes) {
-        ("", notes) => notes.to_owned(),
-        (own, "") => own.to_owned(),
-        _ => format!("{own}\n\n{notes}"),
-    }
-}
-
 impl Plan<'_> {
     fn is_full(&self) -> bool {
         self.sending.commands.len() >= MAX_COMMANDS
     }
 
     /// Returns the ID of the command.
-    fn command(&mut self, kind: &str, temp: Option<&str>, args: Value) -> String {
-        let id = new_uuid();
-        let mut command = json!({ "type": kind, "uuid": id, "args": args });
-        if let Some(temp) = temp {
-            command["temp_id"] = temp.into();
-        }
-        self.sending.commands.push(command);
-        id
+    fn push(&mut self, command: Command) -> String {
+        self.sending.commands.push(command.body);
+        command.id
+    }
+
+    /// Who should do it there. Nobody when that person isn't known there.
+    async fn assignee(&self, conn: &mut Conn, ours: &Ours) -> Result<Option<String>> {
+        let person = ours.assignee.as_ref().and_then(|id| self.people.get(id));
+        let (Some(person), Some(project)) = (person, self.projects.get(&ours.project)) else {
+            return Ok(None);
+        };
+        // They would refuse someone who isn't in the project.
+        let is_member: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_members WHERE sync_id = $1 AND project = $2 AND person = $3",
+        )
+        .bind(&self.sync.id)
+        .bind(project)
+        .bind(person)
+        .fetch_one(conn)
+        .await?;
+        Ok((is_member > 0).then(|| person.clone()))
     }
 
     fn effect(&mut self, ids: Vec<String>, name: &str, task_id: Option<&str>, what: What) {
@@ -717,15 +673,9 @@ impl Plan<'_> {
             if self.is_full() {
                 continue;
             }
-            let color = match color.as_str() {
-                "purple" => "violet",
-                "pink" => "magenta",
-                "gray" => "charcoal",
-                color => color,
-            };
-            let temp = new_uuid();
-            let args = json!({ "name": name, "color": color, "view_style": layout });
-            let command = self.command("project_add", Some(&temp), args);
+            let temp = self.remote.temporary(&id);
+            let command = self.remote.add_project(&temp, &name, &color, &layout);
+            let command = self.push(command);
             let what = What::Project {
                 id: id.clone(),
                 temp: temp.clone(),
@@ -738,9 +688,14 @@ impl Plan<'_> {
              WHERE sync_id = $1 AND section_id IS NOT NULL",
         )
         .bind(&self.sync.id)
-        .fetch_all(conn)
+        .fetch_all(&mut *conn)
         .await?;
         self.sections.extend(rows);
+        let people = linked_people(conn, self.sync).await?;
+        self.people = people
+            .into_iter()
+            .map(|(there, here)| (here, there))
+            .collect();
         Ok(())
     }
 
@@ -841,9 +796,9 @@ impl Plan<'_> {
         let (Some(name), Some(project)) = (name, self.projects.get(&ours.project).cloned()) else {
             return Ok((None, None));
         };
-        let temp = new_uuid();
-        let args = json!({ "name": name, "project_id": project });
-        let command = self.command("section_add", Some(&temp), args);
+        let temp = self.remote.temporary(id);
+        let command = self.remote.add_section(&temp, &name, &project);
+        let command = self.push(command);
         let what = What::Section {
             id: id.clone(),
             temp: temp.clone(),
@@ -893,40 +848,23 @@ impl Plan<'_> {
         }
         let (parent, section) = self.place(conn, &ours).await?;
         let project = self.projects[&ours.project].clone();
-        let date = write_date(&ours, &Base::default());
-        let labels: Vec<_> = ours.labels.iter().cloned().collect();
-        let description = own_description(&ours.description, "");
-        let mut args = json!({
-            "content": ours.name, "description": description, "project_id": project,
-            "priority": 5 - ours.priority, "labels": labels,
-        });
-        if ours.due_date.is_some() {
-            args["due"] = date.value.clone();
-        }
-        if let Some(parent) = &parent {
-            args["parent_id"] = json!(parent);
-        } else if let Some(section) = &section {
-            args["section_id"] = json!(section);
-        }
-        let temp = new_uuid();
-        let command = self.command("item_add", Some(&temp), args);
-        let base = Base {
+        let mut base = Base {
             name: shorten(&ours.name, tasks::MAX_CONTENT).unwrap_or_default(),
-            description,
+            description: ours.description.clone(),
             priority: ours.priority,
             due_date: ours.due_date.clone(),
             due_time: ours.due_time.clone(),
-            recurrence: date.recurrence,
+            recurrence: ours.recurrence.clone(),
             labels: ours.labels.clone(),
             project,
-            section,
+            section: section.filter(|_| parent.is_none()),
             parent,
-            raw_labels: labels,
-            due_text: date.text,
-            due_lang: date.lang,
-            echo: ours.recurrence.is_some(),
+            assignee: self.assignee(conn, &ours).await?,
             ..Base::default()
         };
+        let temp = self.remote.temporary(&task.id);
+        let command = self.remote.add_task(&temp, &mut base, task.created_at);
+        let command = self.push(command);
         self.toll.added += 1;
         self.name(&ours.name);
         self.added.insert(task.id.clone(), temp.clone());
@@ -953,78 +891,57 @@ impl Plan<'_> {
             return Ok(());
         }
         let mut base = before.clone();
-        let mut commands = vec![];
+        let mut set = format::Task::default();
+        let mut lost = false;
         if seen.done && !ours.done && before.done {
-            commands.push(self.command("item_uncomplete", None, json!({ "id": remote })));
+            set.done = Some(false);
             base.done = false;
         }
-
-        let mut args = json!({ "id": remote });
-        let mut lost = false;
         if ours.name != seen.name && ours.name != before.name {
-            args["content"] = json!(ours.name);
+            set.name = Some(ours.name.clone());
             base.name = shorten(&ours.name, tasks::MAX_CONTENT).unwrap_or_default();
             lost = true;
         }
         if ours.description != seen.description && ours.description != before.description {
-            let own = own_description(&ours.description, &before.notes);
-            lost |= own.is_empty();
-            args["description"] = json!(own);
-            base.description = with_notes(&own, &before.notes);
+            set.description = Some(ours.description.clone());
+            base.description = ours.description.clone();
         }
         if ours.priority != seen.priority && ours.priority != before.priority {
-            args["priority"] = json!(5 - ours.priority);
+            set.priority = Some(ours.priority);
             base.priority = ours.priority;
         }
         if ours.labels != seen.labels {
-            let stays = |label: &&String| match clean_label(label) {
-                Ok(label) => ours.labels.contains(&label) || !seen.labels.contains(&label),
-                Err(_) => true,
-            };
-            let mut labels: Vec<String> = before.raw_labels.iter().filter(stays).cloned().collect();
-            let new = ours.labels.difference(&seen.labels);
-            labels.extend(new.filter(|l| !before.labels.contains(*l)).cloned());
-            if labels != before.raw_labels {
+            let removed: BTreeSet<_> = seen.labels.difference(&ours.labels).cloned().collect();
+            let new = ours.labels.difference(&seen.labels).cloned();
+            let mut labels: BTreeSet<_> = before.labels.difference(&removed).cloned().collect();
+            labels.extend(new);
+            if labels != before.labels {
                 lost |= labels.is_empty();
-                args["labels"] = json!(labels);
-                base.labels = labels.iter().filter_map(|l| clean_label(l).ok()).collect();
-                base.raw_labels = labels;
+                set.labels = Some(labels.iter().cloned().collect());
+                base.labels = labels;
+            }
+        }
+        if ours.assignee != seen.assignee {
+            let assignee = self.assignee(conn, &ours).await?;
+            if assignee != before.assignee {
+                set.assignee = Some(assignee.clone());
+                base.assignee = assignee;
             }
         }
         let theirs = (&before.due_date, &before.due_time, &before.recurrence);
-        let mut once_done = None;
-        if ours.schedule() != seen.schedule() && ours.schedule() != theirs {
-            let date = write_date(&ours, &before);
-            if ours.recurrence.is_some()
-                && date.recurrence.is_none()
-                && seen.recurrence != ours.recurrence
-            {
-                let name = shorten(&ours.name, 60).unwrap_or_default();
-                let what = "repeats in a way that can’t be sent, so only its date was";
-                self.remarks.push(format!("“{name}” {what}"));
-            }
+        let has_date = ours.schedule() != seen.schedule() && ours.schedule() != theirs;
+        if has_date {
+            set.date = Some(ours.due_date.clone());
+            set.time = Some(ours.due_time.clone());
+            set.repeat = Some(ours.recurrence.clone());
             base.due_date = ours.due_date.clone();
             base.due_time = ours.due_time.clone();
-            base.recurrence = date.recurrence.clone();
-            base.due_text = date.text;
-            base.due_lang = date.lang;
-            base.echo = base.recurrence.is_some();
-            // Completed once, which should count there too.
-            let was_done = ours.done_at > seen.done_at && !ours.done && !seen.done;
-            if was_done && base.recurrence.is_some() && before.recurrence.is_some() {
-                once_done = Some(date.value);
-            } else {
-                args["due"] = date.value;
+            base.recurrence = ours.recurrence.clone();
+            // It repeats and was completed once, which should count there too.
+            if ours.done_at > seen.done_at && !ours.done && !seen.done {
+                set.last_done_at = ours.done_at;
             }
         }
-        if args.as_object().is_some_and(|args| args.len() > 1) {
-            commands.push(self.command("item_update", None, args));
-        }
-        if let Some(due) = once_done {
-            let args = json!({ "id": remote, "due": due, "is_forward": 1, "reset_subtasks": 0 });
-            commands.push(self.command("item_update_date_complete", None, args));
-        }
-
         if ours.has_moved(&seen) {
             let (parent, section) = self.place(conn, &ours).await?;
             let project = self.projects[&ours.project].clone();
@@ -1032,41 +949,38 @@ impl Plan<'_> {
                 && project == before.project
                 && (parent.is_some() || section == before.section);
             if !same {
-                let mut args = json!({ "id": remote });
-                match (&parent, &section) {
-                    (Some(parent), _) => args["parent_id"] = json!(parent),
-                    (None, Some(section)) => args["section_id"] = json!(section),
-                    (None, None) => args["project_id"] = json!(project),
-                }
-                commands.push(self.command("item_move", None, args));
+                set.project = Some(Some(project.clone()));
+                set.parent = Some(parent.clone());
+                set.section = Some(section.clone().filter(|_| parent.is_none()));
                 (base.parent, base.section, base.project) = (parent, section, project);
             }
         }
-
         if ours.done && !seen.done && !before.done {
-            // The next one opens when it repeats there and we don't know how.
-            let command = match repeats_there(&before) {
-                true => self.command("item_close", None, json!({ "id": remote })),
-                false => {
-                    let at = task.completed_at.unwrap_or_else(now);
-                    let at = chrono::DateTime::from_timestamp_millis(at).unwrap_or_default();
-                    let at = at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
-                    let args = json!({ "id": remote, "date_completed": at });
-                    self.command("item_complete", None, args)
-                }
-            };
-            commands.push(command);
+            set.done = Some(true);
+            set.done_at = Some(task.completed_at.unwrap_or_else(now));
             base.done = true;
             self.toll.completed += 1;
             self.name(&before.name);
         }
-        if lost {
+        if json!(set) == json!({}) {
+            return set_seen(conn, &self.sync.id, remote, &ours).await;
+        }
+        let written = self.remote.change_task(remote, &set, &before, &mut base);
+        if has_date
+            && ours.recurrence.is_some()
+            && base.recurrence.is_none()
+            && seen.recurrence != ours.recurrence
+        {
+            let name = shorten(&ours.name, 60).unwrap_or_default();
+            let what = "repeats in a way that can’t be sent, so only its date was";
+            self.remarks.push(format!("“{name}” {what}"));
+        }
+        if lost || written.lost_description {
             self.toll.overwritten += 1;
             self.name(&before.name);
         }
-        if commands.is_empty() {
-            return set_seen(conn, &self.sync.id, remote, &ours).await;
-        }
+        let commands = written.commands.into_iter();
+        let commands = commands.map(|command| self.push(command)).collect();
         let what = What::Change {
             remote: remote.to_owned(),
             base,
@@ -1118,7 +1032,8 @@ impl Plan<'_> {
                 }
             }
         }
-        let command = self.command("item_delete", None, json!({ "id": known.remote }));
+        let command = self.remote.delete_task(&known.remote);
+        let command = self.push(command);
         self.toll.deleted += deleted
             .tasks
             .iter()
@@ -1139,8 +1054,8 @@ impl Plan<'_> {
         if task.comment_count == 0 {
             return Ok(());
         }
-        let notes: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, content FROM comments WHERE task_id = $1 AND id NOT IN
+        let notes: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT id, content, created_at FROM comments WHERE task_id = $1 AND id NOT IN
                 (SELECT comment_id FROM sync_comments WHERE sync_id = $2)
              ORDER BY created_at, id LIMIT $3",
         )
@@ -1152,11 +1067,11 @@ impl Plan<'_> {
         if notes.len() as i64 == MAX_NOTES {
             requeue(conn, &self.sync.id, &task.id, now() + SOON_MS).await?;
         }
-        for (id, content) in notes {
+        for (id, content, at) in notes {
             let text: String = content.chars().take(15_000).collect();
-            let temp = new_uuid();
-            let args = json!({ "item_id": remote, "content": text });
-            let command = self.command("note_add", Some(&temp), args);
+            let temp = self.remote.temporary(&id);
+            let command = self.remote.add_comment(&temp, remote, &text, at);
+            let command = self.push(command);
             let what = What::Note { id, temp, text };
             self.effect(vec![command], &task.content, Some(&task.id), what);
         }
@@ -1179,15 +1094,12 @@ impl Plan<'_> {
     }
 }
 
-fn new_uuid() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
 // Sending it.
 
 impl App {
     /// Send what changed here, after taking over what changed there.
     pub(super) async fn send_changes(&self, sync: &Sync, token: &str) -> Result<()> {
+        let remote = self.remote(sync).await?;
         let mut has_sent = false;
         let mut is_mine = false;
         for round in 0..ROUNDS {
@@ -1234,6 +1146,8 @@ impl App {
             }
             let mut plan = Plan {
                 sync: &latest,
+                remote: &remote,
+                people: HashMap::new(),
                 projects: HashMap::new(),
                 sections: HashMap::new(),
                 added: HashMap::new(),
@@ -1343,22 +1257,22 @@ impl App {
     pub(super) async fn send(&self, sync: &Sync, token: &str) -> Result<Result<(), Failure>> {
         let text = sync.sending.as_deref().unwrap_or_default();
         let sending: Sending = serde_json::from_str(text).unwrap_or_default();
-        let reply = match post(self, token, &sending.commands).await {
+        let remote = self.remote(sync).await?;
+        let reply = match remote.send(self, token, &sending.commands).await {
             Ok(reply) => reply,
             Err(failure) => return Ok(Err(failure)),
         };
         let mut tx = self.write().await?;
         let mut done = Done {
             sync,
-            map: reply.temp_id_mapping,
+            map: reply.ids,
             counts: Counts::default(),
         };
         for effect in sending.effects {
-            let results = effect.ids.iter().map(|id| reply.sync_status.get(id));
+            let results = effect.ids.iter().map(|id| reply.results.get(id));
             let problem = results
                 .map(|result| match result {
-                    Some(Value::String(text)) if text == "ok" => None,
-                    Some(problem) => Some(Problem::read(problem)),
+                    Some(result) => result.clone(),
                     None => Some(Problem::default()),
                 })
                 .find_map(|problem| problem);
@@ -1404,82 +1318,12 @@ async fn waiting(conn: &mut Conn, sync_id: &str, toll: &Toll) -> Result<Toll> {
     })
 }
 
-async fn post(app: &App, token: &str, commands: &[Value]) -> Result<Reply, Failure> {
-    let fail = |text: &str| Failure::Temporary(text.to_owned());
-    if commands.is_empty() {
-        return Ok(Reply::default());
-    }
-    let mut response = app
-        .syncs
-        .client
-        .post(format!("{}/sync", app.config.sync_api))
-        .bearer_auth(token)
-        .form(&[("commands", json!(commands).to_string())])
-        .send()
-        .await
-        .map_err(|_| fail("The other app can't be reached"))?;
-    let status = response.status().as_u16();
-    if matches!(status, 401 | 403) {
-        return Err(Failure::Refused);
-    }
-    let after = response.headers().get("retry-after");
-    let after = after.and_then(|after| after.to_str().ok()?.parse::<i64>().ok());
-    let mut body = Vec::new();
-    while let Some(part) = response
-        .chunk()
-        .await
-        .map_err(|_| fail("The connection to the other app was lost"))?
-    {
-        if body.len() + part.len() > MAX_REPLY {
-            return Err(fail("The other app gave an answer that wasn't understood"));
-        }
-        body.extend_from_slice(&part);
-    }
-    let told = serde_json::from_slice::<Value>(&body).unwrap_or_default();
-    match status {
-        200 => {}
-        429 => {
-            let told = told["error_extra"]["retry_after"].as_i64();
-            return Err(Failure::Wait(after.or(told).unwrap_or(60).clamp(5, 3600)));
-        }
-        // It would never accept this, so don't try it forever.
-        400 | 404 | 413 | 422 => {
-            let ids = commands
-                .iter()
-                .filter_map(|command| command["uuid"].as_str());
-            return Ok(Reply {
-                sync_status: ids.map(|id| (id.to_owned(), told.clone())).collect(),
-                ..Reply::default()
-            });
-        }
-        _ => return Err(fail(&format!("The other app gave an error ({status})"))),
-    }
-    // It may have done all of it, so this is asked again.
-    if !told["sync_status"].is_object() {
-        return Err(fail("The other app gave an answer that wasn't understood"));
-    }
-    serde_json::from_value(told)
-        .map_err(|_| fail("The other app gave an answer that wasn't understood"))
-}
-
-#[derive(Default)]
-struct Problem {
-    text: String,
-    is_gone: bool,
+#[derive(Clone, Default)]
+pub(super) struct Problem {
+    pub text: String,
+    pub is_gone: bool,
     /// It could work later.
-    is_temporary: bool,
-}
-
-impl Problem {
-    fn read(value: &Value) -> Self {
-        let status = value["http_code"].as_i64().unwrap_or(400);
-        let tag = value["error_tag"].as_str().unwrap_or_default();
-        Self {
-            text: shorten(value["error"].as_str().unwrap_or_default(), 200).unwrap_or_default(),
-            is_gone: status == 404 || tag.ends_with("NOT_FOUND"),
-            is_temporary: status == 429 || status >= 500,
-        }
-    }
+    pub is_temporary: bool,
 }
 
 struct Done<'a> {

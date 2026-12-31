@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::{
-    sync::{Notify, OwnedSemaphorePermit, Semaphore},
+    sync::{Notify, Semaphore},
     task::JoinSet,
 };
 
@@ -35,18 +35,31 @@ use crate::{
     audit::{self, Area},
     auth::{Settings, User, clean_text},
     changes,
-    db::{Conn, DAY_MS, Flag, happened_ever, new_id, now},
+    db::{Conn, DAY_MS, Flag, client_id, happened_ever, id_taken, new_id, now},
+    delivery,
     error::{Error, Result},
-    import, notices, notify, projects, quickadd,
+    import, notices, notify, projects,
+    recurrence::Rule,
     reimport::{Here, There},
     tasks::{self, Task, TaskInput, clean_label},
 };
 
+pub mod format;
+mod peer;
+pub mod people;
+mod remote;
+pub mod server;
 pub mod there;
+mod todoist;
 
+use format::{Answer, Extra, Of, TaskChange};
+pub use peer::PATH;
+use peer::Peer;
+use people::{linked_people, save_member, save_person};
+use remote::Remote;
 use there::{Ours, Sent};
+pub use todoist::API;
 
-pub const API: &str = "https://api.todoist.com/api/v1";
 const TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_ANSWER: usize = 64 * 1024 * 1024;
 /// Accounts to ask about at the same time.
@@ -223,112 +236,11 @@ fn decrypt(app: &App, user_id: &str, sealed: &str) -> Result<Option<String>> {
     Ok(text.and_then(|text| Some(text.strip_prefix(user_id)?.strip_prefix(' ')?.to_owned())))
 }
 
-// What the other app tells. Anything can be missing, such as for what was deleted.
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Answer {
-    sync_token: String,
-    user: Option<Account>,
-    projects: Vec<RemoteProject>,
-    sections: Vec<RemoteSection>,
-    items: Vec<Item>,
-    notes: Vec<Note>,
-    /// For as long as this takes much memory.
-    #[serde(skip)]
-    _permit: Option<OwnedSemaphorePermit>,
-}
-
-#[derive(Deserialize)]
-struct Account {
-    id: String,
-    full_name: Option<String>,
-    email: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RemoteProject {
-    id: String,
-    name: Option<String>,
-    color: Option<String>,
-    view_style: Option<String>,
-    child_order: Option<i64>,
-    inbox_project: Option<bool>,
-    is_deleted: Option<bool>,
-    is_archived: Option<bool>,
-}
-
-impl RemoteProject {
-    fn is_gone(&self) -> bool {
-        self.is_deleted == Some(true) || self.is_archived == Some(true)
-    }
-
-    fn name(&self) -> String {
-        shorten(self.name.as_deref().unwrap_or_default(), 120).unwrap_or("Project".into())
-    }
-}
-
-#[derive(Deserialize)]
-struct RemoteSection {
-    id: String,
-    project_id: Option<String>,
-    name: Option<String>,
-    section_order: Option<i64>,
-    is_deleted: Option<bool>,
-}
-
-/// Something that is missing didn't change, unlike something that is null.
-#[derive(Clone, Deserialize)]
-struct Item {
-    id: String,
-    project_id: Option<String>,
-    #[serde(default, deserialize_with = "tasks::nullable")]
-    section_id: Option<Option<String>>,
-    #[serde(default, deserialize_with = "tasks::nullable")]
-    parent_id: Option<Option<String>>,
-    content: Option<String>,
-    #[serde(default, deserialize_with = "tasks::nullable")]
-    description: Option<Option<String>>,
-    priority: Option<i64>,
-    #[serde(default, deserialize_with = "tasks::nullable")]
-    due: Option<Option<Due>>,
-    #[serde(default, deserialize_with = "tasks::nullable")]
-    deadline: Option<Option<Deadline>>,
-    labels: Option<Vec<String>>,
-    child_order: Option<i64>,
-    checked: Option<bool>,
-    is_deleted: Option<bool>,
-    added_at: Option<String>,
-    completed_at: Option<String>,
-    #[serde(default, deserialize_with = "tasks::nullable")]
-    responsible_uid: Option<Option<String>>,
-}
-
-#[derive(Clone, Deserialize)]
-struct Due {
-    lang: Option<String>,
-    date: Option<String>,
-    string: Option<String>,
-    is_recurring: Option<bool>,
-}
-
-#[derive(Clone, Deserialize)]
-struct Deadline {
-    date: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Note {
-    id: String,
-    item_id: Option<String>,
-    content: Option<String>,
-    posted_at: Option<String>,
-    is_deleted: Option<bool>,
-}
-
 enum Failure {
     /// The key doesn't work, only the user can fix that.
     Refused,
+    /// It can't go on, and only the user can do something about that.
+    Stopped(String),
     /// Asked too much, wait for this many seconds.
     Wait(i64),
     /// Worth trying again.
@@ -340,63 +252,15 @@ impl Failure {
         match self {
             Self::Refused => "The key isn't accepted anymore. Enter a new one".into(),
             Self::Wait(_) => "The other app wants us to wait a moment".into(),
-            Self::Temporary(message) => message.clone(),
+            Self::Stopped(message) | Self::Temporary(message) => message.clone(),
         }
     }
 }
 
-/// Ask what changed since then, or for everything.
-async fn ask(app: &App, token: &str, cursor: Option<&str>) -> Result<Answer, Failure> {
-    let types = r#"["user","projects","sections","items","notes"]"#;
-    let fail = |text: &str| Failure::Temporary(text.to_owned());
-    let mut response = app
-        .syncs
-        .client
-        .post(format!("{}/sync", app.config.sync_api))
-        .bearer_auth(token)
-        .form(&[
-            ("sync_token", cursor.unwrap_or("*")),
-            ("resource_types", types),
-        ])
-        .send()
-        .await
-        .map_err(|_| fail("The other app can't be reached"))?;
-    let status = response.status().as_u16();
-    if matches!(status, 401 | 403) {
-        return Err(Failure::Refused);
-    }
-    let after = response.headers().get("retry-after");
-    let after = after.and_then(|after| after.to_str().ok()?.parse::<i64>().ok());
-    let mut body = Vec::new();
-    let mut permit = None;
-    while let Some(part) = response
-        .chunk()
-        .await
-        .map_err(|_| fail("The connection to the other app was lost"))?
-    {
-        if body.len() + part.len() > MAX_ANSWER {
-            return Err(fail("This account is too large"));
-        }
-        body.extend_from_slice(&part);
-        if body.len() > LARGE && permit.is_none() {
-            permit = app.syncs.large.clone().acquire_owned().await.ok();
-        }
-    }
-    if status == 429 {
-        let told = serde_json::from_slice::<Value>(&body).ok();
-        let told = told.and_then(|told| told["error_extra"]["retry_after"].as_i64());
-        return Err(Failure::Wait(after.or(told).unwrap_or(60).clamp(5, 3600)));
-    }
-    if status != 200 {
-        return Err(fail(&format!("The other app gave an error ({status})")));
-    }
-    let mut answer: Answer = serde_json::from_slice(&body)
-        .map_err(|_| fail("The other app gave an answer that wasn't understood"))?;
-    if answer.sync_token.is_empty() {
-        return Err(fail("The other app gave an answer that wasn't understood"));
-    }
-    answer._permit = permit;
-    Ok(answer)
+fn clean_description(text: &str) -> String {
+    let text = text.trim().chars().filter(|c| *c != '\0');
+    let text: String = text.take(20_000).collect();
+    text.trim().to_owned()
 }
 
 /// Without spaces around it and not too long. None when nothing is left.
@@ -406,29 +270,17 @@ fn shorten(text: &str, max: usize) -> Option<String> {
     Some(text.trim().to_owned()).filter(|text| !text.is_empty())
 }
 
-fn moment(text: Option<&str>) -> Option<i64> {
-    let at = chrono::DateTime::parse_from_rfc3339(text?).ok()?;
-    Some(at.timestamp_millis())
+fn new_uuid() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
-fn color(name: Option<&str>) -> &'static str {
-    let name = name.unwrap_or_default();
-    let has = |parts: &[&str]| parts.iter().any(|part| name.contains(part));
-    // The same as in `import-data.ts`.
-    match () {
-        _ if has(&["red"]) => "red",
-        _ if has(&["orange"]) => "orange",
-        _ if has(&["yellow"]) => "yellow",
-        _ if has(&["olive", "lime", "green"]) => "green",
-        _ if has(&["mint", "teal", "turquoise"]) => "teal",
-        _ if has(&["blue"]) => "blue",
-        _ if has(&["grape", "violet", "lavender", "purple"]) => "purple",
-        _ if has(&["magenta", "salmon", "pink"]) => "pink",
-        _ => "gray",
-    }
+/// Those that aren't possible here are left out.
+fn clean_labels(labels: &[String]) -> BTreeSet<String> {
+    let labels = labels.iter().filter_map(|label| clean_label(label).ok());
+    labels.take(100).collect()
 }
 
-/// A task as it is there, in our terms.
+/// A task as it is there. The IDs are those there.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Base {
@@ -442,14 +294,11 @@ struct Base {
     project: String,
     section: Option<String>,
     parent: Option<String>,
-    mine: bool,
+    assignee: Option<String>,
     done: bool,
-    /// What we added to the description, as it isn't part of that there.
-    notes: String,
-    /// Labels and the text of a date exactly as they are there.
-    raw_labels: Vec<String>,
-    due_text: Option<String>,
-    due_lang: Option<String>,
+    last_done_at: Option<i64>,
+    /// What the translator remembers.
+    extra: Extra,
     /// It was deleted there and stayed here, so it isn't sent again.
     gone: bool,
     /// We just sent the date, which can be written differently there.
@@ -457,149 +306,69 @@ struct Base {
 }
 
 impl Base {
-    fn read(item: &Item, before: Option<&Self>, account_id: &str, settings: &Settings) -> Self {
-        let description = item.description.clone().flatten().unwrap_or_default();
-        let mut notes = vec![];
-        let (mut date, mut time, mut recurrence) = (None, None, None);
-        if let Some(due) = item.due.iter().flatten().next() {
-            let written = due.date.as_deref().unwrap_or_default();
-            let local = if let Ok(at) = chrono::DateTime::parse_from_rfc3339(written) {
-                Some((settings.local(at.to_utc()), true))
-            } else if let Ok(at) = written.parse::<chrono::NaiveDateTime>() {
-                Some((at, true))
-            } else {
-                let day = tasks::parse_date(written).ok();
-                day.map(|day| (day.and_time(chrono::NaiveTime::MIN), false))
-            };
-            match local {
-                Some((at, has_time)) => {
-                    date = Some(at.format("%Y-%m-%d").to_string());
-                    time = has_time.then(|| at.format("%H:%M").to_string());
-                }
-                None if !written.is_empty() => notes.push(format!("Date: {written}")),
-                None => {}
-            }
-            if due.is_recurring == Some(true) {
-                let text = due.string.as_deref().unwrap_or_default();
-                let context = quickadd::Context {
-                    today: local.map_or_else(|| settings.now(), |(at, _)| at).date(),
-                    now: chrono::NaiveTime::MIN,
-                    schedule: true,
-                    priority: false,
-                    wait: false,
-                    flexible: false,
-                    projects: vec![],
-                    sections: vec![],
-                    people: vec![],
-                    project_id: String::new(),
-                };
-                recurrence = quickadd::parse(text, &context)
-                    .recurrence
-                    .filter(|_| date.is_some());
-                if recurrence.is_none() {
-                    notes.push(format!("Repeats: {text}"));
-                }
-            }
+    /// What isn't mentioned stays as it was before.
+    fn read(change: &TaskChange, before: Option<&Self>) -> Self {
+        let set = change.set.clone();
+        let mut read = before.cloned().unwrap_or(Self {
+            name: "Task without a name".into(),
+            priority: 4,
+            ..Self::default()
+        });
+        (read.gone, read.echo) = (false, false);
+        if let (None, Some((description, extra))) = (before, &change.if_new) {
+            read.description = clean_description(description);
+            read.extra = extra.clone();
         }
-        if let Some(date) = item
-            .deadline
-            .iter()
-            .flatten()
-            .find_map(|d| d.date.as_deref())
-        {
-            notes.push(format!("Deadline: {date}"));
+        // Nobody wants to lose a name.
+        if let Some(name) = set.name.and_then(|name| shorten(&name, tasks::MAX_CONTENT)) {
+            read.name = name;
         }
-        let content = item.content.as_deref().unwrap_or_default();
-        let name = content.strip_prefix("* ").unwrap_or(content);
-        let notes = notes.join("\n\n");
-        let written = [description.trim(), &notes].map(str::to_owned);
-        let written = written.into_iter().filter(|text| !text.is_empty());
-        let due = item.due.iter().flatten().next();
-        let labels = item.labels.iter().flatten();
-        let mut read = Self {
-            name: shorten(name, tasks::MAX_CONTENT).unwrap_or("Task without a name".into()),
-            description: (written.collect::<Vec<_>>().join("\n\n").chars())
-                .filter(|c| *c != '\0')
-                .take(20_000)
-                .collect::<String>()
-                .trim()
-                .to_owned(),
-            // There, 4 is the most urgent.
-            priority: 5 - item.priority.unwrap_or(1).clamp(1, 4),
-            due_date: date,
-            due_time: time,
-            recurrence,
-            labels: labels
-                .filter_map(|l| clean_label(l).ok())
-                .take(100)
-                .collect(),
-            project: item.project_id.clone().unwrap_or_default(),
-            section: item.section_id.clone().flatten(),
-            parent: item.parent_id.clone().flatten(),
-            mine: item
-                .responsible_uid
-                .iter()
-                .flatten()
-                .any(|id| id == account_id),
-            done: item.checked == Some(true),
-            notes,
-            raw_labels: item.labels.clone().unwrap_or_default(),
-            due_text: due.and_then(|due| due.string.clone()),
-            due_lang: due.and_then(|due| due.lang.clone()),
-            gone: false,
-            echo: false,
-        };
-        let Some(before) = before.cloned() else {
-            return read;
-        };
-        // An answer that isn't complete must not erase anything.
-        if item
-            .content
-            .as_deref()
-            .is_none_or(|name| name.trim().is_empty())
-        {
-            read.name = before.name;
+        if let Some(description) = set.description {
+            read.description = clean_description(&description);
         }
-        // These are all part of the description.
-        if item.description.is_none() || item.due.is_none() || item.deadline.is_none() {
-            read.description = before.description;
-            read.notes = before.notes;
+        if let Some(priority) = set.priority {
+            read.priority = priority.clamp(1, 4);
         }
-        if item.due.is_none() {
-            read.due_date = before.due_date;
-            read.due_time = before.due_time;
-            read.recurrence = before.recurrence;
-            read.due_text = before.due_text;
-            read.due_lang = before.due_lang;
+        if let Some(date) = set.date {
+            read.due_date = date.filter(|date| tasks::parse_date(date).is_ok());
         }
-        if item.priority.is_none() {
-            read.priority = before.priority;
+        if let Some(time) = set.time {
+            read.due_time = time.filter(|time| tasks::check_time(time).is_ok());
         }
-        if item.labels.is_none() {
-            read.labels = before.labels;
-            read.raw_labels = before.raw_labels;
+        if let Some(rule) = set.repeat {
+            read.recurrence = rule.filter(|rule| Rule::parse(rule).is_some());
         }
-        if item.project_id.is_none() {
-            read.project = before.project;
+        if read.due_date.is_none() {
+            (read.due_time, read.recurrence) = (None, None);
         }
-        if item.section_id.is_none() {
-            read.section = before.section;
+        if let Some(labels) = set.labels {
+            read.labels = clean_labels(&labels);
         }
-        if item.parent_id.is_none() {
-            read.parent = before.parent;
+        if let Some(project) = set.project {
+            read.project = project.unwrap_or_default();
         }
-        if item.responsible_uid.is_none() {
-            read.mine = before.mine;
+        if let Some(section) = set.section {
+            read.section = section;
         }
-        if item.checked.is_none() {
-            read.done = before.done;
+        if let Some(parent) = set.parent {
+            read.parent = parent;
         }
+        if let Some(assignee) = set.assignee {
+            read.assignee = assignee;
+        }
+        if let Some(done) = set.done {
+            read.done = done;
+        }
+        if let Some(at) = set.last_done_at {
+            read.last_done_at = Some(at);
+        }
+        read.extra.extend(change.extra.clone());
         read
     }
 
     /// What to change about a task here, for what changed there. The place isn't
     /// part of this.
-    fn changes_since(&self, before: &Self, task: &Task, user_id: &str) -> TaskInput {
+    fn changes_since(&self, before: &Self, task: &Task) -> TaskInput {
         let mut input = TaskInput::default();
         if self.name != before.name {
             input.content = Some(self.name.clone());
@@ -639,14 +408,6 @@ impl Base {
                 .collect();
             input.labels = Some(labels.into_iter().take(100).cloned().collect());
         }
-        if self.mine != before.mine {
-            let is_mine = task.assignee_id.as_deref() == Some(user_id);
-            if self.mine {
-                input.assignee_id = Some(Some(user_id.to_owned()));
-            } else if is_mine {
-                input.assignee_id = Some(None);
-            }
-        }
         input
     }
 
@@ -666,6 +427,10 @@ struct Sync {
     id: String,
     user_id: String,
     token: String,
+    /// Another Wobbo server, or nothing for the other app.
+    address: Option<String>,
+    /// The ID of that server.
+    server: Option<String>,
     account_id: String,
     account_name: String,
     cursor: Option<String>,
@@ -813,6 +578,8 @@ struct Apply<'a> {
     sections: HashMap<String, Option<String>>,
     /// What sections are called there.
     names: HashMap<String, String>,
+    /// Who people there are here.
+    people: HashMap<String, String>,
     /// To take over changes to what was imported before.
     here: HashMap<String, Here>,
     counts: Counts,
@@ -831,14 +598,15 @@ impl Apply<'_> {
     async fn prepare(
         &mut self,
         conn: &mut Conn,
-        projects: Vec<RemoteProject>,
-        sections: Vec<RemoteSection>,
-        items: &[Item],
+        answer: &mut Answer,
     ) -> Result<Result<Known, (Toll, String)>> {
-        self.projects(conn, projects).await?;
-        self.sections(conn, sections).await?;
-        let known = self.known(conn, items).await?;
-        Ok(match self.check(conn, items, &known).await? {
+        let projects = std::mem::take(&mut answer.projects);
+        self.projects(conn, projects, answer.all_projects).await?;
+        self.sections(conn, std::mem::take(&mut answer.sections))
+            .await?;
+        self.people(conn, answer).await?;
+        let known = self.known(conn, &answer.tasks).await?;
+        Ok(match self.check(conn, &answer.tasks, &known).await? {
             Some(question) => Err(question),
             None => Ok(known),
         })
@@ -848,7 +616,7 @@ impl Apply<'_> {
     async fn check(
         &mut self,
         conn: &mut Conn,
-        items: &[Item],
+        items: &[TaskChange],
         known: &Known,
     ) -> Result<Option<(Toll, String)>> {
         if !self.sync.is_here() {
@@ -892,7 +660,7 @@ impl Apply<'_> {
     async fn count(
         &self,
         conn: &mut Conn,
-        items: &[Item],
+        items: &[TaskChange],
         known: &Known,
     ) -> Result<(Toll, Vec<String>)> {
         let mut names = vec![];
@@ -902,7 +670,7 @@ impl Apply<'_> {
             let Some((id, base)) = known.get(&item.id) else {
                 continue;
             };
-            let takes = if item.is_deleted == Some(true) {
+            let takes = if item.deleted {
                 if !self.sync.deletes.0 || !self.is_included(&base.project) {
                     continue;
                 }
@@ -915,7 +683,7 @@ impl Apply<'_> {
                 deleted.extend(open_below(conn, id).await?);
                 true
             } else {
-                let there = self.read(item, Some(base));
+                let there = Base::read(item, Some(base));
                 if !self.is_included(&there.project) {
                     continue;
                 }
@@ -943,10 +711,6 @@ impl Apply<'_> {
         Ok((toll, names))
     }
 
-    fn read(&self, item: &Item, before: Option<&Base>) -> Base {
-        Base::read(item, before, &self.sync.account_id, &self.settings)
-    }
-
     /// The limits of this server.
     async fn check_room(&self, conn: &mut Conn) -> Result<()> {
         for project_id in &self.changed {
@@ -955,7 +719,12 @@ impl Apply<'_> {
         Ok(())
     }
 
-    async fn projects(&mut self, conn: &mut Conn, mut found: Vec<RemoteProject>) -> Result<()> {
+    async fn projects(
+        &mut self,
+        conn: &mut Conn,
+        mut found: Vec<Of<format::Project>>,
+        are_all: bool,
+    ) -> Result<()> {
         type Row = (String, i64, i64, Option<String>, String);
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT remote_id, included, made, project_id, name FROM sync_projects
@@ -977,13 +746,29 @@ impl Apply<'_> {
             }
             self.places.insert(remote_id.clone(), project_id);
         }
-        found.sort_by_key(|project| project.child_order.unwrap_or(0));
+        if are_all {
+            let ids: HashSet<String> = found.iter().map(|project| project.id.clone()).collect();
+            for (id, included, made, _, name) in rows.values() {
+                if *included != 0 && *made != 0 && !id.starts_with("new:") && !ids.contains(id) {
+                    found.push(Of {
+                        id: id.clone(),
+                        deleted: true,
+                        set: format::Project {
+                            name: Some(name.clone()),
+                            ..format::Project::default()
+                        },
+                    });
+                }
+            }
+        }
+        found.sort_by_key(|project| project.set.position.unwrap_or(0));
+        let me = server::server_id(conn).await?;
         for project in found {
             let row = rows.get(&project.id);
             let name = project.name();
             if project.is_gone() {
                 if row.is_some_and(|row| row.1 != 0 && row.3.is_some()) {
-                    let what = "was deleted or archived there. It stays here";
+                    let what = "isn’t there anymore, or archived. It stays here";
                     self.counts.remarks.push(format!("“{name}” {what}"));
                     sqlx::query(
                         "UPDATE sync_projects SET included = 0 WHERE sync_id = $1 AND remote_id = $2",
@@ -998,10 +783,28 @@ impl Apply<'_> {
             }
             let mut included = row.map_or(self.sync.new_projects.0, |row| row.1 != 0);
             let made = row.is_some_and(|row| row.2 != 0);
+            let follows = project.set.follows.clone().unwrap_or_default();
+            if included && !follows.is_empty() {
+                let place = match self.places.get(&project.id).cloned().flatten() {
+                    Some(id) => Some(id),
+                    None => self.sync.place_of(conn, &project.id).await?,
+                };
+                let mut ours = match place {
+                    Some(id) => server::follows(conn, &id, self.sync.server.as_deref()).await?,
+                    None => BTreeSet::new(),
+                };
+                ours.insert(me.clone());
+                if follows.iter().any(|id| ours.contains(id)) {
+                    included = false;
+                    self.places.insert(project.id.clone(), None);
+                    let what = "is already synced another way, so not here as well";
+                    self.counts.remarks.push(format!("“{name}” {what}"));
+                }
+            }
             if included && !made && !self.sync.is_here() {
                 // Only what is here already goes there.
                 let key = format!("csv:{}", project.id);
-                let place = imported_to(conn, &self.sync.user_id, &key).await?;
+                let place = self.sync.place_of(conn, &project.id).await?;
                 included = place.is_some();
                 if let Some(id) = &place {
                     remember_import(conn, &self.sync.user_id, &key, id).await?;
@@ -1014,7 +817,7 @@ impl Apply<'_> {
             } else if let (Some(row), Some(Some(id))) = (row, self.places.get(&project.id))
                 && row.4 != name
                 && self.sync.is_here()
-                && project.inbox_project != Some(true)
+                && project.set.inbox != Some(true)
             {
                 sqlx::query("UPDATE projects SET name = $1 WHERE id = $2")
                     .bind(&name)
@@ -1025,9 +828,10 @@ impl Apply<'_> {
             }
             let place = self.places.get(&project.id).cloned().flatten();
             sqlx::query(
-                "INSERT INTO sync_projects (sync_id, remote_id, included, made, project_id, name)
-                 VALUES ($1, $2, $3, $3, $4, $5)
-                 ON CONFLICT (sync_id, remote_id) DO UPDATE SET name = $5, included = $3, made = CASE
+                "INSERT INTO sync_projects (sync_id, remote_id, included, made, project_id, name,
+                    follows)
+                 VALUES ($1, $2, $3, $3, $4, $5, $6)
+                 ON CONFLICT (sync_id, remote_id) DO UPDATE SET name = $5, included = $3, follows = $6, made = CASE
                     WHEN sync_projects.made = 1 THEN 1 ELSE $3 END,
                     project_id = COALESCE($4, sync_projects.project_id)",
             )
@@ -1036,6 +840,7 @@ impl Apply<'_> {
             .bind(i64::from(included))
             .bind(place)
             .bind(&name)
+            .bind((!follows.is_empty()).then(|| json!(follows).to_string()))
             .execute(&mut *conn)
             .await?;
         }
@@ -1046,22 +851,25 @@ impl Apply<'_> {
     async fn make_project(
         &self,
         conn: &mut Conn,
-        project: &RemoteProject,
+        project: &Of<format::Project>,
         name: &str,
     ) -> Result<String> {
         let user_id = &self.sync.user_id;
         let key = format!("csv:{}", project.id);
-        let id = if let Some(id) = imported_to(conn, user_id, &key).await? {
+        let id = if let Some(id) = self.sync.place_of(conn, &project.id).await? {
             id
-        } else if project.inbox_project == Some(true) {
+        } else if project.set.inbox == Some(true) {
             projects::inbox_id(conn, user_id).await?
         } else {
             self.app.require_room_for_project(conn, user_id).await?;
-            let layout = match project.view_style.as_deref() {
+            let layout = match project.set.layout.as_deref() {
                 Some("board") => "board",
                 _ => "list",
             };
-            let (id, color) = (new_id(), color(project.color.as_deref()));
+            let (id, color) = (
+                self.free_id(conn, "projects", &project.id).await?,
+                project.color(),
+            );
             projects::insert(conn, id.clone(), user_id, name, color, layout, false).await?;
             id
         };
@@ -1069,7 +877,66 @@ impl Apply<'_> {
         Ok(id)
     }
 
-    async fn sections(&mut self, conn: &mut Conn, mut found: Vec<RemoteSection>) -> Result<()> {
+    /// An ID for something new. Between Wobbo servers it's the same on both, which is
+    /// how it's recognized when it comes back through another one.
+    async fn free_id(&self, conn: &mut Conn, table: &'static str, id: &str) -> Result<String> {
+        if self.sync.address.is_some()
+            && let Ok(id) = client_id(Some(id.to_owned()))
+            && !id_taken(conn, table, &id).await?
+        {
+            return Ok(id);
+        }
+        Ok(new_id())
+    }
+
+    /// Remember who is there, and look up who that is here.
+    async fn people(&mut self, conn: &mut Conn, answer: &mut Answer) -> Result<()> {
+        for person in std::mem::take(&mut answer.people) {
+            let name = shorten(person.set.name.as_deref().unwrap_or_default(), 100);
+            let email = shorten(person.set.email.as_deref().unwrap_or_default(), 200);
+            save_person(conn, &self.sync.id, &person.id, name, email).await?;
+        }
+        for member in std::mem::take(&mut answer.members) {
+            let (Some(project), Some(person)) = (member.set.project, member.set.person) else {
+                continue;
+            };
+            save_member(conn, &self.sync.id, &project, &person, member.deleted).await?;
+        }
+        self.people = linked_people(conn, self.sync).await?;
+        Ok(())
+    }
+
+    /// Who should do it here, if that changed there.
+    async fn assign(
+        &self,
+        conn: &mut Conn,
+        there: &Base,
+        before: &Base,
+        task: &Task,
+        input: &mut TaskInput,
+    ) -> Result<()> {
+        if there.assignee == before.assignee {
+            return Ok(());
+        }
+        let user = |base: &Base| self.people.get(base.assignee.as_ref()?).cloned();
+        let project_id = input.project_id.as_ref().unwrap_or(&task.project_id);
+        if let Some(user_id) = user(there) {
+            // Otherwise the person has to join first.
+            let is_member = projects::require_member(conn, &user_id, project_id).await;
+            if is_member.is_ok() {
+                input.assignee_id = Some(Some(user_id));
+            }
+        } else if user(before).is_some() && task.assignee_id == user(before) {
+            input.assignee_id = Some(None);
+        }
+        Ok(())
+    }
+
+    async fn sections(
+        &mut self,
+        conn: &mut Conn,
+        mut found: Vec<Of<format::Section>>,
+    ) -> Result<()> {
         let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
             "SELECT remote_id, section_id, name FROM sync_sections WHERE sync_id = $1",
         )
@@ -1080,17 +947,17 @@ impl Apply<'_> {
             self.names.insert(remote_id.clone(), name);
             self.sections.insert(remote_id, section_id);
         }
-        found.sort_by_key(|section| section.section_order.unwrap_or(0));
+        found.sort_by_key(|section| section.set.position.unwrap_or(0));
         for section in found {
             // Its tasks were deleted or moved too, which we hear about by themselves.
-            if section.is_deleted == Some(true) {
+            if section.deleted {
                 continue;
             }
-            let project = section.project_id.as_ref();
+            let project = section.set.project.as_ref();
             let Some(Some(project_id)) = project.and_then(|id| self.places.get(id)) else {
                 continue;
             };
-            let Some(name) = shorten(section.name.as_deref().unwrap_or_default(), 120) else {
+            let Some(name) = shorten(section.set.name.as_deref().unwrap_or_default(), 120) else {
                 continue;
             };
             let id = match self.sections.get(&section.id) {
@@ -1107,22 +974,25 @@ impl Apply<'_> {
                 }
                 // Someone deleted it here.
                 Some(None) => None,
-                None if !self.sync.is_here() => {
+                None => {
                     let found: Option<String> = sqlx::query_scalar(
-                        "SELECT id FROM sections WHERE project_id = $1 AND name = $2 LIMIT 1",
+                        "SELECT id FROM sections WHERE project_id = $1 AND (id = $2 OR name = $3)
+                         ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END, position LIMIT 1",
                     )
                     .bind(project_id)
+                    .bind(&section.id)
                     .bind(&name)
                     .fetch_optional(&mut *conn)
                     .await?;
-                    if found.is_none() {
-                        continue;
+                    match found {
+                        Some(id) => Some(id),
+                        None if !self.sync.is_here() => continue,
+                        None => {
+                            self.changed.insert(project_id.clone());
+                            let id = self.free_id(conn, "sections", &section.id).await?;
+                            Some(projects::insert_section(conn, id, project_id, &name).await?)
+                        }
                     }
-                    found
-                }
-                None => {
-                    self.changed.insert(project_id.clone());
-                    Some(import::section(conn, project_id, &name, true).await?)
                 }
             };
             sqlx::query(
@@ -1143,7 +1013,7 @@ impl Apply<'_> {
     }
 
     /// What these became here, and how they were the last time.
-    async fn known(&self, conn: &mut Conn, items: &[Item]) -> Result<Known> {
+    async fn known(&self, conn: &mut Conn, items: &[TaskChange]) -> Result<Known> {
         let mut found = HashMap::new();
         // One by one is slow for everything at once, and all is for a few.
         if items.len() > 100 {
@@ -1216,11 +1086,11 @@ impl Apply<'_> {
     async fn task(
         &mut self,
         conn: &mut Conn,
-        item: &Item,
+        item: &TaskChange,
         known: Option<&(String, Base)>,
     ) -> Result<()> {
         let user_id = self.sync.user_id.clone();
-        if item.is_deleted == Some(true)
+        if item.deleted
             && self.sync.is_there()
             && let Some((id, base)) = known
         {
@@ -1243,7 +1113,7 @@ impl Apply<'_> {
                 return Ok(());
             }
         }
-        if item.is_deleted == Some(true) {
+        if item.deleted {
             let included = |known: &&(String, Base)| self.is_included(&known.1.project);
             let Some((id, _)) = known.filter(|_| self.sync.deletes.0).filter(included) else {
                 return Ok(());
@@ -1259,6 +1129,17 @@ impl Apply<'_> {
                         return Err(anyhow::anyhow!("a sync deletes more than it told").into());
                     }
                     self.changed.insert(task.project_id.clone());
+                    // Otherwise it would look like someone deleted it here.
+                    let sql = format!(
+                        "DELETE FROM imported_tasks WHERE task_id IN {} AND project_id IN
+                            (SELECT project_id FROM imports WHERE user_id = $2)",
+                        tasks::tree("$1")
+                    );
+                    sqlx::query(sqlx::AssertSqlSafe(sql))
+                        .bind(id)
+                        .bind(&user_id)
+                        .execute(&mut *conn)
+                        .await?;
                     tasks::move_to_trash(conn, &user_id, task).await?;
                     self.counts.deleted += 1;
                 }
@@ -1271,7 +1152,7 @@ impl Apply<'_> {
                 .await?;
             return Ok(());
         }
-        let there = self.read(item, known.map(|(_, base)| base));
+        let there = Base::read(item, known.map(|(_, base)| base));
         if !self.sync.is_here() {
             return self.follow(conn, item, &there, known).await;
         }
@@ -1312,9 +1193,19 @@ impl Apply<'_> {
             tasks::unfinish(conn, &task).await?;
             task.completed_at = None;
         }
-        let mut input = there.changes_since(&base, &task, &user_id);
+        let mut input = there.changes_since(&base, &task);
         if there.has_moved(&base) {
             self.move_to(conn, &there, &project_id, &mut input).await?;
+        }
+        self.assign(conn, &there, &base, &task, &mut input).await?;
+        // One that repeats was completed there, which has its next date already.
+        let was_done = there
+            .last_done_at
+            .filter(|at| Some(*at) > base.last_done_at);
+        if let Some(at) = was_done.filter(|_| base.recurrence.is_some() && !there.done)
+            && task.last_done_at < Some(at)
+        {
+            tasks::insert_completion(conn, &user_id, &task, happened_ever(Some(at))).await?;
         }
         let before = task.clone();
         self.save(conn, input, &mut task, &there.name).await?;
@@ -1357,7 +1248,7 @@ impl Apply<'_> {
     async fn finish(
         &mut self,
         conn: &mut Conn,
-        item: &Item,
+        item: &TaskChange,
         task: &Task,
         goes_on: bool,
     ) -> Result<()> {
@@ -1365,7 +1256,7 @@ impl Apply<'_> {
         if self.completed.len() > self.toll.completed {
             return Err(anyhow::anyhow!("a sync completes more than it told").into());
         }
-        let at = happened_ever(moment(item.completed_at.as_deref()));
+        let at = happened_ever(item.set.done_at);
         let task = match goes_on {
             true => task.clone(),
             false => task.clone().for_good(),
@@ -1459,7 +1350,7 @@ impl Apply<'_> {
     async fn first_time(
         &mut self,
         conn: &mut Conn,
-        item: &Item,
+        item: &TaskChange,
         there: Base,
         project_id: String,
     ) -> Result<()> {
@@ -1480,6 +1371,16 @@ impl Apply<'_> {
         .bind(&user_id)
         .fetch_optional(&mut *conn)
         .await?;
+        // The same task, such as one that went around several servers.
+        if imported.is_none()
+            && self.sync.address.is_some()
+            && let Ok(task) = tasks::find(conn, &user_id, &item.id).await
+        {
+            self.changed.insert(task.project_id.clone());
+            import::remember(conn, &project_id, &source, &task.id, false, None).await?;
+            self.remember(conn, &item.id, &task.id, &there).await?;
+            return self.look_here(conn, &item.id, &task.id).await;
+        }
         let section = there.section.as_ref().and_then(|id| self.sections.get(id));
         let section_id = section.cloned().flatten();
         let parent = self.parent(conn, &there).await?;
@@ -1525,12 +1426,12 @@ impl Apply<'_> {
         let above = there.parent.as_ref().map(|id| format!("id:{id}"));
         let section_name = there.section.as_ref().and_then(|id| self.names.get(id));
         let other = There::new(&input, above, section_name);
-        let mut task = Task::new(new_id(), project_id.clone(), &user_id);
-        task.created_at = happened_ever(moment(item.added_at.as_deref()));
+        let id = self.free_id(conn, "tasks", &item.id).await?;
+        let mut task = Task::new(id, project_id.clone(), &user_id);
+        task.created_at = happened_ever(item.set.created_at);
         let mut input = input;
-        if there.mine {
-            input.assignee_id = Some(Some(user_id.clone()));
-        }
+        self.assign(conn, &there, &Base::default(), &task, &mut input)
+            .await?;
         let mut fits = true;
         if let Err(error) = input.apply(conn, &user_id, &mut task).await {
             let Error::Client(_, message) = error else {
@@ -1565,8 +1466,8 @@ impl Apply<'_> {
         self.look_here(conn, &item.id, &task.id).await
     }
 
-    async fn note(&mut self, conn: &mut Conn, note: Note) -> Result<()> {
-        let Some(item_id) = note.item_id.as_ref().filter(|_| self.sync.is_here()) else {
+    async fn note(&mut self, conn: &mut Conn, note: Of<format::Comment>) -> Result<()> {
+        let Some(item_id) = note.set.task.as_ref().filter(|_| self.sync.is_here()) else {
             return Ok(());
         };
         let Some((task_id, _)) = self.find(conn, item_id).await? else {
@@ -1583,15 +1484,18 @@ impl Apply<'_> {
         .fetch_optional(&mut *conn)
         .await?;
         // These don't go to a trash, so what is deleted there stays here.
-        if note.is_deleted == Some(true) {
+        if note.deleted {
             return Ok(());
         }
-        let content = note.content.unwrap_or_default();
+        let content = note.set.text.unwrap_or_default();
         let content: String = content.chars().take(20_000).collect();
         // Such as when it only had a file.
         let Ok(content) = clean_text(&content, "Comment", 20_000) else {
             return Ok(());
         };
+        if known.as_ref().is_some_and(|(_, base)| *base == content) {
+            return Ok(());
+        }
         let id = if let Some((id, base)) = known {
             // Unless someone changed it here.
             let done =
@@ -1626,7 +1530,7 @@ impl Apply<'_> {
                     .bind(&content)
                     .bind(&task_id)
                     .bind(&self.sync.user_id)
-                    .bind(happened_ever(moment(note.posted_at.as_deref())))
+                    .bind(happened_ever(note.set.at))
                     .execute(&mut *conn)
                     .await?;
                     self.changed.insert(task.project_id);
@@ -1660,31 +1564,39 @@ async fn open_below(conn: &mut Conn, id: &str) -> Result<Vec<String>> {
 }
 
 fn read_base(text: &str) -> Base {
-    serde_json::from_str(text).unwrap_or_default()
+    let mut value: Value = serde_json::from_str(text).unwrap_or_default();
+    // The first version had these next to the rest.
+    for name in ["notes", "raw_labels", "due_text", "due_lang"] {
+        if let Some(old) = value.as_object_mut().and_then(|base| base.remove(name)) {
+            value["extra"][name] = old;
+        }
+    }
+    serde_json::from_value(value).unwrap_or_default()
 }
 
 /// What something is part of comes before it, and what takes away comes last.
-fn in_order(mut items: Vec<Item>) -> Vec<Item> {
+fn in_order(mut items: Vec<TaskChange>) -> Vec<TaskChange> {
     // Those of a project together, as that is loaded to compare imported ones.
     items.sort_by(|a, b| {
-        let key = |item: &Item| item.child_order.unwrap_or(0);
-        (&a.project_id, key(a)).cmp(&(&b.project_id, key(b)))
+        let key = |item: &TaskChange| item.set.position.unwrap_or(0);
+        (&a.set.project, key(a)).cmp(&(&b.set.project, key(b)))
     });
     // Only the latest, if something is mentioned twice.
     let mut ids = HashSet::new();
     items.reverse();
     items.retain(|item| ids.insert(item.id.clone()));
     items.reverse();
-    let mut below: HashMap<Option<String>, Vec<Item>> = HashMap::new();
+    let mut below: HashMap<Option<String>, Vec<TaskChange>> = HashMap::new();
     for item in items {
         let parent = item
-            .parent_id
+            .set
+            .parent
             .clone()
             .flatten()
             .filter(|id| ids.contains(id));
         below.entry(parent).or_default().push(item);
     }
-    let mut sorted: Vec<Item> = below.remove(&None).unwrap_or_default();
+    let mut sorted: Vec<TaskChange> = below.remove(&None).unwrap_or_default();
     let mut index = 0;
     while let Some(item) = sorted.get(index) {
         let children = below.remove(&Some(item.id.clone())).unwrap_or_default();
@@ -1694,8 +1606,50 @@ fn in_order(mut items: Vec<Item>) -> Vec<Item> {
     // These would be part of each other. Nothing may be skipped.
     sorted.extend(below.into_values().flatten());
     // What moved out of a task isn't completed or deleted along with it.
-    sorted.sort_by_key(|item| (item.is_deleted == Some(true), item.checked == Some(true)));
+    sorted.sort_by_key(|item| (item.deleted, item.set.done == Some(true)));
     sorted
+}
+
+impl Of<format::Project> {
+    fn is_gone(&self) -> bool {
+        self.deleted || self.set.archived == Some(true)
+    }
+
+    fn name(&self) -> String {
+        let name = self.set.name.as_deref().unwrap_or_default();
+        shorten(name, 120).unwrap_or("Project".into())
+    }
+
+    fn color(&self) -> &str {
+        let color = self.set.color.as_deref();
+        let known = color.filter(|color| crate::api::COLORS.contains(color));
+        known.unwrap_or("gray")
+    }
+}
+
+impl Sync {
+    /// The project here for one there, from an import or an earlier sync.
+    async fn place_of(&self, conn: &mut Conn, remote_id: &str) -> Result<Option<String>> {
+        let is_wobbo = self.address.is_some();
+        place_of(conn, &self.user_id, remote_id, is_wobbo).await
+    }
+}
+
+async fn place_of(
+    conn: &mut Conn,
+    user_id: &str,
+    remote_id: &str,
+    is_wobbo: bool,
+) -> Result<Option<String>> {
+    if let Some(id) = imported_to(conn, user_id, &format!("csv:{remote_id}")).await? {
+        return Ok(Some(id));
+    }
+    // It started here.
+    let same = is_wobbo
+        && projects::require_member(conn, user_id, remote_id)
+            .await
+            .is_ok();
+    Ok(same.then(|| remote_id.to_owned()))
 }
 
 /// Where a project was imported before, also by someone else who shares it here.
@@ -1886,17 +1840,18 @@ impl App {
                 None => return Ok(nothing),
             }
         }
-        let answer = match ask(
-            self,
-            token,
-            sync.cursor.as_deref().filter(|_| !sync.reload.0),
-        )
-        .await
-        {
+        let settings: String = sqlx::query_scalar("SELECT settings FROM users WHERE id = $1")
+            .bind(&sync.user_id)
+            .fetch_one(&self.db)
+            .await?;
+        let cursor = sync.cursor.as_deref().filter(|_| !sync.reload.0);
+        let remote = self.remote(&sync).await?;
+        let answer = match remote.ask(self, token, cursor, &settings.into()).await {
             // Everything there would be different.
             Ok(Answer {
-                user: Some(user), ..
-            }) if user.id != sync.account_id => {
+                account: Some(account),
+                ..
+            }) if account.id != sync.account_id => {
                 let problem = "The key is for another account now, so nothing was changed";
                 self.stop_sync(&sync, "failed", problem).await?;
                 return Ok(nothing);
@@ -1952,16 +1907,13 @@ impl App {
         Ok(None)
     }
 
-    async fn apply_sync(&self, sync: &Sync, answer: Answer) -> Result<BTreeSet<String>> {
-        let empty = answer.projects.is_empty()
-            && answer.sections.is_empty()
-            && answer.items.is_empty()
-            && answer.notes.is_empty();
+    async fn apply_sync(&self, sync: &Sync, mut answer: Answer) -> Result<BTreeSet<String>> {
+        let empty = answer.is_empty();
         // Everything doesn't include what was completed or deleted. So after loading it
         // again we go on from where we were, to not miss any of that.
         let cursor = match &sync.cursor {
             Some(cursor) if sync.reload.0 => cursor.clone(),
-            _ => answer.sync_token,
+            _ => std::mem::take(&mut answer.cursor),
         };
         // These need to be stored before anything is sent.
         let empty = empty && !(sync.is_there() && there::has_queue(self, sync).await?);
@@ -2006,6 +1958,7 @@ impl App {
             places: HashMap::new(),
             sections: HashMap::new(),
             names: HashMap::new(),
+            people: HashMap::new(),
             here: HashMap::new(),
             counts: Counts::default(),
             changed: BTreeSet::new(),
@@ -2013,9 +1966,7 @@ impl App {
             deleted: HashSet::new(),
             completed: HashSet::new(),
         };
-        let prepared = apply
-            .prepare(&mut tx, answer.projects, answer.sections, &answer.items)
-            .await?;
+        let prepared = apply.prepare(&mut tx, &mut answer).await?;
         let known = match prepared {
             Ok(known) => known,
             Err((toll, problem)) => {
@@ -2026,7 +1977,7 @@ impl App {
         };
         // Others can change things in between. Where to go on is only stored at the
         // end, as doing a part again changes nothing.
-        let all = in_order(answer.items);
+        let all = in_order(answer.tasks);
         let mut checked = false;
         // For the limit of the day.
         let mut total = apply.toll.clone();
@@ -2043,7 +1994,7 @@ impl App {
                 apply.here.clear();
             }
             for (offset, item) in items.iter().enumerate() {
-                let takes = item.is_deleted == Some(true) || item.checked == Some(true);
+                let takes = item.deleted || item.set.done == Some(true);
                 if takes && !checked {
                     // Others may have moved into these by now.
                     checked = true;
@@ -2059,7 +2010,7 @@ impl App {
                 apply.task(&mut tx, item, known.get(&item.id)).await?;
             }
         }
-        for note in answer.notes {
+        for note in answer.comments {
             apply.note(&mut tx, note).await?;
         }
         apply.check_room(&mut tx).await?;
@@ -2153,6 +2104,7 @@ impl App {
                 );
                 return self.stop_sync(sync, "failed", &problem).await;
             }
+            Failure::Stopped(problem) => return self.stop_sync(sync, "failed", &problem).await,
             // That is nothing to worry about.
             Failure::Wait(seconds) => {
                 sqlx::query("UPDATE account_syncs SET busy_until = 0, next_at = $1 WHERE id = $2")
@@ -2213,7 +2165,7 @@ impl App {
         self.tell_about_sync(sync, problem).await
     }
 
-    fn may_sync(&self) -> bool {
+    pub(crate) fn may_sync(&self) -> bool {
         let options = self.options();
         options.account_sync && !options.maintenance
     }
@@ -2350,6 +2302,8 @@ pub async fn show(State(app): State<App>, user: User) -> Result<Json<Value>> {
         .map(|(at, text)| json!({ "at": at, "text": text }));
     Ok(Json(json!({
         "account": sync.account_name,
+        "address": sync.address,
+        "people": people::show(&mut conn, &sync).await?,
         "state": sync.state,
         "problem": sync.problem,
         "asked": Toll::read(sync.asked.as_deref()),
@@ -2376,6 +2330,8 @@ fn require_on(app: &App) -> Result<()> {
 pub struct Look {
     /// Leave it out to use the one we have.
     token: Option<String>,
+    /// Another Wobbo server, along with the key.
+    address: Option<String>,
 }
 
 /// The key to use, and what is in the account that it is for.
@@ -2383,15 +2339,21 @@ async fn look_at(
     app: &App,
     user: &User,
     token: Option<String>,
-) -> Result<(String, Account, Answer)> {
-    let token = match token {
-        Some(token) => token.trim().to_owned(),
+    address: Option<String>,
+) -> Result<Found> {
+    let local = delivery::allows_local(app, user.is_admin.0);
+    let (token, address) = match token {
+        Some(token) => {
+            let address = address.map(|address| peer::clean_address(&address, local));
+            (token.trim().to_owned(), address.transpose()?)
+        }
         None => {
             let mut conn = app.db.acquire().await?;
             let sync = find(&mut conn, &user.id).await?;
             let sync = sync.ok_or_else(Error::not_found)?;
             let token = decrypt(app, &user.id, &sync.token)?;
-            token.ok_or_else(|| Error::bad("Enter the key again"))?
+            let token = token.ok_or_else(|| Error::bad("Enter the key again"))?;
+            (token, sync.address)
         }
     };
     if token.is_empty() || token.len() > 200 || !token.bytes().all(|b| b.is_ascii_graphic()) {
@@ -2400,23 +2362,41 @@ async fn look_at(
     // Before they fill in the rest.
     cipher(app)?;
     let _permit = app.webhooks.reserve_test()?;
-    let mut answer = ask(app, &token, None).await.map_err(|failure| {
+    let remote = match address.clone() {
+        Some(address) => Remote::Wobbo(Peer { address, local }),
+        None => Remote::Todoist,
+    };
+    let answer = remote.ask(app, &token, None, &user.settings).await;
+    let mut answer = answer.map_err(|failure| {
         Error::bad(match failure {
+            Failure::Refused if address.is_some() => {
+                "This key isn't accepted. It has to exist there, and be able to read".to_owned()
+            }
             Failure::Refused => "This key isn't accepted. Copy it again".to_owned(),
+            Failure::Stopped(message) => message,
             other => format!("{}. Try again later", other.message()),
         })
     })?;
-    let account = answer.user.take();
-    let account =
+    let account = answer.account.take();
+    let mut account =
         account.ok_or_else(|| Error::bad("The other app didn't tell whose key this is"))?;
-    Ok((token, account, answer))
+    if account.id == user.id {
+        return Err(Error::bad("This is the key of your own account here"));
+    }
+    account.name = shorten(&account.name, 200).unwrap_or("Your account".into());
+    Ok(Found {
+        token,
+        address,
+        account,
+        answer,
+    })
 }
 
-impl Account {
-    fn name(&self) -> String {
-        let name = self.email.as_deref().or(self.full_name.as_deref());
-        shorten(name.unwrap_or_default(), 200).unwrap_or(self.id.clone())
-    }
+struct Found {
+    token: String,
+    address: Option<String>,
+    account: format::Account,
+    answer: Answer,
 }
 
 /// Tell what is in the account, before choosing what to sync.
@@ -2427,7 +2407,9 @@ pub async fn look(
 ) -> Result<Json<Value>> {
     app.require_open()?;
     require_on(&app)?;
-    let (_, account, mut answer) = look_at(&app, &user, input.token).await?;
+    let found = look_at(&app, &user, input.token, input.address).await?;
+    let (account, mut answer) = (found.account, found.answer);
+    let is_wobbo = found.address.is_some();
     let mut conn = app.db.acquire().await?;
     let known: Vec<String> = sqlx::query_scalar(
         "SELECT i.source FROM imported_tasks i
@@ -2438,11 +2420,11 @@ pub async fn look(
     .await?;
     let known: HashSet<String> = known.into_iter().collect();
     let mut counts: HashMap<String, (usize, usize)> = HashMap::new();
-    for item in &answer.items {
-        if item.checked == Some(true) || item.is_deleted == Some(true) {
+    for item in &answer.tasks {
+        if item.set.done == Some(true) || item.deleted {
             continue;
         }
-        let project = item.project_id.clone().unwrap_or_default();
+        let project = item.set.project.clone().flatten().unwrap_or_default();
         let (all, new) = counts.entry(project).or_default();
         *all += 1;
         *new += usize::from(!known.contains(&format!("id:{}", item.id)));
@@ -2450,26 +2432,29 @@ pub async fn look(
     answer.projects.retain(|project| !project.is_gone());
     answer
         .projects
-        .sort_by_key(|p| (p.inbox_project != Some(true), p.child_order));
+        .sort_by_key(|p| (p.set.inbox != Some(true), p.set.position));
     let mut projects = vec![];
     for project in &answer.projects {
         let (tasks, new) = counts.get(&project.id).copied().unwrap_or_default();
-        let place = imported_to(&mut conn, &user.id, &format!("csv:{}", project.id)).await?;
+        let place = place_of(&mut conn, &user.id, &project.id, is_wobbo).await?;
         projects.push(json!({
-            "id": project.id, "name": project.name(), "color": color(project.color.as_deref()),
-            "inbox": project.inbox_project == Some(true), "tasks": tasks, "new": new,
+            "id": project.id, "name": project.name(), "color": project.color(),
+            "inbox": project.set.inbox == Some(true), "tasks": tasks, "new": new,
             "project_id": place,
         }));
     }
-    let here = there::only_here(&mut conn, &user.id, &answer.projects).await?;
+    let here = there::only_here(&mut conn, &user.id, &answer.projects, is_wobbo).await?;
     Ok(Json(
-        json!({ "account": account.name(), "projects": projects, "here": here }),
+        json!({ "account": account.name, "can_write": answer.can_write,
+            "address": found.address, "projects": projects, "here": here }),
     ))
 }
 
 #[derive(Deserialize)]
 pub struct Save {
     token: Option<String>,
+    /// Another Wobbo server, along with the key.
+    address: Option<String>,
     /// The IDs there of those to sync.
     projects: HashSet<String>,
     new_projects: bool,
@@ -2513,12 +2498,23 @@ pub async fn save(
 ) -> Result<StatusCode> {
     app.require_open()?;
     require_on(&app)?;
-    let (token, account, answer) = look_at(&app, &user, input.token).await?;
+    let found = look_at(&app, &user, input.token, input.address).await?;
+    let Found {
+        token,
+        address,
+        account,
+        answer,
+    } = found;
+    if input.direction != Direction::Here && !answer.can_write {
+        return Err(Error::bad(
+            "This key can only read. Create one that can also change tasks, or only get changes from there",
+        ));
+    }
     let sealed = encrypt(&app, &user.id, &token)?;
     let mut tx = app.write().await?;
     let before = find(&mut tx, &user.id).await?;
     if let Some(sync) = &before
-        && sync.account_id != account.id
+        && (sync.account_id != account.id || sync.address.is_some() != address.is_some())
     {
         return Err(Error::bad(
             "This key is for another account. Stop the current sync first",
@@ -2538,10 +2534,10 @@ pub async fn save(
     let more = turned || input.projects.iter().any(|id| !included.contains(id));
     sqlx::query(
         "INSERT INTO account_syncs (id, user_id, token, account_id, account_name, direction,
-            new_projects, deletes, state, next_at, created_at, deletes_there, new_there)
-         VALUES ($1, $2, $3, $4, $5, $10, $6, $7, 'on', $8, $8, $11, $12)
+            new_projects, deletes, state, next_at, created_at, deletes_there, new_there, address, server)
+         VALUES ($1, $2, $3, $4, $5, $10, $6, $7, 'on', $8, $8, $11, $12, $13, $14)
          ON CONFLICT (user_id) DO UPDATE SET token = $3, account_name = $5, new_projects = $6,
-            deletes = $7, direction = $10, deletes_there = $11,
+            deletes = $7, direction = $10, deletes_there = $11, address = $13, server = $14,
             new_there = CASE WHEN $12 > 0 AND account_syncs.new_there > 0
                 THEN account_syncs.new_there ELSE $12 END, state = 'on', next_at = $8, problem = NULL, failures = 0,
             quiet = 0, version = account_syncs.version + 1,
@@ -2552,7 +2548,7 @@ pub async fn save(
     .bind(&user.id)
     .bind(sealed)
     .bind(&account.id)
-    .bind(account.name())
+    .bind(&account.name)
     .bind(i64::from(input.new_projects))
     .bind(i64::from(input.deletes))
     .bind(now())
@@ -2564,6 +2560,8 @@ pub async fn save(
     } else {
         0
     })
+    .bind(&address)
+    .bind(&answer.server)
     .execute(&mut *tx)
     .await?;
     if turned {

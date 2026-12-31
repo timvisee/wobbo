@@ -324,7 +324,7 @@ async fn show_project(
     Ok(Json(find_project(&app, &key, &id).await?.into()))
 }
 
-const COLORS: [&str; 10] = [
+pub(crate) const COLORS: [&str; 10] = [
     "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown",
 ];
 

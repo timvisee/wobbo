@@ -492,6 +492,12 @@ pub async fn load_due(
     load(conn, user_id, &condition, until).await
 }
 
+/// Tasks that changed since then, for other servers.
+pub async fn load_changed_since(conn: &mut Conn, user_id: &str, seq: i64) -> Result<Vec<Task>> {
+    let condition = format!("t.id IN (SELECT task_id FROM sync_feed WHERE seq > {seq})");
+    load(conn, user_id, &condition, "").await
+}
+
 /// All tasks, including completed ones.
 pub async fn load_all(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
     load(conn, user_id, "1 = 1", "").await
@@ -604,7 +610,7 @@ pub fn parse_date(date: &str) -> Result<NaiveDate> {
         .ok_or_else(|| Error::bad("Invalid date"))
 }
 
-fn check_time(time: &str) -> Result<()> {
+pub fn check_time(time: &str) -> Result<()> {
     NaiveTime::parse_from_str(time, "%H:%M")
         .ok()
         .filter(|parsed| parsed.format("%H:%M").to_string() == time)
@@ -1824,6 +1830,11 @@ pub async fn update_comment(app: &App, user_id: &str, id: &str, content: &str) -
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    let task_id: String = sqlx::query_scalar("SELECT task_id FROM comments WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    crate::sync::server::touch(&mut tx, &task_id).await?;
     tx.commit().await?;
     app.notify_project(&project_id).await
 }

@@ -14,7 +14,8 @@ app. Use `title` instead of `content` to keep the text exactly as it is.
 
 Your server has the OpenAPI specification at `/api/v1/openapi.json`, also found in
 [`docs/openapi.json`](openapi.json). Version 1 stays compatible. Other paths
-under `/api` are for the web interface, and can change at any time.
+under `/api` are for the web interface, and can change at any time. The exception is `/api/sync/v1`, with which servers
+[stay in sync](sync-format.md).
 
 ## Conventions
 

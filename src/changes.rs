@@ -257,6 +257,14 @@ impl Write {
             }
         }
         let mut nested = self.tx.begin().await?;
+        match sync::server::record(&mut nested, &changes).await {
+            Ok(()) => nested.commit().await?,
+            Err(error) => {
+                nested.rollback().await?;
+                tracing::error!("failed to record changes for other servers: {error:?}");
+            }
+        }
+        let mut nested = self.tx.begin().await?;
         match sync::there::queue(&mut nested, actor.sync.as_deref()).await {
             Ok(()) => nested.commit().await?,
             Err(error) => {

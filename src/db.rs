@@ -31,6 +31,9 @@ pub async fn connect(url: &str) -> Result<Db> {
     crate::changes::install(&db, url.starts_with("postgres"))
         .await
         .map_err(|error| explain(error, url))?;
+    crate::sync::server::prepare(&db)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     Ok(db)
 }
 

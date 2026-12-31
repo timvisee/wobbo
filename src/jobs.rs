@@ -331,6 +331,14 @@ impl App {
                 "DELETE FROM notify_reminded WHERE at < $1",
                 now - 3 * DAY_MS,
             ),
+            (
+                "DELETE FROM sync_feed WHERE seq < $1",
+                now - crate::sync::server::KEEP_MS,
+            ),
+            (
+                "DELETE FROM sync_done WHERE at < $1",
+                now - crate::sync::server::KEEP_MS,
+            ),
             ("DELETE FROM notices WHERE at < $1", now - notices::KEEP_MS),
             ("DELETE FROM sessions WHERE expires_at < $1", now),
             ("DELETE FROM password_resets WHERE expires_at < $1", now),

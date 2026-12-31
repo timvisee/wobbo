@@ -320,6 +320,7 @@ impl App {
                     .delete(sync::stop),
             )
             .route("/me/sync/look", post(sync::look))
+            .route("/me/sync/people", put(sync::people::link))
             .route("/notices", get(notices::list))
             .route("/notices/read", post(notices::read))
             .route("/me/notifications", get(notify::show))
@@ -483,6 +484,19 @@ impl App {
 
         Router::new()
             .nest("/api/v1", api::router(&self).layer(no_store()))
+            .merge(
+                Router::new()
+                    .route(
+                        sync::PATH,
+                        get(sync::server::changes).post(sync::server::apply),
+                    )
+                    .layer(DefaultBodyLimit::max(sync::server::MAX_BYTES))
+                    .layer(middleware::from_fn_with_state(
+                        self.clone(),
+                        changes::with_actor,
+                    ))
+                    .layer(no_store()),
+            )
             .nest("/api", api)
             // Not for what comes after this, which is cheap.
             .route_layer(middleware::from_fn_with_state(

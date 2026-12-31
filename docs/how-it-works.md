@@ -57,6 +57,10 @@ that is still open during an upgrade.
   only what changed since goes along. What is sent is stored first, and sent again with the same IDs if no answer
   comes, which does nothing the second time. `tests/sync_both.rs` makes random changes on both sides, with lost
   answers and errors in between, and checks that both end up the same.
+- The core of syncing only knows Wobbo's own [format](sync-format.md), in `src/sync/format.rs`, and so do the limits that
+  keep it safe. `src/sync/todoist.rs` translates that for the other app, and `peer.rs` sends it to another Wobbo as it is,
+  where `server.rs` answers. For one more app, write a translator and add it to `remote.rs`. `tests/sync_wobbo.rs` lets
+  real servers sync with each other.
 - `src/transfer.rs` copies everything to another database. It finds the tables by itself, but
   only knows `TEXT` and `BIGINT`, so use those in migrations.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.

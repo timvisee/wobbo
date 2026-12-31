@@ -117,3 +117,57 @@ test('sends changes to an account at another app', async ({ page }) => {
     other.stop()
   }
 })
+
+test('syncs with another Wobbo, and tells who is who', async ({ page, browser }) => {
+  const [here, there] = await Promise.all([startServer(), startServer()])
+  const app = new App(page, here.url)
+  const context = await browser.newContext()
+  const other = new App(await context.newPage(), there.url)
+  try {
+    await Promise.all([app.signUp(), other.signUp('Olga', 'olga@example.net')])
+    // Bob is on both servers.
+    const join = async (owner: App, url: string) => {
+      const { token } = await owner.api('POST', '/invites', {})
+      const response = await fetch(url + '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Bob', email: 'bob@example.com', password: 'a long enough password', invite: token }) })
+      expect(response.ok).toBe(true)
+    }
+    await Promise.all([join(app, here.url), join(other, there.url)])
+    const garden = await other.api('POST', '/projects', { name: 'Garden', color: 'green', layout: 'list' })
+    await other.api('POST', `/projects/${garden.id}/members`, { email: 'bob@example.com' })
+    const bob = (await other.state()).members[garden.id].find((member) => member.name === 'Bob')!
+    await other.addTask('Rake', { project_id: garden.id, assignee_id: bob.id })
+    const read = await other.api('POST', '/me/keys', { name: 'Look', access: 'read' })
+    const write = await other.api('POST', '/me/keys', { name: 'Sync', access: 'write' })
+
+    await app.open('/settings/data', 'Settings')
+    const section = page.getByRole('region', { name: 'Keep in sync' })
+    const look = async (key: string) => {
+      await section.getByRole('button', { name: 'Sync another Wobbo…' }).click()
+      await app.dialog.getByLabel('Address of the other Wobbo').fill(there.url)
+      await app.dialog.getByLabel('API key').fill(key)
+      await app.dialog.getByRole('button', { name: 'Continue' }).click()
+    }
+    await look(read.token)
+    await expect(app.dialog.getByRole('radio', { name: /^Both ways/ })).toBeDisabled()
+    await app.dialog.getByRole('button', { name: 'Cancel' }).click()
+    await look(write.token)
+    await app.dialog.getByRole('radio', { name: /^Both ways/ }).check()
+    await app.dialog.getByRole('button', { name: 'Start syncing' }).click()
+    await expect(section).toContainText('In sync')
+    await app.savedTask('Rake').toMatchObject({ project_id: garden.id, assignee_id: null })
+    await app.addTask('Hoe', { project_id: garden.id })
+    await expect.poll(async () => (await other.task('Hoe'))?.project_id, { timeout: 20_000 }).toBe(garden.id)
+
+    await section.getByText('People', { exact: true }).click()
+    await expect(section.getByRole('link', { name: 'Share Garden' })).toBeVisible()
+    await app.api('POST', `/projects/${garden.id}/members`, { email: 'bob@example.com' })
+    await page.reload()
+    await section.getByRole('button', { name: 'Link to Bob' }).click()
+    await expect(section.getByLabel('Who Bob is here')).not.toHaveValue('')
+    const { members } = await app.state()
+    await app.savedTask('Rake').toMatchObject({ assignee_id: members[garden.id].find((member) => member.name === 'Bob')!.id })
+  } finally {
+    await context.close()
+    await Promise.all([here.stop(), there.stop()])
+  }
+})
