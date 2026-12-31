@@ -5,6 +5,7 @@ package com.timvisee.wobbo.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +30,10 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.timvisee.wobbo.core.Season
+import com.timvisee.wobbo.core.isNewYear
 import com.timvisee.wobbo.core.mix
+import java.time.LocalDate
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
@@ -166,16 +170,46 @@ enum class Light(sky: List<String>, hills: List<String>, sun: String, window: St
     }
 }
 
+/** Other hills for a season, and trees that don't have their color. */
+private class Seasonal(vararg hills: String, trees: String? = null) {
+    val hills = hills.map { it.toColor() }
+    val trees = trees?.toColor() ?: this.hills[2]
+}
+private val SEASONAL = mapOf(
+    (Season.Winter to Light.Night) to Seasonal("#46578a", "#35446f", "#8393bd", trees = "#1a2747"),
+    (Season.Winter to Light.Dawn) to Seasonal("#b995a8", "#a395b5", "#dcd3e2", trees = "#4a4f74"),
+    (Season.Winter to Light.Day) to Seasonal("#e3eef2", "#c4dae3", "#f7fbfc", trees = "#2f6a5b"),
+    (Season.Winter to Light.Dusk) to Seasonal("#a7789a", "#7d6190", "#b9a6c9", trees = "#33285a"),
+    (Season.Spring to Light.Day) to Seasonal("#b5d79f", "#7db57a", "#3b7f5a"),
+    (Season.Autumn to Light.Day) to Seasonal("#e0bd78", "#c08c4c", "#7d5a35", trees = "#a84f2b"),
+)
+
 private val TREES = listOf(Triple(150f, 806f, 1f), Triple(212f, 800f, 0.68f), Triple(668f, 815f, 0.95f), Triple(728f, 818f, 0.64f), Triple(1180f, 806f, 0.8f))
 private val SKY_STARS = listOf(
     Triple(140f, 90f, 2f), Triple(300f, 210f, 1.5f), Triple(420f, 70f, 2.5f), Triple(560f, 160f, 1.5f), Triple(690f, 60f, 2f), Triple(830f, 190f, 2f), Triple(960f, 90f, 1.5f), Triple(1090f, 230f, 2.5f),
     Triple(220f, 330f, 1.5f), Triple(1010f, 330f, 1.5f), Triple(620f, 300f, 1.5f), Triple(360f, 420f, 2f), Triple(80f, 470f, 1.5f), Triple(540f, 400f, 2f),
 )
 
-/** With [aside], the sun and moon stay in the corner, so that there is room for text in the sky. */
+/** With [aside], the sun and moon stay in the corner, so that there is room for text in the sky. There are no fireworks behind it either. */
 @Composable
-fun Landscape(hour: Float, aside: Boolean = false, modifier: Modifier = Modifier) = Canvas(modifier) {
+fun Landscape(hour: Float, aside: Boolean = false, modifier: Modifier = Modifier) {
+    val today = LocalDate.now()
+    val season = Season.at(today)
     val light = Light.at(hour)
+    Box(modifier) {
+        Hills(hour, aside, season, Modifier.matchParentSize())
+        Weather(season, !aside && today.isNewYear && (light == Light.Dusk || light == Light.Night), Modifier.matchParentSize())
+    }
+}
+
+@Composable
+private fun Hills(hour: Float, aside: Boolean, season: Season, modifier: Modifier) = Canvas(modifier) {
+    val light = Light.at(hour)
+    val seasonal = SEASONAL[season to light]
+    val hills = seasonal?.hills ?: light.hills
+    val snow = season == Season.Winter
+    // On white hills, a path of the sky's color can't be seen.
+    val path = if (snow && light == Light.Day) Color(0xFF7F9FAE) else light.sky[2]
     val progress = if (light == Light.Night) ((hour + 3) % 24) / 9 else (hour - 6) / 15
     val climb = sin(progress * PI).toFloat()
     val x = if (aside) 1000 + progress * 230 else 330 + progress * 400
@@ -186,18 +220,24 @@ fun Landscape(hour: Float, aside: Boolean = false, modifier: Modifier = Modifier
         dot(x, y, 104f, light.sun, 0.14f)
         dot(x, y, 74f, light.sun, 0.18f)
         dot(x, y, 47f, light.sun)
-        fill("M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V870H0Z", light.hills[0])
+        fill("M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V870H0Z", hills[0])
         translate(430f, 664f) {
             for ((sx, sy, r) in listOf(Triple(36f, -128f, 7f), Triple(45f, -148f, 10f), Triple(60f, -172f, 13f))) dot(sx, sy, r, light.sky[2], 0.5f)
             fill("M28 -112h15v44H28z", light.roof)
             fill("M-50 -60H50V14H-50z", light.wall)
             fill("M-66 -54L0 -108L66 -54z", light.roof)
+            if (snow) fill("M-66 -54L0 -108L66 -54L52 -54L34 -62L18 -52L0 -64L-16 -54L-34 -64L-48 -54Z", Color.White, 0.92f)
             fill("M-33 -40h11v11h-11zM-20 -40h11v11h-11zM-33 -27h11v11h-11zM-20 -27h11v11h-11zM12 -40h22V14H12z", light.window)
         }
-        fill("M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z", light.hills[1])
-        fill("M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z", light.sky[2], 0.3f)
-        fill("M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z", light.hills[2])
-        for ((tx, ty, scale) in TREES) translate(tx, ty) { scale(scale, scale, Offset.Zero) { fill("M0 -138L27 -76H15L40 6H-40L-15 -76H-27Z", light.hills[2]) } }
+        fill("M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z", hills[1])
+        fill("M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z", path, 0.3f)
+        fill("M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z", hills[2])
+        for ((tx, ty, scale) in TREES) translate(tx, ty) {
+            scale(scale, scale, Offset.Zero) {
+                fill("M0 -138L27 -76H15L40 6H-40L-15 -76H-27Z", seasonal?.trees ?: hills[2])
+                if (snow) fill("M0 -138L19 -94L9 -100L0 -92L-9 -100L-19 -94Z", Color.White, 0.92f)
+            }
+        }
     }
 }
 
