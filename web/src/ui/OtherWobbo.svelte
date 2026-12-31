@@ -29,7 +29,7 @@
 {#if checked}
   <p class="small found" role="status"><Icon name="check" size={16} />Found {checked.name ? `“${checked.name}”` : 'Wobbo'} at {host(checked.address)}</p>
   {#if checked.address.startsWith('http://')}<p class="small warning">This address doesn’t use HTTPS, so others on the network could read the key and your tasks. Only use it on a network that you trust.</p>{/if}
-  <p class="small"><a class="link" href="{checked.address}/settings/api?{purpose}={encodeURIComponent(location.host)}" target="_blank" rel="noopener noreferrer">Create an API key there</a>, and copy it to here.</p>
+  <p class="small"><a class="link" href="{checked.address}/settings/api?add-key={purpose}&for={encodeURIComponent(location.host)}" target="_blank" rel="noopener noreferrer">Create an API key there</a>, and copy it to here.</p>
   {@render children()}
   <label class="stack">API key<input class="field" type="password" required autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" bind:value={token} disabled={busy} /></label>
 {/if}

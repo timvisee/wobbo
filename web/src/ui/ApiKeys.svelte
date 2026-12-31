@@ -44,12 +44,14 @@
   let days = $state(90)
   let limited = $state(false)
   let chosen = $state<string[]>([])
-  // Another Wobbo links here, for a key to sync or import with.
+  // Another Wobbo links here, for a key to sync or import with: ?add-key=sync&for=todo.example.com
   const query = new URLSearchParams(location.search)
-  const [syncing, importing] = ['sync', 'import'].map((name) => query.get(name)?.slice(0, 80))
-  if (syncing || importing) {
+  const purpose = query.get('add-key')
+  if (purpose === 'sync' || purpose === 'import') {
+    const syncing = purpose === 'sync'
+    const other = query.get('for')?.slice(0, 80) || 'another Wobbo'
     adding = true
-    name = syncing ? `Sync with ${syncing}` : `Import to ${importing}`
+    name = syncing ? `Sync with ${other}` : `Import to ${other}`
     access = syncing ? 'write' : 'read'
     days = syncing ? 0 : 1
     history.replaceState(history.state, '', location.pathname)
