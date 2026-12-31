@@ -3,8 +3,12 @@
 package com.timvisee.wobbo.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -28,6 +32,11 @@ import com.timvisee.wobbo.data.Space
 import com.timvisee.wobbo.data.exchange
 import com.timvisee.wobbo.data.findServer
 import com.timvisee.wobbo.data.isEncrypted
+import com.timvisee.wobbo.data.isLocal
+import com.timvisee.wobbo.data.lacksLocalNetwork
+import com.timvisee.wobbo.data.LOCAL_NETWORK
+import com.timvisee.wobbo.data.serverAddresses
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -38,21 +47,36 @@ object Welcoming {
     var address by mutableStateOf("")
     var busy by mutableStateOf(false)
     var error by mutableStateOf("")
+    /** Android doesn't let us reach servers nearby, which may be why it failed. */
+    var kept by mutableStateOf(false)
     /** One without encryption, which has to be confirmed. */
     var doubtful by mutableStateOf<FoundServer?>(null)
 
     private fun prefs(context: Context) = context.getSharedPreferences("sign-in", Context.MODE_PRIVATE)
 
-    fun find(context: Context, scope: CoroutineScope, typed: String = address) {
+    /** [allow] asks for access to the local network. */
+    fun find(context: Context, scope: CoroutineScope, allow: suspend () -> Boolean, typed: String = address) {
         if (busy || typed.isBlank()) return
         busy = true
         error = ""
+        kept = false
         scope.launch {
             try {
-                val found = findServer(typed)
+                var asked = false
+                if (context.lacksLocalNetwork() && serverAddresses(typed).firstOrNull()?.let { isLocal(it) } == true) {
+                    asked = true
+                    allow()
+                }
+                val found = try {
+                    findServer(typed)
+                } catch (failure: ApiError) {
+                    // Not everything on the local network looks like it.
+                    if (failure.isUnreachable && !asked && context.lacksLocalNetwork() && allow()) findServer(typed) else throw failure
+                }
                 if (found.address.isEncrypted) open(context, found.address) else doubtful = found
             } catch (failure: ApiError) {
                 error = failure.message
+                kept = failure.isUnreachable && context.lacksLocalNetwork()
             }
             busy = false
         }
@@ -96,9 +120,35 @@ object Welcoming {
     }
 }
 
+/** Asks for access to the local network, and waits for the answer. */
+@Composable
+fun rememberLocalNetwork(): suspend () -> Boolean {
+    var answer by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { answer?.complete(it) }
+    return remember(launcher) {
+        {
+            val next = CompletableDeferred<Boolean>()
+            answer = next
+            launcher.launch(LOCAL_NETWORK)
+            next.await()
+        }
+    }
+}
+
+fun Context.openAppSettings() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+
+@Composable
+private fun KeptAway() {
+    if (!Welcoming.kept) return
+    val context = LocalContext.current
+    Small("If your server is on the same network as this device, Android has to let Wobbo reach it. That is under Permissions, Nearby devices.")
+    TextLink("Open settings") { context.openAppSettings() }
+}
+
 @Composable
 fun Welcome(canCancel: Boolean) {
     val context = LocalContext.current
+    val allow = rememberLocalNetwork()
     val scope = rememberCoroutineScope()
     if (canCancel) BackHandler { Welcoming.adding = false }
     WobboTheme(dark = isDark(Device.theme), device = Device.colors) {
@@ -113,9 +163,10 @@ fun Welcome(canCancel: Boolean) {
                 if (doubtful != null) return@Column Doubtful(doubtful)
                 Text(if (canCancel) "Add an account" else "Welcome to Wobbo", style = type.headlineMedium)
                 Text("Wobbo runs on a server of your own, or that of someone you know. Which one do you use?", color = tones.muted)
-                Field(Welcoming.address, { Welcoming.address = it; Welcoming.error = "" }, label = "Address of the server", hint = "todo.example.com", type = KeyboardType.Uri, action = ImeAction.Go) { Welcoming.find(context, scope) }
+                Field(Welcoming.address, { Welcoming.address = it; Welcoming.error = "" }, label = "Address of the server", hint = "todo.example.com", type = KeyboardType.Uri, action = ImeAction.Go) { Welcoming.find(context, scope, allow) }
                 ErrorText(Welcoming.error)
-                Button("Continue", Modifier.fillMaxWidth(), Weight.Primary, enabled = Welcoming.address.isNotBlank(), busy = Welcoming.busy) { Welcoming.find(context, scope) }
+                KeptAway()
+                Button("Continue", Modifier.fillMaxWidth(), Weight.Primary, enabled = Welcoming.address.isNotBlank(), busy = Welcoming.busy) { Welcoming.find(context, scope, allow) }
                 Small("Your browser opens to sign in, and brings you back here.", Modifier.fillMaxWidth(), align = TextAlign.Center)
             }
         }
@@ -137,6 +188,7 @@ private fun Doubtful(found: FoundServer) {
 @Composable
 fun SignInAgain(space: Space) {
     val context = LocalContext.current
+    val allow = rememberLocalNetwork()
     val scope = rememberCoroutineScope()
     val connection by space.connection.collectAsState()
     val all by context.app.accounts.all.collectAsState()
@@ -148,7 +200,8 @@ fun SignInAgain(space: Space) {
             Text("${space.account.email} on ${space.account.server.substringAfter("://")}", color = tones.muted, textAlign = TextAlign.Center)
             if (connection.waiting > 0) Text("${if (connection.waiting == 1) "1 change is" else "${connection.waiting} changes are"} still on this device, and sent once you sign in again.", textAlign = TextAlign.Center)
             ErrorText(Welcoming.error)
-            Button("Sign in again", Modifier.fillMaxWidth(), Weight.Primary, busy = Welcoming.busy) { Welcoming.find(context, scope, space.account.server) }
+            KeptAway()
+            Button("Sign in again", Modifier.fillMaxWidth(), Weight.Primary, busy = Welcoming.busy) { Welcoming.find(context, scope, allow, space.account.server) }
             for (other in all.orEmpty()) if (other.id != space.id) Button("Use ${other.email}", Modifier.fillMaxWidth()) { scope.launch { context.app.accounts.open(other.id) } }
             Button("Use another account", Modifier.fillMaxWidth()) { Welcoming.adding = true }
             Button("Remove this account", Modifier.fillMaxWidth(), Weight.Quiet) { context.app.let { app -> app.scope.launch { app.accounts.remove(space) } } }

@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.app
+import com.timvisee.wobbo.data.isLocal
+import com.timvisee.wobbo.data.lacksLocalNetwork
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.Connection
 import kotlinx.coroutines.delay
@@ -256,6 +258,9 @@ private fun Status(ui: Ui) {
     }
     var seen by remember { mutableStateOf(ui.prefs.getString("announcement", "").orEmpty()) }
     var seenProblems by remember { mutableStateOf(ui.prefs.getString("problems", "").orEmpty()) }
+    // Such as for an account from before Android 17, or when someone took it back.
+    val allow = rememberLocalNetwork()
+    val kept by produceState(false, status) { value = status == "offline" && ui.context.lacksLocalNetwork() && isLocal(ui.space.account.server) }
     val waiting = if (connection.waiting == 1) "1 change is" else "${connection.waiting} changes are"
 
     @Composable
@@ -268,6 +273,10 @@ private fun Status(ui: Ui) {
     Column {
         when (status) {
             "offline" -> if (connection.blocked) Note(Symbol.Offline, "Offline.", "Something between this device and the server asks you to sign in.", "Open", { ui.web("/") })
+            else if (kept) Note(Symbol.Offline, "Offline.", "Android doesn’t let Wobbo reach your server, which is on the local network.", "Allow", {
+                // Android doesn't ask again after a second no.
+                ui.launch { if (allow()) ui.space.synchronizeSoon() else ui.context.openAppSettings() }
+            })
             else Note(Symbol.Offline, "Offline.", if (connection.waiting > 0) "$waiting saved on this device and will sync later." else "You can keep working, changes will sync later.")
             "closed" -> Note(Symbol.Lock, "Maintenance.", (connection.closed ?: server.maintenance).orEmpty() + if (connection.waiting > 0) " $waiting saved on this device until then." else "")
             "stuck" -> connection.stuck?.let { stuck ->

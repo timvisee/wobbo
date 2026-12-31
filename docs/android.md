@@ -13,6 +13,10 @@ to be as new as the app.
 
 Without HTTPS, the app warns you first, as anyone on the way can then read along.
 
+From Android 17, Android asks whether Wobbo may reach devices on your local network. A server at home
+needs that. You can change it later in the settings of Android, under the permissions of Wobbo,
+**Nearby devices**.
+
 Tap your name under **Browse** to add another account, also on another server. To use another account
 on the same server, sign out in the browser first.
 

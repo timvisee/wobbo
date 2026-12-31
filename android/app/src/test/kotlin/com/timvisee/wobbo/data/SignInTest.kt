@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -42,6 +43,12 @@ class SignInTest {
         assertEquals(listOf("https://todo.example.com"), serverAddresses("HTTPS://Todo.example.com:443"))
         assertEquals(emptyList<String>(), serverAddresses("not an address"))
         assertEquals(emptyList<String>(), serverAddresses(""))
+    }
+
+    @Test
+    fun `knows what is on the local network`(): Unit = runBlocking {
+        for (address in listOf("10.0.2.239:8766", "192.168.1.5", "172.20.0.2", "100.100.1.1", "169.254.3.4", "[fd12::1]", "[fe80::1]", "wobbo.local")) assertTrue(address, isLocal("http://$address"))
+        for (address in listOf("151.218.1.135", "172.32.0.1", "100.128.0.1", "127.0.0.1", "[2a10:3781::1]")) assertFalse(address, isLocal("http://$address"))
     }
 
     @Test
