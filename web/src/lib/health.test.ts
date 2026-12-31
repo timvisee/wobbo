@@ -16,7 +16,7 @@ function found(change: Partial<Omit<Found, 'server'>> & { server?: Partial<Found
     now: NOW,
     ago: () => 'a while ago',
     ...change,
-    server: { version: '1', started_at: NOW - 9 * DAY, database: 'SQLite', database_bytes: 1e6, disk: [5e10, 1e11], public_url: 'https://todo.example.com', password_login: true, sso: null, webhooks: true, mail: { host: 'mail.example.com', problem: null }, ...change.server },
+    server: { version: '1', started_at: NOW - 9 * DAY, database: 'SQLite', database_bytes: 1e6, disk: [5e10, 1e11], public_url: 'https://todo.example.com', password_login: true, sso: null, webhooks: true, mail: { host: 'mail.example.com', from: 'todo@example.com', problem: null }, ...change.server },
   }
 }
 const level = (name: string, change?: Parameters<typeof found>[0]) => checkHealth(found(change)).find((check) => check.name === name)?.level
@@ -52,6 +52,7 @@ test('puts what needs attention first', () => {
   const checks = checkHealth(found({ server: { disk: [1e8, 1e11], mail: null } }))
   expect(checks.map(({ name }) => name).slice(0, 2)).toEqual(['Storage', 'Email'])
   expect(level('Storage', { server: { disk: [1e10, 1e11], database_bytes: 6e9 } }), 'no room for a backup').toBe('bad')
-  expect(level('Email', { server: { mail: { host: 'a', problem: { at: 1, message: 'No' } } } })).toBe('bad')
+  expect(checkHealth(found()).find(({ name }) => name === 'Email')?.text).toBe('Sent from todo@example.com through mail.example.com')
+  expect(level('Email', { server: { mail: { host: 'a', from: 'todo@example.com', problem: { at: 1, message: 'No' } } } })).toBe('bad')
   expect(level('Administrators', { counts: { users: 2, admins: 1 } as Found['counts'] })).toBe('note')
 })

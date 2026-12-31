@@ -7,6 +7,16 @@ It's a list of changes in JSON, the same in both directions. One side does all t
 changed, and sends what changed on its own side. Both requests need an [API key](api.md), and only see and change what
 that key has access to.
 
+## Find a server
+
+`GET /api/sync/v1` needs no key, and tells whether this is a server that can sync:
+
+```json
+{ "app": "wobbo", "version": 1, "available": true, "name": "Our home" }
+```
+
+`available` is `false` when an administrator turned syncing off, or during maintenance. `name` can be `null`.
+
 ## Get changes
 
 `GET /api/sync/v1/changes?cursor=…`

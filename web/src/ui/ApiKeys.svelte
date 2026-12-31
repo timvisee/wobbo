@@ -44,6 +44,15 @@
   let days = $state(90)
   let limited = $state(false)
   let chosen = $state<string[]>([])
+  // Another Wobbo links here, for a key to sync with.
+  const syncing = new URLSearchParams(location.search).get('sync')?.slice(0, 80)
+  if (syncing) {
+    adding = true
+    name = `Sync with ${syncing}`
+    access = 'write'
+    days = 0
+    history.replaceState(history.state, '', location.pathname)
+  }
   /** Only known right after creating it. */
   let token = $state('')
 

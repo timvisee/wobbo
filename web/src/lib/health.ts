@@ -13,7 +13,7 @@ export interface ServerInfo {
   password_login: boolean
   sso: string | null
   webhooks: boolean
-  mail: { host: string; problem: { at: number; message: string } | null } | null
+  mail: { host: string; from: string; problem: { at: number; message: string } | null } | null
 }
 
 export interface Check {
@@ -100,7 +100,7 @@ function checkEmail({ server: { mail }, ago }: Found): Check {
   if (!mail) return { name: 'Email', level: 'note', text: 'Not set up', advice: 'It’s optional. People can then get a link when they forget their password, and invites and reminders by email.' }
   const link = { path: MAINTENANCE, title: 'Send a test' }
   if (mail.problem) return { name: 'Email', level: 'bad', text: `The last one wasn’t sent, ${ago(mail.problem.at)}`, advice: mail.problem.message, link }
-  return { name: 'Email', level: 'good', text: `Sent through ${mail.host}`, link }
+  return { name: 'Email', level: 'good', text: `Sent from ${mail.from} through ${mail.host}`, link }
 }
 
 const JOBS: Record<Job['name'], string> = { 'clean-up': 'Clean up', backup: 'Backups', optimize: 'Optimize', webhooks: 'Waiting webhooks' }

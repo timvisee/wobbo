@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
@@ -17,6 +18,9 @@ use crate::{
 };
 
 pub const PATH: &str = "/api/sync/v1/changes";
+/// Tells whether there is a server that can sync.
+pub const HELLO: &str = "/api/sync/v1";
+const MAX_HELLO: usize = 16 * 1024;
 
 pub struct Peer {
     pub address: String,
@@ -71,6 +75,86 @@ fn add(kind: &str, id: &str, set: impl serde::Serialize) -> Command {
         new: true,
         ..Change::set(kind, id, set)
     })
+}
+
+#[derive(Deserialize)]
+pub struct Hello {
+    app: String,
+    version: i64,
+    available: bool,
+    pub name: Option<String>,
+}
+
+/// Whether nothing answers at an address at all, or what else is wrong.
+enum Silence {
+    Unreachable(String),
+    Wrong(&'static str),
+}
+
+/// Find the other server, before asking for a key. Without a protocol this prefers HTTPS.
+pub async fn find(app: &App, text: &str, local: bool) -> Result<(String, Hello)> {
+    let address = clean_address(text, local)?;
+    let mut answer = hello(app, &address, local).await;
+    let mut found = address;
+    if !text.contains("://")
+        && matches!(answer, Err(Silence::Unreachable(_)))
+        && let Ok(plain) = clean_address(&format!("http://{}", text.trim()), local)
+        && let Ok(hello) = hello(app, &plain, local).await
+    {
+        answer = Ok(hello);
+        found = plain;
+    }
+    let hello = answer.map_err(|silence| {
+        Error::bad(match silence {
+            Silence::Unreachable(why) => format!("{why}. Check the address"),
+            Silence::Wrong(why) => why.to_owned(),
+        })
+    })?;
+    if hello.version > VERSION {
+        return Err(Error::bad(
+            "The other server is newer, update this one to sync with it",
+        ));
+    }
+    if !hello.available {
+        return Err(Error::bad(
+            "There is a Wobbo here, but it doesn't sync right now. It may be turned off by an administrator, or in maintenance",
+        ));
+    }
+    Ok((found, hello))
+}
+
+async fn hello(app: &App, address: &str, local: bool) -> Result<Hello, Silence> {
+    let nothing =
+        Silence::Wrong("There is no Wobbo at this address that can sync, or it's too old");
+    let client = app.webhooks.client(address, local);
+    let client = client.map_err(|error| Silence::Unreachable(message(error)))?;
+    let unreachable =
+        |error: reqwest::Error| Silence::Unreachable(crate::delivery::describe(&error));
+    let mut response = client
+        .get(format!("{address}{HELLO}"))
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(unreachable)?;
+    if response.status().is_redirection() {
+        return Err(Silence::Wrong(
+            "This address leads somewhere else. Use the address that your browser shows",
+        ));
+    }
+    if !response.status().is_success() {
+        return Err(nothing);
+    }
+    let mut body = Vec::new();
+    while let Some(part) = response.chunk().await.map_err(unreachable)? {
+        body.extend_from_slice(&part);
+        if body.len() > MAX_HELLO {
+            return Err(nothing);
+        }
+    }
+    match serde_json::from_slice::<Hello>(&body) {
+        Ok(hello) if hello.app == "wobbo" => Ok(hello),
+        _ => Err(nothing),
+    }
 }
 
 impl Peer {

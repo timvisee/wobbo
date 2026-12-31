@@ -592,6 +592,46 @@ async fn not_into_the_network_of_the_server() {
     anna.ok("POST", "/me/sync/look", look.clone()).await;
     // Only administrators can use local addresses.
     bob.err("POST", "/me/sync/look", look, 400).await;
+    let check = json!({ "address": work.url });
+    bob.err("POST", "/me/sync/check", check, 400).await;
+}
+
+#[tokio::test]
+async fn finds_the_other_server_first() {
+    let (home, work) = (place().await, place().await);
+    let mut anna = home.server.register("anna", None).await;
+    let mut other = work.server.register("other", None).await;
+    let found = |address: &str| json!({ "address": address });
+
+    // Without a protocol, HTTPS doesn't answer here.
+    let bare = work.url.trim_start_matches("http://");
+    for address in [bare, &format!("{}/?a=b", work.url)] {
+        let answer = anna.ok("POST", "/me/sync/check", found(address)).await;
+        assert_eq!(answer["address"], json!(work.url));
+    }
+    // HTTPS isn't left out when someone asks for it.
+    let secure = format!("https://{bare}");
+    anna.err("POST", "/me/sync/check", found(&secure), 400)
+        .await;
+
+    // Something else that answers, and nothing at all.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let page = axum::Router::new().fallback(|| async { "<html>Hello</html>" });
+    let page = tokio::spawn(async move { axum::serve(listener, page).await.unwrap() });
+    let address = format!("127.0.0.1:{port}");
+    anna.err("POST", "/me/sync/check", found(&address), 400)
+        .await;
+    page.abort();
+    let _ = page.await;
+    anna.err("POST", "/me/sync/check", found(&address), 400)
+        .await;
+
+    // It has to be able to sync.
+    let off = json!({ "account_sync": false });
+    other.ok("PATCH", "/admin/options", off).await;
+    anna.err("POST", "/me/sync/check", found(&work.url), 400)
+        .await;
 }
 
 struct Random(u64);

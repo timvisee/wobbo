@@ -159,6 +159,16 @@ async fn all_follows(conn: &mut Conn, user_id: &str) -> Result<HashMap<String, B
     Ok(all)
 }
 
+/// For anyone, to find out whether this is a server that can sync.
+pub async fn hello(State(app): State<App>) -> Json<Value> {
+    Json(json!({
+        "app": "wobbo",
+        "version": VERSION,
+        "available": app.may_sync(),
+        "name": app.options().name,
+    }))
+}
+
 fn require_on(app: &App) -> Result<()> {
     if app.may_sync() {
         return Ok(());

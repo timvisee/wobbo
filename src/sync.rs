@@ -53,8 +53,8 @@ pub mod there;
 mod todoist;
 
 use format::{Answer, Extra, Of, TaskChange};
-pub use peer::PATH;
 use peer::Peer;
+pub use peer::{HELLO, PATH};
 use people::{linked_people, save_member, save_person};
 use remote::Remote;
 use there::{Ours, Sent};
@@ -2399,6 +2399,26 @@ struct Found {
     address: Option<String>,
     account: format::Account,
     answer: Answer,
+}
+
+#[derive(Deserialize)]
+pub struct Check {
+    address: String,
+}
+
+/// Whether there is a Wobbo at an address that can sync, before making a key there.
+pub async fn check(
+    State(app): State<App>,
+    user: User,
+    Json(input): Json<Check>,
+) -> Result<Json<Value>> {
+    app.require_open()?;
+    require_on(&app)?;
+    let _permit = app.webhooks.reserve_test()?;
+    let local = delivery::allows_local(&app, user.is_admin.0);
+    let (address, hello) = peer::find(&app, &input.address, local).await?;
+    let name = hello.name.and_then(|name| shorten(&name, 100));
+    Ok(Json(json!({ "address": address, "name": name })))
 }
 
 /// Tell what is in the account, before choosing what to sync.

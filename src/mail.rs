@@ -274,6 +274,7 @@ impl Mail {
         let problem = sender.problem.lock().unwrap().clone();
         Some(json!({
             "host": sender.config.host,
+            "from": sender.config.from.email.to_string(),
             "problem": problem.map(|(at, message)| json!({ "at": at, "message": message })),
         }))
     }

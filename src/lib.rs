@@ -320,6 +320,7 @@ impl App {
                     .delete(sync::stop),
             )
             .route("/me/sync/look", post(sync::look))
+            .route("/me/sync/check", post(sync::check))
             .route("/me/sync/people", put(sync::people::link))
             .route("/notices", get(notices::list))
             .route("/notices/read", post(notices::read))
@@ -490,6 +491,7 @@ impl App {
                         sync::PATH,
                         get(sync::server::changes).post(sync::server::apply),
                     )
+                    .route(sync::HELLO, get(sync::server::hello))
                     .layer(DefaultBodyLimit::max(sync::server::MAX_BYTES))
                     .layer(middleware::from_fn_with_state(
                         self.clone(),

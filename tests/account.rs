@@ -167,7 +167,10 @@ async fn tells_administrators_how_email_is_doing() {
         (mail, anna.call("POST", "/admin/mail/test", NONE).await.0)
     };
     let (mail, sent) = health().await;
-    assert_eq!(mail, json!({ "host": "127.0.0.1", "problem": null }));
+    assert_eq!(
+        mail,
+        json!({ "host": "127.0.0.1", "from": "todo@example.com", "problem": null })
+    );
     assert_eq!(sent, 400);
     let (mail, _) = health().await;
     assert!(mail["problem"]["at"].as_i64().unwrap() > 0);

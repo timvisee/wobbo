@@ -345,9 +345,10 @@ does a repeat that Wobbo doesn't know, and then the date still follows. Repeats 
 
 ### Between two Wobbo servers
 
-Use this for projects that are on another server, such as one at work or of a friend. Create an API key there, under
-*Settings → API*. It can be limited to some projects, and with one that only reads nothing can change there. Then
-choose *Sync another Wobbo* here, and enter the address and the key. Only set this up on one of both servers.
+Use this for projects that are on another server, such as one at work or of a friend. Choose *Sync another Wobbo* and
+enter its address. Wobbo checks that it can sync with that server, and then links to the page there to create an API
+key. That key can be limited to some projects, and with one that only reads nothing can change there. Only set this up
+on one of both servers.
 
 All of the above goes for this too, with some differences:
 
