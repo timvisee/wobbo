@@ -1,12 +1,18 @@
 package com.timvisee.wobbo.ui
 
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ActivityScenario
 import com.timvisee.wobbo.FakeServer
 import com.timvisee.wobbo.MainActivity
@@ -126,5 +132,23 @@ class PagesTest {
             server.changes.any { "$it" == "POST /tasks/bins/complete" }
         }
         assertTrue(space.state.value.task("bins")!!.dueDate!! > today)
+    }
+
+    @Test
+    fun `a task slides back when it is not rescheduled`() {
+        open("/project/home")
+        val name = compose.onNodeWithText("Take out the bins")
+        fun place() = name.getUnclippedBoundsInRoot().left
+        val before = place()
+        // As fast as a finger is, and slowly.
+        for (step in listOf(16L, 100L)) {
+            name.performTouchInput { swipe(center, center.copy(x = center.x - 500f), step * 10) }
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Tomorrow").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(before, place())
+            compose.onNodeWithContentDescription("Close sheet").performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Close sheet").fetchSemanticsNodes().isEmpty() }
+            assertEquals(before, place())
+        }
+        assertTrue(server.changes.isEmpty())
     }
 }

@@ -3,7 +3,8 @@
 package com.timvisee.wobbo.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.State
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.ReorderableLazyListState
@@ -140,12 +142,22 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
     val children = state.subtasksOf(task.id)
     val framed = card || style.taskStyle == "cards" || style.tasks != null
 
-    val offset = remember { Animatable(0f) }
+    var shift by remember { mutableFloatStateOf(0f) }
+    var sliding by remember { mutableStateOf<Job?>(null) }
     var width by remember { mutableIntStateOf(1) }
     var armed by remember { mutableStateOf(false) }
     val reach = with(LocalDensity.current) { SWIPE.toPx() }
+    /** Only another swipe stops this, or the task would stay halfway. */
+    fun slide(to: Float, how: AnimationSpec<Float> = spring(0.8f, 500f)) {
+        sliding?.cancel()
+        sliding = scope.launch { animate(shift, to, animationSpec = how) { value, _ -> shift = value } }
+    }
     // Taken back while it was off the screen.
-    LaunchedEffect(completing) { if (!completing && offset.value != 0f) offset.animateTo(0f) }
+    LaunchedEffect(completing) {
+        if (completing || shift == 0f) return@LaunchedEffect
+        armed = false
+        slide(0f)
+    }
     fun open() = if (ui.selection.isNotEmpty() && !task.isDone) ui.toggleSelected(task.id) else ui.openTask(task.id)
     fun schedule() = ui.schedule(listOf(task))
 
@@ -155,41 +167,40 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
     val shape = if (framed || lifted) shapes.medium else androidx.compose.ui.graphics.RectangleShape
 
     Box(modifier.fillMaxWidth().padding(start = (level * 24).dp).then(if (framed && !card) Modifier.padding(horizontal = 14.dp, vertical = 3.dp) else Modifier).onSizeChanged { width = it.width }) {
-        if (offset.value != 0f) Row(
-            Modifier.matchParentSize().clip(shape).background(if (offset.value > 0) (if (armed) tones.accent else tones.accentSoft) else if (armed) tones.soon else tones.hover).padding(horizontal = 20.dp),
-            if (offset.value > 0) Arrangement.Start else Arrangement.End, Alignment.CenterVertically,
+        if (shift != 0f) Row(
+            Modifier.matchParentSize().clip(shape).background(if (shift > 0) (if (armed) tones.accent else tones.accentSoft) else if (armed) tones.soon else tones.hover).padding(horizontal = 20.dp),
+            if (shift > 0) Arrangement.Start else Arrangement.End, Alignment.CenterVertically,
         ) {
-            val color = if (!armed) tones.muted else if (offset.value > 0) tones.onAccent else tones.background
-            Icon(if (offset.value > 0) Symbol.Check else Symbol.Calendar, color, 23.dp)
+            val color = if (!armed) tones.muted else if (shift > 0) tones.onAccent else tones.background
+            Icon(if (shift > 0) Symbol.Check else Symbol.Calendar, color, 23.dp)
         }
         Row(
-            Modifier.fillMaxWidth().offset { IntOffset(offset.value.roundToInt(), 0) }.then(if (lifted) Modifier.shadow(10.dp, shape) else Modifier).clip(shape).background(background)
+            Modifier.fillMaxWidth().offset { IntOffset(shift.roundToInt(), 0) }.then(if (lifted) Modifier.shadow(10.dp, shape) else Modifier).clip(shape).background(background)
                 .then(if (fresh > 0) Modifier.background(tones.accentSoft.copy(fresh)) else Modifier)
                 .then(if (framed) Modifier.border(1.dp, if (selected) tones.accent else tones.line, shape) else Modifier)
                 .draggable(
                     rememberDraggableState { by ->
-                        scope.launch {
-                            // Heavier once it is far enough.
-                            offset.snapTo(offset.value + if (abs(offset.value) > reach && by * offset.value > 0) by * 0.55f else by)
-                            val now = abs(offset.value) > reach
-                            if (now != armed) {
-                                armed = now
-                                haptics.performHapticFeedback(if (now) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentTick)
-                            }
+                        sliding?.cancel()
+                        // Heavier once it is far enough.
+                        shift += if (abs(shift) > reach && by * shift > 0) by * 0.55f else by
+                        val now = abs(shift) > reach
+                        if (now != armed) {
+                            armed = now
+                            haptics.performHapticFeedback(if (now) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentTick)
                         }
                     },
                     Orientation.Horizontal, enabled = !task.isDone && !card && !completing && ui.selection.isEmpty() && !lifted,
                     onDragStopped = {
-                        val right = offset.value > 0
-                        if (armed && right) {
+                        val chosen = armed
+                        // Keeps its color while it slides away.
+                        armed = chosen && shift > 0
+                        if (armed) {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             ui.toggle(task)
-                            offset.animateTo(width.toFloat(), tween(180))
-                            armed = false
+                            slide(width.toFloat(), tween(180))
                         } else {
-                            if (armed) schedule()
-                            armed = false
-                            offset.animateTo(0f, spring(0.8f, 500f))
+                            slide(0f)
+                            if (chosen) schedule()
                         }
                     },
                 )
