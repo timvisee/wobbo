@@ -3,13 +3,14 @@
   import { api } from '../lib/api'
   import { DAY_NAMES, formatTime } from '../lib/dates'
   import { askFirst } from '../lib/question.svelte'
-  import { ACCENTS, settings, updateSettings, uses, type Settings } from '../lib/settings.svelte'
+  import { settings, updateSettings, uses, type Settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { showTab, TABS } from '../lib/tabs'
   import { chooseTheme, theme, type Theme } from '../lib/theme.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import type { AuthInfo } from '../lib/types'
+  import AccentPicker from '../ui/AccentPicker.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import About from '../ui/About.svelte'
   import ApiKeys from '../ui/ApiKeys.svelte'
@@ -251,11 +252,7 @@
       </div>
       <div class="setting">
         <div><strong id="accent">Color</strong><p class="muted small">{ownAccent ? 'Your own accent under Advanced goes before this one' : 'On all of your devices'}</p></div>
-        <div class="colors" role="radiogroup" aria-labelledby="accent">
-          {#each Object.entries(ACCENTS) as [value, title] (value)}
-            <label {title} data-accent={value}><input type="radio" name="accent" aria-label={title} checked={current.accent === value} onchange={() => updateSettings({ accent: value as Settings['accent'] })} /><Icon name="check" size={16} /></label>
-          {/each}
-        </div>
+        <AccentPicker labelledby="accent" value={current.accent} onchange={(accent) => updateSettings({ accent })} />
       </div>
       <label class="setting">
         <span><strong>Show the look of projects</strong><span class="muted small">Their backgrounds, headers and emoji. Turn it off for a calmer view, just for you.</span></span>
@@ -341,14 +338,10 @@
   .choices { display: flex; padding: 3px; border-radius: 9px; background: var(--bg-hover); }
   .choices label { padding: 5px 13px; border-radius: 7px; font-size: 14px; cursor: pointer; }
   .choices label:has(:checked) { background: var(--bg-chosen); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
-  .choices input, .colors input { position: absolute; opacity: 0; pointer-events: none; }
-  .choices label:has(:focus-visible), .colors label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .colors { display: flex; flex-wrap: wrap; gap: 9px; }
-  .colors label { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: transparent; cursor: pointer; }
-  .colors label:has(:checked) { color: var(--on-accent); }
+  .choices input { position: absolute; opacity: 0; pointer-events: none; }
+  .choices label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 760px) {
-    .setting:has(.choices, .colors) { flex-direction: column; align-items: flex-start; }
+    .setting:has(:global([role=radiogroup])) { flex-direction: column; align-items: flex-start; }
     .setting select.field { width: 190px; }
-    .colors label { width: 38px; height: 38px; }
   }
 </style>

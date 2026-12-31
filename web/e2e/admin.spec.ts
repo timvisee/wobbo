@@ -76,7 +76,8 @@ test('changes settings for everyone', async ({ app, browser }) => {
   const own = await accent(other.page)
   await page.getByLabel('Theme', { exact: false }).first().selectOption('dark')
   await expect(other.page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.getByLabel(/^Color/).selectOption('blue')
+  await page.getByRole('radiogroup', { name: 'Color' }).getByTitle('Blue').click()
+  await expect(page.getByRole('radio', { name: 'Blue' })).toBeChecked()
   await expect.poll(() => accent(other.page)).not.toBe(own)
 
   // Wrong values don't stay on screen.

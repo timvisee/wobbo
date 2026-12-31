@@ -1,8 +1,8 @@
 <script lang="ts">
   import { ask, type Options, type ShownOptions } from '../../lib/admin'
-  import { ACCENTS } from '../../lib/settings.svelte'
   import { store } from '../../lib/store.svelte'
   import { toast } from '../../lib/toasts.svelte'
+  import AccentPicker from '../AccentPicker.svelte'
   import Icon from '../Icon.svelte'
   import Loading from '../Loading.svelte'
 
@@ -29,7 +29,7 @@
 
 {#snippet about(key: Key, title: string, text: string)}
   <span class="about">
-    <strong>{title}</strong>
+    <strong id="option-{key}">{title}</strong>
     <span class="muted small">{text}
       {#if shown!.changed.includes(key)}
         <button type="button" class="link" aria-label="Reset {title}" onclick={(event) => { event.preventDefault(); void save(key, null) }}>Reset to {defaultText(shown!.defaults[key])}</button>
@@ -85,7 +85,8 @@
     <h2><Icon name="palette" />Appearance</h2>
     <p class="muted small">For people who didn’t choose these themselves, and the sign-in page.</p>
     {@render choice('theme', 'Theme', 'Automatic follows the device.', { system: 'Automatic', light: 'Light', dark: 'Dark' })}
-    {@render choice('accent', 'Color', '', ACCENTS)}
+    <div class="setting">{@render about('accent', 'Color', '')}
+      <AccentPicker labelledby="option-accent" value={shown.options.accent} onchange={(accent) => save('accent', accent)} /></div>
   </section>
   <section>
     <h2><Icon name="goal" />Limits</h2>
@@ -116,7 +117,7 @@
   [type='checkbox'] { width: 20px; height: 20px; flex: none; }
   [type='number'] { width: 110px; }
   @media (max-width: 760px) {
-    .setting:has(select, textarea, input:not([type='checkbox'], [type='number'])) { flex-direction: column; align-items: stretch; }
+    .setting:has(select, textarea, :global([role='radiogroup']), input:not([type='checkbox'], [type='number'])) { flex-direction: column; align-items: stretch; }
     .setting :is(select, textarea, input:not([type='checkbox'], [type='number'])) { width: 100%; }
   }
 </style>
