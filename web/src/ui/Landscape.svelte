@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import type { Season } from '../lib/season'
+
   // Sky from top to bottom, hills from far to near, and what the sun looks like.
   const LIGHT = {
     night: { sky: ['#0d1730', '#22335c', '#43507d'], hills: ['#2c3a63', '#1f2c4e', '#141f3a'], sun: '#f3ecd2', window: '#ffc95c', wall: '#33436f', roof: '#0e172c', ink: '#f2f4fb' },
@@ -8,21 +10,38 @@
   }
   export type Light = keyof typeof LIGHT
 
+  /** Other hills for a season, and trees that don't have their color. Without them, the hills are green. */
+  const SEASONAL: Partial<Record<Season, Partial<Record<Light, { hills: string[]; trees?: string }>>>> = {
+    winter: {
+      night: { hills: ['#46578a', '#35446f', '#8393bd'], trees: '#1a2747' },
+      dawn: { hills: ['#b995a8', '#a395b5', '#dcd3e2'], trees: '#4a4f74' },
+      day: { hills: ['#e3eef2', '#c4dae3', '#f7fbfc'], trees: '#2f6a5b' },
+      dusk: { hills: ['#a7789a', '#7d6190', '#b9a6c9'], trees: '#33285a' },
+    },
+    spring: { day: { hills: ['#b5d79f', '#7db57a', '#3b7f5a'] } },
+    autumn: { day: { hills: ['#e0bd78', '#c08c4c', '#7d5a35'], trees: '#a84f2b' } },
+  }
+
   export function lightAt(hour: number): Light {
     if (hour < 6 || hour >= 21) return 'night'
     if (hour < 9) return 'dawn'
     return hour < 17 ? 'day' : 'dusk'
   }
   export const inkOf = (light: Light) => LIGHT[light].ink
-  export const groundOf = (light: Light) => LIGHT[light].hills[2]
+  export const groundOf = (light: Light, season?: Season) => ((season && SEASONAL[season]?.[light]) ?? LIGHT[light]).hills[2]
 </script>
 
 <script lang="ts">
   /** `high` is how far the sun climbs, for when there is less sky to show. */
-  let { hour, high = 190 }: { hour: number; high?: number } = $props()
+  let { hour, high = 190, season }: { hour: number; high?: number; season?: Season } = $props()
 
   const light = $derived(lightAt(hour))
-  const { sky, hills, sun, window, wall, roof } = $derived(LIGHT[light])
+  const { sky, sun, window, wall, roof } = $derived(LIGHT[light])
+  const seasonal = $derived(season && SEASONAL[season]?.[light])
+  const hills = $derived(seasonal?.hills ?? LIGHT[light].hills)
+  const snow = $derived(season === 'winter')
+  // On white hills, a path of the sky's color can't be seen.
+  const path = $derived(snow && light === 'day' ? '#7f9fae' : sky[2])
   // The sun passes from 6 to 21, and the moon in between. It stays clear of the
   // greeting above and the form on the right.
   const progress = $derived(light === 'night' ? ((hour + 3) % 24) / 9 : (hour - 6) / 15)
@@ -54,14 +73,18 @@
     <path fill={roof} d="M28 -112h15v44H28z" />
     <path fill={wall} d="M-50 -60H50V14H-50z" />
     <path fill={roof} d="M-66 -54L0 -108L66 -54z" />
+    {#if snow}<path class="snow" d="M-66 -54L0 -108L66 -54L52 -54L34 -62L18 -52L0 -64L-16 -54L-34 -64L-48 -54Z" />{/if}
     <path fill={window} d="M-33 -40h11v11h-11zM-20 -40h11v11h-11zM-33 -27h11v11h-11zM-20 -27h11v11h-11zM12 -40h22V14H12z" />
   </g>
   <path fill={hills[1]} d="M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z" />
-  <path fill={sky[2]} opacity="0.3" d="M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z" />
+  <path fill={path} opacity="0.3" d="M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z" />
   <path fill={hills[2]} d="M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z" />
-  <g fill={hills[2]}>
+  <g fill={seasonal?.trees ?? hills[2]}>
     {#each trees as [x, y, size]}
-      <path transform="translate({x} {y}) scale({size})" d="M0 -138L27 -76H15L40 6H-40L-15 -76H-27Z" />
+      <g transform="translate({x} {y}) scale({size})">
+        <path d="M0 -138L27 -76H15L40 6H-40L-15 -76H-27Z" />
+        {#if snow}<path class="snow" d="M0 -138L19 -94L9 -100L0 -92L-9 -100L-19 -94Z" />{/if}
+      </g>
     {/each}
   </g>
 </svg>
@@ -70,5 +93,6 @@
   svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   .sun { animation: rise 1.4s cubic-bezier(0.2, 0.7, 0.2, 1); }
   .smoke { opacity: 0.45; }
+  .snow { fill: #fff; opacity: 0.92; }
   @keyframes rise { from { transform: translateY(110px); opacity: 0; } }
 </style>

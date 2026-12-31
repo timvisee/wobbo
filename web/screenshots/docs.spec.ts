@@ -78,7 +78,7 @@ const SHOTS: Record<string, Shot[]> = {
   ],
   'Dark, and on a phone': [
     { file: 'dark', title: 'Dark', text: 'Follows your device, or what you choose.', path: '/today', prepare: project('Trip to Norway'), dark: true },
-    { file: 'sign-in', title: 'Signing in', text: 'The landscape follows the time of day.', path: '/', visitor: true },
+    { file: 'sign-in', title: 'Signing in', text: 'The landscape follows the time of day and the season.', path: '/', visitor: true },
     { file: 'phone-today', title: 'Today on a phone', text: 'With the most used pages at the bottom.', path: '/today', phone: true },
     { file: 'phone-task', title: 'A task on a phone', text: 'This one waits for another task.', path: '/waiting', phone: true, dark: true, prepare: (page) => task(page, 'Feed the plants') },
   ],

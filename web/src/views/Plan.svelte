@@ -18,6 +18,8 @@
   import DatePicker from '../ui/DatePicker.svelte'
   import Icon, { type IconName } from '../ui/Icon.svelte'
   import Landscape, { inkOf, lightAt } from '../ui/Landscape.svelte'
+  import Weather from '../ui/Weather.svelte'
+  import { seasonAt } from '../lib/season'
   import Links from '../ui/Links.svelte'
   import Popover from '../ui/Popover.svelte'
   import TaskList from '../ui/TaskList.svelte'
@@ -31,6 +33,7 @@
     const timer = setInterval(() => (hour = hourNow()), 60_000)
     return () => clearInterval(timer)
   })
+  const season = $derived((void hour, seasonAt(new Date())))
   const greeting = $derived(hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening')
 
   const { today } = $derived(store)
@@ -152,7 +155,8 @@
 
 <div class="plan">
   <div class="scene" style:color={inkOf(lightAt(hour))}>
-    <Landscape {hour} high={110} />
+    <Landscape {hour} high={110} {season} />
+    <Weather {season} />
     <header>
       <h1>{current ? `${greeting}, ${store.user!.name.split(' ')[0]}` : 'Your day'}</h1>
       <p>{format(today, { weekday: 'long', day: 'numeric', month: 'long' })}</p>

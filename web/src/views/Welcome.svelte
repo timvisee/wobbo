@@ -16,6 +16,8 @@
   import Mascot from '../ui/Mascot.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
   import Landscape, { groundOf, inkOf, lightAt } from '../ui/Landscape.svelte'
+  import Weather from '../ui/Weather.svelte'
+  import { isNewYear, seasonAt } from '../lib/season'
 
   // Moves along with the day, also while the page stays open.
   const hourNow = () => new Date().getHours() + new Date().getMinutes() / 60
@@ -25,6 +27,9 @@
     return () => clearInterval(timer)
   })
   const light = $derived(lightAt(hour))
+  // Looked up again with the hour, for a page that stays open.
+  const season = $derived((void hour, seasonAt(new Date())))
+  const fireworks = $derived((void hour, isNewYear(new Date())) && (light === 'dusk' || light === 'night'))
   const greeting = $derived(hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening')
 
   // Not there yet for someone who is signed in, and opens a link to reset the password.
@@ -181,9 +186,10 @@
   }
 </script>
 
-<div class="welcome" style:color={inkOf(light)} style:background={groundOf(light)}>
+<div class="welcome" style:color={inkOf(light)} style:background={groundOf(light, season)}>
   <div class="view">
-    <Landscape {hour} />
+    <Landscape {hour} {season} />
+    <Weather {season} {fireworks} />
     <div class="greeting">
       <p class="hello">{greeting}</p>
       <p>{format(store.today, { weekday: 'long', day: 'numeric', month: 'long' })}</p>

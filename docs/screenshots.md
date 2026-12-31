@@ -144,7 +144,7 @@ Follows your device, or what you choose.
 
 ### Signing in
 
-The landscape follows the time of day.
+The landscape follows the time of day and the season.
 
 ![Signing in](images/sign-in.png)
 
