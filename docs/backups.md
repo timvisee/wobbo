@@ -125,6 +125,9 @@ and then, and see if you can sign in.
 - Servers can share a backup directory if their databases have different names.
 - The files are only readable by the user of the server. They have everything of everyone in them,
   so be careful where you put copies.
+- Backups don't have the secret that encrypts keys of other apps: the `.key` file next to an SQLite database, or
+  `WOBBO_SECRET_KEY`. Without it everything works, but people who [keep in sync](features.md#keep-in-sync-with-another-app)
+  have to enter their key again.
 - For PostgreSQL, `pg_dump` works as well: `docker compose exec -T db pg_dump -U wobbo -Fc wobbo > wobbo.dump`.
 
 ## Only your own data

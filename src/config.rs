@@ -33,6 +33,10 @@ pub struct Config {
     pub oidc: Option<OidcConfig>,
     /// To send email with.
     pub smtp: Option<SmtpConfig>,
+    /// To encrypt keys of other apps with. Without, a file next to the database is used.
+    pub secret_key: Option<String>,
+    /// The API to sync with. Only differs in tests.
+    pub sync_api: String,
 }
 
 #[derive(Clone, Debug)]
@@ -295,6 +299,8 @@ impl Config {
             listen,
             oidc,
             smtp,
+            secret_key: var("SECRET_KEY")?,
+            sync_api: var("SYNC_API")?.unwrap_or_else(|| crate::sync::API.into()),
         };
         let host = (config.public_url.strip_prefix("https://"))
             .or_else(|| config.public_url.strip_prefix("http://"))
@@ -307,6 +313,9 @@ impl Config {
         let token = config.metrics_token.as_deref().unwrap_or_default();
         if (1..16).contains(&token.len()) {
             bail!("WOBBO_METRICS_TOKEN is too easy to guess, use at least 16 characters");
+        }
+        if config.secret_key.as_ref().is_some_and(|key| key.len() < 16) {
+            bail!("WOBBO_SECRET_KEY is too easy to guess, use at least 16 characters");
         }
         if !config.password_login && config.oidc.is_none() {
             bail!("WOBBO_PASSWORD_LOGIN=false requires single sign-on to be configured");

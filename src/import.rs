@@ -829,7 +829,7 @@ pub async fn import(
 }
 
 /// Remember what something in the file became, or that it is gone.
-async fn remember(
+pub async fn remember(
     conn: &mut Conn,
     project_id: &str,
     source: &str,
@@ -886,7 +886,7 @@ async fn section_at(
 }
 
 /// Add a section, or find the one with this name.
-async fn section(conn: &mut Conn, project_id: &str, name: &str, reuse: bool) -> Result<String> {
+pub async fn section(conn: &mut Conn, project_id: &str, name: &str, reuse: bool) -> Result<String> {
     let name = clean_text(name, "Section name", 120)?;
     if reuse {
         let found: Option<String> = sqlx::query_scalar(

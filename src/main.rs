@@ -256,6 +256,7 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
     let jobs = tokio::spawn(app.clone().run_jobs());
     let webhooks = tokio::spawn(app.clone().send_webhooks());
     let notifications = tokio::spawn(app.clone().send_notifications());
+    let syncs = tokio::spawn(app.clone().keep_in_sync());
     let service = app
         .router()
         .into_make_service_with_connect_info::<SocketAddr>();
@@ -269,6 +270,7 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
     // Finishes what is being sent, which has a time limit.
     webhooks.await.ok();
     notifications.await.ok();
+    syncs.await.ok();
     // A backup that is halfway is of no use, but don't wait forever.
     tokio::time::timeout(Duration::from_secs(5), jobs)
         .await

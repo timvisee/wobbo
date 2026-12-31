@@ -4,7 +4,7 @@ import { formatTime, inText } from './dates'
 
 export interface Notice {
   id: string
-  kind: 'due' | 'assigned' | 'turn' | 'comment' | 'joined'
+  kind: 'due' | 'assigned' | 'turn' | 'comment' | 'joined' | 'sync'
   task_id: string | null
   project_id: string
   /** The name of the task or project. */
@@ -54,6 +54,7 @@ export function describeNotice({ kind, actor, body, due }: Notice, today: string
     case 'assigned': return `${who} assigned this to you`
     case 'turn': return 'It’s your turn'
     case 'comment': return `${who}: ${body}`
+    case 'sync': return body
     case 'joined': return `${who} joined this project`
     case 'due': {
       const [date, time] = (due ?? '').split('T')

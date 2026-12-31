@@ -132,6 +132,8 @@ fn is_allowed(app: &App, channel: &str) -> bool {
 fn wants(settings: &Settings, kind: &str) -> bool {
     match kind {
         "due" => settings.flag("notify_due").unwrap_or(true),
+        // Someone has to do something about it.
+        "sync" => true,
         "overview" => settings.flag("notify_overview").unwrap_or(false),
         "assigned" => settings.flag("notify_assigned").unwrap_or(false),
         _ => settings.flag("notify_comments").unwrap_or(false),
@@ -191,7 +193,7 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
     let now = entry.at.unwrap_or_else(now);
     for (target, channel) in targets {
         let wait = match (entry.kind, channel.as_str()) {
-            ("due" | "overview", _) => 0,
+            ("due" | "overview" | "sync", _) => 0,
             (_, "email") => GATHER_EMAIL_MS,
             _ => GATHER_MS,
         };
@@ -224,6 +226,24 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
         .await?;
     }
     Ok(())
+}
+
+/// Tell someone on their devices that syncing with another app doesn't work.
+pub async fn queue_problem(app: &App, conn: &mut Conn, user_id: &str, problem: &str) -> Result<()> {
+    if !is_on(app) {
+        return Ok(());
+    }
+    let entry = Entry {
+        user_id,
+        task_id: None,
+        comment_id: None,
+        kind: "sync",
+        title: "Syncing stopped working".into(),
+        body: problem.to_owned(),
+        due: None,
+        at: None,
+    };
+    add(conn, entry).await
 }
 
 // What people do.
@@ -596,7 +616,7 @@ fn format_time(time: &str, settings: &Settings) -> String {
 #[derive(sqlx::FromRow)]
 struct Queued {
     id: String,
-    /// Missing for an overview.
+    /// Missing for an overview, and for a problem with syncing.
     task_id: Option<String>,
     content: String,
     kind: String,
@@ -731,6 +751,7 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
         let urgent = kind == "due";
         let page = match kind.as_str() {
             "due" | "overview" => "/today",
+            "sync" => "/settings/data",
             _ => "/",
         };
         if rows.len() > MAX_SEPARATE {
@@ -985,6 +1006,17 @@ impl App {
                     |row: &Queued| row.task_id.as_ref().is_some_and(|id| waiting.contains(id));
                 rows.retain(|row| row.kind != "due" || !is_waiting(row));
             }
+            let problems: Vec<Queued> = sqlx::query_as(
+                "SELECT id, task_id, '' AS content, kind, title, body, due, attempts FROM notify_queue
+                 WHERE target_id = $1 AND kind = 'sync' AND next_at <= $2 AND created_at > $3
+                 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(target_id)
+            .bind(until)
+            .bind(until - DAY_MS)
+            .fetch_all(&mut *tx)
+            .await?;
+            rows.extend(problems);
             rows.extend(read_overview(&mut tx, target, target_id, until, &now).await?);
             rows.retain(|row| wants(&target.settings, &row.kind));
         }

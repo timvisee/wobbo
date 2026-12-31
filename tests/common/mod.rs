@@ -54,6 +54,8 @@ pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
         metrics_token: None,
         oidc: None,
         smtp: None,
+        secret_key: Some("a secret for tests".into()),
+        sync_api: "http://127.0.0.1:1".into(),
     };
     change(&mut config);
     App::new(config).await.unwrap()

@@ -23,6 +23,7 @@ The server doesn't start with a wrong value, and warns in the log about settings
 | `WOBBO_SESSION_DAYS` | `90` | Days that people stay signed in. |
 | `WOBBO_WEBHOOKS` | `admins` | Who can send [webhooks](webhooks.md) to addresses on the network of the server: `admins`, `everyone`, or `public` for nobody. Use `off` to have no webhooks. The same goes for [notifications](features.md#reminders-and-calendar) through ntfy and browsers, so `off` turns those off too. Reminders by email keep working. |
 | `WOBBO_TRUSTED_PROXIES` | `private` | Who can tell with `X-Forwarded-For` where a request comes from: `private` for any private address, `none`, or the addresses and networks of your proxies, such as `172.18.0.2, 10.1.0.0/16`. See [Security](security.md#what-you-have-to-do). |
+| `WOBBO_SECRET_KEY` | | Encrypts the keys of people who [keep in sync with another app](features.md#keep-in-sync-with-another-app). At least 16 characters. With SQLite you can leave it out, a file next to the database is used then. |
 | `WOBBO_METRICS_TOKEN` | | Turns on [`/metrics`](server.md#monitoring), for who has this token. |
 | `WOBBO_OIDC_…` | | See [Single sign-on](single-sign-on.md). |
 | `WOBBO_SMTP_…` | | See [Email](email.md). |

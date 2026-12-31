@@ -8,6 +8,7 @@ export const FEATURES = {
   chores: { icon: 'repeat', name: 'Chores', about: 'Take turns with others, and repeat roughly every so often', on: true },
   waiting: { icon: 'wait', name: 'Waiting tasks', about: 'Hide a task until a day, or until another task is done', on: true },
   statistics: { icon: 'chart', name: 'Statistics', about: 'See how much you complete, with a daily goal', on: true },
+  sync: { icon: 'repeat', name: 'Keep in sync', about: 'Follow projects in your account at another app, set it up under Your data', on: false },
 } as const satisfies Record<string, { icon: string; name: string; about: string; /** For everyone who didn't choose. */ on: boolean }>
 
 export type Feature = keyof typeof FEATURES

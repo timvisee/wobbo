@@ -616,6 +616,8 @@ mod tests {
             metrics_token: None,
             oidc: Some(oidc.clone()),
             smtp: None,
+            secret_key: None,
+            sync_api: String::new(),
         }
     }
 

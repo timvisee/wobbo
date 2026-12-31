@@ -82,6 +82,7 @@
     onopen()
     if (ids.length > 1) go('/assigned')
     else if (first.task_id) openTask(first.task_id)
+    else if (first.kind === 'sync') go('/settings/data')
     else go(`/project/${first.project_id}`)
   }
   function when(at: number) {
@@ -106,13 +107,13 @@
           {const where = $derived(first.task_id ? project(first.project_id) : undefined)}
           <li>
             <button type="button" class={{ unread }} onclick={() => show(group, close)}>
-              {#if first.kind === 'due' || first.kind === 'turn'}<span class="mark"><Icon name={first.kind === 'due' ? 'clock' : 'user'} size={16} /></span>
+              {#if first.kind === 'due' || first.kind === 'turn' || first.kind === 'sync'}<span class="mark"><Icon name={first.kind === 'due' ? 'clock' : first.kind === 'sync' ? 'repeat' : 'user'} size={16} /></span>
               {:else}<Avatar id={first.actor_id ?? first.actor ?? '0'} name={first.actor ?? '?'} size={28} />{/if}
               <span class="what">
                 {#if ids.length > 1}
                   <strong>{ids.length} tasks</strong><span class="muted small text">{first.actor || 'Someone'} assigned these to you</span>
                 {:else}
-                  <strong class="text">{first.name}</strong><span class="muted small text">{describeNotice(first, store.today)}</span>
+                  <strong class="text">{first.kind === 'sync' ? 'Syncing needs your attention' : first.name}</strong><span class="muted small text">{describeNotice(first, store.today)}</span>
                 {/if}
                 {#if where && !where.is_inbox && ids.length === 1}<span class="muted small truncate">{where.name}</span>{/if}
               </span>

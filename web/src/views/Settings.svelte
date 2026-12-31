@@ -18,6 +18,7 @@
   import DeleteAccount from '../ui/DeleteAccount.svelte'
   import Features from '../ui/Features.svelte'
   import Icon from '../ui/Icon.svelte'
+  import AccountSync from '../ui/AccountSync.svelte'
   import Import from '../ui/Import.svelte'
   import AppearanceSettings from '../ui/AppearanceSettings.svelte'
   import Labels from '../ui/Labels.svelte'
@@ -220,6 +221,7 @@
       <p class="muted">Bring your tasks along from another app. Choose its backup (ZIP), exported projects or a table (CSV), a calendar file with tasks (ICS), a checklist (Markdown or text), or an export of Wobbo (JSON). Or get everything from your account there, or from Google Tasks. You choose what to add first, and nothing is added twice when you import again.</p>
       <Import />
     </section>
+    <AccountSync />
     <section>
       <h2><Icon name="download" />Export</h2>
       <p class="muted">Download all projects, tasks and comments you have access to, including completed tasks, as a JSON file.</p>

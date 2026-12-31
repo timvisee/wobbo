@@ -38,6 +38,7 @@ mod recurrence;
 mod reimport;
 mod sessions;
 mod stats;
+mod sync;
 mod tasks;
 mod templates;
 pub mod transfer;
@@ -83,6 +84,7 @@ pub struct App {
     bulk: Arc<tokio::sync::Semaphore>,
     passwords: auth::Passwords,
     webhooks: delivery::Deliveries,
+    syncs: sync::Syncs,
     mail: mail::Mail,
     problems: problems::Problems,
     notifications: notify::Wake,
@@ -128,6 +130,7 @@ impl App {
             shutdown: CancellationToken::new(),
             hub: Default::default(),
             webhooks: Default::default(),
+            syncs: Default::default(),
             notifications: Default::default(),
             guests: Default::default(),
             api: Default::default(),
@@ -309,6 +312,14 @@ impl App {
             .route("/calendar/{file}", get(calendar::feed))
             .route("/me/keys", get(keys::list).post(keys::create))
             .route("/me/keys/{id}", delete(keys::delete))
+            .route(
+                "/me/sync",
+                get(sync::show)
+                    .put(sync::save)
+                    .patch(sync::control)
+                    .delete(sync::stop),
+            )
+            .route("/me/sync/look", post(sync::look))
             .route("/notices", get(notices::list))
             .route("/notices/read", post(notices::read))
             .route("/me/notifications", get(notify::show))

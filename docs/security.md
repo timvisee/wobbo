@@ -101,6 +101,9 @@ which can't be used to get in. Guest links, displays, open invites and the
 secrets that sign webhooks are readable, as the app has to show or use them again. Someone
 who can read the database or a backup can use those, and read all tasks.
 
+Keys of other apps, for who [keeps in sync](features.md#keep-in-sync-with-another-app), are encrypted with
+`WOBBO_SECRET_KEY` or the `.key` file next to an SQLite database. Neither is in the database or its backups.
+
 After a leak: use *Sign out everyone else* under *Administration, People*, make new guest links and displays, and renew the secrets
 of webhooks. If your `.env` leaked too, change the passwords in that as well.
 

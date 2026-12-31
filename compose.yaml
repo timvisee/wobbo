@@ -27,6 +27,10 @@ services:
       # Let anyone create an account. Otherwise people need an invite.
       WOBBO_OPEN_SIGNUP: "false"
 
+      # Lets people keep their tasks in sync with another app. Create a secret
+      # with: openssl rand -base64 32
+      # WOBBO_SECRET_KEY: ${SECRET_KEY:?put this in .env}
+
       # Send email, for reminders, invites and forgotten passwords.
       # WOBBO_SMTP_HOST: smtp.example.com
       # WOBBO_SMTP_PORT: "587"

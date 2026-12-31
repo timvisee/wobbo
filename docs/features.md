@@ -287,6 +287,29 @@ labels, templates and settings. These don't come along:
 - What is in the trash, the activity, and statistics of tasks that were deleted.
 - Links for guests, walls and calendars, webhooks and API keys.
 
+## Keep in sync with another app
+
+Instead of importing once, Wobbo can follow your account at another app. What you add, change, move, complete, reopen
+or delete there then also changes here. Turn on *Keep in sync* under *Settings → General → Features* first, and set it
+up under *Settings → Your data*. You need the API key of your account there, and choose which projects to follow.
+
+- **One way for now**: what you change here doesn't go to the other app. It stays here, until the same thing changes
+  there. So if you rename a task here and change its date there, you get both.
+- **How fast**: within about ten seconds while you have Wobbo open, and as soon as you open it. Otherwise once a
+  minute, and less often when nothing changes for a while, up to half an hour.
+- **Imported before**: those projects and tasks are recognized, so nothing is added twice.
+- **Deleted there**: goes to the trash here, unless you turn that off. A task stays if it has subtasks that are only
+  here, or if you moved it to another project. Comments that are deleted there always stay.
+- **Much at once**: Wobbo changes nothing and asks you first if more than a small part of your tasks would be deleted
+  (at most 10 to 50 in a day), completed, or lose their name, description or labels (30 to 100). For a few
+  tasks that is more than half. What happened earlier that day counts too.
+- **When it stops working**, such as when the key was replaced, you get a notification here and on your devices.
+- **The key** is stored encrypted and never shown again. *Stop syncing* erases it, and keeps all tasks.
+
+What doesn't come along: completed tasks from before (an import can get those), files, filters, durations, location
+reminders, the order of tasks, and who tasks are assigned to, except for you. A deadline goes in the description. So
+does a repeat that Wobbo doesn't know, and then the date still follows.
+
 ## Turn features off
 
 Under *Settings, General, Features* everyone can turn off what they don't use: *Plan my day*,

@@ -50,6 +50,9 @@ that is still open during an upgrade.
   That keeps read, check and write together on PostgreSQL too.
 - Triggers notice every change to a task, for webhooks. `src/changes.rs` turns those into events when
   the transaction of `app.write()` commits, so code that changes tasks doesn't have to do anything.
+- `src/sync.rs` follows accounts at another app. It asks what changed, often for who has the app open and
+  less and less for who doesn't. When to ask next is in the database, so several servers can share the work.
+  Set `WOBBO_SYNC_API` to use an imitation of that app, like `tests/sync.rs` does.
 - `src/transfer.rs` copies everything to another database. It finds the tables by itself, but
   only knows `TEXT` and `BIGINT`, so use those in migrations.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.

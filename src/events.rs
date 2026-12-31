@@ -81,6 +81,7 @@ pub async fn stream(
     user: User,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     let guard = app.guests.stream(&format!("user {}", user.id))?;
+    let open = app.opened(&user.id);
     let progress = StreamExt::map(progress(&app.hub, user.id.clone()), |(id, done)| {
         Ok(Event::default()
             .event("import")
@@ -88,7 +89,7 @@ pub async fn stream(
     });
     let changes = StreamExt::map(messages(app.hub.clone(), user.id), move |()| {
         // Counts for as long as this is open.
-        let _open = &guard;
+        let _open = (&guard, &open);
         Ok(Event::default().data("changed"))
     });
     let changes = stream::select(changes, progress);
