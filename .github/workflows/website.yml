@@ -21,9 +21,13 @@ jobs:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
+    env:
+      # Another attempt can't use the same name again.
+      ARTIFACT: github-pages-${{ github.run_attempt }}
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -35,6 +39,21 @@ jobs:
         run: rm website/demo.ts
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
+          name: ${{ env.ARTIFACT }}
           path: website
+      # It can take GitHub a moment to list it, and deploying doesn't wait for that.
+      - name: Wait for the upload
+        run: |
+          for _ in {1..30}; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq .total_count || echo 0)
+            [ "$count" = 1 ] && exit
+            sleep 2
+          done
+          echo "::error::The upload isn't listed after a minute"
+          exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deploy
+        with:
+          artifact_name: ${{ env.ARTIFACT }}
