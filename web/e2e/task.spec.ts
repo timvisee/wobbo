@@ -1,10 +1,14 @@
 import { day, expect, newPerson, test } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 test('goes to tasks that arrive after opening one', async ({ app }) => {
   const { page, dialog } = app
   await app.addTask('One')
   await app.open('/inbox', 'Inbox')
   await expect(app.row('One')).toBeVisible()
+  await page.waitForTimeout(1500) // Until it's stored on this device.
   // This device doesn't know about the second one yet.
   await page.goto('about:blank')
   await page.request.post(`${app.url}/api/tasks`, { headers: { origin: app.url }, data: { content: 'Two' } })

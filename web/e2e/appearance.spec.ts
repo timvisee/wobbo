@@ -1,6 +1,9 @@
 import { day, expect, test } from './app'
 import type { App } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 const css = (app: App, selector: string, property: string) => app.page.locator(selector).first().evaluate((element, property) => getComputedStyle(element).getPropertyValue(property), property)
 /** What dragging in the color picker of the browser does, and closing it. */
 async function choose(app: App, name: string, color: string, done = true) {

@@ -1,5 +1,8 @@
 import { day, expect, newPerson, startServer, test } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 test('shows who does what on a wall', async ({ app, browser }) => {
   const { page } = app
   await app.saved((state) => state.user.settings?.timezone).toBeTruthy()

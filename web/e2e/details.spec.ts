@@ -1,5 +1,8 @@
 import { expect, test } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 const setDate = (days: number) => { const date = new Date(); date.setDate(date.getDate() + days); return date.toLocaleDateString('sv') }
 
 test('the back button saves what was typed', async ({ app }) => {

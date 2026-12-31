@@ -2,10 +2,9 @@
 
 What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/backups.md).
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-31)
 
 The first release of Wobbo, a todo app for yourself, your household or your team, that you host yourself.
-It's young: expect changes, and keep backups.
 
 ### Tasks
 
@@ -26,7 +25,7 @@ It's young: expect changes, and keep backups.
 ### Everywhere
 
 - Works without a connection in the browser and on phones, and catches up by itself.
-- An [Android app](docs/android.md), in beta. The APK is with this release.
+- An [Android app](docs/android.md). The APK is with this release.
 - Reminders and other notifications in the browser, on Android and by email, and a calendar feed.
 - Light and dark, with your own colors and fonts, also per project.
 
@@ -47,4 +46,3 @@ It's young: expect changes, and keep backups.
 ### Good to know
 
 - Attachments aren't there yet.
-- Keeping projects in sync is new. It never removes many tasks at once without asking, but make a backup before you start.

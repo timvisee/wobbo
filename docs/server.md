@@ -41,8 +41,8 @@ Leave out `WOBBO_PUBLIC_URL` until you have [HTTPS](#https), as signing in only 
 that address. Podman works the same.
 
 The image is for amd64 and arm64, such as a Raspberry Pi with a 64-bit system. `ghcr.io/timvisee/wobbo` is the
-same image, from GitHub. Instead of `latest` you can ask for a version, such as `0.1.0`, or `0.1` for the latest
-of those.
+same image, from GitHub. Instead of `latest` you can ask for a version, such as `v0.1.0`, or for the latest of
+`v0.1` or `v0`.
 
 To build the image yourself, run `docker build -t wobbo .` in the source code. With `podman build`, add
 `--format docker` if you want it to check the health of the server.

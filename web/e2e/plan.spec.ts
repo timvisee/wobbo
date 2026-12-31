@@ -1,5 +1,8 @@
 import { day, expect, newPerson, test, type App } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 const card = (app: App) => app.page.locator('article')
 const title = (app: App, text: string) => expect(app.page.getByRole('article').getByRole('heading', { name: text })).toBeVisible()
 const due = async (app: App, content: string) => { const task = await app.task(content); return task && [task.due_date, task.recurrence] }

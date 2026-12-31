@@ -1,6 +1,9 @@
 import type { Locator } from '@playwright/test'
 import { day, expect, test } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 test('adds tasks with details from their text', async ({ app }) => {
   const { page } = app
   await app.api('POST', '/projects', { name: 'House move', color: 'teal', layout: 'list' })

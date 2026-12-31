@@ -1,5 +1,8 @@
 import { expect, newPerson, PASSWORD, startServer, test } from './app'
 
+// Safari's engine doesn't let tests hold back requests that go past a service worker.
+test.use({ serviceWorkers: 'block' })
+
 test('tells right away that a link for a new password does not work', async ({ app, browser }) => {
   const { token } = await app.api('POST', '/invites')
   const ben = await newPerson(browser, app.url)

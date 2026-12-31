@@ -144,9 +144,9 @@ jobs:
           docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           docker login --username "$DOCKERHUB_USERNAME" --password-stdin <<< "$DOCKERHUB_TOKEN"
           version=${GITHUB_REF_NAME#v}
-          tags=("$version")
+          tags=("v$version")
           # A version such as 1.0.0-rc.1 is only for those who ask for it.
-          [[ $version == *-* ]] || tags+=("${version%.*}" latest)
+          [[ $version == *-* ]] || tags+=("v${version%.*}" "v${version%%.*}" latest)
           for name in "$IMAGE" "$DOCKER_HUB"; do
             docker buildx imagetools create "${tags[@]/#/--tag=$name:}" "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
           done
