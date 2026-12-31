@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,17 +43,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.core.*
@@ -58,24 +56,35 @@ import com.timvisee.wobbo.data.State
 import com.timvisee.wobbo.data.person
 import com.timvisee.wobbo.data.sectionsOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 
 /** What is typed, along with the pieces of it that shouldn't mean anything. */
 @Stable
 class Typed(text: String, ignored: List<Span> = emptyList()) {
-    var field by mutableStateOf(TextFieldValue(text, TextRange(text.length)))
-        private set
+    val field = TextFieldState(text)
     var ignored by mutableStateOf(ignored)
-    val text get() = field.text
+    val text get() = field.text.toString()
+    val caret get() = field.selection.end
 
-    fun edit(next: TextFieldValue) {
-        if (next.text != text) ignored = moveIgnored(ignored, text, next.text, next.selection.end)
-        field = next
+    /** The text that [ignored] is about. */
+    private var known = text
+
+    fun changed(next: String, caret: Int) {
+        if (next == known) return
+        ignored = moveIgnored(ignored, known, next, caret)
+        known = next
+    }
+
+    fun edit(next: String, caret: Int) {
+        field.edit { become(next, caret) }
+        changed(next, caret)
     }
 
     fun set(text: String, ignored: List<Span> = emptyList()) {
-        field = TextFieldValue(text, TextRange(text.length))
+        known = text
+        field.setTextAndPlaceCursorAtEnd(text)
         this.ignored = ignored
     }
 
@@ -94,7 +103,7 @@ private val WORD = Regex("""(?:^|\s)([#@+/][^\s#@+/]*)$""")
 
 /** Names of projects and such for the word at the cursor. */
 private fun suggestionsFor(typed: Typed, state: State, projectId: String, subtask: Boolean): Pair<String, List<String>> {
-    val word = WORD.find(typed.text.take(typed.field.selection.end))?.groupValues?.get(1) ?: return "" to emptyList()
+    val word = WORD.find(typed.text.take(typed.caret))?.groupValues?.get(1) ?: return "" to emptyList()
     val names = when (word[0]) {
         '#' -> if (subtask) emptyList() else state.activeProjects.map { it.name }
         '@' -> state.labels
@@ -124,64 +133,74 @@ private fun DrawScope.highlight(text: TextLayoutResult, start: Int, end: Int, co
 @Composable
 fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: String = "", style: TextStyle = type.titleLarge, focus: FocusRequester = remember { FocusRequester() }, action: ImeAction = ImeAction.Done, onFocus: (Boolean) -> Unit = {}, onPaste: (String) -> Boolean = { false }, onSubmit: () -> Unit) {
     val tones = tones
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var layout by remember { mutableStateOf<() -> TextLayoutResult?>({ null }) }
     val latest by rememberUpdatedState(parsed)
+    val submit by rememberUpdatedState(onSubmit)
+    val scope = rememberCoroutineScope()
+    // Undoing goes around the transformation of what is typed.
+    LaunchedEffect(typed) { snapshotFlow { typed.text }.collect { typed.changed(it, typed.caret) } }
     val round = LocalStyle.current.round
     val shown = remember(parsed, tones) {
-        { text: AnnotatedString ->
-            val spans = parsed.matches.filter { it.end <= text.length }.map { AnnotatedString.Range(SpanStyle(lerp(tones.text, tones.colorOf(it, parsed), 0.6f)), it.start, it.end) }
-            TransformedText(AnnotatedString(text.text, spans), OffsetMapping.Identity)
+        OutputTransformation { for (match in parsed.matches) if (match.end <= length) addStyle(SpanStyle(lerp(tones.text, tones.colorOf(match, parsed), 0.6f)), match.start, match.end) }
+    }
+    val change = InputTransformation {
+        val next = asCharSequence().toString()
+        val added = next.length - originalText.length
+        if ('\n' in next) {
+            if (added > 1 && onPaste(next)) return@InputTransformation revertAllChanges()
+            // Return on a keyboard, as a name has a single line. That changes the text, which has to wait for this.
+            if (added == 1) {
+                revertAllChanges()
+                scope.launch { submit() }
+                return@InputTransformation
+            }
+            become(next.replace('\n', ' '), selection.end)
         }
+        typed.changed(asCharSequence().toString(), selection.end)
     }
     BasicTextField(
         typed.field,
-        { next ->
-            val added = next.text.length - typed.text.length
-            if (added > 1 && '\n' in next.text && onPaste(next.text)) return@BasicTextField
-            // Return on a keyboard, as a name has a single line.
-            if (added == 1 && next.text.count { it == '\n' } > typed.text.count { it == '\n' }) onSubmit()
-            else typed.edit(if ('\n' in next.text) next.copy(next.text.replace('\n', ' ')) else next)
-        },
         modifier.focusRequester(focus).onFocusChanged { onFocus(it.isFocused) }.onPreviewKeyEvent { event ->
             val isReturn = event.key == Key.Enter || event.key == Key.NumPadEnter
-            if (isReturn && event.type == KeyEventType.KeyDown) onSubmit()
+            if (isReturn && event.type == KeyEventType.KeyDown) submit()
             isReturn
         }.semantics { contentDescription = "Task name" }.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(false, PointerEventPass.Initial)
                 val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
                 if (up.uptimeMillis - down.uptimeMillis > 300) return@awaitEachGesture
-                val at = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+                val text = layout() ?: return@awaitEachGesture
+                val at = text.getOffsetForPosition(up.position)
                 // Not when it's in the empty space behind it.
-                val box = layout?.getBoundingBox(at.coerceAtMost((typed.text.length - 1).coerceAtLeast(0)))
-                if (typed.text.isNotEmpty() && box != null && up.position.x <= box.right + 12) typed.toggle(at, latest)
+                if (typed.text.isEmpty()) return@awaitEachGesture
+                val box = text.getBoundingBox(at.coerceAtMost(typed.text.length - 1))
+                if (up.position.x <= box.right + 12) typed.toggle(at, latest)
             }
         },
-        textStyle = style.copy(color = tones.text), cursorBrush = SolidColor(tones.accent), onTextLayout = { layout = it }, visualTransformation = shown,
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = action), keyboardActions = KeyboardActions { onSubmit() },
-    ) { field ->
+        textStyle = style.copy(color = tones.text), cursorBrush = SolidColor(tones.accent), onTextLayout = { layout = it }, inputTransformation = change, outputTransformation = shown,
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = action), onKeyboardAction = { submit() }, decorator = { field ->
         Box {
             if (typed.text.isEmpty()) Text(hint, color = tones.muted, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The text itself can only have square backgrounds.
             Box(Modifier.drawBehind {
-                val text = layout ?: return@drawBehind
+                val text = layout() ?: return@drawBehind
                 for (match in parsed.matches) if (match.end <= text.layoutInput.text.length) highlight(text, match.start, match.end, tones.colorOf(match, parsed).copy(0.17f), 4.dp.toPx() * round)
             }) { field() }
         }
-    }
+    })
 }
 
 /** Names that can be picked instead of typing them. */
 @Composable
 fun Suggestions(typed: Typed, projectId: String, subtask: Boolean, modifier: Modifier = Modifier) {
     val state = state
-    val (word, names) = remember(typed.field, state, projectId) { suggestionsFor(typed, state, projectId, subtask) }
+    val (word, names) = remember(typed.text, typed.caret, state, projectId) { suggestionsFor(typed, state, projectId, subtask) }
     if (names.isEmpty()) return
     Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(7.dp)) {
         for (name in names) Pill("${word[0]}$name") {
-            val caret = typed.field.selection.end
+            val caret = typed.caret
             val before = "${typed.text.take(caret - word.length)}${word[0]}$name "
-            typed.edit(TextFieldValue(before + typed.text.drop(caret), TextRange(before.length)))
+            typed.edit(before + typed.text.drop(caret), before.length)
         }
     }
 }
@@ -296,6 +315,9 @@ private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
             ui.tell("${inputs.size} tasks added")
             return reset()
         }
+        // The last letters may not be on screen yet.
+        val now = entry(typed.text, typed.ignored)
+        val parsed = now.parsed
         if (parsed.content.isEmpty()) {
             if (typed.text.isBlank()) close()
             return
@@ -373,29 +395,27 @@ private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
 @Composable
 fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium) {
     val tones = tones
-    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    val field = rememberFieldText(value, onChange)
     BasicTextField(
-        field,
-        { next ->
-            var result = next.copy(next.text.take(20_000))
-            val caret = next.selection.end
-            // Pressed return.
-            if (next.text.length == field.text.length + 1 && caret > 0 && next.text[caret - 1] == '\n') {
-                continueList(next.text.take(caret - 1))?.let { (remove, add) ->
-                    val before = if (add.isEmpty()) next.text.take(caret - 1).dropLast(remove) else next.text.take(caret) + add
-                    result = TextFieldValue(before + next.text.drop(caret), TextRange(before.length))
-                }
-            }
-            field = result
-            onChange(result.text)
-        },
+        field.state,
         modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = hint },
         textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-    ) { inner ->
-        Box {
-            if (value.isEmpty()) Text(hint, color = tones.muted, style = style)
-            inner()
-        }
-    }
+        inputTransformation = {
+            val next = asCharSequence().toString()
+            val caret = selection.end
+            if (next.length > 20_000) become(next.take(20_000))
+            // Pressed return.
+            else if (next.length == originalText.length + 1 && caret > 0 && next[caret - 1] == '\n') continueList(next.take(caret - 1))?.let { (remove, add) ->
+                val before = if (add.isEmpty()) next.take(caret - 1).dropLast(remove) else next.take(caret - 1) + add
+                become(before + next.drop(caret), before.length)
+            }
+            field.typed(asCharSequence().toString(), onChange)
+        },
+        decorator = { inner ->
+            Box {
+                if (field.state.text.isEmpty()) Text(hint, color = tones.muted, style = style)
+                inner()
+            }
+        },
+    )
 }

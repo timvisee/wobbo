@@ -193,13 +193,15 @@ fun Ui.editLook(id: String) = sheet("Look", full = true) { close ->
                 Alignment.Center,
             ) { if (emoji == null) Dot(colorNamed(project.color), 11.dp) else Text(emoji, fontSize = 20.sp) }
         }
-        Field(other, { text ->
+        Field(other, {
+            other = it
+            if (it.isNotEmpty()) look = look.copy(emoji = it)
+        }, hint = "Another emoji", sentences = false, clean = { text ->
             // Only the last one, however long it is.
             val iterator = java.text.BreakIterator.getCharacterInstance().apply { setText(text) }
             val last = text.takeIf { it.isNotEmpty() }?.substring(iterator.preceding(iterator.last()).coerceAtLeast(0)).orEmpty()
-            other = last.takeIf { it.any { char -> char.code > 0x2000 } }.orEmpty()
-            if (other.isNotEmpty()) look = look.copy(emoji = other)
-        }, hint = "Another emoji", sentences = false)
+            last.takeIf { it.any { char -> char.code > 0x2000 } }.orEmpty()
+        })
         if (state.isShared(id)) Small("Everyone in this project sees this.")
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Button("Save", kind = Weight.Primary) {
@@ -314,7 +316,7 @@ private fun Invites(path: String) {
     else Column(Modifier.fillMaxWidth().clip(shapes.large).background(tones.row).padding(14.dp), Arrangement.spacedBy(9.dp)) {
         Small(if (state.user?.isAdmin == true) "Whoever opens the link can create an account if they have none." else "The link is only for people who already have an account.")
         Select("Expires", listOf(DAY_MS / 24 to "In 1 hour", DAY_MS to "In 1 day", 7 * DAY_MS to "In 7 days", 30 * DAY_MS to "In 30 days"), period) { period = it }
-        Field(uses, { text -> uses = text.filter(Char::isDigit).take(4) }, label = "Number of uses", type = KeyboardType.Number)
+        Field(uses, { uses = it }, label = "Number of uses", max = 4, type = KeyboardType.Number, clean = { it.filter(Char::isDigit) })
         if (state.data.server.mail) Field(email, { email = it }, label = "Send it by email", hint = "Optional, you can also share the link", type = KeyboardType.Email)
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Button(if (email.isNotBlank()) "Create and send link" else "Create link", kind = Weight.Primary, enabled = (uses.toIntOrNull() ?: 0) in 1..1000) {

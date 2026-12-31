@@ -18,7 +18,14 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicSecureTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,14 +55,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -225,10 +231,48 @@ fun <T> Select(title: String, options: List<Pair<T, String>>, value: T, modifier
     }
 }
 
+/**
+ * The text of a field, which changes before the screen does. Fast typing would
+ * lose letters if each had to wait for the one before to be shown.
+ */
+class FieldText(value: String) {
+    val state = TextFieldState(value)
+    private var known = value
+
+    /** Something else than typing changed it. */
+    fun show(value: String) {
+        if (value == known) return
+        known = value
+        if (value != state.text.toString()) state.setTextAndPlaceCursorAtEnd(value)
+    }
+
+    fun typed(text: String, tell: (String) -> Unit) {
+        if (text == known) return
+        known = text
+        tell(text)
+    }
+}
+
+@Composable
+fun rememberFieldText(value: String, onChange: (String) -> Unit): FieldText {
+    val field = remember { FieldText(value) }
+    val tell by rememberUpdatedState(onChange)
+    SideEffect { field.show(value) }
+    // Undoing goes around the transformation of what is typed.
+    LaunchedEffect(field) { snapshotFlow { field.state.text.toString() }.collect { text -> field.typed(text) { tell(it) } } }
+    return field
+}
+
+fun TextFieldBuffer.become(text: String, caret: Int = text.length) {
+    replace(0, length, text)
+    selection = TextRange(caret)
+}
+
+/** [clean] leaves out what doesn't belong in it. */
 @Composable
 fun Field(
     value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, hint: String = "", type: KeyboardType = KeyboardType.Text, secret: Boolean = false, focus: Boolean = false,
-    lines: Int = 1, max: Int = 2000, action: ImeAction = ImeAction.Done, icon: Symbol? = null, sentences: Boolean = type == KeyboardType.Text && !secret, onDone: (() -> Unit)? = null,
+    lines: Int = 1, max: Int = 2000, action: ImeAction = ImeAction.Done, icon: Symbol? = null, sentences: Boolean = type == KeyboardType.Text && !secret, clean: (String) -> String = { it }, onDone: (() -> Unit)? = null,
 ) = Column(modifier, Arrangement.spacedBy(5.dp)) {
     val tones = tones
     if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = tones.muted)
@@ -238,22 +282,32 @@ fun Field(
         delay(150)
         runCatching { requester.requestFocus() }
     }
-    BasicTextField(
-        value, { onChange(it.take(max)) }, Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = label ?: hint },
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = tones.text), cursorBrush = SolidColor(tones.accent), singleLine = lines == 1, maxLines = if (lines == 1) 1 else 12, minLines = lines,
-        keyboardOptions = KeyboardOptions(if (sentences) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, sentences, if (secret) KeyboardType.Password else type, if (lines > 1) ImeAction.Default else action),
-        keyboardActions = KeyboardActions { if (onDone != null) onDone() else defaultKeyboardAction(action) },
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-    ) { field ->
+    val field = rememberFieldText(value, onChange)
+    val change = InputTransformation {
+        val typed = asCharSequence().toString()
+        val cleaned = clean(typed).take(max)
+        if (cleaned != typed) become(cleaned)
+        field.typed(cleaned, onChange)
+    }
+    val inside = Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = label ?: hint }
+    val style = MaterialTheme.typography.bodyLarge.copy(color = tones.text)
+    val options = KeyboardOptions(if (sentences) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, sentences, if (secret) KeyboardType.Password else type, if (lines > 1) ImeAction.Default else action)
+    val done = KeyboardActionHandler { default -> if (onDone != null) onDone() else default() }
+    val frame = TextFieldDecorator { text ->
         Row(Modifier.heightIn(min = 46.dp).background(tones.raised, shapes.medium).border(BorderStroke(1.dp, tones.line), shapes.medium).padding(horizontal = 13.dp, vertical = 10.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
             if (icon != null) Icon(icon, tones.muted, 18.dp)
             Box(Modifier.weight(1f)) {
-                if (value.isEmpty()) Text(hint, color = tones.muted, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                field()
+                if (field.state.text.isEmpty()) Text(hint, color = tones.muted, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                text()
             }
-            if (icon == Symbol.Search && value.isNotEmpty()) Box(Modifier.clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = "Clear" }) { Icon(Symbol.Close, tones.muted, 17.dp) }
+            if (icon == Symbol.Search && field.state.text.isNotEmpty()) Box(Modifier.clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = "Clear" }) { Icon(Symbol.Close, tones.muted, 17.dp) }
         }
     }
+    if (secret) BasicSecureTextField(field.state, inside, inputTransformation = change, textStyle = style, keyboardOptions = options, onKeyboardAction = done, cursorBrush = SolidColor(tones.accent), decorator = frame)
+    else BasicTextField(
+        field.state, inside, inputTransformation = change, textStyle = style, keyboardOptions = options, onKeyboardAction = done, cursorBrush = SolidColor(tones.accent), decorator = frame,
+        lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines, 12),
+    )
 }
 
 @Composable

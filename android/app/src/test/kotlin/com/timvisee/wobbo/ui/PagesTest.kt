@@ -1,0 +1,130 @@
+package com.timvisee.wobbo.ui
+
+import android.content.Intent
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import com.timvisee.wobbo.FakeServer
+import com.timvisee.wobbo.MainActivity
+import com.timvisee.wobbo.TestApp
+import com.timvisee.wobbo.core.Data
+import com.timvisee.wobbo.core.addDays
+import com.timvisee.wobbo.core.json
+import com.timvisee.wobbo.core.localDate
+import com.timvisee.wobbo.core.text
+import com.timvisee.wobbo.data.SignedIn
+import com.timvisee.wobbo.data.Space
+import com.timvisee.wobbo.eventually
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = TestApp::class, sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PagesTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+    private val app get() = RuntimeEnvironment.getApplication() as TestApp
+    private val today = localDate()
+    private lateinit var server: FakeServer
+    private lateinit var space: Space
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    @Before
+    fun setUp() {
+        server = FakeServer()
+        server.state = """{
+            "user": {"id": "anna", "name": "Anna", "email": "anna@example.com", "is_admin": true},
+            "projects": [
+                {"id": "inbox", "name": "Inbox", "is_inbox": true, "owner_id": "anna"},
+                {"id": "home", "name": "Home", "owner_id": "anna", "look": {"emoji": "🏡", "scene": "garden"}},
+                {"id": "trip", "name": "Trip", "owner_id": "sam", "layout": "board", "favorite": true}
+            ],
+            "sections": [{"id": "kitchen", "project_id": "home", "name": "Kitchen"}, {"id": "ideas", "project_id": "trip", "name": "Ideas"}],
+            "members": {"trip": [{"id": "anna", "name": "Anna"}, {"id": "sam", "name": "Sam"}]},
+            "labels": [{"name": "errand", "color": "red"}],
+            "tasks": [
+                {"id": "bins", "project_id": "home", "content": "Take out the bins", "due_date": "$today", "due_time": "19:30", "recurrence": "FREQ=WEEKLY", "priority": 1, "labels": ["errand"]},
+                {"id": "stove", "project_id": "home", "section_id": "kitchen", "content": "Fix the stove", "description": "- [ ] Buy parts\n- [x] Look at it", "due_date": "${addDays(today, -2)}", "comment_count": 1},
+                {"id": "parts", "project_id": "home", "section_id": "kitchen", "parent_id": "stove", "content": "Buy parts"},
+                {"id": "oven", "project_id": "home", "content": "Clean the oven", "waits_for": "stove"},
+                {"id": "hike", "project_id": "trip", "section_id": "ideas", "content": "Hike to the glacier", "assignee_id": "anna", "due_date": "${addDays(today, 3)}"}
+            ]
+        }"""
+        server.answers = mapOf(
+            "GET /tasks/stove/comments" to server.answer(200, """[{"id": "c", "user_id": "sam", "user_name": "Sam", "content": "Again?", "created_at": 1}]"""),
+        )
+        space = runBlocking { app.accounts.add(SignedIn(server.address, "secret", json.decodeFromString(Data.serializer(), server.state))) }
+    }
+
+    @After
+    fun tearDown() {
+        if (::scenario.isInitialized) scenario.close()
+        server.close()
+    }
+
+    private fun open(page: String) {
+        val intent = Intent(app, MainActivity::class.java).setAction(MainActivity.OPEN).putExtra("account", space.id).putExtra("page", page)
+        if (::scenario.isInitialized) scenario.onActivity { it.startActivity(intent); shadowStart(it, intent) } else scenario = ActivityScenario.launch(intent)
+        compose.waitForIdle()
+    }
+
+    /** Like the system does when it is open already. */
+    private fun shadowStart(activity: MainActivity, intent: Intent) = org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(activity, "onNewIntent", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Intent::class.java, intent))
+
+    @Test
+    fun `every page opens`() {
+        for ((page, text) in listOf(
+            "/today" to "Take out the bins", "/upcoming" to "Hike to the glacier", "/search" to "Search", "/browse" to "Trip", "/inbox" to "Inbox",
+            "/project/home" to "Kitchen", "/project/trip" to "Ideas", "/project/gone" to "", "/task/stove" to "Buy parts", "/task/hike" to "Hike to the glacier", "/task/gone" to "",
+            "/label/errand" to "Take out the bins", "/assigned" to "Hike to the glacier", "/waiting" to "Clean the oven", "/completed" to "Completed", "/trash" to "Trash", "/activity" to "Activity",
+            "/statistics" to "Statistics", "/notices" to "Notifications", "/plan" to "", "/settings" to "Settings",
+        ) + SETTINGS.map { it.path to it.title }) {
+            open(page)
+            if (text.isNotEmpty()) try {
+                compose.waitUntil(5000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+                throw AssertionError("$page doesn't show $text")
+            }
+        }
+    }
+
+    @Test
+    fun `adds what is typed`() {
+        open("/today")
+        compose.onNodeWithContentDescription("Add task").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Water plants every Sunday", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Task name").performTextInput("Buy paint tomorrow p2 #home")
+        compose.onNodeWithText("Add").performClick()
+        eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
+        val sent = server.changes.single { "$it" == "POST /tasks" }.json
+        assertEquals(listOf("Buy paint", addDays(today, 1), "home", "2"), listOf("content", "due_date", "project_id", "priority").map { sent[it].text ?: "${sent[it]}" })
+    }
+
+    @Test
+    fun `completes a task`() {
+        open("/project/home")
+        // It repeats, so it's back next week. Not after loading what this server has, which never changes.
+        server.answers += "GET /state" to server.refuse(500, "Not now")
+        compose.onNodeWithContentDescription("Complete Take out the bins").performClick()
+        eventually("it is sent") {
+            compose.mainClock.advanceTimeBy(100)
+            server.changes.any { "$it" == "POST /tasks/bins/complete" }
+        }
+        assertTrue(space.state.value.task("bins")!!.dueDate!! > today)
+    }
+}
