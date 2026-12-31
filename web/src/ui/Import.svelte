@@ -3,7 +3,7 @@
   import { ApiError, api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
   import { ImportError, readImport, type Import, type ImportProject } from '../lib/import'
-  import { cleanLabel, withLabel } from '../lib/importing'
+  import { cleanLabel } from '../lib/importing'
   import { updateSettings } from '../lib/settings.svelte'
   import { allLabels, store } from '../lib/store.svelte'
   import { importing, synchronize } from '../lib/sync.svelte'
@@ -26,7 +26,7 @@
   /** About files as a whole. */
   let unread = $state.raw<string[]>([])
   /** What importing would do to projects that are here already. */
-  interface Known { id: string; at: number | null; own: boolean; added: number; completed: number }
+  interface Known { id: string; at: number | null; own: boolean; new: boolean; added: number; completed: number; updated: number }
   let known = $state.raw<Record<string, Known>>({})
   let chosen = $state<Record<string, boolean>>({})
   let busy = $state(false)
@@ -34,6 +34,8 @@
   /** While importing: how many tasks there are to go through, and in the requests before this one. */
   let progress = $state<{ total: number; before: number }>()
   const done = $derived(progress ? Math.min(progress.before + importing.done, progress.total) : 0)
+  /** Take over what changed in the other app since. */
+  let updating = $state(false)
   let labeled = $state(false)
   let labelName = $state('imported')
   /** What to add to all new tasks. */
@@ -50,12 +52,14 @@
   const found = $derived(projects.length + extras.length > 0)
   const selected = $derived(projects.filter(({ id }) => chosen[id]))
   /** What is here already isn't added again. */
-  const changes = ({ id, tasks }: ImportProject) => (known[id] ? known[id].added + known[id].completed : tasks.length)
+  const changes = ({ id, tasks }: ImportProject) => (known[id] ? known[id].added + known[id].completed + (updating ? known[id].updated : 0) : tasks.length)
   const tasks = $derived(selected.reduce((sum, project) => sum + changes(project), 0))
-  const describe = ({ at, own, added, completed }: Known) => {
-    const why = at ? `Imported before, ${formatMoment(at)}` : own ? 'You already have this' : 'You seem to have this already'
-    const what = [added && `adds ${count(added, 'task')} that ${added === 1 ? 'isn’t' : 'aren’t'} here`, completed && `completes ${count(completed, 'task')}`].filter(Boolean).join(' and ')
-    return `${why}. ${what ? `Importing ${what}.` : 'There is nothing new.'}`
+  const updates = $derived(projects.reduce((sum, { id }) => sum + (known[id]?.own ? 0 : known[id]?.updated ?? 0), 0))
+  const describe = ({ at, own, new: isNew, added, completed, updated }: Known) => {
+    const why = isNew ? 'Some of this is in another project here' : at ? `Imported before, ${formatMoment(at)}` : own ? 'You already have this' : 'You seem to have this already'
+    const what = [added && `adds ${count(added, 'task')} that ${added === 1 ? 'isn’t' : 'aren’t'} here`, completed && `completes ${count(completed, 'task')}`, updating && updated && `updates ${count(updated, 'task')}`].filter(Boolean)
+    const all = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0]
+    return `${why}. ${all ? `Importing ${all}.` : 'There is nothing new.'}`
   }
   const problems = $derived([...unread, ...selected.flatMap((project) => project.problems)])
 
@@ -93,6 +97,7 @@
     templates = all.templates.filter((template) => !store.templates.some((other) => same(template, other))).map((template) => ({ ...template, id: newId() }))
     settings = Object.fromEntries(Object.entries(all.settings).filter(([name, value]) => JSON.stringify(store.user?.settings?.[name as keyof typeof settings]) !== JSON.stringify(value)))
     unread = all.problems
+    updating = false
     // Don't replace settings unless someone asks for it.
     const isNew = Object.keys(store.user?.settings ?? {}).every((name) => name === 'timezone')
     chosen = { ...Object.fromEntries(projects.map((project) => [project.id, !known[project.id] || (!known[project.id].own && changes(project) > 0)])), labels: true, templates: true, settings: isNew }
@@ -122,7 +127,7 @@
       const body = batch.map(({ problems, image, ...project }) => (preview ? project : { ...project, image }))
       const id = newId()
       if (!preview) Object.assign(importing, { id, done: 0 })
-      results.push(await api<{ known: Known[] }>('POST', '/import', { projects: body, preview, progress: preview ? undefined : id }, undefined, 180_000))
+      results.push(await api<{ known: Known[] }>('POST', '/import', { projects: body, preview, update: updating, label: label || undefined, progress: preview ? undefined : id }, undefined, 180_000))
       if (progress) progress.before += batch.reduce((sum, { tasks }) => sum + tasks.length, 0)
       importing.id = ''
       importing.done = 0
@@ -133,7 +138,7 @@
   async function run() {
     busy = true
     try {
-      await send(label ? selected.map((project) => ({ ...project, tasks: withLabel(project.tasks, label) })) : selected, false)
+      await send(selected, false)
       if (chosen.labels) for (const label of labels) await api('PUT', '/labels', label)
       if (chosen.templates) for (const { id, name, data } of templates) await api('PUT', `/templates/${id}`, { name, data })
       if (chosen.settings && Object.keys(settings).length) updateSettings(settings)
@@ -147,6 +152,11 @@
     busy = false
     progress = undefined
     Object.assign(importing, { id: '', done: 0 })
+  }
+
+  /** Projects with nothing else to import are only useful with this. */
+  function toggleUpdates() {
+    for (const { id } of projects) if (known[id] && !known[id].own && known[id].updated && !(known[id].added + known[id].completed)) chosen[id] = updating
   }
 
   function chooseAll(on: boolean) {
@@ -207,6 +217,14 @@
       </ul>
     </details>
   {/if}
+  {#if updates}
+    <div class="row label">
+      <label>
+        <input type="checkbox" bind:checked={updating} onchange={toggleUpdates} disabled={busy} />
+        <span>Also update tasks that are here already<span class="small muted about">{count(updates, 'task')} changed or moved in the other app. That replaces what you changed about the same thing here.</span></span>
+      </label>
+    </div>
+  {/if}
   {#if projects.length}
     <div class="row label">
       <label><input type="checkbox" bind:checked={labeled} disabled={busy} />Add a label to all new tasks</label>
@@ -245,6 +263,7 @@
   .buttons { gap: 8px; flex-wrap: wrap; }
   .label { gap: 10px; flex-wrap: wrap; min-height: 42px; margin-top: 8px; }
   .label > label { padding: 0; }
+  .label .about { display: block; margin-top: 2px; }
   .label .field { min-width: 140px; }
   .all .btn { margin-top: 0; }
   .all { gap: 8px; }

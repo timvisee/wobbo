@@ -104,6 +104,45 @@ test('imports from an account, and again without duplicates', async ({ app }) =>
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('secret-token')
 })
 
+test('importing again can take over what changed and moved', async ({ app }) => {
+  const { page, dialog } = app
+  const items: Record<string, unknown>[] = [
+    { id: 'task-0001', project_id: 'p', content: 'Rake', labels: ['outside'], checked: false },
+    { id: 'task-0002', project_id: 'p', content: 'Call', checked: false },
+    { id: 'task-0003', project_id: 'q', content: 'Report', checked: false },
+  ]
+  await imitate(page, items, [])
+  await app.open('/settings/data', 'Settings')
+  const load = async () => {
+    await page.getByRole('button', { name: 'From an account…' }).click()
+    await dialog.getByLabel('Paste it here:').fill('secret-token')
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+  }
+  const toggle = dialog.getByRole('checkbox', { name: /Also update tasks/ })
+  await load()
+  await expect(dialog.getByRole('button', { name: 'Import 3 tasks' })).toBeEnabled()
+  await expect(toggle).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Import 3 tasks' }).click()
+  await expect(page.getByText('3 tasks imported')).toBeVisible()
+
+  Object.assign(items[0], { content: 'Rake it all', due: { date: '2031-05-06' } })
+  items[1].project_id = 'q'
+  await load()
+  await expect(toggle).not.toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: /Garden/ })).not.toBeChecked()
+  await expect(dialog.getByText('There is nothing new.')).toHaveCount(2)
+  await toggle.check()
+  await expect(dialog.getByRole('checkbox', { name: /Garden/ })).toBeChecked()
+  await expect(dialog.getByText('Importing updates 1 task.')).toHaveCount(2)
+  await dialog.getByLabel('Add a label to all new tasks').check()
+  await dialog.getByRole('button', { name: 'Import 2 tasks' }).click()
+  await app.savedTask('Rake it all').toMatchObject({ due_date: '2031-05-06', labels: ['outside'] })
+  const state = await app.state()
+  expect(state.tasks).toHaveLength(3)
+  const work = state.projects.find(({ name }) => name === 'Work')!
+  expect(state.tasks.find(({ content }) => content === 'Call')).toMatchObject({ project_id: work.id, labels: [] })
+})
+
 test('importing from an account can leave things out, and be stopped', async ({ app }) => {
   const { page, dialog } = app
   const asked = await imitate(page, [{ id: '1', project_id: 'p', content: 'Rake', labels: ['outside'] }], [])

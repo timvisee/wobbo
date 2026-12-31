@@ -266,10 +266,18 @@ since are completed here too. Everything else stays as it is, also what you chan
 come back. Tasks are recognized by their ID if the file has those, and otherwise by their name. So one that got
 another name in the other app is added as a new task. You see beforehand how many are new.
 
-So you can use both for a while, and import now and then. It only goes one way, and later changes in the other
-app to the name, date or repeats of a task that is here already don't come along. Nor does removing a task, or
-opening one again. A task that moves to another project there is added to that one, and stays in the old one
-here too.
+So you can use both for a while, and import now and then. It only goes one way. If tasks changed in the other app,
+choose *Also update tasks that are here already* to bring that along:
+
+- A new name, description, priority, date or repeat replaces what is here. What didn't change there since the last
+  import stays as you made it here.
+- Labels that were added there are added here. Those that were removed stay.
+- Tasks that moved to another section, parent or project move here too, unless you moved them to another project here.
+  Recognizing them in another project only works with the ID of an account or a full export.
+- Tasks that were opened again are open here again.
+
+Without it, these tasks stay as they are, and one that moved to another project isn't added again. New comments on tasks that
+are here already never come along, and neither does removing a task.
 
 The other way around, *Your data* also has a download of everything you have, as JSON. In another
 server that brings back your projects with their look and picture, sections, tasks, comments, completed tasks,

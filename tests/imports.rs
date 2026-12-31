@@ -28,6 +28,7 @@ async fn import(client: &mut Client<'_>, project: Value) -> (i64, i64) {
         .ok("POST", "/import", json!({ "projects": body["projects"] }))
         .await;
     assert_eq!(result["known"], preview["known"]);
+    assert_eq!(result["updated"], 0);
     (
         result["tasks"].as_i64().unwrap(),
         result["completed"].as_i64().unwrap(),
@@ -261,4 +262,241 @@ async fn what_was_checked_off_here_stays_that_way() {
         open.sort();
         assert_eq!(open, [("Bread", None), ("Water", Some("2027-01-06"))]);
     }
+}
+
+/// Import projects of an account, and return how many were added, completed and updated.
+async fn sync(client: &mut Client<'_>, projects: &[Value], update: bool) -> (i64, i64, i64) {
+    let new_ids = || -> Vec<Value> {
+        let projects = projects.iter().cloned();
+        projects
+            .map(|mut project| {
+                project["id"] = json!(uuid::Uuid::new_v4().to_string());
+                project
+            })
+            .collect()
+    };
+    let body = json!({ "projects": new_ids(), "preview": true });
+    let preview = client.ok("POST", "/import", body).await;
+    let body = json!({ "projects": new_ids(), "update": update });
+    let result = client.ok("POST", "/import", body).await;
+    let sum = |result: &Value, name: &str| -> i64 {
+        let known = result["known"].as_array().unwrap().iter();
+        known.map(|project| project[name].as_i64().unwrap()).sum()
+    };
+    for name in ["added", "completed", "updated"] {
+        assert_eq!(sum(&preview, name), sum(&result, name), "{name}");
+    }
+    let count = |name: &str| result[name].as_i64().unwrap();
+    (count("tasks"), count("completed"), count("updated"))
+}
+
+async fn named(client: &mut Client<'_>, name: &str) -> Value {
+    let id = id_of(client, name).await;
+    client.find(&id).await.unwrap()
+}
+
+/// A task with an ID that is long enough to be the only one.
+fn known(id: &str, name: &str, fields: Value, more: Value) -> Value {
+    let mut task = task(name, more);
+    task["source"] = json!(format!("account-{id}"));
+    for (key, value) in fields.as_object().unwrap() {
+        task["task"][key] = value.clone();
+    }
+    task
+}
+
+#[tokio::test]
+async fn takes_over_changes_when_asked() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let first = [
+        known(
+            "milk",
+            "Milk",
+            json!({ "due_date": "2027-01-05", "labels": ["shop"] }),
+            json!({ "section": 0 }),
+        ),
+        known("trip", "Trip", json!({}), json!({})),
+        known("pack", "Pack", json!({ "priority": 2 }), json!({})),
+        known(
+            "both",
+            "Both",
+            json!({ "description": "Old", "labels": [] }),
+            json!({}),
+        ),
+        known(
+            "done",
+            "Done",
+            json!({}),
+            json!({ "completed_at": 1_767_225_600_000_i64 }),
+        ),
+    ];
+    let home = |tasks: &[Value]| [project("csv:1", "Home", tasks)];
+    assert_eq!(sync(&mut anna, &home(&first), false).await, (5, 0, 0));
+    assert_eq!(sync(&mut anna, &home(&first), true).await, (0, 0, 0));
+
+    // What someone changes here stays.
+    let both = id_of(&mut anna, "Both").await;
+    let path = format!("/tasks/{both}");
+    anna.ok(
+        "PATCH",
+        &path,
+        json!({ "priority": 1, "labels": ["mine"], "content": "Mine" }),
+    )
+    .await;
+    assert_eq!(sync(&mut anna, &home(&first), true).await, (0, 0, 0));
+    assert_eq!(anna.find(&both).await.unwrap()["priority"], 1);
+
+    let changed = [
+        known(
+            "milk",
+            "Oat milk",
+            json!({ "due_date": "2027-01-08", "due_time": "10:00", "recurrence": "FREQ=WEEKLY", "labels": ["shop", "soon"] }),
+            json!({ "section": 1 }),
+        ),
+        known("trip", "Trip", json!({}), json!({})),
+        known(
+            "pack",
+            "Pack",
+            json!({ "priority": 2 }),
+            json!({ "parent": 1 }),
+        ),
+        known(
+            "both",
+            "Both",
+            json!({ "description": "New", "labels": ["theirs"] }),
+            json!({}),
+        ),
+        known("done", "Done", json!({}), json!({})),
+    ];
+    // Only when asked.
+    let before = anna.state().await["tasks"].clone();
+    for _ in 0..2 {
+        assert_eq!(sync(&mut anna, &home(&changed), false).await, (0, 0, 0));
+    }
+    assert_eq!(anna.state().await["tasks"], before);
+    assert_eq!(sync(&mut anna, &home(&changed), true).await, (0, 0, 4));
+    let milk = named(&mut anna, "Oat milk").await;
+    assert_eq!(
+        (
+            &milk["due_date"],
+            &milk["due_time"],
+            &milk["recurrence"],
+            &milk["labels"]
+        ),
+        (
+            &json!("2027-01-08"),
+            &json!("10:00"),
+            &json!("FREQ=WEEKLY"),
+            &json!(["shop", "soon"])
+        )
+    );
+    let state = anna.state().await;
+    let sections = state["sections"].as_array().unwrap();
+    let section = sections.iter().find(|s| s["name"] == "B").unwrap();
+    assert_eq!(milk["section_id"], section["id"]);
+    assert_eq!(
+        named(&mut anna, "Pack").await["parent_id"],
+        json!(id_of(&mut anna, "Trip").await)
+    );
+    let mine = anna.find(&both).await.unwrap();
+    assert_eq!(
+        (
+            &mine["content"],
+            &mine["priority"],
+            &mine["description"],
+            &mine["labels"]
+        ),
+        (
+            &json!("Mine"),
+            &json!(1),
+            &json!("New"),
+            &json!(["mine", "theirs"])
+        )
+    );
+    assert!(named(&mut anna, "Done").await["completed_at"].is_null());
+    assert_eq!(anna.ok("GET", "/stats", Value::Null).await["total"], 0);
+    assert_eq!(sync(&mut anna, &home(&changed), true).await, (0, 0, 0));
+}
+
+#[tokio::test]
+async fn follows_tasks_to_another_project() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let trip = known("trip", "Trip", json!({}), json!({}));
+    let pack = known("pack", "Pack", json!({}), json!({ "parent": 0 }));
+    let mine = known("mine", "Mine", json!({}), json!({}));
+    let gone = known("gone", "Gone", json!({}), json!({}));
+    let first = [
+        project(
+            "csv:a",
+            "Home",
+            &[trip.clone(), pack.clone(), mine.clone(), gone.clone()],
+        ),
+        project(
+            "csv:b",
+            "Work",
+            &[known("work", "Report", json!({}), json!({}))],
+        ),
+    ];
+    assert_eq!(sync(&mut anna, &first, false).await, (5, 0, 0));
+    let id = id_of(&mut anna, "Trip").await;
+    anna.task(json!({ "content": "Only here", "parent_id": id }))
+        .await;
+    let other = anna.project("Other").await;
+    let own = id_of(&mut anna, "Mine").await;
+    anna.ok(
+        "PATCH",
+        &format!("/tasks/{own}"),
+        json!({ "project_id": other }),
+    )
+    .await;
+    let deleted = id_of(&mut anna, "Gone").await;
+    anna.ok("DELETE", &format!("/tasks/{deleted}"), Value::Null)
+        .await;
+
+    // To a project that is here, and all of it is there now.
+    let renamed = known("trip", "Long trip", json!({}), json!({ "section": 1 }));
+    let new = known("new", "Tickets", json!({}), json!({ "parent": 0 }));
+    let moved = [project(
+        "csv:b",
+        "Work",
+        &[renamed, pack.clone(), mine, gone, new],
+    )];
+    let there = named(&mut anna, "Report").await["project_id"].clone();
+    // Not twice when that isn't asked for.
+    assert_eq!(sync(&mut anna, &moved, false).await, (1, 0, 0));
+    assert_ne!(anna.find(&id).await.unwrap()["project_id"], there);
+    assert_eq!(sync(&mut anna, &moved, true).await, (0, 0, 3));
+    let state = anna.state().await;
+    let tasks = state["tasks"].as_array().unwrap();
+    let of = |project: &Value| -> Vec<&str> {
+        let tasks = tasks.iter().filter(|task| task["project_id"] == *project);
+        let mut names: Vec<_> = tasks.map(|t| t["content"].as_str().unwrap()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        of(&there),
+        ["Long trip", "Only here", "Pack", "Report", "Tickets"]
+    );
+    assert_eq!(of(&json!(other)), ["Mine"]);
+    let trip = anna.find(&id).await.unwrap();
+    assert!(!trip["section_id"].is_null());
+    assert_eq!(named(&mut anna, "Pack").await["parent_id"], json!(id));
+    assert_eq!(named(&mut anna, "Tickets").await["parent_id"], json!(id));
+    assert_eq!(sync(&mut anna, &moved, true).await, (0, 0, 0));
+
+    // To a new project.
+    let new = [project(
+        "csv:c",
+        "Travel",
+        &[known("trip", "Long trip", json!({}), json!({})), pack],
+    )];
+    assert_eq!(sync(&mut anna, &new, true).await, (0, 0, 2));
+    let state = anna.state().await;
+    let projects = state["projects"].as_array().unwrap();
+    let travel = projects.iter().find(|p| p["name"] == "Travel").unwrap()["id"].clone();
+    assert_eq!(anna.find(&id).await.unwrap()["project_id"], travel);
+    assert_eq!(anna.state().await["tasks"].as_array().unwrap().len(), 6);
 }

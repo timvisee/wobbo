@@ -115,8 +115,10 @@ export async function loadAccount({ token, signal, progress, ...choices }: Loadi
     })
   }
 
-  if (!choices.labels) for (const task of lists.tasks ?? []) task.labels = []
-  return { projects: readLists(lists, context, user?.id), labels: choices.labels ? readLabels(lists) : [], templates: [], settings: {}, problems: problems.sort() }
+  const found = readLists(lists, context, user?.id)
+  // Left out, rather than telling that they have none.
+  if (!choices.labels) for (const { task } of found.flatMap((project) => project.tasks)) delete task.labels
+  return { projects: found, labels: choices.labels ? readLabels(lists) : [], templates: [], settings: {}, problems: problems.sort() }
 }
 
 /** Without fractions of seconds. */

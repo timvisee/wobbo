@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { deflateRawSync } from 'node:zlib'
 import { decode, readCsv, readImport, readSchedule, readZip } from './import'
-import { cleanLabel, readRule, withLabel } from './importing'
+import { cleanLabel, readRule } from './importing'
 
 const today = '2026-12-28' // A Monday.
 let ids = 0
@@ -310,10 +310,8 @@ test('a repeating task stays open, with every time that it was completed', async
   expect(once.done).toBeUndefined()
 })
 
-test('adds a label to find imported tasks with', () => {
-  const task = (labels?: string[]) => ({ task: { content: 'x', labels }, comments: [] })
+test('cleans a label to find imported tasks with', () => {
   expect(cleanLabel(' @from  elsewhere ')).toBe('from-elsewhere')
-  expect(withLabel([task(), task(['a', 'New']), task(Array.from({ length: 100 }, (_, i) => `l${i}`))], 'new').map((item) => [item.task.labels!.length, item.task.labels!.at(-1)])).toEqual([[1, 'new'], [2, 'new'], [100, 'new']])
 })
 
 test('reads the export of Google Tasks', async () => {

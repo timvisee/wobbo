@@ -81,13 +81,6 @@ export function newProject({ newId }: Context, name: string, key: string): Impor
 /** Turn something into the name of a label, which has no spaces. */
 export const cleanLabel = (label: string) => cut(label.trim().replace(/^@+/, '').trim().replace(/\s+/g, '-'), 60)
 
-/** Add a label to all tasks, to find them after importing. Only those that are new here get it. */
-export const withLabel = (tasks: ImportTask[], label: string): ImportTask[] =>
-  tasks.map((item) => {
-    const others = (item.task.labels ?? []).filter((other) => other.toLowerCase() !== label.toLowerCase())
-    return { ...item, task: { ...item.task, labels: [...others.slice(0, 99), label] } }
-  })
-
 /** Make a task that fits. `notes` become the description. */
 export function newTask(content: string, notes: string[], fields: Omit<ImportTask['task'], 'content' | 'description'>): ImportTask {
   let title = content.replace(/\s+/g, ' ').trim()

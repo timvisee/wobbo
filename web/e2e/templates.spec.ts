@@ -32,7 +32,9 @@ test('saves a project as a template and uses it for another day', async ({ app }
   await expect(dialog.getByText('One task is due before today')).toBeVisible()
   await when.getByRole('button', { name: 'Another day' }).click()
   const far = await day(app, 40)
-  const months = Number(far.slice(5, 7)) - new Date().getMonth() - 1 + (Number(far.slice(0, 4)) - new Date().getFullYear()) * 12
+  // The calendar starts at the chosen day.
+  const from = await day(app, 1)
+  const months = Number(far.slice(5, 7)) - Number(from.slice(5, 7)) + (Number(far.slice(0, 4)) - Number(from.slice(0, 4))) * 12
   for (let i = months; i > 0; i--) await when.getByRole('button', { name: 'Next month' }).click()
   await when.locator('.grid button').nth(Number(far.slice(8)) - 1).click()
   await expect(when.locator('.grid')).toHaveCount(0)

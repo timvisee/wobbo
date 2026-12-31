@@ -19,6 +19,7 @@ use crate::{
     db::{Conn, client_id, happened_ever, id_taken, new_id, now},
     error::{Error, Result},
     look, projects,
+    reimport::{self, Elsewhere, Here, There},
     tasks::{self, Deleted, MAX_LEVELS, Task, TaskInput},
     waiting,
 };
@@ -42,6 +43,11 @@ pub struct Import {
     projects: Vec<ImportProject>,
     #[serde(default)]
     preview: bool,
+    /// Also take over what changed in the other app since the last import.
+    #[serde(default)]
+    update: bool,
+    /// Added to all tasks that are new here.
+    label: Option<String>,
     /// Tell how far this is through the live connection, with this ID.
     progress: Option<String>,
 }
@@ -192,8 +198,8 @@ async fn find_before(
 /// Finds which tasks of an import are in a project already.
 #[derive(Default)]
 struct Matcher {
-    /// By what it was in the file, with the task it became and whether it was done.
-    known: HashMap<String, (String, bool)>,
+    /// By what it was in the file.
+    known: HashMap<String, Known>,
     /// Tasks in the project, with when they were completed.
     here: HashMap<String, Option<i64>>,
     /// By name, with what they are part of.
@@ -203,6 +209,15 @@ struct Matcher {
     trash_ids: HashSet<String>,
     /// Tasks that something in the file was matched with, now or before.
     taken: HashSet<String>,
+}
+
+struct Known {
+    /// The task it became.
+    id: String,
+    /// Whether it was done.
+    done: bool,
+    /// See `There::seen`.
+    seen: Option<String>,
 }
 
 enum Match {
@@ -215,14 +230,15 @@ enum Match {
 impl Matcher {
     async fn load(conn: &mut Conn, project_id: &str) -> Result<Self> {
         let mut found = Self::default();
-        let known: Vec<(String, String, i64)> = sqlx::query_as(
-            "SELECT source, task_id, done FROM imported_tasks WHERE project_id = $1",
+        let known: Vec<(String, String, i64, Option<String>)> = sqlx::query_as(
+            "SELECT source, task_id, done, seen FROM imported_tasks WHERE project_id = $1",
         )
         .bind(project_id)
         .fetch_all(&mut *conn)
         .await?;
-        for (source, task_id, done) in known {
-            found.known.insert(source, (task_id, done != 0));
+        for (source, id, done, seen) in known {
+            let done = done != 0;
+            found.known.insert(source, Known { id, done, seen });
         }
         let here: Vec<(String, Option<String>, String, Option<i64>)> = sqlx::query_as(
             "SELECT id, parent_id, content, completed_at FROM tasks
@@ -236,7 +252,7 @@ impl Matcher {
             same.push((id.clone(), parent_id));
             found.here.insert(id, completed_at);
         }
-        let recorded: HashSet<_> = found.known.values().map(|(id, _)| id.clone()).collect();
+        let recorded: HashSet<_> = found.known.values().map(|known| known.id.clone()).collect();
         let trash: Vec<String> =
             sqlx::query_scalar("SELECT data FROM deleted_tasks WHERE project_id = $1")
                 .bind(project_id)
@@ -261,12 +277,12 @@ impl Matcher {
             .known
             .iter()
             .filter(|(source, _)| source.starts_with("id:") == by_id);
-        let ids: Vec<_> = same_kind.map(|(_, (id, _))| id.clone()).collect();
+        let ids: Vec<_> = same_kind.map(|(_, known)| known.id.clone()).collect();
         self.taken.extend(ids);
     }
 
     fn find(&mut self, source: &str, name: &str, parent: Option<&str>) -> Match {
-        if let Some((id, _)) = self.known.get(source) {
+        if let Some(Known { id, .. }) = self.known.get(source) {
             return match self.here.contains_key(id) {
                 true => Match::Here(id.clone()),
                 false => Match::Gone,
@@ -311,8 +327,9 @@ struct Placed {
 }
 
 /// Import everything, or nothing if there is a problem. What was imported before
-/// stays as it is, apart from what was completed since. A preview tells what
-/// would happen to projects that are here already.
+/// stays as it is, apart from what was completed since, and with `update` also from
+/// what changed in the other app. A preview tells what would happen to projects that
+/// are here already.
 pub async fn import(
     State(app): State<App>,
     user: User,
@@ -336,7 +353,16 @@ pub async fn import(
     let mut used = HashSet::new();
     let mut results = vec![];
     let mut changed = vec![];
-    let (mut all_added, mut all_finished) = (0, 0);
+    let (mut all_added, mut all_finished, mut all_updated) = (0, 0, 0);
+    let label = match &input.label {
+        Some(label) => Some(tasks::clean_label(label)?),
+        None => None,
+    };
+    let has_ids = tasks().any(|task| task.source.is_some());
+    let mut elsewhere = match has_ids {
+        true => reimport::load_elsewhere(&mut tx, &user.id).await?,
+        false => HashMap::new(),
+    };
     let (mut handled, mut told) = (0, Instant::now());
     let progress = input
         .progress
@@ -346,10 +372,15 @@ pub async fn import(
         let start = handled;
         handled += project.tasks.len();
         let before = find_before(&mut tx, &user.id, &project, &used).await?;
-        if before.is_none() && input.preview {
+        let own = before.as_ref().is_some_and(|before| before.own);
+        let moved_here = !own
+            && project.tasks.iter().any(|task| {
+                let source = task.source.as_ref();
+                source.is_some_and(|id| elsewhere.contains_key(&format!("id:{id}")))
+            });
+        if before.is_none() && !moved_here && input.preview {
             continue;
         }
-        let own = before.as_ref().is_some_and(|before| before.own);
         // Becomes the ID of the project, or of the first task for the inbox.
         let import_id = client_id(Some(project.id))?;
         if id_taken(&mut tx, "projects", &import_id).await? {
@@ -417,6 +448,11 @@ pub async fn import(
                 *id = Some(section(&mut tx, &project_id, name, reuse).await?);
             }
         }
+        let section_names = project.sections.clone();
+        let mut here: Option<Here> = None;
+        let mut updated = 0;
+        // Those that would come along when updating.
+        let mut staying = HashSet::new();
         let mut matcher = match &before {
             Some(_) => Matcher::load(&mut tx, &project_id).await?,
             None => Matcher::default(),
@@ -430,6 +466,7 @@ pub async fn import(
         .await?;
         let mut placed: Vec<Option<Placed>> = vec![];
         let mut paths: Vec<String> = vec![];
+        let mut sources: Vec<String> = vec![];
         let mut counts = HashMap::new();
         let mut waits = vec![];
         let mut finished = vec![];
@@ -453,37 +490,201 @@ pub async fn import(
             let path = above.map_or(name.clone(), |above| format!("{above}\n{name}"));
             let source = source_of(&item, &path, &mut counts);
             paths.push(path);
+            sources.push(source.clone());
+            let there = There::new(
+                &item.task,
+                item.parent.map(|parent| sources[parent].clone()),
+                item.section.and_then(|index| section_names.get(index)),
+            );
             let parent = item.parent.and_then(|parent| placed[parent].as_ref());
             let done = item.completed_at.is_some();
             let parent_id = parent.map(|parent| parent.id.as_str());
             // Exports of this server have the IDs that tasks have here.
+            // Where it was imported before, if that is another project.
+            let other = match own || matcher.known.contains_key(&source) {
+                true => None,
+                false => find_elsewhere(&mut elsewhere, &source, &project_id),
+            };
+            let mut moved = false;
+            if let Some(other) = other {
+                let task = tasks::find(&mut tx, &user.id, &other.task_id).await.ok();
+                // Someone else could have put it there already, or along with what it is part of.
+                let is_here = task.as_ref().is_some_and(|t| t.project_id == project_id);
+                moved = other.now_in.as_ref() == Some(&other.project_id);
+                if let Some(mut task) = task {
+                    let may_move = task.project_id == other.project_id;
+                    updated += i64::from(moved);
+                    let mut fits = is_here;
+                    if !is_here && may_move && input.update {
+                        let section_id = match item.section.filter(|_| parent.is_none()) {
+                            Some(index) => Some(
+                                section_at(
+                                    &mut tx,
+                                    &project_id,
+                                    &mut sections,
+                                    &section_names,
+                                    index,
+                                )
+                                .await?,
+                            ),
+                            None => None,
+                        };
+                        let place = TaskInput {
+                            project_id: Some(project_id.clone()),
+                            section_id: Some(section_id),
+                            parent_id: parent.map(|parent| Some(parent.id.clone())),
+                            ..TaskInput::default()
+                        };
+                        // It could have too many levels for that.
+                        fits = match place.apply(&mut tx, &user.id, &mut task).await {
+                            Ok(()) => true,
+                            Err(Error::Client(..)) => false,
+                            Err(error) => return Err(error),
+                        };
+                        if fits {
+                            position += 1;
+                            tasks::save(&mut tx, &task).await?;
+                            sqlx::query("UPDATE tasks SET position = $1 WHERE id = $2")
+                                .bind(position)
+                                .bind(&task.id)
+                                .execute(&mut *tx)
+                                .await?;
+                            if task.completed_at.is_none() {
+                                tasks::reopen_above(&mut tx, &task.id).await?;
+                                open += 1;
+                            }
+                            changed.push(other.project_id.clone());
+                        }
+                    }
+                    if !fits {
+                        // Stays where it is, and isn't added again.
+                        if moved && !input.update {
+                            staying.insert(index);
+                        }
+                        placed.push(None);
+                        continue;
+                    }
+                    sqlx::query("DELETE FROM imported_tasks WHERE project_id = $1 AND source = $2")
+                        .bind(&other.project_id)
+                        .bind(&source)
+                        .execute(&mut *tx)
+                        .await?;
+                    let seen = other.seen.as_deref();
+                    remember(&mut tx, &project_id, &source, &task.id, other.done, seen).await?;
+                    matcher.here.insert(task.id.clone(), task.completed_at);
+                    if here.is_none() {
+                        here = Some(Here::load(&mut tx, &user.id, &project_id).await?);
+                    }
+                    if let Some(here) = &mut here {
+                        here.add(&mut tx, task).await?;
+                    }
+                }
+                // Without a task it was deleted, which `find` tells too.
+                let (id, done, seen) = (other.task_id, other.done, other.seen);
+                matcher
+                    .known
+                    .insert(source.clone(), Known { id, done, seen });
+            }
             let itself = item.source.as_ref().filter(|_| own);
             let found = match itself {
                 Some(id) if matcher.here.contains_key(id) => Match::Here(id.clone()),
                 Some(id) if matcher.trash_ids.contains(id) => Match::Gone,
                 Some(id) if id_taken(&mut tx, "tasks", id).await? => Match::Gone,
                 Some(_) => Match::New,
-                None if before.is_some() => matcher.find(&source, &name, parent_id),
+                None if before.is_some() || matcher.known.contains_key(&source) => {
+                    matcher.find(&source, &name, parent_id)
+                }
                 None => Match::New,
             };
-            let was_done = matcher.known.get(&source).map(|(_, done)| *done);
+            let known = matcher.known.get(&source);
+            let was_done = known.map(|known| known.done);
+            let seen = known.and_then(|known| known.seen.clone());
             if let Match::Here(id) = found {
-                let completed_at = matcher.here[&id];
+                let mut completed_at = matcher.here[&id];
+                let reopened = was_done == Some(true) && !done && completed_at.is_some();
+                // What is done doesn't have to be kept up to date.
+                let mut now_seen = None;
+                if !own && !done && (completed_at.is_none() || reopened) {
+                    if here.is_none() && seen.as_ref() != Some(&there.seen(None, &[])) {
+                        here = Some(Here::load(&mut tx, &user.id, &project_id).await?);
+                    }
+                    let above = match (item.parent, parent) {
+                        (Some(_), None) => None,
+                        (_, parent) => Some(parent.map(|parent| parent.id.as_str())),
+                    };
+                    let fields = match &here {
+                        Some(here) => here.compare(&id, &there, above, seen.as_deref()),
+                        None => vec![],
+                    };
+                    let follows = item.parent.is_some_and(|parent| staying.contains(&parent))
+                        && there.has_new_place(seen.as_deref());
+                    if !moved && (reopened || follows || !fields.is_empty()) {
+                        updated += 1;
+                    }
+                    if input.update {
+                        if reopened {
+                            sqlx::query(
+                                "DELETE FROM completions WHERE task_id = $1 AND completed_at = $2",
+                            )
+                            .bind(&id)
+                            .bind(completed_at)
+                            .execute(&mut *tx)
+                            .await?;
+                            tasks::reopen_above(&mut tx, &id).await?;
+                            completed_at = None;
+                            matcher.here.insert(id.clone(), None);
+                            open += 1;
+                        }
+                        let section_id = match item.section {
+                            Some(index)
+                                if parent.is_none() && fields.contains(&reimport::Field::Place) =>
+                            {
+                                Some(
+                                    section_at(
+                                        &mut tx,
+                                        &project_id,
+                                        &mut sections,
+                                        &section_names,
+                                        index,
+                                    )
+                                    .await?,
+                                )
+                            }
+                            _ => None,
+                        };
+                        if let Some(here) = &mut here {
+                            let place = (above.flatten(), section_id);
+                            here.update(&mut tx, &user.id, &id, &there, fields, place)
+                                .await?;
+                        }
+                        now_seen = Some(there.seen_now(seen.as_deref(), above.is_some()));
+                    }
+                }
                 if let (Some(at), None, false, false) =
                     (item.completed_at, completed_at, own, was_done == Some(true))
                 {
                     let counts = item.done.as_ref().is_none_or(|done| !done.is_empty());
                     finished.push((id.clone(), happened_ever(Some(at)), counts));
                 }
-                if !own && was_done != Some(done) {
-                    remember(&mut tx, &project_id, &source, &id, done).await?;
+                // Without updating, it can still be opened again later.
+                let done = done || (was_done == Some(true) && !input.update);
+                if !own && (was_done != Some(done) || (now_seen.is_some() && now_seen != seen)) {
+                    remember(
+                        &mut tx,
+                        &project_id,
+                        &source,
+                        &id,
+                        done,
+                        now_seen.as_deref(),
+                    )
+                    .await?;
                 }
                 placed.push(Some(Placed { id, completed_at }));
                 continue;
             }
             if let Match::Gone = found {
                 if !own && was_done != Some(done) {
-                    remember(&mut tx, &project_id, &source, "", done).await?;
+                    remember(&mut tx, &project_id, &source, "", done, None).await?;
                 }
                 placed.push(None);
                 continue;
@@ -512,11 +713,8 @@ pub async fn import(
             if let Some(parent) = parent {
                 fields.parent_id = Some(Some(parent.id.clone()));
             } else if let Some(index) = item.section {
-                let id = match sections.get(index).ok_or_else(unknown)? {
-                    Some(id) => id.clone(),
-                    None => section(&mut tx, &project_id, &project.sections[index], reuse).await?,
-                };
-                sections[index] = Some(id.clone());
+                let id =
+                    section_at(&mut tx, &project_id, &mut sections, &section_names, index).await?;
                 fields.section_id = Some(Some(id));
             }
             if item.mine {
@@ -525,6 +723,12 @@ pub async fn import(
             let guest = item.guest_name;
             task.guest_name =
                 guest.map(|name| name.chars().filter(|c| !c.is_control()).take(120).collect());
+            if let Some(label) = &label {
+                let labels = fields.labels.get_or_insert_default();
+                labels.retain(|other| !other.eq_ignore_ascii_case(label));
+                labels.truncate(99);
+                labels.push(label.clone());
+            }
             fields.apply(&mut tx, &user.id, &mut task).await?;
             tasks::insert(&mut tx, &task).await?;
             // Someone may have completed what this is part of.
@@ -532,7 +736,8 @@ pub async fn import(
                 tasks::reopen_above(&mut tx, &task.id).await?;
             }
             if project.key.is_some() {
-                remember(&mut tx, &project_id, &source, &task.id, done).await?;
+                let seen = there.seen_now(None, item.parent.is_none() || parent.is_some());
+                remember(&mut tx, &project_id, &source, &task.id, done, Some(&seen)).await?;
             }
             for comment in item.comments {
                 sqlx::query(
@@ -590,23 +795,33 @@ pub async fn import(
         }
         all_added += added;
         all_finished += completed;
-        if let Some(before) = before {
+        if input.update {
+            all_updated += updated;
+        }
+        if before.is_some() || moved_here {
+            let is_new = before.is_none();
+            let (at, own) = before.map_or((None, false), |before| (before.at, before.own));
             results.push(json!({
-                "id": file_id, "at": before.at, "own": before.own,
-                "added": added, "completed": completed,
+                "id": file_id, "at": at, "own": own, "new": is_new,
+                "added": added, "completed": completed, "updated": updated,
             }));
         }
         changed.push(project_id);
     }
-    let result = json!({ "tasks": all_added, "completed": all_finished, "known": results });
+    let result = json!({ "tasks": all_added, "completed": all_finished, "updated": all_updated, "known": results });
     // Leaves everything as it was.
     if input.preview {
         return Ok(Json(result));
     }
-    let action = format!("Imported {all_added} tasks");
+    let action = match all_updated {
+        0 => format!("Imported {all_added} tasks"),
+        _ => format!("Imported {all_added} tasks and updated {all_updated}"),
+    };
     audit::record(&mut tx, Area::Data, &user.id, &action).await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
+    changed.sort();
+    changed.dedup();
     for project_id in changed {
         app.notify_project(&project_id).await?;
     }
@@ -620,18 +835,54 @@ async fn remember(
     source: &str,
     task_id: &str,
     done: bool,
+    seen: Option<&str>,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO imported_tasks (project_id, source, task_id, done) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (project_id, source) DO UPDATE SET done = $4",
+        "INSERT INTO imported_tasks (project_id, source, task_id, done, seen)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (project_id, source)
+         DO UPDATE SET done = $4, seen = COALESCE($5, imported_tasks.seen)",
     )
     .bind(project_id)
     .bind(source)
     .bind(task_id)
     .bind(i64::from(done))
+    .bind(seen)
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// Where a task was imported before, when that isn't this project.
+fn find_elsewhere(
+    elsewhere: &mut HashMap<String, Vec<Elsewhere>>,
+    source: &str,
+    project_id: &str,
+) -> Option<Elsewhere> {
+    let mut found = elsewhere.remove(source)?;
+    // It belongs in both.
+    if found.iter().any(|other| other.project_id == project_id) {
+        return None;
+    }
+    let in_place = |other: &Elsewhere| other.now_in.as_ref() == Some(&other.project_id);
+    let index = found.iter().position(in_place).unwrap_or(0);
+    Some(found.swap_remove(index))
+}
+
+/// The section at a position in the file, which is added when it isn't here yet.
+async fn section_at(
+    conn: &mut Conn,
+    project_id: &str,
+    sections: &mut [Option<String>],
+    names: &[String],
+    index: usize,
+) -> Result<String> {
+    let unknown = || Error::bad("Invalid import");
+    let place = sections.get_mut(index).ok_or_else(unknown)?;
+    if place.is_none() {
+        *place = Some(section(conn, project_id, &names[index], true).await?);
+    }
+    place.clone().ok_or_else(unknown)
 }
 
 /// Add a section, or find the one with this name.

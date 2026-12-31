@@ -35,6 +35,7 @@ mod projects;
 mod push;
 mod quickadd;
 mod recurrence;
+mod reimport;
 mod sessions;
 mod stats;
 mod tasks;
