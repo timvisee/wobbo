@@ -175,7 +175,7 @@
 <input type="file" multiple accept=".zip,.csv,.tsv,.json,.ics,.txt,.md,.markdown" hidden aria-label="Files to import" bind:this={input} onchange={read} />
 <div class="row buttons">
   <button type="button" class="btn" disabled={busy} onclick={() => input.click()}><Icon name="upload" size={16} />{busy && !found ? 'Reading…' : 'Choose files'}</button>
-  <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'account')}><Icon name="download" size={16} />From an account…</button>
+  <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'account')}><Icon name="download" size={16} />From Todoist…</button>
   <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'google')}><Icon name="download" size={16} />From Google Tasks…</button>
 </div>
 {#if asking === 'account'}<ImportAccount onfound={showAccount} onclose={() => (asking = undefined)} />

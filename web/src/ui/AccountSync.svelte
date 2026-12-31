@@ -5,8 +5,7 @@
   import { api } from '../lib/api'
   import { TOKEN_PAGE } from '../lib/import-account'
   import { askFirst } from '../lib/question.svelte'
-  import { uses } from '../lib/settings.svelte'
-  import { project } from '../lib/store.svelte'
+  import { project, store } from '../lib/store.svelte'
   import { connection, request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
   import Icon from './Icon.svelte'
@@ -23,6 +22,7 @@
     asked_there: { deleted: number } | null
     direction: Direction
     deletes_there: boolean
+    new_there: boolean
     new_projects: boolean
     deletes: boolean
     synced_at: number | null
@@ -57,6 +57,8 @@
     const timer = setInterval(() => document.hidden || refresh(), status.synced_at ? 10_000 : 2000)
     return () => clearInterval(timer)
   })
+  /** Administrators can turn it off for everyone. */
+  const off = $derived(store.server.account_sync === false)
   const included = $derived(status?.projects.filter((one) => one.included) ?? [])
 
   let step = $state<'key' | 'choose'>()
@@ -70,6 +72,7 @@
   let direction = $state<Direction>('here')
   let chosenHere = $state<string[]>([])
   let deletesThere = $state(false)
+  let newThere = $state(false)
   const fail = (problem: Error) => (error = problem.message)
 
   function open(next: typeof step) {
@@ -92,6 +95,7 @@
     deletes = status?.deletes ?? true
     direction = status?.direction ?? 'here'
     deletesThere = status?.deletes_there ?? false
+    newThere = status?.new_there ?? false
     chosenHere = []
     step = 'choose'
   }
@@ -99,7 +103,7 @@
     event.preventDefault()
     error = ''
     busy = true
-    const choices = { projects: chosen, new_projects: newProjects && direction !== 'there', deletes, direction, deletes_there: deletesThere, here: direction === 'here' ? [] : chosenHere }
+    const choices = { projects: chosen, new_projects: newProjects && direction !== 'there', deletes, direction, deletes_there: deletesThere, new_there: newThere && direction !== 'here', here: direction === 'here' ? [] : chosenHere }
     const done = await request('PUT', '/me/sync', { ...(token.trim() && { token: token.trim() }), ...choices }, fail)
     busy = false
     if (!done) return
@@ -131,21 +135,22 @@
   const STATES = { on: 'In sync', paused: 'Paused', held: 'Waiting for you', failed: 'Stopped' }
 </script>
 
-{#if uses('sync') || status}
+{#if !off || status}
   <section aria-labelledby="sync">
     <h2 id="sync"><Icon name="repeat" />Keep in sync</h2>
-    <p class="muted">Keep Wobbo and your Todoist account the same, both ways or only one. While you use Wobbo, changes take a few seconds.</p>
+    <p class="muted">Keep Wobbo and another account the same, both ways or only one. While you use Wobbo, changes take a few seconds.</p>
     {#if status}
       <div class="card">
         <div class="row">
           <div class="grow">
-            <strong>{status.state === 'on' && status.problem ? 'Trying again soon' : status.state === 'on' && !status.synced_at ? 'Getting everything…' : STATES[status.state]}</strong>
+            <strong>{off ? 'Turned off' : status.state === 'on' && status.problem ? 'Trying again soon' : status.state === 'on' && !status.synced_at ? 'Getting everything…' : STATES[status.state]}</strong>
             <span class="muted small about">{DIRECTIONS.find(([id]) => id === status?.direction)?.[1]} · {status.account}{status.synced_at ? ` · checked ${formatMoment(status.synced_at)}` : ''}</span>
           </div>
-          {#if status.state === 'on'}<button type="button" class="btn" onclick={() => control('now')}>Sync now</button>
+          {#if off}{:else if status.state === 'on'}<button type="button" class="btn" onclick={() => control('now')}>Sync now</button>
           {:else if status.state === 'paused'}<button type="button" class="btn primary" onclick={() => control('resume')}>Resume</button>{/if}
         </div>
-        {#if status.problem}
+        {#if off}<p class="problem" role="status">An administrator turned off syncing on this server. All tasks stay, here and there. It goes on when it’s turned on again.</p>
+        {:else if status.problem}
           <p class={['problem', { muted: status.state === 'on' }]} role="status">{status.problem}</p>
           {#if status.state === 'held'}
             <div class="row buttons">
@@ -156,11 +161,11 @@
           {:else if status.state === 'failed'}<button type="button" class="btn primary" onclick={() => open('key')}>Enter a new key</button>{/if}
         {/if}
         <p class="small muted">
-          {#each included as one, index (one.id)}{index ? ', ' : ''}{#if project(one.project_id ?? '')}<a class="link" href="/project/{one.project_id}">{one.name}</a>{:else}{one.name}{/if}{:else}No projects chosen{/each}{#if status.new_projects}, and new projects{/if}
+          {#each included as one, index (one.id)}{index ? ', ' : ''}{#if project(one.project_id ?? '')}<a class="link" href="/project/{one.project_id}">{one.name}</a>{:else}{one.name}{/if}{:else}No projects chosen{/each}{#if status.new_projects || status.new_there}, and new projects{status.new_projects && status.new_there ? '' : status.new_there ? ' in Wobbo' : ' in Todoist'}{/if}
         </p>
         <div class="row buttons">
-          {#if status.state !== 'failed'}<button type="button" class="btn" onclick={() => open('choose')}>Change…</button>{/if}
-          {#if status.state === 'on'}<button type="button" class="btn" onclick={() => control('pause')}>Pause</button>{/if}
+          {#if !off && status.state !== 'failed'}<button type="button" class="btn" onclick={() => open('choose')}>Change…</button>{/if}
+          {#if !off && status.state === 'on'}<button type="button" class="btn" onclick={() => control('pause')}>Pause</button>{/if}
           <button type="button" class="btn" onclick={stop}>Stop syncing…</button>
         </div>
         {#if status.log.length}
@@ -173,7 +178,7 @@
         {/if}
       </div>
     {:else if missing}<p class="small muted">Not available right now.</p>
-    {:else if status === null}<button type="button" class="btn" onclick={() => open('key')}>Set up…</button>{/if}
+    {:else if status === null}<button type="button" class="btn" onclick={() => open('key')}>Sync Todoist…</button>{/if}
   </section>
 {/if}
 
@@ -216,12 +221,13 @@
             {/each}
             {#if direction !== 'there'}<label class="option"><input type="checkbox" bind:checked={newProjects} /><span class="grow">Also projects that I add in Todoist later</span></label>{/if}
           </fieldset>
-          {#if direction !== 'here' && found.here.length}
+          {#if direction !== 'here'}
             <fieldset disabled={busy}>
-              <legend>Add these projects to Todoist</legend>
+              <legend>Add to Todoist</legend>
               {#each found.here as { id, name, tasks } (id)}
                 <label class="option"><input type="checkbox" value={id} bind:group={chosenHere} /><span class="grow">{name}</span><span class="small muted">{count(tasks)}</span></label>
               {/each}
+              <label class="option"><input type="checkbox" bind:checked={newThere} /><span class="grow">Projects that I add in Wobbo later</span></label>
             </fieldset>
           {/if}
           <fieldset disabled={busy}>
@@ -234,7 +240,7 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="row end">
           <button type="button" class="btn" onclick={() => (step = undefined)}>Cancel</button>
-          <button class="btn primary" disabled={busy || !found || (!chosen.length && !(newProjects && direction !== 'there') && !(chosenHere.length && direction !== 'here'))}>{status ? 'Save' : 'Start syncing'}</button>
+          <button class="btn primary" disabled={busy || !found || (!chosen.length && !(newProjects && direction !== 'there') && !((chosenHere.length || newThere) && direction !== 'here'))}>{status ? 'Save' : 'Start syncing'}</button>
         </div>
       </form>
     {/if}

@@ -1,5 +1,5 @@
 //! Tells administrators when something on the server fails, such as a backup.
-//! They see it in the app, and get an email when it starts and when it's over.
+//! They get a notification, and an email when it starts and when it's over.
 
 use std::{
     collections::VecDeque,
@@ -19,6 +19,7 @@ use crate::{
     config::Webhooks,
     db::{Conn, DAY_MS, now},
     error::Result,
+    notify,
 };
 
 const HOUR_MS: i64 = 60 * 60_000;
@@ -80,11 +81,17 @@ struct Row {
     since: i64,
     fixed_at: Option<i64>,
     mailed_at: Option<i64>,
+    told_at: Option<i64>,
 }
 
 impl Row {
     fn needs_email(&self, now: i64) -> bool {
-        match self.mailed_at {
+        self.is_due(self.mailed_at, now)
+    }
+
+    /// Whether to tell about it, if that was done then.
+    fn is_due(&self, last: Option<i64>, now: i64) -> bool {
+        match last {
             _ if self.fixed_at.is_some() => false,
             None => true,
             // Only who made it can do something about it.
@@ -257,14 +264,37 @@ impl App {
         )
         .fetch_all(&mut *tx)
         .await?;
+        // On their devices and in the app, also without a mail server.
+        let mut told = false;
+        let due = after.iter().filter(|row| row.is_due(row.told_at, now));
+        // Nobody signed up yet on a new server.
+        for row in due.filter(|_| !admins.is_empty()) {
+            for (id, _) in &admins {
+                let problem = notify::Problem {
+                    kind: "problem",
+                    title: &row.title,
+                    text: &row.detail,
+                };
+                notify::tell_problem(self, &mut tx, id, problem).await?;
+            }
+            sqlx::query("UPDATE problems SET told_at = $1 WHERE name = $2")
+                .bind(now)
+                .bind(&row.name)
+                .execute(&mut *tx)
+                .await?;
+            told = true;
+        }
         tx.commit().await?;
+        if told {
+            self.notifications.wake();
+        }
 
         let shown = |rows: &[Row]| -> Vec<_> {
             let open = rows.iter().filter(|row| row.fixed_at.is_none());
             open.map(|row| (row.name.clone(), row.title.clone(), row.detail.clone()))
                 .collect()
         };
-        if shown(&before) != shown(&after) {
+        if told || shown(&before) != shown(&after) {
             self.hub.notify(admins.iter().map(|(id, _)| id.clone()));
         }
 
@@ -341,6 +371,7 @@ mod tests {
             since,
             fixed_at,
             mailed_at,
+            told_at: None,
         };
         assert!(row(now, None, None).needs_email(now));
         assert!(!row(now, Some(now), None).needs_email(now));

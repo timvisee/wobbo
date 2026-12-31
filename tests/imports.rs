@@ -500,3 +500,38 @@ async fn follows_tasks_to_another_project() {
     assert_eq!(anna.find(&id).await.unwrap()["project_id"], travel);
     assert_eq!(anna.state().await["tasks"].as_array().unwrap().len(), 6);
 }
+
+/// The project is shared here, and both import it from where it's shared too.
+#[tokio::test]
+async fn others_in_a_project_import_the_same() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let known = |name: &str, id: &str| task(name, json!({ "source": id }));
+    let first = [known("Rake", "1")];
+    assert_eq!(
+        import(&mut anna, project("csv:g", "Garden", &first)).await,
+        (1, 0)
+    );
+    let garden = named(&mut anna, "Rake").await["project_id"].clone();
+    let path = format!("/projects/{}", garden.as_str().unwrap());
+    anna.ok("PATCH", &path, json!({ "name": "Our garden" }))
+        .await;
+    let invite = anna.ok("POST", &format!("{path}/invites"), json!({})).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let mut cleo = {
+        let invite = anna.ok("POST", "/invites", json!({})).await;
+        server.register("cleo", invite["token"].as_str()).await
+    };
+    let both = [known("Rake", "1"), known("Mow", "2")];
+    assert_eq!(
+        import(&mut ben, project("csv:g", "Garden", &both)).await,
+        (1, 0)
+    );
+    assert_eq!(named(&mut anna, "Mow").await["project_id"], garden);
+    // Who isn't in it gets their own.
+    assert_eq!(
+        import(&mut cleo, project("csv:g", "Garden", &both)).await,
+        (2, 0)
+    );
+    assert_ne!(named(&mut cleo, "Mow").await["project_id"], garden);
+}

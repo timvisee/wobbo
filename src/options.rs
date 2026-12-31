@@ -37,6 +37,8 @@ pub struct Options {
     pub open_signup: bool,
     /// Whether links for people without an account work.
     pub guest_links: bool,
+    /// Whether people can keep in sync with an account at another app.
+    pub account_sync: bool,
     pub session_days: i64,
     /// Wrong passwords for an account from one address, before having to wait.
     pub max_wrong: i64,
@@ -76,6 +78,7 @@ impl Options {
             maintenance_message: String::new(),
             open_signup: config.open_signup,
             guest_links: true,
+            account_sync: true,
             session_days: config.session_days,
             max_wrong: 10,
             wait_minutes: 15,
@@ -171,6 +174,7 @@ impl Options {
             "version": env!("CARGO_PKG_VERSION"),
             "announcement": self.announcement,
             "guest_links": self.guest_links,
+            "account_sync": self.account_sync,
             "theme": self.theme,
             "accent": self.accent,
             "keep_deleted_days": self.keep_deleted_days,
@@ -234,6 +238,7 @@ impl App {
         drop(conn);
         self.hub.notify_everyone();
         self.webhooks.wake();
+        self.wake_syncs();
         Ok(())
     }
 

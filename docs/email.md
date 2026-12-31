@@ -62,6 +62,11 @@ the domain of the sender.
 Administrators get an email when a backup fails or something else needs attention, see
 [Administration](administration.md#when-something-fails).
 
+## When syncing stops
+
+Someone whose sync with another app stops, such as because the key expired, always gets an email. Otherwise they
+might not notice for a long time.
+
 ## Reminders by email
 
 These are off until someone turns them on under *Settings, General*. Each has a link to turn them off again

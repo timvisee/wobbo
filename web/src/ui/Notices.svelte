@@ -10,7 +10,7 @@
   import { SvelteSet } from 'svelte/reactivity'
   import { api } from '../lib/api'
   import { formatDate, formatMoment, formatTime, localDate } from '../lib/dates'
-  import { describeNotice, groupNotices, without, type Notice, type NoticeGroup } from '../lib/notices'
+  import { PROBLEMS, describeNotice, groupNotices, titleOf, without, type Notice, type NoticeGroup } from '../lib/notices'
   import { go, openTask } from '../lib/router.svelte'
   import { project, store } from '../lib/store.svelte'
   import { change, connection, load } from '../lib/sync.svelte'
@@ -82,7 +82,7 @@
     onopen()
     if (ids.length > 1) go('/assigned')
     else if (first.task_id) openTask(first.task_id)
-    else if (first.kind === 'sync') go('/settings/data')
+    else if (PROBLEMS[first.kind]) go(PROBLEMS[first.kind]!)
     else go(`/project/${first.project_id}`)
   }
   function when(at: number) {
@@ -107,13 +107,13 @@
           {const where = $derived(first.task_id ? project(first.project_id) : undefined)}
           <li>
             <button type="button" class={{ unread }} onclick={() => show(group, close)}>
-              {#if first.kind === 'due' || first.kind === 'turn' || first.kind === 'sync'}<span class="mark"><Icon name={first.kind === 'due' ? 'clock' : first.kind === 'sync' ? 'repeat' : 'user'} size={16} /></span>
+              {#if first.kind === 'due' || first.kind === 'turn' || first.kind in PROBLEMS}<span class={['mark', { problem: first.kind in PROBLEMS }]}><Icon name={first.kind === 'due' ? 'clock' : first.kind in PROBLEMS ? 'alert' : 'user'} size={16} /></span>
               {:else}<Avatar id={first.actor_id ?? first.actor ?? '0'} name={first.actor ?? '?'} size={28} />{/if}
               <span class="what">
                 {#if ids.length > 1}
                   <strong>{ids.length} tasks</strong><span class="muted small text">{first.actor || 'Someone'} assigned these to you</span>
                 {:else}
-                  <strong class="text">{first.kind === 'sync' ? 'Syncing needs your attention' : first.name}</strong><span class="muted small text">{describeNotice(first, store.today)}</span>
+                  <strong class="text">{titleOf(first)}</strong><span class={['muted small text', { whole: first.kind in PROBLEMS }]}>{describeNotice(first, store.today)}</span>
                 {/if}
                 {#if where && !where.is_inbox && ids.length === 1}<span class="muted small truncate">{where.name}</span>{/if}
               </span>
@@ -142,10 +142,12 @@
   li button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 8px; text-align: left; }
   li button:hover { background: var(--bg-hover); }
   .mark { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+  .mark.problem { background: color-mix(in srgb, var(--danger, #c0392b) 14%, transparent); color: var(--danger, #c0392b); }
   .what { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .what strong { font-weight: 500; }
   .unread .what strong { font-weight: 700; }
   .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .text.whole { display: block; }
   .side { display: grid; justify-items: end; gap: 6px; flex: none; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
   .more { display: block; margin: 6px auto; }

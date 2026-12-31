@@ -38,3 +38,21 @@ test('creates a label', async ({ app }) => {
   await expect(app.page.getByRole('link', { name: 'Later' })).toBeVisible()
   await app.saved((state) => state.labels).toContainEqual(expect.objectContaining({ name: 'Later', color: 'purple' }))
 })
+
+test('keeps labels without open tasks out of the way', async ({ app }) => {
+  const nav = app.page.getByRole('navigation', { name: 'Main' })
+  await app.quickAdd('Call @phone', 'Mow @garden')
+  await expect(nav.getByRole('link', { name: 'garden' })).toBeVisible()
+  await app.page.getByLabel('New label').click()
+  await app.dialog.getByLabel('Name').fill('someday')
+  await app.dialog.getByRole('button', { name: 'Create label' }).click()
+  // A new one doesn't disappear right away.
+  await expect(nav.getByRole('link', { name: 'someday' })).toBeVisible()
+  await nav.getByRole('button', { name: 'Hide unused (1)' }).click()
+  await expect(nav.getByRole('link', { name: 'someday' })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'phone' })).toBeVisible()
+  await nav.getByRole('button', { name: 'Show unused (1)' }).click()
+  await nav.getByRole('link', { name: 'someday' }).click()
+  await expect(nav.getByRole('button', { name: /unused/ })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'someday' })).toBeVisible()
+})

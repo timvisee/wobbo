@@ -8,7 +8,7 @@
   import { dropPlace } from '../lib/dragging'
   import { reorderProjects } from '../lib/actions'
   import { settings, uses } from '../lib/settings.svelte'
-  import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, store, waitingTasks } from '../lib/store.svelte'
+  import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, openTasks, store, waitingTasks } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
   import { forPage } from '../lib/view.svelte'
   import { chooseTheme, theme, labelColor } from '../lib/theme.svelte'
@@ -88,6 +88,11 @@
 
   const favoriteLabels = $derived(allLabels().filter((label) => labelSettings(label)?.favorite))
   const labels = $derived(allLabels().filter((label) => !labelSettings(label)?.favorite))
+  /** The others only make the list longer. */
+  const usedLabels = $derived(new Set(openTasks().flatMap((task) => task.labels)))
+  const isUnused = (label: string) => !usedLabels.has(label) && route.path !== labelPath(label)
+  const unusedLabels = $derived(labels.filter(isUnused))
+  let showUnused = $state(false)
   let creatingLabel = $state(false)
   /** For links to the page that is open. */
   const here = (active: boolean) => ({ class: active ? 'active' : undefined, 'aria-current': active ? ('page' as const) : undefined })
@@ -179,10 +184,14 @@
       <h2 class="grow"><a class="all" href="/settings/labels" title="Manage labels">Labels</a></h2>
       <button type="button" class="icon-btn" title="New label" aria-label="New label" onclick={() => (creatingLabel = true)}><Icon name="plus" size={16} /></button>
     </div>
-    {#each labels as label (label)}{@render labelLink(label)}{/each}
+    {#each labels as label (label)}{#if !isUnused(label)}{@render labelLink(label)}{/if}{/each}
+    {#if unusedLabels.length}
+      <button type="button" class="hint" aria-expanded={showUnused} title="Labels without open tasks" onclick={() => (showUnused = !showUnused)}>{showUnused ? 'Hide' : 'Show'} unused ({unusedLabels.length})</button>
+      {#if showUnused}{#each unusedLabels as label (label)}{@render labelLink(label)}{/each}{/if}
+    {/if}
   {/if}
 </nav>
-{#if creatingLabel}<LabelDialog onclose={() => (creatingLabel = false)} />{/if}
+{#if creatingLabel}<LabelDialog onclose={() => (creatingLabel = false)} onsaved={() => (showUnused = true)} />{/if}
 {#if creating}<ProjectDialog onclose={() => (creating = false)} />{/if}
 
 <style>

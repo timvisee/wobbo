@@ -229,6 +229,64 @@ pub async fn queue(conn: &mut Conn, by: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Someone may want this project there too, see `add_new`.
+pub async fn project_added(conn: &mut Conn, owner_id: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE account_syncs SET next_at = $1 WHERE user_id = $2 AND next_at > $1
+            AND new_there > 0 AND state = 'on' AND failures = 0",
+    )
+    .bind(now() + SOON_MS)
+    .bind(owner_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// When more people sync the same project `p`, only the first one sends.
+const IS_FIRST: &str = "NOT EXISTS
+    (SELECT 1 FROM sync_projects e JOIN account_syncs s ON s.id = e.sync_id
+     WHERE e.project_id = p.project_id AND e.included = 1 AND s.direction <> 'here'
+        AND s.id < p.sync_id)";
+
+/// Projects that this user created since they asked to add those there. Not ones that
+/// came from there, also with an import.
+async fn new_projects(conn: &mut Conn, sync: &Sync) -> Result<Vec<String>> {
+    if sync.new_there == 0 {
+        return Ok(vec![]);
+    }
+    let ids = sqlx::query_scalar(
+        "SELECT p.id FROM projects p
+         WHERE p.owner_id = $1 AND p.created_at >= $2 AND p.is_inbox = 0 AND p.archived = 0
+            AND p.id NOT IN (SELECT project_id FROM sync_projects
+                WHERE sync_id = $3 AND project_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM imports i
+                WHERE i.project_id = p.id AND i.user_id = $1 AND i.key LIKE 'csv:%')
+         ORDER BY p.created_at, p.id",
+    )
+    .bind(&sync.user_id)
+    .bind(sync.new_there)
+    .bind(&sync.id)
+    .fetch_all(conn)
+    .await?;
+    Ok(ids)
+}
+
+/// Whether there are projects to add there, also when they have no tasks yet.
+async fn has_projects(conn: &mut Conn, sync: &Sync) -> Result<bool> {
+    let sql = format!(
+        "SELECT p.remote_id FROM sync_projects p
+         JOIN project_members m ON m.project_id = p.project_id AND m.user_id = $2
+         WHERE p.sync_id = $1 AND p.included = 1 AND p.remote_id LIKE 'new:%' AND {IS_FIRST}
+         LIMIT 1"
+    );
+    let found: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(&sync.id)
+        .bind(&sync.user_id)
+        .fetch_optional(conn)
+        .await?;
+    Ok(found.is_some())
+}
+
 pub(super) async fn has_queue(app: &App, sync: &Sync) -> Result<bool> {
     let found: Option<i64> =
         sqlx::query_scalar("SELECT at FROM sync_queue WHERE sync_id = $1 AND at <= $2 LIMIT 1")
@@ -236,7 +294,11 @@ pub(super) async fn has_queue(app: &App, sync: &Sync) -> Result<bool> {
             .bind(now())
             .fetch_optional(&app.db)
             .await?;
-    Ok(found.is_some())
+    if found.is_some() {
+        return Ok(true);
+    }
+    let mut conn = app.db.acquire().await?;
+    Ok(has_projects(&mut conn, sync).await? || !new_projects(&mut conn, sync).await?.is_empty())
 }
 
 /// Start to compare from here on, after the direction changed.
@@ -264,28 +326,33 @@ pub(super) async fn choose(
         .await?;
     for id in ids {
         projects::require_member(conn, user_id, id).await?;
-        sqlx::query(
-            "INSERT INTO sync_projects (sync_id, remote_id, included, made, project_id, name)
+        add_project(conn, sync_id, id).await?;
+    }
+    Ok(())
+}
+
+async fn add_project(conn: &mut Conn, sync_id: &str, id: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO sync_projects (sync_id, remote_id, included, made, project_id, name)
              SELECT $1, $2, 1, 1, p.id, p.name FROM projects p WHERE p.id = $3 AND NOT EXISTS
                 (SELECT 1 FROM sync_projects o WHERE o.sync_id = $1 AND o.project_id = $3)
              ON CONFLICT (sync_id, remote_id) DO NOTHING",
-        )
-        .bind(sync_id)
-        .bind(format!("new:{id}"))
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
-        sqlx::query(
-            "INSERT INTO sync_queue (sync_id, task_id, at, first)
+    )
+    .bind(sync_id)
+    .bind(format!("new:{id}"))
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO sync_queue (sync_id, task_id, at, first)
              SELECT $1, t.id, $2, 1 FROM tasks t WHERE t.project_id = $3 AND t.completed_at IS NULL
              ON CONFLICT (sync_id, task_id) DO NOTHING",
-        )
-        .bind(sync_id)
-        .bind(now())
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
-    }
+    )
+    .bind(sync_id)
+    .bind(now())
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -412,8 +479,11 @@ impl Apply<'_> {
             return Ok(false);
         };
         self.remember(conn, &item.id, &task_id, there).await?;
-        let seen = serde_json::from_str(&seen)?;
+        let seen: Ours = serde_json::from_str(&seen)?;
         set_seen(conn, &self.sync.id, &item.id, &seen).await?;
+        // So that others who sync the same project recognize it too.
+        let source = format!("id:{}", item.id);
+        import::remember(conn, &seen.project, &source, &task_id, false, None).await?;
         sqlx::query("DELETE FROM sync_new WHERE sync_id = $1 AND task_id = $2")
             .bind(&self.sync.id)
             .bind(&task_id)
@@ -626,21 +696,19 @@ impl Plan<'_> {
     }
 
     async fn load(&mut self, conn: &mut Conn) -> Result<()> {
-        // When more people sync the same project, only the first one sends.
-        let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        let sql = format!(
             "SELECT p.remote_id, p.project_id, o.name, o.color, m.layout FROM sync_projects p
              JOIN projects o ON o.id = p.project_id
              JOIN project_members m ON m.project_id = p.project_id AND m.user_id = $2
-             WHERE p.sync_id = $1 AND p.included = 1 AND NOT EXISTS
-                (SELECT 1 FROM sync_projects e JOIN account_syncs s ON s.id = e.sync_id
-                 WHERE e.project_id = p.project_id AND e.included = 1 AND s.direction <> 'here'
-                    AND s.id < p.sync_id)
-             ORDER BY p.remote_id",
-        )
-        .bind(&self.sync.id)
-        .bind(&self.sync.user_id)
-        .fetch_all(&mut *conn)
-        .await?;
+             WHERE p.sync_id = $1 AND p.included = 1 AND {IS_FIRST}
+             ORDER BY p.remote_id"
+        );
+        let rows: Vec<(String, String, String, String, String)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(&self.sync.id)
+                .bind(&self.sync.user_id)
+                .fetch_all(&mut *conn)
+                .await?;
         for (remote, id, name, color, layout) in rows {
             if !remote.starts_with("new:") {
                 self.projects.insert(id, remote);
@@ -1126,7 +1194,7 @@ impl App {
             if round > 0 {
                 tokio::time::sleep(BETWEEN).await;
             }
-            if self.options().maintenance || self.shutdown.is_cancelled() {
+            if !self.may_sync() || self.shutdown.is_cancelled() {
                 break;
             }
             let mut tx = self.write().await?;
@@ -1148,6 +1216,9 @@ impl App {
                 break;
             };
             is_mine = true;
+            for id in new_projects(&mut tx, &latest).await? {
+                add_project(&mut tx, &latest.id, &id).await?;
+            }
             let rows: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT task_id, first FROM sync_queue WHERE sync_id = $1 AND at <= $2
                  ORDER BY at, task_id LIMIT $3",
@@ -1157,7 +1228,7 @@ impl App {
             .bind(AT_ONCE)
             .fetch_all(&mut *tx)
             .await?;
-            if rows.is_empty() {
+            if rows.is_empty() && !has_projects(&mut tx, &latest).await? {
                 tx.commit().await?;
                 break;
             }
@@ -1464,16 +1535,8 @@ impl Done<'_> {
                 .execute(&mut *conn)
                 .await?;
                 // Importing the same later goes there too.
-                sqlx::query(
-                    "INSERT INTO imports (user_id, key, project_id, at) VALUES ($1, $2, $3, $4)
-                     ON CONFLICT (user_id, key, project_id) DO NOTHING",
-                )
-                .bind(&self.sync.user_id)
-                .bind(format!("csv:{remote}"))
-                .bind(&id)
-                .bind(now())
-                .execute(conn)
-                .await?;
+                let key = format!("csv:{remote}");
+                remember_import(conn, &self.sync.user_id, &key, &id).await?;
             }
             What::Section { id, temp } => {
                 // Otherwise it's found by its name later.

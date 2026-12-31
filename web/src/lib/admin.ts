@@ -20,6 +20,7 @@ export interface Options {
   maintenance_message: string
   open_signup: boolean
   guest_links: boolean
+  account_sync: boolean
   session_days: number
   max_wrong: number
   wait_minutes: number

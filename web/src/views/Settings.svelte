@@ -218,7 +218,7 @@
   {:else if tab === 'data'}
     <section>
       <h2><Icon name="upload" />Import</h2>
-      <p class="muted">Bring your tasks along from another app. Choose its backup (ZIP), exported projects or a table (CSV), a calendar file with tasks (ICS), a checklist (Markdown or text), or an export of Wobbo (JSON). Or get everything from your account there, or from Google Tasks. You choose what to add first, and nothing is added twice when you import again.</p>
+      <p class="muted">Bring your tasks along from another app. Choose its backup (ZIP), exported projects or a table (CSV), a calendar file with tasks (ICS), a checklist (Markdown or text), or an export of Wobbo (JSON). Or get everything from your Todoist or Google Tasks account. You choose what to add first, and nothing is added twice when you import again.</p>
       <Import />
     </section>
     <AccountSync />

@@ -354,6 +354,14 @@ async fn administrators_hear_about_failing_backups() {
     // Once is enough.
     app.check_problems().await.unwrap();
     assert_eq!(inbox.lock().unwrap().len(), 1);
+    // Also in the panel, but only for administrators.
+    let notices = anna.ok("GET", "/notices", NONE).await;
+    assert_eq!(notices["items"].as_array().unwrap().len(), 1);
+    assert_eq!(notices["items"][0]["kind"], "problem");
+    let body = notices["items"][0]["body"].as_str().unwrap();
+    assert!(body.starts_with("The last backup failed\n"), "{body}");
+    let notices = ben.ok("GET", "/notices", NONE).await;
+    assert_eq!(notices["items"], json!([]));
 
     // It isn't tried again right away, but an hour later it is.
     std::fs::remove_file(&backups).unwrap();
@@ -376,6 +384,52 @@ async fn administrators_hear_about_failing_backups() {
     assert!(email.contains("Solved: The last backup failed"));
     assert_eq!(anna.state().await["server"]["problems"], json!([]));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Nobody would notice otherwise, so there is no setting for this one.
+#[tokio::test]
+async fn always_tells_that_syncing_stopped() {
+    let router = axum::Router::new().route(
+        "/sync",
+        axum::routing::post(async |headers: axum::http::HeaderMap| {
+            let status = match headers["authorization"] == "Bearer good" {
+                true => 200,
+                false => 401,
+            };
+            let user = json!({ "id": "me", "email": "me@example.com" });
+            let projects = json!([{ "id": "p", "name": "Garden" }]);
+            let answer = json!({ "sync_token": "1", "user": user, "projects": projects });
+            (
+                axum::http::StatusCode::from_u16(status).unwrap(),
+                axum::Json(answer),
+            )
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (smtp, inbox) = mail_server(Kind::Plain).await;
+    let app = app_with(|config| {
+        config.smtp = Some(smtp);
+        config.sync_api = url;
+    })
+    .await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    let input =
+        json!({ "token": "good", "projects": ["p"], "new_projects": false, "deletes": true });
+    anna.ok("PUT", "/me/sync", input).await;
+    app.sync_now().await.unwrap();
+    assert!(inbox.lock().unwrap().is_empty());
+    sqlx::query("UPDATE account_syncs SET token = 'unreadable', next_at = 0")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    app.sync_now().await.unwrap();
+    let email = arrived(&inbox, 1).await;
+    assert!(email.contains("RCPT TO:<anna@example.com>"), "{email}");
+    assert!(email.contains("Syncing stopped working"), "{email}");
+    assert!(email.contains("http://localhost/settings/data"), "{email}");
 }
 
 #[tokio::test]

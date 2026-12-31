@@ -4,7 +4,7 @@ import { formatTime, inText } from './dates'
 
 export interface Notice {
   id: string
-  kind: 'due' | 'assigned' | 'turn' | 'comment' | 'joined' | 'sync'
+  kind: 'due' | 'assigned' | 'turn' | 'comment' | 'joined' | 'sync' | 'sync_off' | 'problem'
   task_id: string | null
   project_id: string
   /** The name of the task or project. */
@@ -47,6 +47,19 @@ export function groupNotices(items: Notice[], isRead: (item: Notice) => boolean)
     .map((group) => ({ first: group[0], ids: group.map(({ id }) => id), unread: !isRead(group[0]) }))
 }
 
+/** Something stopped working, and these can't be turned off. This is where to do something about it. */
+export const PROBLEMS: Partial<Record<Notice['kind'], string>> = { sync: '/settings/data', sync_off: '/settings/data', problem: '/admin' }
+
+/** The first line, which is the name of the task for most. */
+export function titleOf({ kind, name, body }: Notice): string {
+  switch (kind) {
+    case 'sync': return 'Syncing needs your attention'
+    case 'sync_off': return 'Syncing is turned off'
+    case 'problem': return body.split('\n')[0]
+    default: return name
+  }
+}
+
 /** What happened, for below the name. */
 export function describeNotice({ kind, actor, body, due }: Notice, today: string): string {
   const who = actor || 'Someone'
@@ -54,7 +67,9 @@ export function describeNotice({ kind, actor, body, due }: Notice, today: string
     case 'assigned': return `${who} assigned this to you`
     case 'turn': return 'It’s your turn'
     case 'comment': return `${who}: ${body}`
-    case 'sync': return body
+    case 'sync': case 'sync_off': return body
+    // After the title.
+    case 'problem': return body.slice(body.indexOf('\n') + 1)
     case 'joined': return `${who} joined this project`
     case 'due': {
       const [date, time] = (due ?? '').split('T')

@@ -35,7 +35,7 @@ use crate::{
     delivery::{Outcome, allows_local, check_url},
     error::{Error, Result},
     mail::{self, Letter},
-    notices, push, tasks, waiting,
+    notices, projects, push, tasks, waiting,
 };
 
 const MINUTE_MS: i64 = 60_000;
@@ -133,7 +133,7 @@ fn wants(settings: &Settings, kind: &str) -> bool {
     match kind {
         "due" => settings.flag("notify_due").unwrap_or(true),
         // Someone has to do something about it.
-        "sync" => true,
+        "sync" | "problem" => true,
         "overview" => settings.flag("notify_overview").unwrap_or(false),
         "assigned" => settings.flag("notify_assigned").unwrap_or(false),
         _ => settings.flag("notify_comments").unwrap_or(false),
@@ -192,8 +192,12 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
             .await?;
     let now = entry.at.unwrap_or_else(now);
     for (target, channel) in targets {
+        // Administrators get another email about these, see `problems.rs`.
+        if entry.kind == "problem" && channel == "email" {
+            continue;
+        }
         let wait = match (entry.kind, channel.as_str()) {
-            ("due" | "overview" | "sync", _) => 0,
+            ("due" | "overview" | "sync" | "problem", _) => 0,
             (_, "email") => GATHER_EMAIL_MS,
             _ => GATHER_MS,
         };
@@ -228,8 +232,36 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Tell someone on their devices that syncing with another app doesn't work.
-pub async fn queue_problem(app: &App, conn: &mut Conn, user_id: &str, problem: &str) -> Result<()> {
+/// Something stopped working, and only this person can do something about it. There
+/// is no setting for these, as nobody would notice otherwise.
+pub struct Problem<'a> {
+    /// 'sync', 'sync_off' or 'problem' for the whole server.
+    pub kind: &'a str,
+    pub title: &'a str,
+    pub text: &'a str,
+}
+
+/// Tell someone in the panel and on all their devices.
+pub async fn tell_problem(
+    app: &App,
+    conn: &mut Conn,
+    user_id: &str,
+    problem: Problem<'_>,
+) -> Result<()> {
+    let Problem { kind, title, text } = problem;
+    let inbox = projects::inbox_id(conn, user_id).await?;
+    let new = notices::New {
+        user_id,
+        kind,
+        project_id: Some(&inbox),
+        // The app has its own titles for the others.
+        body: match kind {
+            "problem" => format!("{title}\n{text}"),
+            _ => text.to_owned(),
+        },
+        ..Default::default()
+    };
+    notices::add(conn, new).await?;
     if !is_on(app) {
         return Ok(());
     }
@@ -237,13 +269,63 @@ pub async fn queue_problem(app: &App, conn: &mut Conn, user_id: &str, problem: &
         user_id,
         task_id: None,
         comment_id: None,
-        kind: "sync",
-        title: "Syncing stopped working".into(),
-        body: problem.to_owned(),
+        kind: if kind == "problem" { kind } else { "sync" },
+        title: title.to_owned(),
+        body: text.to_owned(),
         due: None,
         at: None,
     };
     add(conn, entry).await
+}
+
+/// Where to mail someone about a problem that they have to do something about, when
+/// they don't get notifications by email. There is no setting for these.
+pub async fn address_without_email(
+    app: &App,
+    conn: &mut Conn,
+    user_id: &str,
+) -> Result<Option<String>> {
+    if !app.mail.enabled() {
+        return Ok(None);
+    }
+    let to = sqlx::query_scalar(
+        "SELECT email FROM users WHERE id = $1 AND disabled = 0 AND NOT EXISTS
+            (SELECT 1 FROM notify_targets WHERE user_id = $1 AND kind = 'email')",
+    )
+    .bind(user_id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(to)
+}
+
+/// Mail this without keeping anyone waiting, and try again if that fails.
+pub fn mail_problem(app: &App, to: String, title: &'static str, text: &str, path: &str) {
+    let (app, text) = (app.clone(), text.to_owned());
+    let link = format!("{}{path}", app.config.public_url);
+    tokio::spawn(async move {
+        for wait in [0, 30, 300, 1800] {
+            tokio::select! {
+                _ = app.shutdown.cancelled() => return,
+                _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+            }
+            let letter = Letter {
+                subject: title,
+                title: Some(title),
+                text: &text,
+                button: Some(("Open settings", &link)),
+                stop: None,
+            };
+            match app.mail.send_letter(&to, &letter).await {
+                Ok(()) => return,
+                Err(error) => {
+                    tracing::warn!("failed to mail about a problem: {error:#}");
+                    if mail::is_final(&error) {
+                        return;
+                    }
+                }
+            }
+        }
+    });
 }
 
 // What people do.
@@ -616,7 +698,7 @@ fn format_time(time: &str, settings: &Settings) -> String {
 #[derive(sqlx::FromRow)]
 struct Queued {
     id: String,
-    /// Missing for an overview, and for a problem with syncing.
+    /// Missing for an overview, and for something that stopped working.
     task_id: Option<String>,
     content: String,
     kind: String,
@@ -752,6 +834,7 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
         let page = match kind.as_str() {
             "due" | "overview" => "/today",
             "sync" => "/settings/data",
+            "problem" => "/admin",
             _ => "/",
         };
         if rows.len() > MAX_SEPARATE {
@@ -1008,7 +1091,7 @@ impl App {
             }
             let problems: Vec<Queued> = sqlx::query_as(
                 "SELECT id, task_id, '' AS content, kind, title, body, due, attempts FROM notify_queue
-                 WHERE target_id = $1 AND kind = 'sync' AND next_at <= $2 AND created_at > $3
+                 WHERE target_id = $1 AND kind IN ('sync', 'problem') AND next_at <= $2 AND created_at > $3
                  ORDER BY id DESC LIMIT 1",
             )
             .bind(target_id)

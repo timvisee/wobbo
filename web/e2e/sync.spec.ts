@@ -39,15 +39,7 @@ test('keeps projects in sync with an account at another app', async ({ page }) =
     await app.signUp()
     await app.open('/settings/data', 'Settings')
     const section = page.getByRole('region', { name: 'Keep in sync' })
-    // Only for who wants it.
-    await expect(page.getByRole('heading', { name: 'Import' })).toBeVisible()
-    await expect(section).toHaveCount(0)
-    await app.open('/settings', 'Settings')
-    await page.getByRole('checkbox', { name: /^Keep in sync/ }).check()
-    await app.saved((state) => state.user.settings.feature_sync).toBe(true)
-    await app.open('/settings/data', 'Settings')
-
-    await section.getByRole('button', { name: 'Set up…' }).click()
+    await section.getByRole('button', { name: 'Sync Todoist…' }).click()
     await app.dialog.getByLabel('Paste it here:').fill('wrong')
     await app.dialog.getByRole('button', { name: 'Continue' }).click()
     await expect(app.dialog.getByRole('alert')).toContainText('isn\'t accepted')
@@ -75,9 +67,16 @@ test('keeps projects in sync with an account at another app', async ({ page }) =
     await page.getByRole('button', { name: /^Syncing needs your attention/ }).click()
     await expect(page).toHaveURL(/\/settings\/data$/)
 
+    // Administrators can turn it off for everyone, which they hear about.
+    await app.open('/admin/settings', /./)
+    await page.getByRole('checkbox', { name: /^Sync with other apps/ }).uncheck()
+    await page.getByRole('button', { name: 'Notifications, 1 unread' }).click()
+    await page.getByRole('button', { name: /^Syncing is turned off/ }).click()
+    await expect(section).toContainText('Turned off')
+
     await section.getByRole('button', { name: 'Stop syncing…' }).click()
     await app.sure('Stop syncing')
-    await expect(section.getByRole('button', { name: 'Set up…' })).toBeVisible()
+    await expect(section).toHaveCount(0)
     await app.saved((state) => state.tasks.length).toBe(2)
   } finally {
     await server.stop()
@@ -92,12 +91,9 @@ test('sends changes to an account at another app', async ({ page }) => {
   try {
     await app.signUp()
     await app.api('POST', '/projects', { name: 'Books', color: 'red', layout: 'list' })
-    await app.open('/settings', 'Settings')
-    await page.getByRole('checkbox', { name: /^Keep in sync/ }).check()
-    await app.saved((state) => state.user.settings.feature_sync).toBe(true)
     await app.open('/settings/data', 'Settings')
     const section = page.getByRole('region', { name: 'Keep in sync' })
-    await section.getByRole('button', { name: 'Set up…' }).click()
+    await section.getByRole('button', { name: 'Sync Todoist…' }).click()
     await app.dialog.getByLabel('Paste it here:').fill('secret-token')
     await app.dialog.getByRole('button', { name: 'Continue' }).click()
     // Nothing goes there unless they ask for it, and deleting needs another choice.
@@ -106,6 +102,7 @@ test('sends changes to an account at another app', async ({ page }) => {
     await app.dialog.getByRole('radio', { name: /^Both ways/ }).check()
     await expect(app.dialog.getByRole('checkbox', { name: /^Deleted here/ })).not.toBeChecked()
     await app.dialog.getByRole('checkbox', { name: /^Books/ }).check()
+    await expect(app.dialog.getByRole('checkbox', { name: /^Projects that I add in Wobbo later/ })).not.toBeChecked()
     await app.dialog.getByRole('button', { name: 'Start syncing' }).click()
     await expect(section).toContainText('Both ways')
     await app.saved((state) => state.tasks.length).toBe(3)

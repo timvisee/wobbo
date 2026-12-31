@@ -152,7 +152,10 @@ async fn find_before(
         }));
     }
     let known: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT project_id, at FROM imports WHERE user_id = $1 AND key = $2 ORDER BY at DESC",
+        // Someone else in it can have imported the same, such as when it's shared there too.
+        "SELECT i.project_id, i.at FROM imports i
+         JOIN project_members m ON m.project_id = i.project_id AND m.user_id = $1
+         WHERE i.key = $2 ORDER BY CASE WHEN i.user_id = $1 THEN 0 ELSE 1 END, i.at DESC",
     )
     .bind(user_id)
     .bind(key)

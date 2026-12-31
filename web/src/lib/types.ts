@@ -122,6 +122,8 @@ export interface Server {
   version?: string
   announcement: string
   guest_links: boolean
+  /** Whether people can sync with an account at another app. Older copies don't say. */
+  account_sync?: boolean
   theme: 'system' | 'light' | 'dark'
   accent: keyof typeof ACCENTS
   keep_deleted_days: number

@@ -700,6 +700,176 @@ async fn goes_on_when_something_is_refused() {
     assert_eq!(tasks(&mut anna).await.len(), 2);
 }
 
+#[tokio::test]
+async fn adds_new_projects_if_asked() {
+    let (app, server, other) = start(&["Rake"]).await;
+    let mut anna = server.register("anna", None).await;
+    anna.project("Before").await;
+    set_up(&mut anna, json!({})).await;
+    settle(&app).await;
+    let projects = || other.with(|inner| inner.log.clone());
+    anna.project("Not asked").await;
+    settle(&app).await;
+    assert_eq!(projects(), []);
+
+    set_up(&mut anna, json!({ "new_there": true })).await;
+    settle(&app).await;
+    assert_eq!(projects(), []);
+    // Also without tasks, and those follow.
+    let books = anna.project("Books").await;
+    settle(&app).await;
+    assert_eq!(other.log(), ["project_add"]);
+    let new = json!({ "content": "Dune", "project_id": books });
+    anna.ok("POST", "/tasks", new).await;
+    // Saving other choices doesn't matter, and nothing is added twice.
+    set_up(
+        &mut anna,
+        json!({ "new_there": true, "deletes": false, "projects": ["p", "q", "in", "r1"] }),
+    )
+    .await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["Dune", "Rake"]);
+    assert_eq!(other.log(), ["item_add"]);
+    // One that is new there comes here, and doesn't go back.
+    other.with(|inner| {
+        inner.put("projects", "z", json!({ "id": "z", "name": "Theirs" }));
+        inner.put("items", "new", item("new", "z", "New"));
+    });
+    set_up(
+        &mut anna,
+        json!({ "new_there": true, "new_projects": true, "projects": ["p", "q", "in", "r1", "z"] }),
+    )
+    .await;
+    settle(&app).await;
+    assert!(task(&mut anna, "New").await["id"].is_string());
+    assert_eq!(other.log(), [""; 0]);
+
+    // Not when nothing goes there.
+    let input = json!({ "new_there": true, "direction": "here" });
+    set_up(&mut anna, input).await;
+    assert_eq!(state_of(&mut anna).await["new_there"], false);
+}
+
+/// It's shared there too, and both keep it in sync.
+#[tokio::test]
+async fn two_people_share_a_project() {
+    let (app, server, other) = start(&["Rake", "Water"]).await;
+    let mut anna = server.register("anna", None).await;
+    let only = json!({ "projects": ["p"] });
+    set_up(&mut anna, only.clone()).await;
+    settle(&app).await;
+    let garden = task(&mut anna, "Rake").await["project_id"].clone();
+    let path = format!("/projects/{}/invites", garden.as_str().unwrap());
+    let invite = anna.ok("POST", &path, json!({})).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let token = invite["token"].as_str().unwrap();
+    ben.call("POST", &format!("/invites/{token}/accept"), json!({}))
+        .await;
+    set_up(&mut ben, only).await;
+    settle(&app).await;
+    assert_eq!(tasks(&mut ben).await.len(), 2);
+    assert_eq!(
+        state_of(&mut ben).await["projects"][0]["project_id"],
+        garden
+    );
+
+    // Whoever adds, changes or completes something, it happens once.
+    for (name, by_anna) in [("One", true), ("Two", false), ("Three", true)] {
+        let new = json!({ "content": name, "project_id": garden });
+        let client = if by_anna { &mut anna } else { &mut ben };
+        client.ok("POST", "/tasks", new).await;
+        if name == "Two" {
+            other.0.lock().unwrap().lose_answer = true;
+        }
+        other.with(|inner| {
+            let id = format!("their-{name}");
+            inner.put("items", &id, item(&id, "p", &id));
+        });
+        settle(&app).await;
+        settle(&app).await;
+    }
+    change(&mut ben, "Rake", json!({ "content": "Rake it" })).await;
+    settle(&app).await;
+    let water = task(&mut ben, "Water").await["id"].clone();
+    let path = format!("/tasks/{}/complete", water.as_str().unwrap());
+    ben.ok("POST", &path, json!({ "today": "2027-01-01" }))
+        .await;
+    settle(&app).await;
+    let names = [
+        "One",
+        "Rake it",
+        "Three",
+        "Two",
+        "their-One",
+        "their-Three",
+        "their-Two",
+    ];
+    assert_eq!(other.names(), names);
+    for client in [&mut anna, &mut ben] {
+        let found = tasks(client).await;
+        let mut found: Vec<_> = found
+            .iter()
+            .map(|t| t["content"].as_str().unwrap())
+            .collect();
+        found.sort();
+        assert_eq!(found, names);
+    }
+}
+
+#[tokio::test]
+async fn administrators_can_turn_it_off() {
+    let (app, server, other) = start(&["Rake"]).await;
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", json!({})).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let mut cleo = {
+        let invite = anna.ok("POST", "/invites", json!({})).await;
+        server.register("cleo", invite["token"].as_str()).await
+    };
+    for client in [&mut anna, &mut ben] {
+        set_up(client, json!({ "projects": ["p"] })).await;
+    }
+    settle(&app).await;
+    ben.ok("PATCH", "/me/sync", json!({ "action": "pause" }))
+        .await;
+    let notices = async |client: &mut Client<'_>| {
+        let found = client.ok("GET", "/notices", Value::Null).await;
+        let found = found["items"].as_array().unwrap().clone();
+        let found = found.into_iter().filter(|one| one["kind"] == "sync_off");
+        found.count()
+    };
+    let switch = json!({ "account_sync": false });
+    anna.ok("PATCH", "/admin/options", switch).await;
+    change(&mut anna, "Rake", json!({ "content": "Rake it" })).await;
+    settle(&app).await;
+    // Once, and only for who uses it.
+    assert_eq!(notices(&mut anna).await, 1);
+    assert_eq!(notices(&mut ben).await, 0);
+    assert_eq!(notices(&mut cleo).await, 0);
+    assert_eq!(other.names(), ["Rake"]);
+    let status = state_of(&mut anna).await;
+    assert_eq!(status["state"], "on");
+    let text = status["log"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("An administrator turned off syncing"));
+    let token = json!({ "token": "secret" });
+    cleo.err("POST", "/me/sync/look", token, 403).await;
+    let now = json!({ "action": "now" });
+    anna.err("PATCH", "/me/sync", now, 403).await;
+
+    // It goes on with what changed in between.
+    let switch = json!({ "account_sync": true });
+    anna.ok("PATCH", "/admin/options", switch).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["Rake it"]);
+    assert_eq!(notices(&mut anna).await, 1);
+    // The next time counts again.
+    let switch = json!({ "account_sync": false });
+    anna.ok("PATCH", "/admin/options", switch).await;
+    settle(&app).await;
+    assert_eq!(notices(&mut anna).await, 2);
+    anna.ok("DELETE", "/me/sync", Value::Null).await;
+}
+
 /// What both should agree about.
 fn compare(here: &[Value], there: &[Value]) {
     let name = |all: &[Value], id: &Value, field: &str| {

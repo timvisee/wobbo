@@ -61,6 +61,7 @@ Paste several lines to add a task for each. If you close the window by accident,
 - **Labels** have a color, and can be a favorite. Change them under *Settings,
   Labels*. Colors and favorites are personal. Renaming or deleting one counts for
   everyone in your shared projects.
+  The sidebar lists those with open tasks, and the others under *Show unused*.
 - **Undo** is in the message after completing, reopening, deleting and most other changes.
 - **Trash** keeps deleted tasks for 30 days, unless the administrator chose otherwise.
 - The **⋯ menu** of an open task can copy a link to it, duplicate it, or turn a subtask into a
@@ -231,7 +232,7 @@ and completed.
 
 Open *Settings, Your data*. You see what was found before anything is added, and what couldn't be understood.
 
-*From an account* gets everything from the account that you have at another app, through its API. The page has a
+The first button gets everything from the account that you have at another app, through its API. The page has a
 link to where you find the token for that. Choose whether to include completed tasks, archived projects, comments
 and labels, and then which projects. Your browser gets everything straight from the other app, so the
 token is never sent to the server that Wobbo runs on, and it's forgotten once everything is loaded.
@@ -289,9 +290,8 @@ labels, templates and settings. These don't come along:
 
 ## Keep in sync with another app
 
-Instead of importing once, Wobbo can stay in sync with your account at another app. Turn on *Keep in sync* under
-*Settings → General → Features* first, and set it up under *Settings → Your data*. You need the API key of your account
-there, and choose which projects to sync and in which direction:
+Instead of importing once, Wobbo can stay in sync with your account at another app. Set it up under *Settings → Your
+data*. You need the API key of your account there, and choose which projects to sync and in which direction:
 
 - **Both ways**: what changes on one side also changes on the other. If you rename a task here and change its date
   there, both get both. If the same thing changes on both sides at once, the other app wins.
@@ -306,8 +306,12 @@ comments.
   a few seconds.
 - **Same tasks**: projects and tasks that you imported before are recognized, so nothing is added twice. What differed
   before you started stays like that until it changes again.
-- **Projects that are only here** go there when you choose them. New ones don't by themselves.
-- **When it stops working**, such as when the key was replaced, you get a notification here and on your devices.
+- **Projects that are only here** go there when you choose them. You can also have projects that you add
+  later go there by themselves.
+- **When it stops working**, such as when the key was replaced, you always get a notification: here, on your devices
+  and by email if the server can send that. There is no setting to turn these off.
+- **Administrators** can turn it off for everyone under *Administration → Settings*. Who uses it gets a notification,
+  and it goes on when it's turned on again.
 - **The key** is stored encrypted and never shown again. *Stop syncing* erases it, and keeps all tasks on both sides.
 
 It's careful with what can't be undone:
@@ -321,6 +325,9 @@ It's careful with what can't be undone:
   (at most 10 to 50 in a day), completed, or lose their name, description or labels (30 to 100). For a few tasks that
   is more than half. It also asks before adding more than 300 tasks there. This goes for both directions, and what
   happened earlier that day counts too.
+
+When a project is shared with the same people here and there, each of them can sync it. Wobbo recognizes that it's the
+same project if it was shared here first, so nothing is added twice. Otherwise everyone gets a project of their own.
 
 What doesn't go along, in either direction: completed tasks from before (an import can get those), files, filters,
 durations, location reminders, the order of tasks, and changed or deleted comments. Who a task is assigned to only comes

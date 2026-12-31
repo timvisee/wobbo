@@ -65,6 +65,7 @@
     <h2><Icon name="lock" />Access</h2>
     {@render toggle('open_signup', 'Open sign-up', 'Let anyone create an account. Otherwise people need an invite.')}
     {@render toggle('guest_links', 'Guest links', 'Let people share a project with a link that works without an account. Turning this off stops all existing links.')}
+    {@render toggle('account_sync', 'Sync with other apps', 'Let people keep their projects in sync with an account at another app. Turning this off pauses it for everyone who uses it, and tells them.')}
     {@render choice('webhooks', 'Webhooks', 'Who can send changes to addresses on the network of this server. Public addresses are fine for everyone.', { off: 'Nobody, turn them off', public: 'Nobody, only public addresses', admins: 'Administrators', everyone: 'Everyone' })}
     {@render number('session_days', 'Days to stay signed in', 'After that they have to sign in again. Lowering it also limits devices that are signed in already.', 1, 3650)}
   </section>

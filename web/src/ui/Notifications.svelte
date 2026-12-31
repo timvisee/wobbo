@@ -163,6 +163,7 @@
           <input type="checkbox" checked={settings()[name]} onchange={(event) => updateSettings({ [name]: event.currentTarget.checked })} />
         </label>
       {/each}
+      <p class="muted small">You’re always told when something stops working, such as syncing.</p>
     {/if}
   {/if}
 </section>

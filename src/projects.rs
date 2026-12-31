@@ -116,6 +116,7 @@ pub async fn insert(
     .execute(&mut *conn)
     .await?;
     add_member(&mut *conn, &id, owner_id).await?;
+    crate::sync::there::project_added(&mut *conn, owner_id).await?;
     set_layout(conn, &id, owner_id, layout).await
 }
 

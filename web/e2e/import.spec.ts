@@ -57,7 +57,7 @@ test('imports from an account, and again without duplicates', async ({ app }) =>
   const toServer: string[] = []
   page.on('request', (request) => request.url().startsWith(app.url) && toServer.push(`${JSON.stringify(request.headers())}${request.postData() ?? ''}`))
   const load = async (token = 'secret-token') => {
-    await page.getByRole('button', { name: 'From an account…' }).click()
+    await page.getByRole('button', { name: 'From Todoist…' }).click()
     await expect(dialog.getByRole('link', { name: /API token/ })).toHaveAttribute('href', /^https:.*developer$/)
     await dialog.getByLabel('Paste it here:').fill(token)
     await dialog.getByRole('button', { name: 'Continue' }).click()
@@ -114,7 +114,7 @@ test('importing again can take over what changed and moved', async ({ app }) => 
   await imitate(page, items, [])
   await app.open('/settings/data', 'Settings')
   const load = async () => {
-    await page.getByRole('button', { name: 'From an account…' }).click()
+    await page.getByRole('button', { name: 'From Todoist…' }).click()
     await dialog.getByLabel('Paste it here:').fill('secret-token')
     await dialog.getByRole('button', { name: 'Continue' }).click()
   }
@@ -147,7 +147,7 @@ test('importing from an account can leave things out, and be stopped', async ({ 
   const { page, dialog } = app
   const asked = await imitate(page, [{ id: '1', project_id: 'p', content: 'Rake', labels: ['outside'] }], [])
   await app.open('/settings/data', 'Settings')
-  await page.getByRole('button', { name: 'From an account…' }).click()
+  await page.getByRole('button', { name: 'From Todoist…' }).click()
   await dialog.getByLabel('Paste it here:').fill('secret-token')
   await dialog.getByRole('checkbox', { name: /Completed tasks/ }).uncheck()
   await dialog.getByRole('checkbox', { name: /Labels/ }).uncheck()
@@ -162,7 +162,7 @@ test('importing from an account can leave things out, and be stopped', async ({ 
 
   // Closing while it loads.
   await page.context().route(`${API}/**`, () => {})
-  await page.getByRole('button', { name: 'From an account…' }).click()
+  await page.getByRole('button', { name: 'From Todoist…' }).click()
   await dialog.getByLabel('Paste it here:').fill('secret-token')
   await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog.getByText('Loading projects and tasks…')).toBeVisible()

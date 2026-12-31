@@ -37,7 +37,7 @@ use crate::{
     changes,
     db::{Conn, DAY_MS, Flag, happened_ever, new_id, now},
     error::{Error, Result},
-    import, notices, notify, projects, quickadd,
+    import, notify, projects, quickadd,
     reimport::{Here, There},
     tasks::{self, Task, TaskInput, clean_label},
 };
@@ -100,6 +100,9 @@ impl Default for Syncs {
         }
     }
 }
+
+/// How many people to tell at once that syncing is turned off.
+const TELL_AT_ONCE: i64 = 50;
 
 /// Counts someone as having the app open for as long as this exists.
 pub struct Open(Syncs, String);
@@ -675,6 +678,7 @@ struct Sync {
     direction: String,
     #[sqlx(try_from = "i64")]
     deletes_there: Flag,
+    new_there: i64,
     sending: Option<String>,
     sent: Option<String>,
     toll: Option<String>,
@@ -999,6 +1003,9 @@ impl Apply<'_> {
                 let key = format!("csv:{}", project.id);
                 let place = imported_to(conn, &self.sync.user_id, &key).await?;
                 included = place.is_some();
+                if let Some(id) = &place {
+                    remember_import(conn, &self.sync.user_id, &key, id).await?;
+                }
                 self.places.insert(project.id.clone(), place);
             } else if included && !made {
                 let id = self.make_project(conn, &project, &name).await?;
@@ -1044,10 +1051,9 @@ impl Apply<'_> {
     ) -> Result<String> {
         let user_id = &self.sync.user_id;
         let key = format!("csv:{}", project.id);
-        if let Some(id) = imported_to(conn, user_id, &key).await? {
-            return Ok(id);
-        }
-        let id = if project.inbox_project == Some(true) {
+        let id = if let Some(id) = imported_to(conn, user_id, &key).await? {
+            id
+        } else if project.inbox_project == Some(true) {
             projects::inbox_id(conn, user_id).await?
         } else {
             self.app.require_room_for_project(conn, user_id).await?;
@@ -1059,17 +1065,7 @@ impl Apply<'_> {
             projects::insert(conn, id.clone(), user_id, name, color, layout, false).await?;
             id
         };
-        // Importing the same later goes there too.
-        sqlx::query(
-            "INSERT INTO imports (user_id, key, project_id, at) VALUES ($1, $2, $3, $4)
-             ON CONFLICT (user_id, key, project_id) DO NOTHING",
-        )
-        .bind(user_id)
-        .bind(&key)
-        .bind(&id)
-        .bind(now())
-        .execute(&mut *conn)
-        .await?;
+        remember_import(conn, user_id, &key, &id).await?;
         Ok(id)
     }
 
@@ -1702,17 +1698,32 @@ fn in_order(mut items: Vec<Item>) -> Vec<Item> {
     sorted
 }
 
-/// Where a project was imported before.
+/// Where a project was imported before, also by someone else who shares it here.
 async fn imported_to(conn: &mut Conn, user_id: &str, key: &str) -> Result<Option<String>> {
     Ok(sqlx::query_scalar(
         "SELECT i.project_id FROM imports i
-         JOIN project_members m ON m.project_id = i.project_id AND m.user_id = i.user_id
-         WHERE i.user_id = $1 AND i.key = $2 ORDER BY i.at DESC LIMIT 1",
+         JOIN project_members m ON m.project_id = i.project_id AND m.user_id = $1
+         WHERE i.key = $2 ORDER BY CASE WHEN i.user_id = $1 THEN 0 ELSE 1 END, i.at DESC LIMIT 1",
     )
     .bind(user_id)
     .bind(key)
     .fetch_optional(conn)
     .await?)
+}
+
+/// Importing the same later goes there too.
+async fn remember_import(conn: &mut Conn, user_id: &str, key: &str, id: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO imports (user_id, key, project_id, at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id, key, project_id) DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(key)
+    .bind(id)
+    .bind(now())
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 // Doing this all the time.
@@ -1768,6 +1779,20 @@ impl App {
         if self.options().maintenance {
             return Ok(Some(now() + 5000));
         }
+        if !self.options().account_sync {
+            let more = self.tell_it_is_off().await?;
+            return Ok(Some(now() + if more { 0 } else { 5000 }));
+        }
+        // They hear it again the next time.
+        let told: Option<i64> =
+            sqlx::query_scalar("SELECT told_off FROM account_syncs WHERE told_off = 1 LIMIT 1")
+                .fetch_optional(&self.db)
+                .await?;
+        if told.is_some() {
+            sqlx::query("UPDATE account_syncs SET told_off = 0 WHERE told_off = 1")
+                .execute(&self.db)
+                .await?;
+        }
         let free = AT_ONCE - running.len().min(AT_ONCE);
         if free == 0 {
             return Ok(None);
@@ -1800,7 +1825,6 @@ impl App {
             let app = self.clone();
             running.spawn(async move {
                 if let Err(error) = app.sync(sync).await {
-                    eprintln!("DBG2 {error:?}");
                     tracing::warn!("failed to sync: {error:?}");
                 }
             });
@@ -1902,7 +1926,7 @@ impl App {
                 .fetch_optional(&mut *tx)
                 .await?;
         // More time for the rest, when there is much to do.
-        let same = !self.options().maintenance && version == Some(sync.version);
+        let same = self.may_sync() && version == Some(sync.version);
         sqlx::query("UPDATE account_syncs SET busy_until = $1 WHERE id = $2")
             .bind(if same { now() + BUSY_MS } else { 0 })
             .bind(&sync.id)
@@ -1936,6 +1960,28 @@ impl App {
         let Some(mut tx) = self.write_sync(sync).await? else {
             return Ok(BTreeSet::new());
         };
+        // Someone else syncs the same project, and just sends something that we may see
+        // as new otherwise. So wait until they know what became of it.
+        let is_sending: Option<String> = sqlx::query_scalar(
+            "SELECT s.id FROM sync_projects mine
+             JOIN sync_projects p ON p.project_id = mine.project_id AND p.sync_id <> $1
+             JOIN account_syncs s ON s.id = p.sync_id
+             WHERE mine.sync_id = $1 AND mine.included = 1 AND p.included = 1
+                AND s.state = 'on' AND s.failures < 5 AND (s.sending IS NOT NULL
+                    OR EXISTS (SELECT 1 FROM sync_new n WHERE n.sync_id = s.id)) LIMIT 1",
+        )
+        .bind(&sync.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if is_sending.is_some() {
+            sqlx::query("UPDATE account_syncs SET busy_until = 0, next_at = $1 WHERE id = $2")
+                .bind(now() + spread(3000))
+                .bind(&sync.id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            return Ok(BTreeSet::new());
+        }
         let settings: String = sqlx::query_scalar("SELECT settings FROM users WHERE id = $1")
             .bind(&sync.user_id)
             .fetch_one(&mut *tx)
@@ -2083,7 +2129,14 @@ impl App {
     async fn sync_failed(&self, sync: &Sync, failure: Failure) -> Result<()> {
         let problem = failure.message();
         let wait = match failure {
-            Failure::Refused => return self.stop_sync(sync, "failed", &problem).await,
+            Failure::Refused => {
+                let problem = format!(
+                    "The key for {} isn't accepted anymore. It expired or was replaced. Nothing \
+                     syncs until you enter a new one",
+                    sync.account_name
+                );
+                return self.stop_sync(sync, "failed", &problem).await;
+            }
             // That is nothing to worry about.
             Failure::Wait(seconds) => {
                 sqlx::query("UPDATE account_syncs SET busy_until = 0, next_at = $1 WHERE id = $2")
@@ -2144,23 +2197,76 @@ impl App {
         self.tell_about_sync(sync, problem).await
     }
 
-    async fn tell_about_sync(&self, sync: &Sync, problem: &str) -> Result<()> {
+    fn may_sync(&self) -> bool {
+        let options = self.options();
+        options.account_sync && !options.maintenance
+    }
+
+    /// Tell those who use it that administrators turned it off, a few at a time.
+    /// Nothing else changes, so it goes on when it's turned on again.
+    async fn tell_it_is_off(&self) -> Result<bool> {
+        let none: Option<i64> =
+            sqlx::query_scalar("SELECT told_off FROM account_syncs WHERE told_off = 0 LIMIT 1")
+                .fetch_optional(&self.db)
+                .await?;
+        if none.is_none() {
+            return Ok(false);
+        }
         let mut tx = self.write().await?;
-        let inbox = projects::inbox_id(&mut tx, &sync.user_id).await?;
-        let new = notices::New {
-            user_id: &sync.user_id,
-            kind: "sync",
-            project_id: Some(&inbox),
-            body: problem.to_owned(),
-            ..Default::default()
-        };
-        notices::add(&mut tx, new).await?;
-        notify::queue_problem(self, &mut tx, &sync.user_id, problem).await?;
-        log(&mut tx, &sync.id, problem).await?;
+        let found: Vec<Sync> = sqlx::query_as(
+            "UPDATE account_syncs SET told_off = 1 WHERE id IN
+                (SELECT id FROM account_syncs WHERE told_off = 0 LIMIT $1) RETURNING *",
+        )
+        .bind(TELL_AT_ONCE)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut told = vec![];
+        // Nothing changes for who paused it.
+        for sync in found.iter().filter(|sync| sync.state != "paused") {
+            let text = "An administrator turned off syncing on this server. All tasks stay, here \
+                        and there. It goes on when it’s turned on again";
+            self.tell(&mut tx, sync, "sync_off", "Syncing is turned off", text)
+                .await?;
+            told.push(sync.user_id.clone());
+        }
         tx.commit().await?;
         self.notifications.wake();
+        self.hub.notify(told);
+        Ok(true)
+    }
+
+    async fn tell_about_sync(&self, sync: &Sync, problem: &str) -> Result<()> {
+        let mut tx = self.write().await?;
+        self.tell(&mut tx, sync, "sync", "Syncing stopped working", problem)
+            .await?;
+        let mail_to = notify::address_without_email(self, &mut tx, &sync.user_id).await?;
+        tx.commit().await?;
+        self.notifications.wake();
+        if let Some(to) = mail_to {
+            notify::mail_problem(
+                self,
+                to,
+                "Syncing stopped working",
+                problem,
+                "/settings/data",
+            );
+        }
         self.hub.notify([sync.user_id.clone()]);
         Ok(())
+    }
+
+    /// In the panel, on their devices, and with the recent changes.
+    async fn tell(
+        &self,
+        conn: &mut Conn,
+        sync: &Sync,
+        kind: &str,
+        title: &str,
+        text: &str,
+    ) -> Result<()> {
+        let problem = notify::Problem { kind, title, text };
+        notify::tell_problem(self, conn, &sync.user_id, problem).await?;
+        log(conn, &sync.id, text).await
     }
 }
 
@@ -2229,12 +2335,20 @@ pub async fn show(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "asked_there": Sent::read(&sync).asked,
         "direction": sync.direction,
         "deletes_there": sync.deletes_there,
+        "new_there": sync.new_there > 0,
         "new_projects": sync.new_projects,
         "deletes": sync.deletes,
         "synced_at": sync.synced_at,
         "projects": projects.collect::<Vec<_>>(),
         "log": log.collect::<Vec<_>>(),
     })))
+}
+
+fn require_on(app: &App) -> Result<()> {
+    match app.options().account_sync {
+        true => Ok(()),
+        false => Err(Error::forbidden("Syncing is turned off on this server")),
+    }
 }
 
 #[derive(Deserialize)]
@@ -2291,6 +2405,7 @@ pub async fn look(
     Json(input): Json<Look>,
 ) -> Result<Json<Value>> {
     app.require_open()?;
+    require_on(&app)?;
     let (_, account, mut answer) = look_at(&app, &user, input.token).await?;
     let mut conn = app.db.acquire().await?;
     let known: Vec<String> = sqlx::query_scalar(
@@ -2343,6 +2458,9 @@ pub struct Save {
     /// Delete there what is deleted here.
     #[serde(default)]
     deletes_there: bool,
+    /// Add projects there that this user creates here from now on.
+    #[serde(default)]
+    new_there: bool,
     /// Projects that are only here, to add there.
     #[serde(default)]
     here: BTreeSet<String>,
@@ -2373,6 +2491,7 @@ pub async fn save(
     Json(input): Json<Save>,
 ) -> Result<StatusCode> {
     app.require_open()?;
+    require_on(&app)?;
     let (token, account, answer) = look_at(&app, &user, input.token).await?;
     let sealed = encrypt(&app, &user.id, &token)?;
     let mut tx = app.write().await?;
@@ -2398,10 +2517,12 @@ pub async fn save(
     let more = turned || input.projects.iter().any(|id| !included.contains(id));
     sqlx::query(
         "INSERT INTO account_syncs (id, user_id, token, account_id, account_name, direction,
-            new_projects, deletes, state, next_at, created_at, deletes_there)
-         VALUES ($1, $2, $3, $4, $5, $10, $6, $7, 'on', $8, $8, $11)
+            new_projects, deletes, state, next_at, created_at, deletes_there, new_there)
+         VALUES ($1, $2, $3, $4, $5, $10, $6, $7, 'on', $8, $8, $11, $12)
          ON CONFLICT (user_id) DO UPDATE SET token = $3, account_name = $5, new_projects = $6,
-            deletes = $7, direction = $10, deletes_there = $11, state = 'on', next_at = $8, problem = NULL, failures = 0,
+            deletes = $7, direction = $10, deletes_there = $11,
+            new_there = CASE WHEN $12 > 0 AND account_syncs.new_there > 0
+                THEN account_syncs.new_there ELSE $12 END, state = 'on', next_at = $8, problem = NULL, failures = 0,
             quiet = 0, version = account_syncs.version + 1,
             reload = CASE WHEN account_syncs.cursor IS NULL THEN 0 WHEN $9 = 1 THEN 1
                 ELSE account_syncs.reload END",
@@ -2417,6 +2538,11 @@ pub async fn save(
     .bind(i64::from(more))
     .bind(input.direction.name())
     .bind(i64::from(input.deletes_there))
+    .bind(if input.new_there && input.direction != Direction::Here {
+        now()
+    } else {
+        0
+    })
     .execute(&mut *tx)
     .await?;
     if turned {
@@ -2470,6 +2596,10 @@ pub async fn control(
     user: User,
     Json(input): Json<Control>,
 ) -> Result<StatusCode> {
+    // Pausing is always fine.
+    if !matches!(input.action, Action::Pause) {
+        require_on(&app)?;
+    }
     let mut conn = app.db.acquire().await?;
     let sync = find(&mut conn, &user.id)
         .await?

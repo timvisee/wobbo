@@ -9,7 +9,7 @@ Administrators have their own pages, in the menu under their name:
 - **People**: invites and accounts. Sign someone out, disable an account, or delete
   one that is disabled. Shared projects then go to someone else in them. Undo is in
   the message after disabling someone or changing who is an administrator.
-- **Settings**: name, announcement, open sign-up, guest links, webhooks, default
+- **Settings**: name, announcement, open sign-up, guest links, syncing with other apps, webhooks, default
   theme and color, limits, how many wrong passwords and requests to allow, how long people stay signed in, and how long history is kept. These are stored in the
   database. The environment variables are what they start out as.
 - **Maintenance**: backups, a test for email, jobs, and closing the server for everyone else.
@@ -18,8 +18,8 @@ Administrators have their own pages, in the menu under their name:
 
 ## When something fails
 
-Administrators get an email when something on the server needs attention, and another one when it's
-solved. While it lasts they hear about it again every three days. This is about:
+Administrators get a notification in the app and on their devices when something on the server needs attention, and an
+email as well. Another email follows when it's solved. While it lasts they hear about it again every three days. This is about:
 
 - a backup or clean-up that failed. These are tried again every hour,
 - a disk with less than 500 MB left, or less than twice the size of the database,
@@ -27,8 +27,8 @@ solved. While it lasts they hear about it again every three days. This is about:
 - five or more errors of the server within an hour, of which the details are in its log,
 - webhooks that were turned off as they kept failing.
 
-This is on once [email is set up](email.md). Under *Administration, Settings* you can turn it off, or have it
-sent to another address. The same problems are shown at the top of the app to administrators, also
+Notifications can't be turned off. Emails are sent once [email is set up](email.md). Under *Administration, Settings* you can
+turn those off, or have them sent to another address. The same problems are shown at the top of the app to administrators, also
 without a mail server. Nothing is checked during maintenance.
 
 This can't tell you that the server itself is down. Have something else check `/healthz` for that.
