@@ -9,6 +9,7 @@
   import Icon, { type IconName } from '../Icon.svelte'
   import Email from './Email.svelte'
   import Loading from '../Loading.svelte'
+  import RestoreBackup from './RestoreBackup.svelte'
 
   const ABOUT: Record<Job['name'], { icon: IconName; title: string; text: string }> = {
     'clean-up': { icon: 'trash', title: 'Clean up', text: 'Removes what isn’t kept any longer: old trash and activity, and expired sessions and invites.' },
@@ -20,7 +21,8 @@
   let shown = $state.raw<ShownOptions>()
   let failed = $state(false)
   const options = $derived(shown?.options)
-  let data = $state.raw<{ jobs: Job[]; backups: Backup[] }>()
+  let data = $state.raw<{ jobs: Job[]; backups: Backup[]; before_restore: Backup[] }>()
+  let restoring = $state.raw<Backup>()
   let message = $state('')
   /** Whether the dialog to close the server, or to change what others see, is open. */
   let editing = $state(false)
@@ -94,6 +96,11 @@
     {#if job.available}<button type="button" class="btn" disabled={job.running} aria-label="Run {ABOUT[job.name].title}" onclick={() => start(job.name)}>Run now</button>{/if}
   </li>
 {/snippet}
+{#snippet saved(backup: Backup, what: string)}
+  <li class="saved"><span class="grow">{formatMoment(backup.at)}<br /><span class="muted small">{formatBytes(backup.bytes)}</span></span>
+    <button type="button" class="btn" aria-label="Restore the {what} of {formatMoment(backup.at)}" onclick={() => (restoring = backup)}>Restore…</button>
+    <a class="btn" href="/api/admin/backups/{backup.name}" download={backup.name} aria-label="Download the {what} of {formatMoment(backup.at)}"><Icon name="download" size={16} /><span class="word">Download</span></a></li>
+{/snippet}
 {#snippet mode(options: Options)}
   <section class={['mode', { on: options.maintenance }]}>
     <div class="grow">
@@ -144,13 +151,17 @@
       </div>
       <ul>
         {#each data.jobs.filter(({ name }) => name === 'backup') as job (job.name)}{@render row(job)}{/each}
-        {#each data.backups as { name, bytes, at } (name)}
-          <li><span class="grow">{formatMoment(at)}<br /><span class="muted small">{formatBytes(bytes)}</span></span>
-            <a class="btn" href="/api/admin/backups/{name}" download={name} aria-label="Download the backup of {formatMoment(at)}"><Icon name="download" size={16} />Download</a></li>
+        {#each data.backups as backup (backup.name)}{@render saved(backup, 'backup')}
         {:else}<li class="muted">There are none yet.</li>{/each}
       </ul>
+      {#if data.before_restore.length}
+        <h3>Made before restoring</h3>
+        <p class="muted small">The state of the server right before each restore, to go back to that moment. These aren’t deleted automatically, only by hand on the server.</p>
+        <ul>{#each data.before_restore as backup (backup.name)}{@render saved(backup, 'copy')}{/each}</ul>
+      {/if}
     </section>
   {/if}
+  {#if restoring}<RestoreBackup backup={restoring} onclose={(restored) => { restoring = undefined; if (restored) void Promise.all([loadOptions(), load()]) }} />{/if}
   <Email />
 
   <section>
@@ -178,6 +189,9 @@
   li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
   li > :global(svg) { flex: none; color: var(--muted); }
   .often { margin-left: 8px; }
+  h3 { margin-top: 18px; font-size: 15px; }
+  .saved { gap: 8px; }
+  @media (max-width: 480px) { .word { display: none; } }
   .failed { color: var(--danger); }
   .btn { flex: none; }
   .settings { flex-wrap: wrap; gap: 16px; margin: 14px 0 6px; align-items: end; }

@@ -70,7 +70,7 @@ async fn is_last_admin(conn: &mut Conn, id: &str) -> Result<bool> {
     Ok(own > 0 && others == 0)
 }
 
-async fn password_hash(app: &App, user: &User) -> Result<Option<String>> {
+pub async fn password_hash(app: &App, user: &User) -> Result<Option<String>> {
     // Someone who can't sign in with it may not know it anymore.
     if !app.config.password_login {
         return Ok(None);
@@ -126,24 +126,27 @@ pub struct Confirmation {
     email: String,
 }
 
+/// Before something that can't be undone easily, as others can find a device that
+/// is signed in.
+pub async fn confirm(app: &App, user: &User, input: Confirmation) -> Result<()> {
+    let hash = password_hash(app, user).await?;
+    if hash.is_some() {
+        if !(app.passwords.verify_own(user, input.password, hash)).await? {
+            return Err(Error::bad("Your current password is wrong"));
+        }
+    } else if input.email.trim().to_lowercase() != user.email {
+        return Err(Error::bad("This isn't the email address of your account"));
+    }
+    Ok(())
+}
+
 /// Delete your own account.
 pub async fn delete(
     State(app): State<App>,
     user: User,
     Json(input): Json<Confirmation>,
 ) -> Result<Response> {
-    let hash = password_hash(&app, &user).await?;
-    if hash.is_some() {
-        if !app
-            .passwords
-            .verify_own(&user, input.password, hash)
-            .await?
-        {
-            return Err(Error::bad("Your current password is wrong"));
-        }
-    } else if input.email.trim().to_lowercase() != user.email {
-        return Err(Error::bad("This isn't the email address of your account"));
-    }
+    confirm(&app, &user, input).await?;
     let mut tx = app.write().await?;
     if is_last_admin(&mut tx, &user.id).await? {
         return Err(Error::bad(

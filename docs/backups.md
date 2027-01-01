@@ -41,8 +41,12 @@ Those with a name of your own are never deleted, and aren't in the list of the a
 
 ## Put one back
 
-`wobbo restore` replaces everything by what is in a backup. It works with PostgreSQL and SQLite, also while the server
-runs. This shows which backups there are, and puts one back:
+Choose *Restore…* next to a backup under *Administration, Maintenance*. It shows what is in the backup, and asks for your
+password. It also warns you when your account isn't an administrator in that backup, as you couldn't look after the
+server after that.
+
+`wobbo restore` does the same from the command line, for when you can't sign in or the backup is in another file. Both work
+with PostgreSQL and SQLite, while the server runs. This shows which backups there are, and puts one back:
 
 ```sh
 docker compose exec wobbo ls -l /data/backups
@@ -56,14 +60,16 @@ user and in the directory of the server:
 sudo -u wobbo sh -c 'cd /var/lib/wobbo && wobbo restore backup-wobbo-20270131-030000.db'
 ```
 
-It tells what is in the backup and asks whether to go on, unless you add `--yes`. Then:
+It tells what is in the backup and asks whether to go on, unless you add `--yes`. Both ways do this:
 
-- A copy of what is there now goes to `before-restore-….db`, next to the other backups. To undo it, restore that one. It's
-  never deleted by itself.
-- Everything is replaced at once. If something goes wrong, nothing changes. Everyone waits while this runs.
+- A new backup of the current state is always made first, as `before-restore-….db` next to the other backups. Nobody can
+  change anything from then until it's done, so nothing is missing in it. If it can't be made, nothing is restored.
+- To undo it, restore that backup. It's on the same page under *Made before restoring*, and isn't deleted automatically.
+- Everything is replaced at once. If something goes wrong, nothing changes.
 - Everyone's changes since the backup are gone. Apps that still have changes from while they were offline send those
   later.
 - Accounts, passwords and API keys are those of the backup too. Who signed in after it has to do that again.
+- Settings for administrators are those of the backup as well, such as whether the server is closed for maintenance.
 
 A backup from an older version works too, as it's upgraded on the way.
 
@@ -106,7 +112,7 @@ and then, and see if you can sign in.
 ## Good to know
 
 - Don't copy the file of an SQLite database itself while the server runs. The latest changes are in `wobbo.db-wal` next to
-  it, so the copy is incomplete or broken.
+  it, so the copy is incomplete or broken. Backups do have those changes, in a single file.
 - With SQLite on a network drive, such as NFS or SMB, everyone waits while a backup is made. Keep the database on a disk of
   the server if you can.
 - Servers can share a backup directory if their databases have different names.

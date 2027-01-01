@@ -38,7 +38,11 @@ async fn lossy(State(lose): State<Arc<AtomicBool>>, request: Request, next: Next
 }
 
 async fn place() -> Place {
-    let app = app_with(|_| {}).await;
+    place_with(|_| {}).await
+}
+
+async fn place_with(change: impl FnOnce(&mut wobbo::config::Config)) -> Place {
+    let app = app_with(change).await;
     let lose = Arc::new(AtomicBool::new(false));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -581,9 +585,28 @@ async fn waits_when_the_other_does_not_sync() {
         status["problem"].as_str().unwrap().contains("maintenance"),
         "{status}"
     );
+    // So that people can see when it goes on.
+    assert!(status["next_at"].as_i64().unwrap() > wobbo::db::now());
+    let look = json!({ "address": work.url });
+    let (_, answer) = anna.call("POST", "/me/sync/check", look.clone()).await;
+    assert!(
+        answer["error"].as_str().unwrap().contains("in maintenance"),
+        "{answer}"
+    );
     work.app.set_maintenance(false, "").await.unwrap();
     settle(&home.app).await;
     assert!(sync_of(&mut anna).await["problem"].is_null());
+
+    for on in [false, true] {
+        let input = json!({ "account_sync": on });
+        other.ok("PATCH", "/admin/options", input).await;
+        settle(&home.app).await;
+        let problem = sync_of(&mut anna).await["problem"].clone();
+        let told = problem
+            .as_str()
+            .is_some_and(|text| text.contains("turned off"));
+        assert_eq!(told, !on, "{problem}");
+    }
 
     // Without the key it stops, and tells that.
     let keys = other.ok("GET", "/me/keys", Value::Null).await;
@@ -951,4 +974,57 @@ async fn refuses_a_lot_of_nothing() {
         .unwrap();
     assert_eq!(response.status().as_u16(), 400);
     assert!(response.text().await.unwrap().contains("too much at once"));
+}
+
+#[tokio::test]
+async fn goes_back_along_with_a_restored_server() {
+    let dir = std::env::temp_dir().join(format!("wobbo-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let backups = dir.join("backups");
+    let (home, work) = (
+        place().await,
+        place_with(|config| {
+            config.backup_dir = Some(backups);
+            // One in memory can't be copied to a file.
+            if config.database_url.starts_with("sqlite:") {
+                config.database_url = format!("sqlite://{}/a.db?mode=rwc", dir.display());
+            }
+        })
+        .await,
+    );
+    let mut anna = home.server.register("anna", None).await;
+    let mut other = work.server.register("other", None).await;
+    let garden = other.project("Garden").await;
+    let rake = other
+        .task(json!({ "content": "Rake", "project_id": garden }))
+        .await;
+    let token = key(&mut other, "write", Value::Null).await;
+    anna.ok("PUT", "/me/sync", all(&work, &token, &[&garden], json!({})))
+        .await;
+    settle(&home.app).await;
+    let backup = dir.join("monday.db");
+    work.app.backup(&backup).await.unwrap();
+
+    let renamed = json!({ "content": "Rake the leaves" });
+    other.ok("PATCH", &format!("/tasks/{rake}"), renamed).await;
+    other
+        .task(json!({ "content": "Seeds", "project_id": garden }))
+        .await;
+    settle(&home.app).await;
+    assert_eq!(names(&mut anna).await, ["Rake the leaves", "Seeds"]);
+
+    work.app.restore(&backup).await.unwrap();
+    assert_eq!(names(&mut other).await, ["Rake"]);
+    settle(&home.app).await;
+    // What is not in the backup isn't deleted elsewhere because of that.
+    assert_eq!(names(&mut anna).await, ["Rake", "Seeds"]);
+    // And they go on from there.
+    let here = open(&mut anna).await[0]["project_id"].clone();
+    anna.task(json!({ "content": "Hoe", "project_id": here }))
+        .await;
+    settle(&home.app).await;
+    let there = names(&mut other).await;
+    assert!(there.contains(&"Hoe".to_owned()), "{there:?}");
+    assert!(there.contains(&"Rake".to_owned()), "{there:?}");
+    std::fs::remove_dir_all(dir).ok();
 }

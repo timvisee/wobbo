@@ -41,6 +41,8 @@
     new_projects: boolean
     deletes: boolean
     synced_at: number | null
+    /** When it tries again after a problem. */
+    next_at: number
     projects: { id: string; name: string; included: boolean; project_id: string | null }[]
     log: { at: number; text: string }[]
   }
@@ -197,6 +199,10 @@
     there: '',
   })
   const count = (tasks: number) => (tasks === 1 ? '1 task' : `${tasks} tasks`)
+  function soon(at: number): string {
+    const minutes = Math.round((at - Date.now()) / 60_000)
+    return minutes < 1 ? 'soon' : `in about ${minutes === 1 ? 'a minute' : `${minutes} minutes`}`
+  }
   const STATES = { on: 'In sync', paused: 'Paused', held: 'Waiting for you', failed: 'Stopped' }
 </script>
 
@@ -208,7 +214,7 @@
       <div class="card">
         <div class="row">
           <div class="grow">
-            <strong class="waits" aria-busy={!off && status.state === 'on' && !status.synced_at && !status.problem}>{off ? 'Turned off' : status.state === 'on' && status.problem ? 'Trying again soon' : status.state === 'on' && !status.synced_at ? 'Getting everything…' : STATES[status.state]}</strong>
+            <strong class="waits" aria-busy={!off && status.state === 'on' && !status.synced_at && !status.problem}>{off ? 'Turned off' : status.state === 'on' && status.problem ? 'Waiting to sync' : status.state === 'on' && !status.synced_at ? 'Getting everything…' : STATES[status.state]}</strong>
             <span class="muted small about">{directions(nameOf(status.address), !!status.address).find(([id]) => id === status?.direction)?.[1]} · {status.account}{status.address ? ` at ${host(status.address)}` : ''}{status.synced_at ? ` · checked ${formatMoment(status.synced_at)}` : ''}</span>
           </div>
           {#if off}{:else if status.state === 'on'}<button type="button" class="btn" onclick={() => control('now')}>Sync now</button>
@@ -216,7 +222,7 @@
         </div>
         {#if off}<p class="problem" role="status">An administrator turned off syncing on this server. All tasks stay, here and there. It goes on when it’s turned on again.</p>
         {:else if status.problem}
-          <p class={['problem', { muted: status.state === 'on' }]} role="status">{status.problem}</p>
+          <p class={['problem', { muted: status.state === 'on' }]} role="status">{status.problem}{status.problem.endsWith('.') ? '' : '.'}{#if status.state === 'on'}{' '}Trying again {soon(status.next_at)}.{/if}</p>
           {#if status.state === 'held'}
             <div class="row buttons">
               <button type="button" class="btn" onclick={() => control('confirm')}>Yes, do the same {status.asked_there ? 'there' : 'here'}</button>

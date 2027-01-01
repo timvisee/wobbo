@@ -15,8 +15,8 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Wobbo says so when there is a new version while you are using it, with a button to refresh.
 - Android: widgets for your home screen, to check off what is for today or on any list that you choose, and to add a
   task. Hold the icon of the app to add a task, search or go to today.
-- `wobbo restore` [puts back a backup](docs/backups.md#put-one-back), also while the server runs. It keeps a copy of
-  what was there.
+- [Put back a backup](docs/backups.md#put-one-back) from the administration pages, or with `wobbo restore`, while the
+  server runs. A new backup of the current state is always made first.
 - Let people [confirm their email address](docs/email.md#confirm-email-addresses) with a link, for a new account and when
   they change it. Turn it on with `WOBBO_VERIFY_EMAIL` or in the settings for administrators.
 - Administrators see it when `WOBBO_SECRET_KEY` is missing on a server that needs it.
@@ -39,8 +39,11 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Guests are asked first when they close a task with changes that aren't saved.
 - Pasting a list of more than 500 lines tells how many didn't fit.
 - Android: columns of a board are wider, and stop at the side of the screen.
+- When the other server of a [sync](docs/features.md#keep-in-sync-with-another-app) is in maintenance, or an administrator
+  turned off syncing there, the settings say which one, and when Wobbo tries again.
 - Android: messages have the colors of your theme.
-- Android: the face that you pull down to refresh shows when that worked.
+- Android: the face that you pull down to refresh shows when that worked. Settings can't be pulled down anymore, as that
+  did nothing for them.
 - Android: a half-typed task, comment or name is still there after Android closed the app in the background,
   along with the date and everything else that you chose for it.
 - Android: links in the name of a task are below it, to open them.

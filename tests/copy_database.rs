@@ -309,3 +309,113 @@ async fn copies_from_where_nothing_can_be_written() {
     std::fs::remove_dir_all(dir).ok();
     std::fs::remove_file(file).ok();
 }
+
+/// The latest changes are in a log next to an SQLite database at first.
+#[tokio::test]
+async fn backups_have_what_is_only_in_the_log() {
+    if std::env::var("TEST_DATABASE_URL").is_ok() {
+        return;
+    }
+    let (file, url) = temporary();
+    let app = app_with(|config| config.database_url = url.clone()).await;
+    sqlx::raw_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::raw_sql("PRAGMA wal_autocheckpoint = 0")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    anna.task(json!({ "content": "Only in the log" })).await;
+    let log = format!("{}-wal", file.display());
+    assert!(std::fs::metadata(&log).unwrap().len() > 0);
+    // The file itself doesn't have it yet.
+    let (bare, _) = temporary();
+    std::fs::copy(&file, &bare).unwrap();
+    assert_eq!(wobbo::transfer::inspect(&bare).await.unwrap(), (0, 0));
+
+    let (backup, _) = temporary();
+    app.backup(&backup).await.unwrap();
+    // It's all in that one file, which needs nothing next to it.
+    for end in ["-wal", "-shm"] {
+        assert!(!std::path::Path::new(&format!("{}{end}", backup.display())).exists());
+    }
+    let (moved, _) = temporary();
+    std::fs::rename(&backup, &moved).unwrap();
+    assert_eq!(wobbo::transfer::inspect(&moved).await.unwrap(), (1, 1));
+    app.db.close().await;
+    for file in [file, bare, moved] {
+        std::fs::remove_file(file).ok();
+    }
+}
+
+#[tokio::test]
+async fn nothing_gets_lost_while_restoring() {
+    let (file, url) = temporary();
+    let backups = std::env::temp_dir().join(format!("wobbo-backups-{}", uuid::Uuid::new_v4()));
+    let app = app_with(|config| {
+        if std::env::var("TEST_DATABASE_URL").is_err() {
+            config.database_url = url;
+        }
+        config.backup_dir = Some(backups.clone());
+    })
+    .await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    for i in 0..300 {
+        anna.task(json!({ "content": format!("Before {i}") })).await;
+    }
+    std::fs::create_dir(&backups).unwrap();
+    let monday = backups.join("monday.db");
+    app.backup(&monday).await.unwrap();
+
+    // Adds tasks all the time, also during and after it.
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let restore = async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let kept = app
+            .restore(&monday)
+            .await
+            .unwrap_or_else(|error| panic!("{error:#}"))
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        kept
+    };
+    let add = async {
+        let mut added = vec![];
+        while !done.load(std::sync::atomic::Ordering::Relaxed) {
+            let input = json!({ "content": format!("During {}", added.len()) });
+            added.push(anna.task(input).await);
+        }
+        added
+    };
+    let (kept, added) = tokio::join!(restore, add);
+    let copy = sqlx::AnyPool::connect(&format!("sqlite://{}", kept.display()))
+        .await
+        .unwrap();
+    let (mut replaced, mut later) = (0, 0);
+    for id in &added {
+        let sql = "SELECT COUNT(*) FROM tasks WHERE id = $1";
+        let saved: i64 = sqlx::query_scalar(sql)
+            .bind(id)
+            .fetch_one(&copy)
+            .await
+            .unwrap();
+        let there: i64 = sqlx::query_scalar(sql)
+            .bind(id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+        assert_eq!(saved + there, 1, "{id} of {}", added.len());
+        replaced += saved;
+        later += there;
+    }
+    assert!(replaced > 0 && later > 0, "{replaced} and {later}");
+    copy.close().await;
+    app.db.close().await;
+    std::fs::remove_dir_all(backups).ok();
+    std::fs::remove_file(file).ok();
+}

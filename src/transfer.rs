@@ -46,13 +46,94 @@ pub async fn copy(from: &str, to: &str) -> Result<Vec<(String, i64)>> {
 }
 
 /// Replace everything in a database by what is in a backup. That happens at once,
-/// so nothing changes when it fails. A server can be running.
-pub async fn restore(file: &Path, target: &Db, postgres: bool) -> Result<()> {
+/// so nothing changes when it fails. A server can be running. What was there is
+/// saved in another file first, and nobody can change anything after that.
+pub async fn restore(file: &Path, target: &Db, url: &str, keep: Option<&Path>) -> Result<()> {
     let (source, upgraded) = open_source(&address(file)?).await?;
-    let restored = copy_from(&source, false, target, Some(postgres)).await;
+    let restored = replace(&source, target, url, keep).await;
     source.close().await;
     drop(upgraded);
-    restored.map(drop)
+    restored
+}
+
+async fn replace(source: &Db, target: &Db, url: &str, keep: Option<&Path>) -> Result<()> {
+    if url.starts_with("postgres") {
+        let keep = keep.map(|file| (target, file));
+        let replaces = Replaces {
+            postgres: true,
+            keep,
+        };
+        copy_from(source, false, &mut *target.acquire().await?, Some(replaces)).await?;
+    } else if db::can_share(target).await {
+        // One connection blocks changes by others, and the other one reads meanwhile.
+        // The server has only one, with which people can still look around.
+        let own = with_mode(url, "rw", true);
+        let (writer, reader) = (db::open(&own).await?, db::open(&own).await?);
+        let replaces = Replaces {
+            postgres: false,
+            keep: keep.map(|file| (&reader, file)),
+        };
+        let mut conn = writer.acquire().await?;
+        let copied = copy_from(source, false, &mut conn, Some(replaces)).await;
+        drop(conn);
+        writer.close().await;
+        reader.close().await;
+        copied?;
+    } else {
+        // Nothing else in the server gets to the database while we have this.
+        let mut conn = target.acquire().await?;
+        if let Some(file) = keep {
+            let part = unfinished(file);
+            let saved = copy_file(&mut conn, &part).await;
+            finish(saved, &part, file)
+                .await
+                .context("what is there now couldn't be saved first")?;
+        }
+        let replaces = Replaces {
+            postgres: false,
+            keep: None,
+        };
+        copy_from(source, false, &mut conn, Some(replaces)).await?;
+    }
+    Ok(())
+}
+
+/// Something that is there already, and is replaced.
+struct Replaces<'a> {
+    postgres: bool,
+    /// Where to save it first, and a connection to read it with.
+    keep: Option<(&'a Db, &'a Path)>,
+}
+
+/// Save what is there now. The file only gets its name once it's complete.
+async fn keep_copy(reader: &Db, postgres: bool, file: &Path) -> Result<()> {
+    let part = unfinished(file);
+    let saved = if postgres {
+        create(&part)?;
+        // This is part of another copy, so it needs a place of its own.
+        Box::pin(copy_to(reader, true, &address(&part)?))
+            .await
+            .map(drop)
+    } else {
+        copy_file(&mut *reader.acquire().await?, &part).await
+    };
+    finish(saved, &part, file).await
+}
+
+/// What a file is called until it's complete.
+pub fn unfinished(file: &Path) -> PathBuf {
+    let mut part = file.as_os_str().to_owned();
+    part.push(".unfinished");
+    part.into()
+}
+
+async fn finish(saved: Result<()>, part: &Path, file: &Path) -> Result<()> {
+    if saved.is_err() {
+        tokio::fs::remove_file(part).await.ok();
+        return saved;
+    }
+    tokio::fs::rename(part, file).await?;
+    Ok(())
 }
 
 /// How many accounts and tasks a backup has. Fails when it can't be put back.
@@ -63,6 +144,16 @@ pub async fn inspect(file: &Path) -> Result<(i64, i64)> {
     source.close().await;
     drop(upgraded);
     counts
+}
+
+/// Whether someone is an administrator in a backup, and can sign in there.
+pub async fn has_admin(file: &Path, id: &str) -> Result<bool> {
+    let (source, upgraded) = open_source(&address(file)?).await?;
+    let sql = "SELECT COUNT(*) FROM users WHERE id = $1 AND is_admin = 1 AND disabled = 0";
+    let found: Result<i64, _> = sqlx::query_scalar(sql).bind(id).fetch_one(&source).await;
+    source.close().await;
+    drop(upgraded);
+    Ok(found? > 0)
 }
 
 /// How many accounts and tasks there are.
@@ -90,7 +181,7 @@ async fn open_source(from: &str) -> Result<(Db, Option<Temporary>)> {
     if from.starts_with("sqlite:") && is_older(&source).await? {
         // Such as a backup from before an upgrade.
         let copy = Temporary::new();
-        copy_file(&source, &copy.0).await?;
+        copy_file(&mut *source.acquire().await?, &copy.0).await?;
         source.close().await;
         source = db::open(&address(&copy.0)?).await?;
         db::migrate(&source).await?;
@@ -109,11 +200,11 @@ pub async fn back_up(db: &Db, url: &str, file: &Path) -> Result<()> {
     } else if db::can_share(db).await {
         // With a connection of its own, as the server has only one.
         let own = db::open(&with_mode(url, "rw", true)).await?;
-        let copied = copy_file(&own, file).await;
+        let copied = copy_file(&mut *own.acquire().await?, file).await;
         own.close().await;
         copied
     } else {
-        copy_file(db, file).await
+        copy_file(&mut *db.acquire().await?, file).await
     }
 }
 
@@ -127,12 +218,13 @@ pub fn create(file: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Copy an SQLite database to a new file.
-async fn copy_file(db: &Db, file: &Path) -> Result<()> {
+/// Copy an SQLite database to a new file. That has everything that was saved until
+/// now, also what is still in the log next to the database.
+async fn copy_file(conn: &mut Conn, file: &Path) -> Result<()> {
     create(file)?;
     sqlx::query("VACUUM INTO $1")
         .bind(file.to_str().context("this path can't be used")?)
-        .execute(db)
+        .execute(conn)
         .await?;
     Ok(())
 }
@@ -174,19 +266,19 @@ async fn copy_to(source: &Db, postgres: bool, to: &str) -> Result<Vec<(String, i
         .await
         .context("can't open the database to copy to")?;
     db::migrate(&place).await?;
-    let copied = copy_from(source, postgres, &place, None).await?;
+    let copied = copy_from(source, postgres, &mut *place.acquire().await?, None).await?;
     // Everything is in its file after this.
     place.close().await;
     Ok(copied)
 }
 
 /// Copy to a database of this version. It has to be empty, unless this replaces
-/// what is there. That one tells whether it's PostgreSQL.
+/// what is there.
 async fn copy_from(
     source: &Db,
     postgres: bool,
-    place: &Db,
-    replaces: Option<bool>,
+    place: &mut Conn,
+    replaces: Option<Replaces<'_>>,
 ) -> Result<Vec<(String, i64)>> {
     let mut source = source.begin().await?;
     if postgres {
@@ -199,19 +291,21 @@ async fn copy_from(
     check_version(&mut source).await?;
     let tables = tables().await?;
 
-    let mut target = place.begin().await?;
-    match replaces {
-        // A server that is running waits until this is done.
-        Some(true) => {
+    let mut target = sqlx::Connection::begin(place).await?;
+    match &replaces {
+        // A server that is running can't change anything until this is done.
+        Some(Replaces { postgres: true, .. }) => {
             let names: Vec<_> = tables.iter().map(|table| table.name.as_str()).collect();
             let sql = format!(
-                "LOCK TABLE {}, {TRANSIENT} IN ACCESS EXCLUSIVE MODE",
+                "LOCK TABLE {}, {TRANSIENT} IN EXCLUSIVE MODE",
                 names.join(", ")
             );
+            // Or both wait for each other, when someone is halfway a change.
+            db::wait_to_write(&mut target).await?;
             run(&mut target, sql).await?;
         }
-        // Here it does from the first change.
-        Some(false) => run(&mut target, format!("DELETE FROM {TRANSIENT}")).await?,
+        // Here that goes from the first change.
+        Some(_) => run(&mut target, format!("DELETE FROM {TRANSIENT}")).await?,
         None => {
             let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
                 .fetch_one(&mut *target)
@@ -221,6 +315,13 @@ async fn copy_from(
                 "the database to copy to has accounts already, use an empty one"
             );
         }
+    }
+    if let Some((reader, file)) = replaces.as_ref().and_then(|replaces| replaces.keep) {
+        // Others still see everything as it was, without what is done here.
+        let postgres = replaces.as_ref().is_some_and(|replaces| replaces.postgres);
+        keep_copy(reader, postgres, file)
+            .await
+            .context("what is there now couldn't be saved first")?;
     }
     // Migrations and a server without accounts leave some options behind.
     for table in tables.iter().rev() {
@@ -246,6 +347,12 @@ async fn copy_from(
         }
     }
     if replaces.is_some() {
+        // A backup is made by a job, which isn't done yet in there.
+        run(
+            &mut target,
+            "DELETE FROM jobs WHERE finished_at IS NULL".into(),
+        )
+        .await?;
         sqlx::query("UPDATE server_options SET restored_at = $1")
             .bind(db::now())
             .execute(&mut *target)

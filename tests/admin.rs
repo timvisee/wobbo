@@ -39,6 +39,8 @@ async fn only_for_administrators() {
         ("POST", "/admin/jobs/clean-up"),
         ("POST", "/admin/sign-out"),
         ("GET", "/admin/backups/backup-20260101-000000.db"),
+        ("GET", "/admin/backups/backup-20260101-000000.db/restore"),
+        ("POST", "/admin/backups/backup-20260101-000000.db/restore"),
         ("DELETE", "/admin/users/x"),
         ("POST", "/admin/users/x/sign-out"),
     ] {
@@ -736,4 +738,80 @@ async fn metrics_need_a_token() {
     ] {
         assert!(text.contains(line), "{text}");
     }
+}
+
+#[tokio::test]
+async fn restores_a_backup() {
+    let dir = std::env::temp_dir().join(format!("wobbo-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let app = app_with(|config| {
+        config.backup_dir = Some(dir.join("backups"));
+        config.open_signup = true;
+        if config.database_url.starts_with("sqlite:") {
+            config.database_url = format!("sqlite://{}/a.db?mode=rwc", dir.display());
+        }
+    })
+    .await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    anna.task(json!({ "content": "Old" })).await;
+    app.run_due_jobs().await.unwrap();
+    let jobs = anna.ok("GET", "/admin/jobs", NONE).await;
+    assert_eq!(jobs["before_restore"], json!([]));
+    let name = jobs["backups"][0]["name"].as_str().unwrap().to_owned();
+    let path = format!("/admin/backups/{name}/restore");
+
+    anna.task(json!({ "content": "New" })).await;
+    let mut ben = server.register("ben", None).await;
+    let id = user_id(&mut ben).await;
+    let input = json!({ "is_admin": true });
+    anna.ok("PATCH", &format!("/admin/users/{id}"), input).await;
+    let shown = anna.ok("GET", &path, NONE).await;
+    let expected = json!({ "accounts": 1, "tasks": 1, "accounts_now": 2, "tasks_now": 2, "yours": true, "needs_password": true });
+    assert_eq!(shown, expected);
+    // They would lose access with it.
+    assert_eq!(ben.ok("GET", &path, NONE).await["yours"], false);
+
+    // Nothing happens without the password, or without a backup.
+    for input in [json!({}), json!({ "password": "wrong" })] {
+        anna.err("POST", &path, input, 400).await;
+    }
+    let confirmed = json!({ "password": "correct horse" });
+    for bad in ["mine.db", "..%2Fa.db", &name.replace("20", "19")] {
+        let path = format!("/admin/backups/{bad}/restore");
+        anna.err("GET", &path, NONE, 404).await;
+        anna.err("POST", &path, confirmed.clone(), 404).await;
+    }
+    // Nor when what is there can't be saved first.
+    use std::os::unix::fs::PermissionsExt;
+    let allow = |mode| {
+        let place = dir.join("backups");
+        std::fs::set_permissions(place, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o500);
+    anna.err("POST", &path, confirmed.clone(), 400).await;
+    allow(0o700);
+    assert_eq!(anna.state().await["tasks"].as_array().unwrap().len(), 2);
+
+    let answer = anna.ok("POST", &path, confirmed.clone()).await;
+    assert_eq!(anna.state().await["tasks"].as_array().unwrap().len(), 1);
+    ben.err("GET", "/state", NONE, 401).await;
+    assert_eq!(
+        actions(&mut anna, "").await[0],
+        format!("Restored the backup {name}")
+    );
+    // There is a way back.
+    let jobs = anna.ok("GET", "/admin/jobs", NONE).await;
+    // The job that made it was still busy then, which is no problem now.
+    let halfway = (jobs["jobs"].as_array().unwrap().iter())
+        .filter(|job| !job["last"].is_null() && job["last"]["finished_at"].is_null());
+    assert_eq!(halfway.count(), 0, "{jobs}");
+    let kept = jobs["before_restore"][0]["name"].clone();
+    assert_eq!(kept, answer["kept"]);
+    let path = format!("/admin/backups/{}/restore", kept.as_str().unwrap());
+    anna.ok("POST", &path, confirmed).await;
+    assert_eq!(anna.state().await["tasks"].as_array().unwrap().len(), 2);
+    ben.ok("GET", "/admin/jobs", NONE).await;
+    app.db.close().await;
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -171,13 +171,22 @@ pub async fn hello(State(app): State<App>) -> Json<Value> {
     }))
 }
 
+/// Why a server doesn't sync right now. The other one recognizes these, so don't
+/// change them.
+pub const IN_MAINTENANCE: &str = "This server is in maintenance";
+pub const TURNED_OFF: &str = "Syncing is turned off on this server";
+
 fn require_on(app: &App) -> Result<()> {
     if app.may_sync() {
         return Ok(());
     }
+    let reason = match app.options().maintenance {
+        true => IN_MAINTENANCE,
+        false => TURNED_OFF,
+    };
     Err(Error::Client(
         axum::http::StatusCode::SERVICE_UNAVAILABLE,
-        "Syncing isn't available right now".into(),
+        reason.into(),
     ))
 }
 
@@ -203,7 +212,7 @@ impl Cursor {
             projects: parts.next()?.to_owned(),
             rest: parts.next()?.to_owned(),
         };
-        // It's too long ago, or from before a backup was put back.
+        // It's too long ago, or from a clock that was wrong.
         (seq > now() - OLDEST_MS && seq <= latest.max(now())).then_some(cursor)
     }
 }
@@ -247,7 +256,12 @@ pub async fn changes(
     let mut tx = app.db.begin().await?;
     // First, as what changes after this is told again the next time.
     let latest = latest(&mut tx).await?.max(now() - 60_000);
-    let cursor = Cursor::read(&since.cursor, latest);
+    // Things went back to how they were then, which is no change of its own.
+    let restored: Option<i64> = sqlx::query_scalar("SELECT restored_at FROM server_options")
+        .fetch_one(&mut *tx)
+        .await?;
+    let cursor = Cursor::read(&since.cursor, latest)
+        .filter(|cursor| restored.is_none_or(|restored| cursor.seq > restored));
 
     let projects = projects::load_all(&mut tx, user_id).await?;
     let projects: Vec<_> = projects.into_iter().filter(|p| key.allows(&p.id)).collect();

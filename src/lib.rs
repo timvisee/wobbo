@@ -161,11 +161,7 @@ impl App {
             false => self.db.begin_with("BEGIN IMMEDIATE").await?,
         };
         if postgres {
-            // Until the end of the transaction. The schema is part of the key
-            // for databases that are used for more than one instance.
-            sqlx::query("SELECT CAST(pg_advisory_xact_lock(hashtext('wobbo ' || current_schema())) AS TEXT)")
-                .execute(&mut *tx)
-                .await?;
+            db::wait_to_write(&mut tx).await?;
         }
         Ok(changes::Write::new(tx, self.clone()))
     }
@@ -224,9 +220,8 @@ impl App {
     pub async fn backup(&self, path: &Path) -> anyhow::Result<()> {
         anyhow::ensure!(!path.exists(), "{} exists already", path.display());
         // Only gets its name once it's complete, also when this is interrupted.
-        let mut part = path.as_os_str().to_owned();
-        part.push(".unfinished");
-        self.write_backup(Path::new(&part)).await?;
+        let part = transfer::unfinished(path);
+        self.write_backup(&part).await?;
         tokio::fs::rename(&part, path).await?;
         Ok(())
     }
@@ -247,26 +242,24 @@ impl App {
     /// Replace everything by what is in a backup, also while the server is running.
     /// Returns where a copy of what was there is, unless there was nothing.
     pub async fn restore(&self, file: &Path) -> anyhow::Result<Option<PathBuf>> {
+        let kept = self.put_back(file).await?;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.log_command(&format!("Restored the backup {name}"))
+            .await?;
+        Ok(kept)
+    }
+
+    async fn put_back(&self, file: &Path) -> anyhow::Result<Option<PathBuf>> {
         transfer::inspect(file).await?;
         let mut kept = None;
         if transfer::count(&self.db).await?.0 > 0 {
             let dir = (self.make_backup_dir().await?).context("there is no place for backups")?;
-            let time = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
-            // Not a name of our own backups, as those are deleted after a while.
-            let path = dir.join(format!("before-restore-{time}.db"));
-            self.backup(&path)
-                .await
-                .context("nothing changed, as what is there now couldn't be saved first")?;
-            kept = Some(path);
+            kept = Some(dir.join(self.kept_name()));
         }
-        let postgres = self.config.database_url.starts_with("postgres");
-        transfer::restore(file, &self.db, postgres)
+        transfer::restore(file, &self.db, &self.config.database_url, kept.as_deref())
             .with_subscriber(NoSubscriber::new())
             .await
             .context("nothing changed")?;
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        self.log_command(&format!("Restored the backup {name}"))
-            .await?;
         Ok(kept)
     }
 
@@ -514,6 +507,10 @@ impl App {
             .route("/admin/jobs", get(admin::show_jobs))
             .route("/admin/jobs/{name}", post(admin::run_job))
             .route("/admin/backups/{name}", get(admin::download_backup))
+            .route(
+                "/admin/backups/{name}/restore",
+                get(admin::preview_restore).post(admin::restore_backup),
+            )
             .route("/admin/sign-out", post(admin::sign_out_everyone))
             .route(
                 "/admin/users/{id}",

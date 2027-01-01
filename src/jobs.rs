@@ -103,13 +103,27 @@ fn prefix_for(database_url: &str) -> String {
 
 /// Only files that we named, as there may be others in the same place.
 fn is_backup(name: &str, prefix: &str) -> bool {
+    has_time(name, prefix, 15)
+}
+
+/// What was there before a backup was restored. Those are never deleted by
+/// themselves, and have milliseconds in their name.
+fn is_kept(name: &str, prefix: &str) -> bool {
+    has_time(name, &kept_prefix(prefix), 19)
+}
+
+fn kept_prefix(prefix: &str) -> String {
+    prefix.replacen("backup-", "before-restore-", 1)
+}
+
+fn has_time(name: &str, prefix: &str, length: usize) -> bool {
     let middle = name
         .strip_prefix(prefix)
         .and_then(|name| name.strip_suffix(".db"));
     middle.is_some_and(|text| {
-        text.len() == 15
+        text.len() == length
             && text.bytes().enumerate().all(|(i, byte)| match i {
-                8 => byte == b'-',
+                8 | 15 => byte == b'-',
                 _ => byte.is_ascii_digit(),
             })
     })
@@ -117,6 +131,10 @@ fn is_backup(name: &str, prefix: &str) -> bool {
 
 /// The backups in a directory, the latest first.
 async fn backups_in(dir: &Path, prefix: &str) -> anyhow::Result<Vec<Backup>> {
+    files_in(dir, |name| is_backup(name, prefix)).await
+}
+
+async fn files_in(dir: &Path, wanted: impl Fn(&str) -> bool) -> anyhow::Result<Vec<Backup>> {
     let mut entries = match tokio::fs::read_dir(dir).await {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         entries => entries?,
@@ -127,7 +145,7 @@ async fn backups_in(dir: &Path, prefix: &str) -> anyhow::Result<Vec<Backup>> {
             continue;
         };
         let info = entry.metadata().await?;
-        if is_backup(&name, prefix) && info.is_file() {
+        if wanted(&name) && info.is_file() {
             let at = info.modified()?.duration_since(std::time::UNIX_EPOCH)?;
             backups.push(Backup {
                 name,
@@ -156,10 +174,26 @@ impl App {
         }
     }
 
+    /// What was there before restoring a backup, the latest first.
+    async fn kept(&self) -> Result<Vec<Backup>> {
+        let prefix = self.backup_prefix();
+        match self.backup_dir() {
+            Some(dir) => Ok(files_in(dir, |name| is_kept(name, &prefix)).await?),
+            None => Ok(vec![]),
+        }
+    }
+
+    /// The name of a new one of those.
+    pub fn kept_name(&self) -> String {
+        let time = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
+        format!("{}{time}.db", kept_prefix(&self.backup_prefix()))
+    }
+
     pub fn backup_path(&self, name: &str) -> Result<PathBuf> {
+        let prefix = self.backup_prefix();
         let dir = self
             .backup_dir()
-            .filter(|_| is_backup(name, &self.backup_prefix()));
+            .filter(|_| is_backup(name, &prefix) || is_kept(name, &prefix));
         Ok(dir.ok_or_else(Error::not_found)?.join(name))
     }
 
@@ -251,7 +285,8 @@ impl App {
         });
         // When these can't be read, making one fails too, which says why.
         let backups = self.backups().await.unwrap_or_default();
-        Ok(json!({ "jobs": jobs, "backups": backups }))
+        let kept = self.kept().await.unwrap_or_default();
+        Ok(json!({ "jobs": jobs, "backups": backups, "before_restore": kept }))
     }
 
     /// Start a job, without waiting for it.
@@ -519,6 +554,8 @@ mod tests {
         assert_eq!(postgres("/wobbo?sslmode=disable"), "backup-wobbo-");
         assert_eq!(postgres(""), "backup-database-");
         assert_eq!(postgres("/"), "backup-database-");
+        let kept = "before-restore-to_do-20261229-153000-123.db";
+        assert!(is_kept(kept, &prefix) && !is_backup(kept, &prefix));
         assert!(is_backup("backup-to_do-20261229-153000.db", &prefix));
         for other in [
             "backup.db",
@@ -531,6 +568,7 @@ mod tests {
             "backup-to_do-20261229-153000.db.old",
         ] {
             assert!(!is_backup(other, &prefix), "{other}");
+            assert!(!is_kept(other, &prefix), "{other}");
         }
     }
 }

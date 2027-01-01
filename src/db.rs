@@ -65,6 +65,16 @@ async fn write_ahead(db: &Db) -> Result<()> {
     Ok(())
 }
 
+/// Wait until nobody else changes something in PostgreSQL. That goes until the end
+/// of the transaction.
+pub async fn wait_to_write(conn: &mut Conn) -> sqlx::Result<()> {
+    // The schema is part of the key for databases that are used for more than
+    // one instance.
+    let sql = "SELECT CAST(pg_advisory_xact_lock(hashtext('wobbo ' || current_schema())) AS TEXT)";
+    sqlx::query(sql).execute(conn).await?;
+    Ok(())
+}
+
 async fn journal(conn: &mut Conn) -> Result<String> {
     Ok(sqlx::query_scalar("PRAGMA journal_mode")
         .fetch_one(conn)

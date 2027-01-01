@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::{
     Base, Failure, LARGE, MAX_ANSWER, TIMEOUT,
     format::{Answer, Change, Comment, Page, Project, Section, Send, Sent, Task, VERSION},
-    new_uuid, shorten,
+    new_uuid, server, shorten,
     there::{Command, MAX_REPLY, Problem, Reply, Written},
 };
 use crate::{
@@ -107,9 +107,10 @@ pub async fn find(app: &App, text: &str, local: bool) -> Result<(String, Hello)>
         ));
     }
     if !hello.available {
-        return Err(Error::bad(
-            "There is a Wobbo here, but it doesn't sync right now. It may be turned off by an administrator, or in maintenance",
-        ));
+        return Err(Error::bad(match hello.exports {
+            true => "There is a Wobbo here, but an administrator turned off syncing on it",
+            false => "There is a Wobbo here, but it's in maintenance. Try again later",
+        }));
     }
     Ok((found, hello))
 }
@@ -342,6 +343,29 @@ impl Peer {
     }
 }
 
+/// What to tell when the other server doesn't sync for now.
+async fn why_closed(mut response: reqwest::Response) -> &'static str {
+    let mut body = vec![];
+    // Something else can answer too, with a page of its own.
+    while let Ok(Some(part)) = response.chunk().await
+        && body.len() < 1000
+    {
+        body.extend_from_slice(&part);
+    }
+    let answer: Value = serde_json::from_slice(&body).unwrap_or_default();
+    match answer["error"].as_str() {
+        Some(server::IN_MAINTENANCE) => {
+            "The other server is in maintenance. Nothing gets lost, and syncing goes on by itself when it's open again"
+        }
+        Some(server::TURNED_OFF) => {
+            "An administrator turned off syncing on the other server. It goes on by itself when it's turned on again"
+        }
+        _ => {
+            "The other server isn't available right now, such as during an upgrade. Syncing goes on by itself when it's back"
+        }
+    }
+}
+
 type Body = (Vec<u8>, Option<tokio::sync::OwnedSemaphorePermit>);
 
 async fn read(
@@ -374,11 +398,7 @@ async fn read(
             let after = after.and_then(|after| after.to_str().ok()?.parse::<i64>().ok());
             return Err(Failure::Wait(after.unwrap_or(60).clamp(5, 3600)));
         }
-        503 => {
-            return Err(fail(
-                "The other server doesn't sync right now. It may be in maintenance",
-            ));
-        }
+        503 => return Err(fail(why_closed(response).await)),
         status => {
             return Err(Failure::Temporary(format!(
                 "The other server gave an error ({status})"

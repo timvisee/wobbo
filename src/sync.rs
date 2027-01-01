@@ -471,6 +471,7 @@ struct Sync {
     failures: i64,
     quiet: i64,
     synced_at: Option<i64>,
+    next_at: i64,
 }
 
 impl Sync {
@@ -2435,6 +2436,7 @@ pub async fn show(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "new_projects": sync.new_projects,
         "deletes": sync.deletes,
         "synced_at": sync.synced_at,
+        "next_at": sync.next_at,
         "projects": projects.collect::<Vec<_>>(),
         "log": log.collect::<Vec<_>>(),
     })))

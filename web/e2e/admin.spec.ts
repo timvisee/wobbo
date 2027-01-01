@@ -164,6 +164,47 @@ test('makes backups and shows how much happens', async ({ app }) => {
   await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible()
 })
 
+test('goes back to a backup', async ({ app }) => {
+  const { page, dialog } = app
+  await app.addTask('Old')
+  await app.open('/admin/maintenance', 'Administration')
+  // There can be one already, from when the server started.
+  const backups = async (): Promise<number> => (await app.api('GET', '/admin/jobs')).backups.length
+  const before = await backups()
+  // Not in the same second as that one.
+  await page.waitForTimeout(1100)
+  await page.getByRole('button', { name: 'Run Back up' }).click()
+  await expect(page.getByRole('button', { name: /^Restore the backup of/ })).toHaveCount(before + 1)
+  await app.addTask('New')
+  await page.getByRole('button', { name: /^Restore the backup of/ }).first().click()
+  await expect(dialog.getByRole('row', { name: 'Tasks 2 1' })).toBeVisible()
+  await expect(dialog.getByRole('note')).toHaveCount(0)
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'test-results/restore.png' })
+  const restore = dialog.getByRole('button', { name: 'Back up and restore' })
+  await expect(restore).toBeDisabled()
+  const password = dialog.getByLabel('Your password, to confirm')
+  await password.fill('not this one')
+  await restore.click()
+  await expect(dialog.getByRole('alert')).toContainText('wrong')
+  await password.fill(PASSWORD)
+  await restore.click()
+  await app.closed()
+  await expect(page.getByText(/^Everything is as it was at/)).toBeVisible()
+  await expect.poll(async () => (await app.state()).tasks.map((task: { content: string }) => task.content)).toEqual(['Old'])
+
+  // And back again.
+  await expect(page.getByRole('heading', { name: 'Made before restoring' })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.getByRole('button', { name: /^Restore the copy of/ }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'test-results/restore-phone.png' })
+  await page.getByRole('button', { name: /^Restore the copy of/ }).click()
+  await password.fill(PASSWORD)
+  await restore.click()
+  await app.closed()
+  await expect.poll(async () => (await app.state()).tasks.length).toBe(2)
+})
+
 test('shows who did what', async ({ app, browser }) => {
   const { page } = app
   const other = await ben(app, browser)

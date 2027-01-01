@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { App, expect, startServer, test } from './app'
+import { App, expect, newPerson, startServer, test } from './app'
 
 // Safari's engine doesn't let tests hold back requests that go past a service worker.
 test.use({ serviceWorkers: 'block' })
@@ -202,5 +202,35 @@ test('syncs with another Wobbo, and tells who is who', async ({ page, browser })
   } finally {
     await context.close()
     await Promise.all([here.stop(), there.stop()])
+  }
+})
+
+test('tells that the other server is in maintenance', async ({ page, browser }) => {
+  const [here, there] = [await startServer(), await startServer({ WOBBO_NAME: 'Work' })]
+  const app = new App(page, here.url)
+  const other = await newPerson(browser, there.url)
+  try {
+    await app.signUp()
+    await other.signUp()
+    const { id } = await other.api('POST', '/projects', { name: 'Garden', color: 'green', layout: 'list' })
+    await other.addTask('Rake', { project_id: id })
+    const { token } = await other.api('POST', '/me/keys', { name: 'Sync', access: 'write', project_ids: null })
+    await app.api('PUT', '/me/sync', { address: there.url, token, projects: [id], new_projects: true, deletes: true, direction: 'both', deletes_there: true })
+    await app.open('/settings/data', 'Settings')
+    const section = page.getByRole('region', { name: 'Keep in sync' })
+    await expect(section).toContainText('In sync')
+    await other.api('PATCH', '/admin/options', { maintenance: true })
+    await section.getByRole('button', { name: 'Sync now' }).click()
+    await expect(section.getByRole('status').filter({ hasText: 'The other server is in maintenance.' })).toBeVisible({ timeout: 15_000 })
+    await expect(section).toContainText(/Trying again (soon|in about)/)
+    await section.scrollIntoViewIfNeeded()
+    await section.screenshot({ path: 'test-results/sync-maintenance.png' })
+    await other.api('PATCH', '/admin/options', { maintenance: false })
+    await section.getByRole('button', { name: 'Sync now' }).click()
+    await expect(section).toContainText('In sync', { timeout: 15_000 })
+  } finally {
+    await here.stop()
+    await there.stop()
+    await other.page.context().close()
   }
 })

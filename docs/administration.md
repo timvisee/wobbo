@@ -12,7 +12,7 @@ Administrators have their own pages, in the menu under their name:
 - **Settings**: name, announcement, open sign-up, guest links, syncing with other apps, webhooks, default
   theme and color, limits, how many wrong passwords and requests to allow, how long people stay signed in, and how long history is kept. These are stored in the
   database. The environment variables are what they start out as.
-- **Maintenance**: backups, a test for email, jobs that you can also start yourself, such as cleaning up or syncing
+- **Maintenance**: backups and [going back to one](backups.md#put-one-back), a test for email, jobs that you can also start yourself, such as cleaning up or syncing
   all accounts with other apps right away, and closing the server for everyone else.
 - **Audit log**: who signed in or failed to, who shared what with whom, access for
   apps, exports, and what administrators did, with addresses. Kept for a year.

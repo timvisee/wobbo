@@ -16,13 +16,15 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
 use crate::{
-    App,
+    App, account,
     audit::{self, Area, containing},
     auth::{self, Admin, User, hash_token},
+    changes,
     config::Webhooks,
     db::{Conn, DAY_MS, Flag, now},
     error::{Error, Result},
     jobs::Job,
+    transfer,
 };
 
 // People.
@@ -664,4 +666,64 @@ pub async fn download_backup(
     ];
     let body = Body::from_stream(tokio_util::io::ReaderStream::new(file));
     Ok((headers, body))
+}
+
+/// What someone should know before they restore a backup.
+pub async fn preview_restore(
+    State(app): State<App>,
+    admin: Admin,
+    Path(name): Path<String>,
+) -> Result<Json<Value>> {
+    let file = existing_backup(&app, &name)?;
+    let unusable = |error: anyhow::Error| Error::bad(format!("This can't be restored: {error:#}"));
+    let (accounts, tasks) = transfer::inspect(&file).await.map_err(unusable)?;
+    let yours = (transfer::has_admin(&file, &admin.0.id).await).map_err(unusable)?;
+    let (accounts_now, tasks_now) = transfer::count(&app.db).await?;
+    Ok(Json(json!({
+        "accounts": accounts,
+        "tasks": tasks,
+        "accounts_now": accounts_now,
+        "tasks_now": tasks_now,
+        // Whether they can still look after the server after this.
+        "yours": yours,
+        "needs_password": account::password_hash(&app, &admin.0).await?.is_some(),
+    })))
+}
+
+/// Replace everything by what is in a backup, after saving what is there now.
+pub async fn restore_backup(
+    State(app): State<App>,
+    admin: Admin,
+    Path(name): Path<String>,
+    Json(input): Json<account::Confirmation>,
+) -> Result<Json<Value>> {
+    account::confirm(&app, &admin.0, input).await?;
+    let file = existing_backup(&app, &name)?;
+    // Goes on when they close the page, which may be a proxy that stops waiting.
+    let work = async move {
+        let kept = app.put_back(&file).await.map_err(|error| {
+            tracing::warn!("failed to restore {name}: {error:#}");
+            Error::bad(format!("The backup isn't restored: {error:#}"))
+        })?;
+        let user = admin.0;
+        tracing::info!("{} restored {name}", user.email);
+        let mut conn = app.db.acquire().await?;
+        // Their account may not be there anymore.
+        let action = format!("Restored the backup {name}");
+        audit::record_other(&mut conn, Area::Server, &user.name, &user.email, &action).await?;
+        drop(conn);
+        app.refresh_options().await?;
+        let kept = kept.and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()));
+        Ok(Json(json!({ "kept": kept })))
+    };
+    tokio::spawn(changes::keep_actor(work)).await?
+}
+
+fn existing_backup(app: &App, name: &str) -> Result<std::path::PathBuf> {
+    let file = app.backup_path(name)?;
+    if file.is_file() {
+        Ok(file)
+    } else {
+        Err(Error::not_found())
+    }
 }
