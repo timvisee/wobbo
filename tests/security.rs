@@ -652,3 +652,173 @@ async fn an_import_can_not_use_up_all_memory() {
     assert_eq!(status, 400);
     assert!(error.to_string().contains("too much"), "{error}");
 }
+
+/// A provider for single sign-on that lets everyone in as the same person.
+struct Provider {
+    url: String,
+    /// Who signs in, and when they last typed a password there.
+    person: std::sync::Arc<std::sync::Mutex<(String, i64)>>,
+    nonce: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+async fn provider() -> Provider {
+    use axum::{Json, Router, routing::get};
+    use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD as BASE64};
+    use hmac::{Hmac, KeyInit, Mac};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let person = std::sync::Arc::new(std::sync::Mutex::new(("anna".to_owned(), 0)));
+    let nonce = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let about = json!({
+        "issuer": url, "authorization_endpoint": format!("{url}/authorize"),
+        "token_endpoint": format!("{url}/token"), "jwks_uri": format!("{url}/keys"),
+        "userinfo_endpoint": format!("{url}/me"), "response_types_supported": ["code"],
+        "subject_types_supported": ["public"], "id_token_signing_alg_values_supported": ["HS256"],
+    });
+    let token = {
+        let (url, person, nonce) = (url.clone(), person.clone(), nonce.clone());
+        move || async move {
+            let (name, at) = person.lock().unwrap().clone();
+            let now = chrono::Utc::now().timestamp();
+            let claims = json!({
+                "iss": url, "sub": name, "aud": "wobbo", "iat": now, "exp": now + 60,
+                "nonce": *nonce.lock().unwrap(), "auth_time": at,
+            });
+            let text = format!(
+                "{}.{}",
+                BASE64.encode(r#"{"alg":"HS256"}"#),
+                BASE64.encode(claims.to_string())
+            );
+            let mut mac = Hmac::<sha2::Sha256>::new_from_slice(b"secret").unwrap();
+            mac.update(text.as_bytes());
+            let signature = BASE64.encode(mac.finalize().into_bytes());
+            Json(json!({
+                "access_token": "access", "token_type": "Bearer", "id_token": format!("{text}.{signature}"),
+            }))
+        }
+    };
+    let me = {
+        let person = person.clone();
+        move || async move {
+            let name = person.lock().unwrap().0.clone();
+            Json(json!({ "sub": name, "name": name, "email": format!("{name}@example.com") }))
+        }
+    };
+    let router = Router::new()
+        .route(
+            "/.well-known/openid-configuration",
+            get(move || async move { Json(about) }),
+        )
+        .route("/keys", get(|| async { Json(json!({ "keys": [] })) }))
+        .route("/token", axum::routing::post(token))
+        .route("/me", get(me));
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    Provider { url, person, nonce }
+}
+
+#[tokio::test]
+async fn a_first_password_needs_signing_in_again() {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+    let provider = provider().await;
+    let issuer = provider.url.clone();
+    let server = server_with(|config| {
+        config.open_signup = true;
+        config.oidc = Some(OidcConfig {
+            issuer,
+            client_id: "wobbo".into(),
+            client_secret: "secret".into(),
+            name: "Provider".into(),
+            button: "Continue".into(),
+            auto_redirect: false,
+            logout_url: None,
+            scopes: vec![],
+            groups_claim: "groups".into(),
+            allowed_groups: vec![],
+            admin_groups: vec![],
+            auto_register: true,
+            link_by_email: false,
+        });
+    })
+    .await;
+    // Goes there and back with the cookies of a browser. Gives the new ones, where it
+    // ends up, and where it went.
+    let sign_in = async |session: &str, name: &str, at: i64| {
+        let (method, path) = match session {
+            "" => ("GET", "/api/auth/sso?to=/today"),
+            _ => ("POST", "/api/me/sso/confirm"),
+        };
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("cookie", session)
+            .header("sec-fetch-site", "same-origin")
+            .header("content-type", "application/json")
+            .body(Body::empty())
+            .unwrap();
+        let answer = server.0.clone().oneshot(request).await.unwrap();
+        let flow = answer.headers()["set-cookie"].to_str().unwrap();
+        let flow = flow.split(';').next().unwrap().to_owned();
+        let there = match answer.headers().get("location") {
+            Some(there) => there.to_str().unwrap().to_owned(),
+            None => {
+                let body = axum::body::to_bytes(answer.into_body(), 10_000).await;
+                let body: Value = serde_json::from_slice(&body.unwrap()).unwrap();
+                body["url"].as_str().unwrap().to_owned()
+            }
+        };
+        let part = |name: &str| {
+            let (_, rest) = there.split_once(&format!("{name}=")).unwrap();
+            rest.split('&').next().unwrap().to_owned()
+        };
+        *provider.nonce.lock().unwrap() = part("nonce");
+        *provider.person.lock().unwrap() = (name.to_owned(), at);
+        let request = Request::builder()
+            .uri(format!(
+                "/api/auth/sso/callback?code=code&state={}",
+                part("state")
+            ))
+            .header("cookie", format!("{flow}; {session}"))
+            .body(Body::empty())
+            .unwrap();
+        let answer = server.0.clone().oneshot(request).await.unwrap();
+        let cookies = answer.headers().get_all("set-cookie").iter();
+        let cookie = cookies
+            .filter_map(|cookie| cookie.to_str().unwrap().split(';').next())
+            .find(|cookie| cookie.starts_with("session="))
+            .unwrap_or_default()
+            .to_owned();
+        let to = answer.headers()["location"].to_str().unwrap().to_owned();
+        (cookie, to, there)
+    };
+    let now = chrono::Utc::now().timestamp();
+    // Whoever comes first sets up the server.
+    assert_eq!(sign_in("", "admin", now).await.1, "/setup");
+    let (session, to, there) = sign_in("", "anna", now).await;
+    assert_eq!(to, "/today");
+    assert!(!there.contains("prompt="), "{there}");
+    let mut anna = server.client();
+    anna.cookie = session.clone();
+    let password = json!({ "password": "correct horse battery" });
+    // Having signed in doesn't count, as that can be long ago.
+    anna.err("POST", "/me/password", password.clone(), 403)
+        .await;
+
+    // Nor someone else, or a provider that didn't ask anything.
+    let (_, to, _) = sign_in(&session, "bob", now).await;
+    assert_eq!(to, "/?sso_error");
+    let (_, to, _) = sign_in(&session, "anna", now - 3600).await;
+    assert_eq!(to, "/?sso_error");
+    anna.err("POST", "/me/password", password.clone(), 403)
+        .await;
+
+    // Another browser of the same person doesn't either.
+    let (elsewhere, _, _) = sign_in("", "anna", now).await;
+    let (_, to, there) = sign_in(&elsewhere, "anna", now).await;
+    assert_eq!(to, "/settings/account#password");
+    assert!(there.contains("prompt=login") && there.contains("max_age=0"));
+    anna.err("POST", "/me/password", password.clone(), 403)
+        .await;
+    anna.cookie = elsewhere;
+    anna.ok("POST", "/me/password", password).await;
+}

@@ -95,9 +95,12 @@ Commands:
   demo [password]         Fill an empty database with examples to try things out
   backup <file>           Save a copy of everything in a new file, also while the
                           server runs. This is an SQLite database
+  restore <file> [--yes]  Replace everything by what is in a backup, also while the
+                          server runs. Keeps a copy of what was there. Backups
+                          that the server made go by their name too
   copy-database <from> <to>
-                          Copy everything to an empty database, to put back a
-                          backup or to change between SQLite and PostgreSQL.
+                          Copy everything to an empty database, to change
+                          between SQLite and PostgreSQL.
                           Takes addresses, such as sqlite://backup.db
   version                 Show the version
   help                    Show this

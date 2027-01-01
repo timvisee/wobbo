@@ -1,7 +1,10 @@
 //! Options for the whole server, that administrators can change while it runs.
 //! The configuration has the defaults, the database only what was changed.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{
+    Arc, RwLock,
+    atomic::{AtomicI64, Ordering},
+};
 
 use axum::{
     extract::{FromRequestParts, Request, State},
@@ -196,9 +199,10 @@ impl Options {
     }
 }
 
-/// The options as they are now, so that they don't have to be read each time.
+/// The options as they are now, so that they don't have to be read each time. And
+/// when a backup was last put back.
 #[derive(Clone)]
-pub struct Current(Arc<RwLock<Arc<Options>>>);
+pub struct Current(Arc<RwLock<Arc<Options>>>, Arc<AtomicI64>);
 
 impl Current {
     pub fn get(&self) -> Arc<Options> {
@@ -206,7 +210,8 @@ impl Current {
     }
 
     pub fn new(config: &Config) -> Self {
-        Self(Arc::new(RwLock::new(Arc::new(Options::defaults(config)))))
+        let options = Options::defaults(config);
+        Self(Arc::new(RwLock::new(Arc::new(options))), Default::default())
     }
 }
 
@@ -231,7 +236,16 @@ impl App {
     pub async fn refresh_options(&self) -> Result<()> {
         let mut conn = self.db.acquire().await?;
         let options = Options::with(&self.config, &changes(&mut conn).await?)?;
-        if *self.options() == options {
+        let restored: Option<i64> =
+            sqlx::query_scalar("SELECT restored_at FROM server_options WHERE id = 1")
+                .fetch_one(&mut *conn)
+                .await?;
+        // Everything can be different after that.
+        let before = self
+            .options
+            .1
+            .swap(restored.unwrap_or(0), Ordering::Relaxed);
+        if *self.options() == options && before == restored.unwrap_or(0) {
             return Ok(());
         }
         *self.options.0.write().unwrap() = Arc::new(options);

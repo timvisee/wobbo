@@ -50,6 +50,8 @@ struct Display {
     group_by: String,
     /// As JSON.
     labels: String,
+    /// Where the screen hangs, which stays the same when its owner travels.
+    timezone: Option<String>,
     created_at: i64,
     last_used_at: Option<i64>,
 }
@@ -58,6 +60,13 @@ impl Display {
     /// Only show tasks with one of these, or everything when empty.
     fn labels(&self) -> Result<BTreeSet<String>> {
         Ok(serde_json::from_str(&self.labels)?)
+    }
+
+    fn timezone<'a>(&'a self, owner: &'a User) -> &'a str {
+        let chosen = self.timezone.as_deref();
+        chosen
+            .or_else(|| owner.settings.text("timezone"))
+            .unwrap_or("UTC")
     }
 
     async fn projects(&self, conn: &mut Conn) -> Result<Option<BTreeSet<String>>> {
@@ -77,7 +86,7 @@ impl Display {
         Ok(json!({
             "id": self.id, "token": self.token, "name": self.name, "theme": self.theme, "clock": self.clock,
             "project_ids": self.projects(conn).await?, "last_used_at": self.last_used_at,
-            "group_by": self.group_by, "labels": self.labels()?,
+            "group_by": self.group_by, "labels": self.labels()?, "timezone": self.timezone,
         }))
     }
 }
@@ -97,6 +106,8 @@ pub struct DisplayInput {
     /// Only tasks with one of these. Shows everything when empty.
     #[serde(default)]
     labels: Vec<String>,
+    /// That of the owner for a new one, and stays as it is otherwise.
+    timezone: Option<String>,
 }
 
 fn by_person() -> String {
@@ -117,6 +128,12 @@ async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Re
     if input.labels.len() > MAX_LABELS {
         return Err(Error::bad("Choose fewer labels"));
     }
+    if let Some(timezone) = input.timezone {
+        if timezone.parse::<chrono_tz::Tz>().is_err() {
+            return Err(Error::bad("Unknown time zone"));
+        }
+        display.timezone = Some(timezone);
+    }
     let labels: BTreeSet<String> = (input.labels.iter())
         .map(|label| tasks::clean_label(label))
         .collect::<Result<_>>()?;
@@ -125,11 +142,12 @@ async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Re
         return Err(Error::bad("Choose at least one project"));
     }
     sqlx::query(
-        "INSERT INTO wall_displays (id, user_id, token, name, theme, clock, all_projects, created_at, group_by, labels)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        "INSERT INTO wall_displays (id, user_id, token, name, theme, clock, all_projects, created_at, group_by, labels, timezone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, theme = excluded.theme,
             clock = excluded.clock, all_projects = excluded.all_projects,
-            group_by = excluded.group_by, labels = excluded.labels",
+            group_by = excluded.group_by, labels = excluded.labels,
+            timezone = excluded.timezone",
     )
     .bind(&display.id)
     .bind(&display.user_id)
@@ -141,6 +159,7 @@ async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Re
     .bind(display.created_at)
     .bind(&input.group_by)
     .bind(&labels)
+    .bind(&display.timezone)
     .execute(&mut *conn)
     .await?;
     display.theme = input.theme;
@@ -247,6 +266,7 @@ pub async fn create(
         all_projects: Flag(true),
         group_by: String::new(),
         labels: String::new(),
+        timezone: user.settings.text("timezone").map(str::to_owned),
         created_at: now(),
         last_used_at: None,
     };
@@ -371,7 +391,8 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
     let people = short_names(people);
     let index = |id: &str| people.iter().position(|(other, _)| other == id);
 
-    let today = owner.settings.now().date();
+    let zone: chrono_tz::Tz = (display.timezone(owner).parse()).unwrap_or(chrono_tz::UTC);
+    let today = chrono::Utc::now().with_timezone(&zone).date_naive();
     let until = today + Days::new(DAYS_AHEAD);
     let until = until.format("%Y-%m-%d").to_string();
     let tasks = tasks::load_due(conn, &owner.id, &until, now() - DAY_MS).await?;
@@ -416,7 +437,7 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
     Ok(json!({
         "name": display.name, "theme": display.theme, "clock": display.clock,
         "accent": owner.settings.text("accent"),
-        "timezone": owner.settings.text("timezone").unwrap_or("UTC"),
+        "timezone": display.timezone(owner),
         "group_by": display.group_by, "only": only,
         "people": names, "projects": projects, "label_colors": colors, "tasks": tasks,
         // Tells the page to load itself again after an update.
@@ -443,11 +464,15 @@ async fn show(
         .last_used_at
         .is_none_or(|at| at < now() - 10 * MINUTE_MS)
     {
-        sqlx::query("UPDATE wall_displays SET last_used_at = $1 WHERE id = $2")
-            .bind(now())
-            .bind(&display.id)
-            .execute(&app.db)
-            .await?;
+        sqlx::query(
+            "UPDATE wall_displays SET last_used_at = $1, timezone = COALESCE(timezone, $2)
+             WHERE id = $3",
+        )
+        .bind(now())
+        .bind(owner.settings.text("timezone"))
+        .bind(&display.id)
+        .execute(&app.db)
+        .await?;
     }
     Ok(Json(view))
 }

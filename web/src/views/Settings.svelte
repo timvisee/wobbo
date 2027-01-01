@@ -55,7 +55,15 @@
   let password = $state('')
   let revokeKeys = $state(false)
   let newPassword = $state<NewPassword>()
-  let changingPassword = $state(false)
+  /** Who has no password yet comes back here after signing in again. */
+  let changingPassword = $state(location.hash === '#password' && !untrack(() => store.user!.has_password))
+  if (location.hash === '#password') history.replaceState(history.state, '', location.pathname)
+  /** Without a password, the provider has to say that it's really them. */
+  async function startPassword() {
+    if (user.has_password || !user.has_sso || !auth?.sso) return void (changingPassword = true)
+    const started = await request<{ url: string }>('POST', '/me/sso/confirm')
+    if (started) location.assign(started.url)
+  }
   /** What the server said about these, to show where it was typed. */
   let emailError = $state('')
   let passwordError = $state('')
@@ -185,8 +193,8 @@
           </form>
         {:else}
           <div class="row line">
-            <p class="muted grow">{user.has_password ? 'Choose a new one when someone may know it.' : 'You don’t have one yet. Choose one to sign in without single sign-on too.'}</p>
-            <button type="button" class="btn" onclick={() => (changingPassword = true)}>{user.has_password ? 'Change password' : 'Choose a password'}</button>
+            <p class="muted grow">{user.has_password ? 'Choose a new one when someone may know it.' : `You don’t have one yet. Choose one to sign in without single sign-on too.${user.has_sso && auth.sso ? ` You sign in at ${auth.sso} again first, to confirm that it’s you.` : ''}`}</p>
+            <button type="button" class="btn" onclick={startPassword}>{user.has_password ? 'Change password' : 'Choose a password'}</button>
           </div>
         {/if}
       </section>

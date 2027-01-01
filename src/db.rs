@@ -28,6 +28,11 @@ const PATIENCE: Duration = Duration::from_secs(60);
 pub async fn connect(url: &str) -> Result<Db> {
     let db = open(url).await?;
     migrate(&db).await?;
+    if let Some(file) = sqlite_file(url)
+        && !on_network(&file)
+    {
+        write_ahead(&db).await.ok();
+    }
     crate::changes::install(&db, url.starts_with("postgres"))
         .await
         .map_err(|error| explain(error, url))?;
@@ -35,6 +40,89 @@ pub async fn connect(url: &str) -> Result<Db> {
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     Ok(db)
+}
+
+/// Lets others read while someone writes, so nobody waits for a backup.
+async fn write_ahead(db: &Db) -> Result<()> {
+    let mut conn = db.acquire().await?;
+    if journal(&mut conn).await? != "wal" {
+        // Something else can be using it, and then the next start does this.
+        sqlx::raw_sql("PRAGMA busy_timeout = 2000")
+            .execute(&mut *conn)
+            .await?;
+        let changed = sqlx::raw_sql("PRAGMA journal_mode = WAL")
+            .execute(&mut *conn)
+            .await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(busy_timeout()))
+            .execute(&mut *conn)
+            .await?;
+        changed?;
+    }
+    // Something large leaves a large file next to the database otherwise.
+    sqlx::raw_sql("PRAGMA journal_size_limit = 16777216")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+async fn journal(conn: &mut Conn) -> Result<String> {
+    Ok(sqlx::query_scalar("PRAGMA journal_mode")
+        .fetch_one(conn)
+        .await?)
+}
+
+/// Whether a backup can read along while others write.
+pub async fn can_share(db: &Db) -> bool {
+    match db.acquire().await {
+        Ok(mut conn) => journal(&mut conn).await.is_ok_and(|mode| mode == "wal"),
+        Err(_) => false,
+    }
+}
+
+/// How long to wait for another process, such as one that makes a backup.
+fn busy_timeout() -> String {
+    format!("PRAGMA busy_timeout = {}", PATIENCE.as_millis() * 2)
+}
+
+/// The file of an SQLite database, unless it's in memory.
+fn sqlite_file(url: &str) -> Option<PathBuf> {
+    if !url.starts_with("sqlite:") || url.contains(":memory:") || url.contains("mode=memory") {
+        return None;
+    }
+    let options = SqliteConnectOptions::from_str(url).ok()?;
+    Some(options.get_filename().to_owned())
+}
+
+/// Whether a file is on a network drive. Those don't have the shared memory that
+/// write-ahead logging needs.
+#[cfg(target_os = "linux")]
+fn on_network(file: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(file.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut info = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: the path ends with a zero, and this only writes to info.
+    if unsafe { libc::statfs(path.as_ptr(), info.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    // SAFETY: it was filled in, as there was no error.
+    let kind = unsafe { info.assume_init() }.f_type as u32;
+    // NFS, SMB, CIFS, SMB 2, 9P, and FUSE, such as SSHFS.
+    [
+        0x6969,
+        0x517b,
+        0xff53_4d42,
+        0xfe53_4d42,
+        0x0102_1997,
+        0x6573_5546,
+    ]
+    .contains(&kind)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn on_network(_: &std::path::Path) -> bool {
+    false
 }
 
 /// Connect without changing anything.
@@ -48,14 +136,13 @@ pub async fn open(url: &str) -> Result<Db> {
             .max_connections(1)
             .idle_timeout(None)
             .max_lifetime(None)
-            // Everyone waits for a backup, which takes a while on a slow disk.
+            // Making the database smaller takes a while on a slow disk.
             .acquire_timeout(PATIENCE * 2)
             .after_connect(|conn, _| {
                 Box::pin(async move {
-                    // The same for a backup by another process.
-                    let wait = PATIENCE.as_millis() * 2;
-                    let sql = sqlx::AssertSqlSafe(format!("PRAGMA busy_timeout = {wait}"));
-                    sqlx::query(sql).execute(conn).await?;
+                    sqlx::query(sqlx::AssertSqlSafe(busy_timeout()))
+                        .execute(conn)
+                        .await?;
                     Ok(())
                 })
             })
@@ -85,10 +172,7 @@ pub async fn open(url: &str) -> Result<Db> {
 
 /// The file of an SQLite database that may be created, when it isn't there yet.
 fn missing_file(url: &str) -> Option<PathBuf> {
-    let options = SqliteConnectOptions::from_str(url).ok()?;
-    let file = options.get_filename();
-    (!url.contains(":memory:") && !url.contains("mode=memory") && !file.exists())
-        .then(|| file.to_owned())
+    sqlite_file(url).filter(|file| !file.exists())
 }
 
 /// Only its owner can read a new database, as it has everything of everyone. If

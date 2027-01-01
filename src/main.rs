@@ -1,5 +1,5 @@
 use std::{
-    io::{ErrorKind, IsTerminal},
+    io::{ErrorKind, IsTerminal, Write},
     net::SocketAddr,
     path::Path,
     time::Duration,
@@ -27,9 +27,12 @@ Commands:
   demo [password]         Fill an empty database with examples to try things out
   backup <file>           Save a copy of everything in a new file, also while the
                           server runs. This is an SQLite database
+  restore <file> [--yes]  Replace everything by what is in a backup, also while the
+                          server runs. Keeps a copy of what was there. Backups
+                          that the server made go by their name too
   copy-database <from> <to>
-                          Copy everything to an empty database, to put back a
-                          backup or to change between SQLite and PostgreSQL.
+                          Copy everything to an empty database, to change
+                          between SQLite and PostgreSQL.
                           Takes addresses, such as sqlite://backup.db
   version                 Show the version
   help                    Show this
@@ -148,6 +151,34 @@ async fn main() -> Result<()> {
             println!("Saved a copy to {file}");
             Ok(())
         }
+        ["restore", file] | ["restore", file, "--yes"] => {
+            let app = existing().await?;
+            let file = app.find_backup(Path::new(file));
+            let (people, tasks) = wobbo::transfer::inspect(&file).await?;
+            let (people_now, tasks_now) = wobbo::transfer::count(&app.db).await?;
+            println!("The backup has {people} accounts and {tasks} tasks");
+            if people_now > 0 && args.len() == 2 {
+                println!(
+                    "It replaces the {people_now} accounts and {tasks_now} tasks that are there now"
+                );
+                if !std::io::stdin().is_terminal() {
+                    bail!("nothing changed, add --yes to go on");
+                }
+                print!("Type yes to go on: ");
+                std::io::stdout().flush()?;
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if answer.trim().to_lowercase() != "yes" {
+                    bail!("nothing changed");
+                }
+            }
+            if let Some(kept) = app.restore(&file).await? {
+                println!("What was there before is in {}", kept.display());
+            }
+            println!("Restored the backup. People may have to sign in again");
+            app.db.close().await;
+            Ok(())
+        }
         ["copy-database", from, to] => {
             let copied = wobbo::transfer::copy(from, to).await?;
             for (table, count) in &copied {
@@ -231,6 +262,7 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
     }
 
     let shutdown = app.shutdown.clone();
+    let db = app.db.clone();
     tokio::spawn({
         let shutdown = shutdown.clone();
         async move {
@@ -282,6 +314,10 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
     syncs.await.ok();
     // A backup that is halfway is of no use, but don't wait forever.
     tokio::time::timeout(Duration::from_secs(5), jobs)
+        .await
+        .ok();
+    // With SQLite, everything is in one file after this.
+    tokio::time::timeout(Duration::from_secs(5), db.close())
         .await
         .ok();
     Ok(())

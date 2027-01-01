@@ -32,6 +32,7 @@ export interface WallView {
   theme: 'auto' | 'light' | 'dark'
   clock: 'auto' | '12' | '24'
   accent: string | null
+  /** Where the screen hangs. */
   timezone: string
   /** What the columns stand for. */
   group_by: Grouping

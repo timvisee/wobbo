@@ -235,3 +235,33 @@ async fn shows_only_some_labels() {
     chosen["group_by"] = json!("mood");
     anna.err("PUT", &manage, chosen, 400).await;
 }
+
+#[tokio::test]
+async fn keeps_its_time_zone() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let travel = async |anna: &mut Client<'_>, zone: &str| {
+        let settings = json!({ "settings": { "timezone": zone } });
+        anna.ok("PATCH", "/me", settings).await;
+    };
+    // From before the app told where she is.
+    let (_, early) = display(&mut anna, NONE).await;
+    travel(&mut anna, "Europe/Amsterdam").await;
+    let (id, path) = display(&mut anna, NONE).await;
+    let mut screen = server.client();
+    let mut zone = async |path: &str| screen.ok("GET", path, NONE).await["timezone"].clone();
+    assert_eq!(zone(&early).await, "Europe/Amsterdam");
+    travel(&mut anna, "Asia/Tokyo").await;
+    assert_eq!(zone(&early).await, "Europe/Amsterdam");
+    assert_eq!(zone(&path).await, "Europe/Amsterdam");
+    // Apps that don't know about it leave it alone.
+    let own = format!("/me/walls/{id}");
+    anna.ok("PUT", &own, input(NONE)).await;
+    assert_eq!(zone(&path).await, "Europe/Amsterdam");
+    let mut moved = input(NONE);
+    moved["timezone"] = json!("America/New_York");
+    anna.ok("PUT", &own, moved.clone()).await;
+    assert_eq!(zone(&path).await, "America/New_York");
+    moved["timezone"] = json!("Mars/Base");
+    anna.err("PUT", &own, moved, 400).await;
+}

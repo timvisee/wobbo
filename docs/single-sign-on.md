@@ -32,7 +32,9 @@ WOBBO_OIDC_NAME=Authelia
 ```
 
 Someone new gets an account with the name and email address from the provider, and without a
-password.
+password. They can choose one under *Settings, Account*, after signing in at the provider again to confirm that it's them.
+A few providers, such as Google, don't tell when someone last typed their password there. Then Wobbo can't check that it was
+just now.
 
 Already have an account? Connect it under *Settings, Account*. The address at the provider
 can be another one, your account here keeps its own. Who has a

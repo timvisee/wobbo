@@ -26,7 +26,7 @@ use crate::{
     audit::{self, Area},
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
-    invites, notices,
+    invites, notices, oidc,
     options::Current,
     password,
     two_step::{self, Passed},
@@ -866,6 +866,15 @@ pub async fn change_password(
         if !app.passwords.verify_own(&user, current, hash).await? {
             return Err(Error::bad("Your current password is wrong"));
         }
+    } else if user.has_sso.0
+        && let Some(provider) = &app.config.oidc
+        && !oidc::is_confirmed(&app, &user, &headers).await?
+    {
+        // Whoever finds a signed in device shouldn't be able to keep access.
+        return Err(Error::forbidden(format!(
+            "Confirm that it's you with {} first",
+            provider.name
+        )));
     }
     let hash = app
         .passwords

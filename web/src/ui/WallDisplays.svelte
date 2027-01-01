@@ -23,6 +23,7 @@
     group_by: Grouping
     /** Everything when empty. */
     labels: string[]
+    timezone: string | null
     last_used_at: number | null
   }
 
@@ -37,6 +38,10 @@
   let name = $state('')
   let theme = $state('auto')
   let clock = $state('auto')
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone
+  let timezone = $state(here)
+  /** Also the one that was chosen, as browsers have different names for some. */
+  const zones = $derived([...new Set([timezone, here, ...Intl.supportedValuesOf('timeZone')])].sort())
   let limited = $state(false)
   let chosen = $state<string[]>([])
   let grouping = $state<Grouping>('person')
@@ -51,6 +56,7 @@
     name = display?.name ?? ''
     theme = display?.theme ?? 'auto'
     clock = display?.clock ?? 'auto'
+    timezone = display?.timezone ?? here
     limited = !!display?.project_ids
     grouping = display?.group_by ?? 'person'
     labels = [...(display?.labels ?? [])]
@@ -65,7 +71,7 @@
     event.preventDefault()
     if (limited && !chosen.length) return toast('Choose at least one project', { error: true })
     if (labeled && !labels.length) return toast('Choose at least one label', { error: true })
-    const input = { name: name.trim() || 'Kitchen', theme, clock, project_ids: limited ? chosen : null, group_by: grouping, labels: labeled ? labels : [] }
+    const input = { name: name.trim() || 'Kitchen', theme, clock, timezone, project_ids: limited ? chosen : null, group_by: grouping, labels: labeled ? labels : [] }
     if (saving) return
     saving = true
     const saved = editing === 'new' ? await request('POST', '/me/walls', input) : await request('PUT', `/me/walls/${editing}`, input)
@@ -114,6 +120,9 @@
         <select class="field" bind:value={clock}><option value="auto">Automatic</option><option value="24">24 hours</option><option value="12">12 hours</option></select>
       </label>
     </div>
+    <label class="stack">Time zone of the screen
+      <select class="field" bind:value={timezone}>{#each zones as zone (zone)}<option value={zone}>{zone.replaceAll('_', ' ')}</option>{/each}</select>
+    </label>
     <div class="row"><button class="btn primary" disabled={saving}>{editing === 'new' ? 'Create display' : 'Save'}</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
   </form>
 {/snippet}

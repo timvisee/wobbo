@@ -51,7 +51,11 @@ mod webhooks;
 
 pub use sync::secret_file;
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::Context;
 use axum::{
@@ -149,8 +153,13 @@ impl App {
     ///
     /// Committing also queues events for webhooks, see `changes.rs`.
     async fn write(&self) -> Result<changes::Write> {
-        let mut tx = self.db.begin().await?;
-        if self.config.database_url.starts_with("postgres") {
+        let postgres = self.config.database_url.starts_with("postgres");
+        let mut tx = match postgres {
+            true => self.db.begin().await?,
+            // Waits for commands first, rather than failing halfway.
+            false => self.db.begin_with("BEGIN IMMEDIATE").await?,
+        };
+        if postgres {
             // Until the end of the transaction. The schema is part of the key
             // for databases that are used for more than one instance.
             sqlx::query("SELECT CAST(pg_advisory_xact_lock(hashtext('wobbo ' || current_schema())) AS TEXT)")
@@ -221,14 +230,52 @@ impl App {
         Ok(())
     }
 
+    /// What clients are told, for tests.
+    pub fn hub_changes(&self) -> tokio::sync::broadcast::Receiver<events::Change> {
+        self.hub.subscribe()
+    }
+
+    /// Where a backup is. Those that the server made can go by their name.
+    pub fn find_backup(&self, file: &Path) -> PathBuf {
+        match self.backup_dir().map(|dir| dir.join(file)) {
+            Some(kept) if !file.exists() && kept.exists() => kept,
+            _ => file.to_owned(),
+        }
+    }
+
+    /// Replace everything by what is in a backup, also while the server is running.
+    /// Returns where a copy of what was there is, unless there was nothing.
+    pub async fn restore(&self, file: &Path) -> anyhow::Result<Option<PathBuf>> {
+        transfer::inspect(file).await?;
+        let mut kept = None;
+        if transfer::count(&self.db).await?.0 > 0 {
+            let dir = (self.make_backup_dir().await?).context("there is no place for backups")?;
+            let time = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
+            // Not a name of our own backups, as those are deleted after a while.
+            let path = dir.join(format!("before-restore-{time}.db"));
+            self.backup(&path)
+                .await
+                .context("nothing changed, as what is there now couldn't be saved first")?;
+            kept = Some(path);
+        }
+        let postgres = self.config.database_url.starts_with("postgres");
+        transfer::restore(file, &self.db, postgres)
+            .with_subscriber(NoSubscriber::new())
+            .await
+            .context("nothing changed")?;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.log_command(&format!("Restored the backup {name}"))
+            .await?;
+        Ok(kept)
+    }
+
     /// Write one to a file that is replaced, and gone again when this fails.
     async fn write_backup(&self, part: &Path) -> anyhow::Result<()> {
         if part.exists() {
             tokio::fs::remove_file(part).await?;
         }
-        let postgres = self.config.database_url.starts_with("postgres");
         // Reading whole tables takes long, which is no reason to warn about it.
-        let result = transfer::back_up(&self.db, postgres, part)
+        let result = transfer::back_up(&self.db, &self.config.database_url, part)
             .with_subscriber(NoSubscriber::new())
             .await;
         if result.is_err() {
@@ -301,6 +348,7 @@ impl App {
             .route("/me/two-step/codes", post(two_step::renew_codes))
             .route("/me/two-step/off", post(two_step::turn_off))
             .route("/me/sso", post(oidc::connect).delete(oidc::disconnect))
+            .route("/me/sso/confirm", post(oidc::confirm_again))
             .route("/me/delete", get(account::preview).post(account::delete))
             .route(
                 "/me/sessions",
@@ -561,7 +609,7 @@ async fn health(State(app): State<App>) -> (StatusCode, &'static str) {
     // Whoever asks doesn't wait forever either. The log has the reason.
     match tokio::time::timeout(Duration::from_secs(5), ask).await {
         Ok(Ok(_)) => (StatusCode::OK, "ok"),
-        // Its only connection can be busy with a backup for a while.
+        // Its only connection can be busy with making it smaller for a while.
         Err(_) if app.config.database_url.starts_with("sqlite:") => (StatusCode::OK, "busy"),
         _ => (StatusCode::SERVICE_UNAVAILABLE, "can't reach the database"),
     }

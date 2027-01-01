@@ -188,3 +188,50 @@ test('counts chores that come back another day, and shows as many tasks as fit',
   expect(shown).toBeGreaterThan(5)
   await wall.context().close()
 })
+
+test('gets a new version by itself, once the server has it', async ({ app, browser }) => {
+  await app.addTask('Cook dinner', { due_date: await day(app, 0) })
+  const { token } = await app.api('POST', '/me/walls', { name: 'Kitchen', theme: 'dark', clock: '24' })
+  const { page: wall } = await newPerson(browser, app.url)
+  await wall.goto(`${app.url}/wall/${token}`)
+  await expect(wall.getByText('Cook dinner')).toBeVisible()
+  await wall.evaluate(() => Object.assign(window, { before: true }))
+  // The server was upgraded, but its pages aren't there yet.
+  let restarting = true
+  await wall.route(`**/api/wall/${token}/events`, (route) => route.abort())
+  await wall.route(`**/api/wall/${token}`, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), version: 'new' } })
+  })
+  const asked: string[] = []
+  await wall.route(`${app.url}/wall/${token}`, (route) => {
+    asked.push(route.request().resourceType())
+    return restarting ? route.fulfill({ status: 502, body: 'Bad gateway' }) : route.continue()
+  })
+  await wall.evaluate(() => dispatchEvent(new Event('online')))
+  await expect.poll(() => asked.length).toBeGreaterThan(0)
+  await expect(wall.getByText('Cook dinner')).toBeVisible()
+  expect(await wall.evaluate(() => 'before' in window)).toBe(true)
+  restarting = false
+  await wall.evaluate(() => dispatchEvent(new Event('online')))
+  await wall.waitForFunction(() => !('before' in window))
+  await expect(wall.getByText('Cook dinner')).toBeVisible()
+  await wall.context().close()
+})
+
+test('keeps the time of where it hangs', async ({ app, browser }) => {
+  const { page } = app
+  await app.open('/settings/data', 'Settings')
+  await page.getByRole('button', { name: 'New display' }).click()
+  await page.getByLabel('Clock').selectOption('24 hours')
+  await page.getByLabel('Time zone of the screen').selectOption('Asia/Tokyo')
+  await page.getByRole('button', { name: 'Create display' }).click()
+  const { page: wall } = await newPerson(browser, app.url)
+  await wall.goto(await page.getByLabel('Display link', { exact: true }).inputValue())
+  const tokyo = () => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Tokyo' }).format()
+  await expect.poll(async () => (await wall.locator('.clock').textContent()) === tokyo()).toBe(true)
+  // Also after changing something else.
+  await page.getByRole('button', { name: 'Edit Kitchen' }).click()
+  await expect(page.getByLabel('Time zone of the screen')).toHaveValue('Asia/Tokyo')
+  await wall.context().close()
+})

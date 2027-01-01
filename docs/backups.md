@@ -41,82 +41,62 @@ Those with a name of your own are never deleted, and aren't in the list of the a
 
 ## Put one back
 
-A backup is always an SQLite database, so how to put it back depends on what the server uses.
-These examples use the backup `backup-wobbo-20270131-030000.db`. This shows which there are:
+`wobbo restore` replaces everything by what is in a backup. It works with PostgreSQL and SQLite, also while the server
+runs. This shows which backups there are, and puts one back:
 
 ```sh
 docker compose exec wobbo ls -l /data/backups
+docker compose exec wobbo wobbo restore backup-wobbo-20270131-030000.db
 ```
 
-Everyone's changes since the backup are gone afterwards. Apps that still have changes from
-while they were offline send those later.
-
-### PostgreSQL with compose
-
-`copy-database` only writes to an empty database. So this gives the current one another name,
-and makes a new one:
+With a single container, use `docker exec -it wobbo` instead of `docker compose exec wobbo`. Without containers, run it as the
+user and in the directory of the server:
 
 ```sh
-docker compose stop wobbo
-docker compose exec db psql -U wobbo postgres \
-  -c 'ALTER DATABASE wobbo RENAME TO wobbo_old' -c 'CREATE DATABASE wobbo'
-docker compose run --rm wobbo sh -c \
-  'wobbo copy-database sqlite:///data/backups/backup-wobbo-20270131-030000.db "$WOBBO_DATABASE_URL"'
-docker compose up -d
+sudo -u wobbo sh -c 'cd /var/lib/wobbo && wobbo restore backup-wobbo-20270131-030000.db'
 ```
 
-Sign in to see if all is well, and then delete the old one:
+It tells what is in the backup and asks whether to go on, unless you add `--yes`. Then:
 
-```sh
-docker compose exec db psql -U wobbo postgres -c 'DROP DATABASE wobbo_old'
-```
+- A copy of what is there now goes to `before-restore-….db`, next to the other backups. To undo it, restore that one. It's
+  never deleted by itself.
+- Everything is replaced at once. If something goes wrong, nothing changes. Everyone waits while this runs.
+- Everyone's changes since the backup are gone. Apps that still have changes from while they were offline send those
+  later.
+- Accounts, passwords and API keys are those of the backup too. Who signed in after it has to do that again.
 
-To use a backup that you kept elsewhere, for example on a new machine, first start an empty
-server as in [Set up a server](server.md#with-containers-and-postgresql). Then put the file in the volume, and
-do the same as above:
+A backup from an older version works too, as it's upgraded on the way.
+
+### On a new machine
+
+Start an empty server as in [Set up a server](server.md). Put the backup in its volume, and restore it:
 
 ```sh
 docker compose exec -T wobbo sh -c 'cat > /data/backups/old.db' < wobbo-backups/old.db
+docker compose exec wobbo wobbo restore old.db
 ```
 
-### PostgreSQL without containers
+If `/data/backups` isn't there yet, create it first with `docker compose exec wobbo mkdir -p /data/backups`.
 
-Stop the server, and run these as the user and in the directory of the server:
+### When the database is broken
 
-```sh
-psql -h localhost -U wobbo postgres \
-  -c 'ALTER DATABASE wobbo RENAME TO wobbo_old' -c 'CREATE DATABASE wobbo'
-wobbo copy-database sqlite://backups/backup-wobbo-20270131-030000.db \
-  postgres://wobbo:password@localhost/wobbo
-```
+`wobbo restore` needs a database that opens. If yours doesn't, start with an empty one:
 
-The user of the database needs the right to create one for this. Otherwise do the first as `postgres`, and
-add `OWNER wobbo` after `CREATE DATABASE wobbo`.
+- **PostgreSQL:** stop the server, give the database another name and create a new one. With compose:
 
-### SQLite
+  ```sh
+  docker compose stop wobbo
+  docker compose exec db psql -U wobbo postgres \
+    -c 'ALTER DATABASE wobbo RENAME TO wobbo_old' -c 'CREATE DATABASE wobbo'
+  docker compose up -d
+  ```
 
-1. Stop the server.
-2. Move `wobbo.db` out of the way, along with `wobbo.db-wal` and `wobbo.db-shm`
-   if those exist. They belong to the old database, and would damage the new one. Leave `wobbo.db.key` where it is,
-   as it decrypts the keys of other apps.
-3. Copy the backup to `wobbo.db`, owned by the user that runs the server.
-4. Start the server.
+- **SQLite:** stop the server and move `wobbo.db` out of the way, along with `wobbo.db-wal` and `wobbo.db-shm` if those
+  exist. They belong to the old database, and would damage a new one. Leave `wobbo.db.key` where it is, as it decrypts the
+  keys of other apps. Then start the server.
 
-With the container from [Set up a server](server.md#with-one-container-and-sqlite):
-
-```sh
-docker stop wobbo
-docker run --rm -v wobbo:/data docker.io/timvisee/wobbo sh -c '
-  mkdir -p old && mv wobbo.db old/
-  for file in wobbo.db-wal wobbo.db-shm; do [ ! -e $file ] || mv $file old/; done
-  cp backups/backup-wobbo-20270131-030000.db wobbo.db'
-docker start wobbo
-```
-
-### After an upgrade
-
-A backup from an older version works too, as it's upgraded on the way. To go back to the
-older version itself, put back a backup from before the upgrade with that version.
+Then restore the backup as above. Do the same to go back to an older version of Wobbo: start that one with an empty
+database, and restore a backup from before the upgrade.
 
 ## Try it
 
@@ -125,7 +105,10 @@ and then, and see if you can sign in.
 
 ## Good to know
 
-- Don't copy the file of an SQLite database itself while the server runs, as the copy can be broken.
+- Don't copy the file of an SQLite database itself while the server runs. The latest changes are in `wobbo.db-wal` next to
+  it, so the copy is incomplete or broken.
+- With SQLite on a network drive, such as NFS or SMB, everyone waits while a backup is made. Keep the database on a disk of
+  the server if you can.
 - Servers can share a backup directory if their databases have different names.
 - The files are only readable by the user of the server. They have everything of everyone in them,
   so be careful where you put copies.

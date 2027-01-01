@@ -38,6 +38,41 @@ struct Column {
 /// Copy everything into an empty database, and return how many rows each table
 /// has. The database that it comes from doesn't change.
 pub async fn copy(from: &str, to: &str) -> Result<Vec<(String, i64)>> {
+    let (source, upgraded) = open_source(from).await?;
+    let copied = copy_to(&source, from.starts_with("postgres"), to).await;
+    source.close().await;
+    drop(upgraded);
+    copied
+}
+
+/// Replace everything in a database by what is in a backup. That happens at once,
+/// so nothing changes when it fails. A server can be running.
+pub async fn restore(file: &Path, target: &Db, postgres: bool) -> Result<()> {
+    let (source, upgraded) = open_source(&address(file)?).await?;
+    let restored = copy_from(&source, false, target, Some(postgres)).await;
+    source.close().await;
+    drop(upgraded);
+    restored.map(drop)
+}
+
+/// How many accounts and tasks a backup has. Fails when it can't be put back.
+pub async fn inspect(file: &Path) -> Result<(i64, i64)> {
+    ensure!(file.is_file(), "there is no backup at {}", file.display());
+    let (source, upgraded) = open_source(&address(file)?).await?;
+    let counts = count(&source).await;
+    source.close().await;
+    drop(upgraded);
+    counts
+}
+
+/// How many accounts and tasks there are.
+pub async fn count(db: &Db) -> Result<(i64, i64)> {
+    let sql = "SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM tasks)";
+    Ok(sqlx::query_as(sql).fetch_one(db).await?)
+}
+
+/// Open a database to copy from. An older one is upgraded in a copy.
+async fn open_source(from: &str) -> Result<(Db, Option<Temporary>)> {
     let mut source = db::open(&with_mode(from, "ro", true))
         .await
         .context("can't open the database to copy from")?;
@@ -51,18 +86,22 @@ pub async fn copy(from: &str, to: &str) -> Result<Vec<(String, i64)>> {
         db::migrate(&source).await?;
         upgraded = Some(copy);
     }
-    let copied = copy_from(&source, from.starts_with("postgres"), to).await;
-    source.close().await;
-    drop(upgraded);
-    copied
+    check_version(&mut *source.acquire().await?).await?;
+    Ok((source, upgraded))
 }
 
 /// Write a copy to a new file with an SQLite database, also while others use it.
-pub async fn back_up(db: &Db, postgres: bool, file: &Path) -> Result<()> {
-    if postgres {
+pub async fn back_up(db: &Db, url: &str, file: &Path) -> Result<()> {
+    if url.starts_with("postgres") {
         create(file)?;
-        copy_from(db, true, &address(file)?).await?;
+        copy_to(db, true, &address(file)?).await?;
         Ok(())
+    } else if db::can_share(db).await {
+        // With a connection of its own, as the server has only one.
+        let own = db::open(&with_mode(url, "rw", true)).await?;
+        let copied = copy_file(&own, file).await;
+        own.close().await;
+        copied
     } else {
         copy_file(db, file).await
     }
@@ -118,7 +157,27 @@ impl Drop for Temporary {
     }
 }
 
-async fn copy_from(source: &Db, postgres: bool, to: &str) -> Result<Vec<(String, i64)>> {
+/// Copy to another database, which has to be empty.
+async fn copy_to(source: &Db, postgres: bool, to: &str) -> Result<Vec<(String, i64)>> {
+    check_version(&mut *source.acquire().await?).await?;
+    let place = db::open(&with_mode(to, "rwc", false))
+        .await
+        .context("can't open the database to copy to")?;
+    db::migrate(&place).await?;
+    let copied = copy_from(source, postgres, &place, None).await?;
+    // Everything is in its file after this.
+    place.close().await;
+    Ok(copied)
+}
+
+/// Copy to a database of this version. It has to be empty, unless this replaces
+/// what is there. That one tells whether it's PostgreSQL.
+async fn copy_from(
+    source: &Db,
+    postgres: bool,
+    place: &Db,
+    replaces: Option<bool>,
+) -> Result<Vec<(String, i64)>> {
     let mut source = source.begin().await?;
     if postgres {
         // See the same data all the time, also when a server is still running.
@@ -130,18 +189,29 @@ async fn copy_from(source: &Db, postgres: bool, to: &str) -> Result<Vec<(String,
     check_version(&mut source).await?;
     let tables = tables().await?;
 
-    let place = db::open(&with_mode(to, "rwc", false))
-        .await
-        .context("can't open the database to copy to")?;
-    db::migrate(&place).await?;
     let mut target = place.begin().await?;
-    let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(&mut *target)
-        .await?;
-    ensure!(
-        accounts == 0,
-        "the database to copy to has accounts already, use an empty one"
-    );
+    match replaces {
+        // A server that is running waits until this is done.
+        Some(true) => {
+            let names: Vec<_> = tables.iter().map(|table| table.name.as_str()).collect();
+            let sql = format!(
+                "LOCK TABLE {}, {TRANSIENT} IN ACCESS EXCLUSIVE MODE",
+                names.join(", ")
+            );
+            run(&mut target, sql).await?;
+        }
+        // Here it does from the first change.
+        Some(false) => run(&mut target, format!("DELETE FROM {TRANSIENT}")).await?,
+        None => {
+            let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+                .fetch_one(&mut *target)
+                .await?;
+            ensure!(
+                accounts == 0,
+                "the database to copy to has accounts already, use an empty one"
+            );
+        }
+    }
     // Migrations and a server without accounts leave some options behind.
     for table in tables.iter().rev() {
         run(&mut target, format!("DELETE FROM {}", table.name)).await?;
@@ -165,9 +235,13 @@ async fn copy_from(source: &Db, postgres: bool, to: &str) -> Result<Vec<(String,
             );
         }
     }
+    if replaces.is_some() {
+        sqlx::query("UPDATE server_options SET restored_at = $1")
+            .bind(db::now())
+            .execute(&mut *target)
+            .await?;
+    }
     target.commit().await?;
-    // Everything is in its file after this.
-    place.close().await;
     Ok(copied)
 }
 

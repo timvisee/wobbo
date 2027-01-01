@@ -379,9 +379,11 @@ impl App {
         })
     }
 
-    /// Make a backup, and delete those that are too many.
-    async fn back_up(&self) -> anyhow::Result<String> {
-        let dir = self.backup_dir().context("there is no place for backups")?;
+    /// The place for backups, which is there after this.
+    pub async fn make_backup_dir(&self) -> anyhow::Result<Option<&PathBuf>> {
+        let Some(dir) = self.backup_dir() else {
+            return Ok(None);
+        };
         if !dir.exists() {
             tokio::fs::create_dir_all(dir)
                 .await
@@ -390,6 +392,12 @@ impl App {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         }
+        Ok(Some(dir))
+    }
+
+    /// Make a backup, and delete those that are too many.
+    async fn back_up(&self) -> anyhow::Result<String> {
+        let dir = (self.make_backup_dir().await?).context("there is no place for backups")?;
         let prefix = self.backup_prefix();
         let name = format!("{prefix}{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
         let path = dir.join(&name);
@@ -411,6 +419,12 @@ impl App {
         // Not possible as part of a transaction.
         sqlx::raw_sql("VACUUM").execute(&self.db).await?;
         sqlx::raw_sql("ANALYZE").execute(&self.db).await?;
+        if self.config.database_url.starts_with("sqlite:") {
+            // All of it went through the file next to the database.
+            sqlx::raw_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(&self.db)
+                .await?;
+        }
         let saved = before - self.database_bytes().await?;
         Ok(if saved >= 100_000 {
             format!("Freed {:.1} MB", saved as f64 / 1e6)

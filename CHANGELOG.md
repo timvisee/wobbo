@@ -15,10 +15,17 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Wobbo says so when there is a new version while you are using it, with a button to refresh.
 - Android: widgets for your home screen, to check off what is for today or on any list that you choose, and to add a
   task. Hold the icon of the app to add a task, search or go to today.
+- `wobbo restore` [puts back a backup](docs/backups.md#put-one-back), also while the server runs. It keeps a copy of
+  what was there.
 - Administrators see it when `WOBBO_SECRET_KEY` is missing on a server that needs it.
 
 ### Better
 
+- Nobody waits for a backup with SQLite anymore. The database has `wobbo.db-wal` and `wobbo.db-shm` next to it while the
+  server runs.
+- A wall display has a time zone of its own, so it stays right while you travel.
+- A wall display waits until the server has the new version, before it shows that by itself.
+- Who only uses single sign-on signs in there again before choosing a first password.
 - Snow, fireworks and leaves are there from the start, and take less of your battery.
 - The mascot moves smoothly from one mood to the next.
 - *Escape* closes the form for a new task on a board, wherever you clicked in it.
@@ -30,7 +37,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Guests are asked first when they close a task with changes that aren't saved.
 - Pasting a list of more than 500 lines tells how many didn't fit.
 - Android: columns of a board are wider, and stop at the side of the screen.
-- Android: messages are dark in the dark theme.
+- Android: messages have the colors of your theme.
 - Android: a half-typed task, comment or name is still there after Android closed the app in the background,
   along with the date and everything else that you chose for it.
 - Android: links in the name of a task are below it, to open them.

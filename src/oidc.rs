@@ -11,7 +11,9 @@ use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse,
     PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, UserInfoClaims,
-    core::{CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreProviderMetadata},
+    core::{
+        CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreProviderMetadata,
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -32,6 +34,10 @@ const ERROR_COOKIE: &str = "sso_error";
 /// Before a path to return to, when the link came from elsewhere.
 const FROM_ELSEWHERE: &str = "?";
 const FLOW_MINUTES: i64 = 10;
+/// How long after signing in again someone can choose a password.
+const CONFIRMED_MINUTES: i64 = 10;
+/// How much the clock of the provider can be behind.
+const CLOCKS_MS: i64 = 2 * 60_000;
 /// How often someone can start signing in per minute.
 const MAX_STARTS: u32 = 30;
 
@@ -85,10 +91,18 @@ pub async fn start(
     if !is_from_here(&app, &headers) {
         to.insert_str(0, FROM_ELSEWHERE);
     }
-    match begin(&app, &ip, None, &to).await {
+    match begin(&app, &ip, Purpose::SignIn, &to).await {
         Ok((url, cookie)) => ([(header::SET_COOKIE, cookie)], Redirect::to(&url)).into_response(),
         Err(error) => fail(error),
     }
+}
+
+/// What someone goes to the provider for.
+enum Purpose {
+    SignIn,
+    Connect(String),
+    /// Show that it's still them.
+    Confirm(String),
 }
 
 #[derive(Deserialize)]
@@ -122,17 +136,45 @@ pub async fn connect(
 ) -> Result<Response> {
     config(&app)?;
     confirm(&app, &user, input.password).await?;
-    let (url, cookie) = begin(&app, &ip, Some(user.id), "/settings/account").await?;
+    let (url, cookie) = begin(&app, &ip, Purpose::Connect(user.id), "/settings/account").await?;
     Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "url": url }))).into_response())
 }
 
+/// Let someone without a password sign in again, which shows that it's them. They
+/// can choose a password after that.
+pub async fn confirm_again(
+    State(app): State<App>,
+    ClientIp(ip): ClientIp,
+    user: User,
+) -> Result<Response> {
+    config(&app)?;
+    if !user.has_sso.0 {
+        return Err(Error::bad("Your account isn't connected"));
+    }
+    let to = "/settings/account#password";
+    let (url, cookie) = begin(&app, &ip, Purpose::Confirm(user.id), to).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "url": url }))).into_response())
+}
+
+/// Whether whoever uses this browser signed in again just now.
+pub async fn is_confirmed(app: &App, user: &User, headers: &HeaderMap) -> Result<bool> {
+    let Some(session) = auth::cookie(headers, "session") else {
+        return Ok(false);
+    };
+    let found: Option<i64> = sqlx::query_scalar(
+        "SELECT confirmed_at FROM sessions
+         WHERE token_hash = $1 AND user_id = $2 AND confirmed_at > $3",
+    )
+    .bind(hash_token(&session))
+    .bind(&user.id)
+    .bind(now() - CONFIRMED_MINUTES * 60_000)
+    .fetch_optional(&app.db)
+    .await?;
+    Ok(found.is_some())
+}
+
 /// Gives the address to go to, and the cookie to come back with.
-async fn begin(
-    app: &App,
-    ip: &str,
-    link_user: Option<String>,
-    to: &str,
-) -> Result<(String, HeaderValue)> {
+async fn begin(app: &App, ip: &str, purpose: Purpose, to: &str) -> Result<(String, HeaderValue)> {
     let config = config(app)?;
     // Each of these makes a request to the provider.
     let key = format!("sso {}", auth::network(ip));
@@ -141,23 +183,34 @@ async fn begin(
     let client = client!(app, config, &http);
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let scopes = config.scopes.iter().filter(|scope| *scope != "openid");
-    let (url, state, nonce) = client
+    let mut request = client
         .authorize_url(
             CoreAuthenticationFlow::AuthorizationCode,
             CsrfToken::new_random,
             Nonce::new_random,
         )
         .add_scopes(scopes.cloned().map(Scope::new))
-        .set_pkce_challenge(challenge)
-        .url();
+        .set_pkce_challenge(challenge);
+    let (link_user, confirms) = match purpose {
+        Purpose::SignIn => (None, false),
+        Purpose::Connect(user) => (Some(user), false),
+        Purpose::Confirm(user) => (Some(user), true),
+    };
+    if confirms {
+        // Don't go along with who is signed in there already.
+        request = request
+            .add_prompt(CoreAuthPrompt::Login)
+            .set_max_age(std::time::Duration::ZERO);
+    }
+    let (url, state, nonce) = request.url();
 
     sqlx::query("DELETE FROM oidc_flows WHERE expires_at < $1")
         .bind(now())
         .execute(&app.db)
         .await?;
     sqlx::query(
-        "INSERT INTO oidc_flows (state_hash, nonce, pkce_verifier, link_user_id, return_to, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO oidc_flows (state_hash, nonce, pkce_verifier, link_user_id, return_to, expires_at, confirms)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(hash_token(state.secret()))
     .bind(nonce.secret())
@@ -165,6 +218,7 @@ async fn begin(
     .bind(link_user)
     .bind(to)
     .bind(now() + FLOW_MINUTES * 60 * 1000)
+    .bind(confirms as i64)
     .execute(&app.db)
     .await?;
     let cookie = auth::set_cookie(app, FLOW_COOKIE, state.secret(), FLOW_MINUTES * 60);
@@ -223,15 +277,15 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
     if auth::cookie(headers, FLOW_COOKIE).as_deref() != Some(state.as_str()) {
         return Err(expired());
     }
-    let flow: Option<(String, String, Option<String>, String)> = sqlx::query_as(
+    let flow: Option<(String, String, Option<String>, String, i64, i64)> = sqlx::query_as(
         "DELETE FROM oidc_flows WHERE state_hash = $1 AND expires_at > $2
-         RETURNING nonce, pkce_verifier, link_user_id, return_to",
+         RETURNING nonce, pkce_verifier, link_user_id, return_to, confirms, expires_at",
     )
     .bind(hash_token(&state))
     .bind(now())
     .fetch_optional(&app.db)
     .await?;
-    let (nonce, verifier, link_user, return_to) = flow.ok_or_else(expired)?;
+    let (nonce, verifier, link_user, return_to, confirms, until) = flow.ok_or_else(expired)?;
     if let Some(error) = query.error {
         let reason = query.error_description.unwrap_or(error);
         return Err(Error::bad(format!("Signing in was refused: {reason}")));
@@ -292,6 +346,35 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
             .map(|name| name.to_string())
             .or_else(|| info.preferred_username().map(|name| name.to_string())),
     };
+    if confirms != 0 {
+        // Not all providers say when, or go along with asking again.
+        let started = until - FLOW_MINUTES * 60_000;
+        if (claims.auth_time()).is_some_and(|at| at.timestamp_millis() < started - CLOCKS_MS) {
+            return Err(Error::bad(format!(
+                "{} didn't ask you to sign in again. Sign out there and try once more",
+                config.name
+            )));
+        }
+        let session = auth::cookie(headers, "session").unwrap_or_default();
+        let done = sqlx::query(
+            "UPDATE sessions SET confirmed_at = $1 WHERE token_hash = $2 AND user_id = $3
+             AND user_id IN (SELECT id FROM users WHERE oidc_subject = $4)",
+        )
+        .bind(now())
+        .bind(hash_token(&session))
+        .bind(link_user)
+        .bind(&identity.subject)
+        .execute(&app.db)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Err(Error::bad(format!(
+                "Sign in with the {} account that is connected to yours",
+                config.name
+            )));
+        }
+        let clear = auth::set_cookie(app, FLOW_COOKIE, "", 0);
+        return Ok(([(header::SET_COOKIE, clear)], Redirect::to(&return_to)).into_response());
+    }
     let connecting = link_user.is_some();
     let (user_id, joined) = resolve(app, config, identity, link_user, &return_to).await?;
     let to = match (joined, return_to.strip_prefix("/invite/")) {

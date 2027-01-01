@@ -21,12 +21,21 @@
   let events: EventSource | undefined
   let failures = 0
   function show(next: WallView) {
-    // After an update of the server, get the new page as well.
-    if (view && next.version !== view.version) return location.reload()
-    view = next
+    // After an update of the server, get the new page as well. Tries again while that isn't there.
+    if (view && next.version !== view.version) void refresh()
+    view = { ...next, version: view?.version ?? next.version }
     online = true
     closed = false
     gone = false
+  }
+  let refreshing = false
+  /** Nobody is there to press a button. Looks first whether the page loads, as the server can be restarting. */
+  async function refresh() {
+    if (refreshing) return
+    refreshing = true
+    const there = await fetch(location.href, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((response) => response.ok && response.headers.has('x-wobbo'), () => false)
+    if (there) location.reload()
+    else refreshing = false
   }
   async function load() {
     try {

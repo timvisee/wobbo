@@ -163,3 +163,126 @@ async fn an_older_backup_is_upgraded_on_the_way() {
         std::fs::remove_file(file).ok();
     }
 }
+
+/// What is in a database, apart from what restoring itself leaves.
+async fn contents(url: &str) -> Vec<(String, Vec<String>)> {
+    let mut all = dump(url).await.unwrap();
+    all.retain(|(table, _)| !["audit_log", "server_options"].contains(&table.as_str()));
+    all
+}
+
+#[tokio::test]
+async fn restoring_replaces_everything_while_the_server_runs() {
+    let (file, url) = temporary();
+    let backups = std::env::temp_dir().join(format!("wobbo-backups-{}", uuid::Uuid::new_v4()));
+    let postgres = std::env::var("TEST_DATABASE_URL").is_ok();
+    let mut used = String::new();
+    let app = app_with(|config| {
+        if !postgres {
+            config.database_url = url;
+        }
+        config.backup_dir = Some(backups.clone());
+        used = config.database_url.clone();
+    })
+    .await;
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    let parent = anna.task(json!({ "content": "Pack" })).await;
+    anna.task(json!({ "content": "Socks", "parent_id": parent }))
+        .await;
+    std::fs::create_dir(&backups).unwrap();
+    app.backup(&backups.join("monday.db")).await.unwrap();
+    let before = contents(&used).await;
+
+    anna.task(json!({ "content": "Later" })).await;
+    let invite = anna.ok("POST", "/invites", json!(null)).await;
+    let mut bob = server.register("bob", Some(&token(&invite))).await;
+    bob.task(json!({ "content": "Mine" })).await;
+    let after = contents(&used).await;
+
+    // Nothing changes when it isn't a backup.
+    let broken = backups.join("broken.db");
+    std::fs::write(&broken, "no database").unwrap();
+    assert!(app.restore(&broken).await.is_err());
+    assert!(app.restore(&backups.join("gone.db")).await.is_err());
+    assert_eq!(contents(&used).await, after);
+
+    // Like the command does, next to the server.
+    let command = app_with(|config| {
+        config.database_url = used.clone();
+        config.backup_dir = Some(backups.clone());
+    })
+    .await;
+    let found = command.find_backup(std::path::Path::new("monday.db"));
+    assert_eq!(found, backups.join("monday.db"));
+    let mut changes = app.hub_changes();
+    let kept = command.restore(&found).await.unwrap().unwrap();
+    assert_eq!(contents(&used).await, before);
+    let tasks = anna.state().await["tasks"].as_array().unwrap().len();
+    assert_eq!(tasks, 2);
+    bob.err("GET", "/state", json!(null), 401).await;
+    // Everyone who has it open gets to know that.
+    app.refresh_options().await.unwrap();
+    assert!(changes.try_recv().is_ok());
+    app.refresh_options().await.unwrap();
+    assert!(changes.try_recv().is_err());
+    // Changing things works as before.
+    anna.task(json!({ "content": "New" })).await;
+
+    // And there is a way back.
+    command.restore(&kept).await.unwrap();
+    assert_eq!(contents(&used).await, after);
+    command.db.close().await;
+    app.db.close().await;
+    std::fs::remove_dir_all(backups).ok();
+    std::fs::remove_file(file).ok();
+}
+
+#[tokio::test]
+async fn a_backup_lets_others_write() {
+    if std::env::var("TEST_DATABASE_URL").is_ok() {
+        return;
+    }
+    let (file, url) = temporary();
+    let app = app_with(|config| config.database_url = url.clone()).await;
+    let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(mode, "wal");
+    let server = Server(app.clone().router());
+    let mut anna = server.register("anna", None).await;
+    // Someone else reads all the time, as a backup does.
+    let reader = wobbo::db::open(&url).await.unwrap();
+    let mut reading = reader.begin().await.unwrap();
+    let count = "SELECT COUNT(*) FROM tasks";
+    let before: i64 = sqlx::query_scalar(count)
+        .fetch_one(&mut *reading)
+        .await
+        .unwrap();
+    let write = anna.task(json!({ "content": "Meanwhile" }));
+    tokio::time::timeout(std::time::Duration::from_secs(5), write)
+        .await
+        .unwrap();
+    let still: i64 = sqlx::query_scalar(count)
+        .fetch_one(&mut *reading)
+        .await
+        .unwrap();
+    assert_eq!(still, before);
+    drop(reading);
+    reader.close().await;
+    // The server itself can be busy with something too.
+    let backup = std::env::temp_dir().join(format!("wobbo-{}.db", uuid::Uuid::new_v4()));
+    let busy = app.db.begin().await.unwrap();
+    let copying = wobbo::transfer::inspect(&file);
+    assert_eq!(copying.await.unwrap().1, 1);
+    drop(busy);
+    app.backup(&backup).await.unwrap();
+    assert_eq!(wobbo::transfer::inspect(&backup).await.unwrap(), (1, 1));
+    app.db.close().await;
+    // One file is all of it once the server stops.
+    assert!(!std::path::Path::new(&format!("{}-wal", file.display())).exists());
+    for file in [file, backup] {
+        std::fs::remove_file(file).ok();
+    }
+}
