@@ -14,22 +14,40 @@ export interface EmojiGroup {
   emoji: Emoji[]
 }
 
-/** Whether this device has a picture of it, instead of an empty box or its separate parts. */
-function makeCheck(): (emoji: string) => boolean {
+/** Whether this device has a picture of it, instead of an empty box, one with a number or its separate parts. */
+export function makeCheck(): (emoji: string) => boolean {
   const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
   if (!context) return () => false
   context.canvas.width = context.canvas.height = 24
   context.font = '16px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'
   context.textBaseline = 'top'
-  const { width } = context.measureText('😀')
-  return (emoji) => {
-    if (context.measureText(emoji).width > width * 1.3) return false
+  const draw = (emoji: string, color: string) => {
     context.clearRect(0, 0, 24, 24)
+    context.fillStyle = color
     context.fillText(emoji, 0, 2)
-    const { data } = context.getImageData(0, 0, 24, 24)
-    // The box is in the color of text.
-    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 100 && Math.max(data[i], data[i + 1], data[i + 2]) > 60) return true
-    return false
+    return context.getImageData(0, 0, 24, 24).data
+  }
+  /** Boxes get the color of text, pictures have their own. */
+  const isPicture = (emoji: string) => {
+    const red = draw(emoji, '#f00'), blue = draw(emoji, '#00f')
+    let drawn = 0, same = 0
+    for (let i = 0; i < red.length; i += 4) {
+      if (red[i + 3] <= 100) continue
+      drawn++
+      if ([0, 1, 2].every((channel) => Math.abs(red[i + channel] - blue[i + channel]) < 30)) same++
+    }
+    return same > drawn / 2
+  }
+  const width = (emoji: string) => context.measureText(emoji).width
+  // The last one isn't an emoji, and never will be.
+  const known = width('😀'), missing = width('\u{1FFFD}')
+  const differs = Math.abs(known - missing) > 1
+  // Some browsers don't let pages see what they draw, against tracking.
+  const canSee = isPicture('😀') && !isPicture('\u{1FFFD}')
+  return (emoji) => {
+    const wide = width(emoji)
+    if (wide > known * 1.3 || (differs && Math.abs(wide - missing) < 1)) return false
+    return canSee ? isPicture(emoji) : differs
   }
 }
 

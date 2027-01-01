@@ -84,8 +84,8 @@ another page or load the page again, *Continue* brings back what you typed and c
 
 Type `&` and the start of a name to refer to another task, in the name of a task, a description or a comment.
 Pick one from the list, and it becomes a link that opens that task. The link shows the name that the task has now, and
-is crossed out when it's done. In the name of a task it stands out, and you see `&` and the name again while you edit it. Once the
-other task is deleted, its name is just text. So is an `&` within a word or with a space after it. Notifications, calendars and wall
+is crossed out when it's done. While you edit the name of a task, you see `&` and the name again. Once the
+other task is deleted, its name in that of a task is just text. So is an `&` within a word or with a space after it. Notifications, calendars and wall
 displays show only the name.
 
 ## Projects

@@ -414,11 +414,17 @@ private fun AnnotatedString.Builder.appendInline(parts: List<Inline>, code: Span
 
 private const val PILL = "pill"
 
-/** The name of a task, in which links, Markdown and other tasks work. Those stand out. */
+/** The name of a task, in which links, Markdown and other tasks work. */
 @Composable
 fun TaskName(text: String, modifier: Modifier = Modifier, color: Color = tones.text, style: TextStyle = LocalTextStyle.current, maxLines: Int = Int.MAX_VALUE, struck: Boolean = false) {
     val look = if (struck) style.copy(textDecoration = TextDecoration.LineThrough) else style
-    if (!remember(text) { hasMarks(text) }) return Text(text, modifier, color, style = look, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    if (remember(text) { hasMarks(text) }) Marked(text, modifier, color, look, maxLines, isName = true)
+    else Text(text, modifier, color, style = look, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+/** Text within a line, in which addresses and Markdown work. Other tasks stand out, with the name that they have now. */
+@Composable
+private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = tones.text, style: TextStyle = LocalTextStyle.current, maxLines: Int = Int.MAX_VALUE, isName: Boolean = false) {
     val ui = ui
     val tones = tones
     val links = linkStyle()
@@ -426,11 +432,14 @@ fun TaskName(text: String, modifier: Modifier = Modifier, color: Color = tones.t
     val state = state
     val others = if ("task=" in text) state else null
     val shown = remember(text, links, code, others) {
+        fun taskAt(url: String) = Link.taskIn(url, ui.space.account.server)?.let(state::mentioned)
         buildAnnotatedString {
             fun add(part: Inline) {
-                val id = (part as? Inline.Link)?.let { Link.taskIn(it.url, ui.space.account.server) } ?: return appendInline(listOf(part), code, links, ui::link) { null }
-                // One that is gone is just text.
-                val task = state.mentioned(id) ?: return appendInline((part as Inline.Link).parts ?: listOf(Inline.Text(shortUrl(part.url))), code, links, ui::link) { null }
+                val id = (part as? Inline.Link)?.let { Link.taskIn(it.url, ui.space.account.server) } ?: return appendInline(listOf(part), code, links, ui::link, ::taskAt)
+                // One that is gone is just text in a name.
+                val task = state.mentioned(id)
+                if (task == null && !isName) return appendInline(listOf(part), code, links, ui::link) { null }
+                if (task == null) return appendInline((part as Inline.Link).parts ?: listOf(Inline.Text(shortUrl(part.url))), code, links, ui::link) { null }
                 append("\u2009")
                 val start = length
                 val ink = if (task.isDone) tones.muted else lerp(tones.accent, tones.text, 0.25f)
@@ -456,24 +465,9 @@ fun TaskName(text: String, modifier: Modifier = Modifier, color: Color = tones.t
                     if (pill.start < end) highlight(at, pill.start, end, if (pill.item == "done") tones.hover else tones.accent.copy(0.14f), 7.dp.toPx() * round, 3.dp.toPx())
                 }
             },
-            color, style = look, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },
+            color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },
         )
     }
-}
-
-/** Text within a line, in which addresses and Markdown work. */
-@Composable
-private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = tones.text, style: TextStyle = LocalTextStyle.current) {
-    val ui = ui
-    val links = linkStyle()
-    val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.92.em, background = tones.hover)
-    val state = state
-    // Another task goes by the name that it has now.
-    val tasks = if ("task=" in text) state else null
-    val shown = remember(text, links, code, tasks) {
-        buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) { url -> Link.taskIn(url, ui.space.account.server)?.let(state::mentioned) } }
-    }
-    ExactLinks { Text(shown, modifier, color, style = style) }
 }
 
 /** What someone wrote, with links and Markdown. [onToggle] gets the line of a checkbox. */
