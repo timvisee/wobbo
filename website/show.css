@@ -52,6 +52,8 @@
 .moving .show { background: var(--skin); }
 .moving .stage:not(.set) { visibility: hidden; }
 .moving .stage { position: sticky; top: 0; }
+/* Safari colors the bar above the page like this, which shouldn't be the sky yet. */
+.moving .stage.close { background: light-dark(#ff7e67, #2e111a); }
 .moving .show::after { content: ''; display: block; height: 150vh; height: 150svh; }
 .moving .stage .try { opacity: 0; pointer-events: none; }
 .moving .stage.ready .demo { pointer-events: auto; }

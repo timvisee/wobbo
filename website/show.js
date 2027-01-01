@@ -2,7 +2,7 @@
 {
   const root = document.documentElement, get = (id) => document.getElementById(id)
   const [show, stage, hello, land, camera, wobbo, tip, day, face] = ['show', 'stage', 'hello', 'land', 'camera', 'wobbo', 'tip', 'day', 'face'].map(get)
-  const shade = wobbo.querySelector('.shade'), field = stage.querySelector('.try'), input = get('demo-input'), air = get('air')
+  const shade = wobbo.querySelector('.shade'), field = stage.querySelector('.try'), input = get('demo-input'), air = get('air'), buttons = hello.querySelector('.buttons')
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)')
   const ramp = (x, from, to) => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t) }
   const mix = (a, b, t) => a + (b - a) * t
@@ -28,8 +28,10 @@
     const box = land.getBoundingClientRect(), around = stage.getBoundingClientRect()
     const k = box.width / 1600, W = root.clientWidth, H = innerHeight, narrow = W <= 960
     // The width of the face on the screen, and where its middle is.
-    const wide = narrow ? Math.min(W * 0.66, H * 0.36) : Math.min(W * 0.35, H * 0.72)
-    const x = narrow ? W / 2 : W * 0.725, y = narrow ? H - wide * 0.4 - H * 0.09 : H * 0.56
+    // On a narrow screen it goes below the buttons, and partly below the screen when there is hardly room.
+    const top = buttons.getBoundingClientRect().bottom - hello.getBoundingClientRect().top + 24
+    const wide = narrow ? Math.min(W * 0.66, H * 0.36, Math.max(W * 0.4, H - top - 24)) : Math.min(W * 0.35, H * 0.72)
+    const x = narrow ? W / 2 : W * 0.725, y = narrow ? Math.max(top + wide * 0.49, H - wide * 0.4 - H * 0.09) : H * 0.56
     const zoom = wide / 42 / (SIZE * k)
     const far = Math.hypot(Math.max(x, W - x), Math.max(y, H - y))
     start = { x: (x - (box.left - around.left)) / k, y: 440 + (y - (box.top - around.top)) / k, zoom, body: (far / (35 * (wide / 42))) * 1.12, H }
@@ -55,7 +57,8 @@
   const more = (height) => list.classList.toggle('peeking', list.scrollTop + height < list.scrollHeight - 4)
   list.addEventListener('scroll', () => more(list.clientHeight), { passive: true })
   new MutationObserver(() => { fit(); list.scrollTop = 0 }).observe(list, { childList: true })
-  document.fonts.ready.then(fit)
+  // The text may take more lines with the real fonts.
+  document.fonts.ready.then(() => { fit(); if (!calm.matches) measure() })
 
   // What changes while he cheers, from a smile to a laugh.
   const points = (text) => text.split(' ').map(Number)
@@ -161,6 +164,7 @@
     }
     hello.style.opacity = 1 - ramp(p, 0.08, 0.3)
     hello.style.visibility = p > 0.32 ? 'hidden' : ''
+    stage.classList.toggle('close', p < 0.2)
     // Along with the first of the landscape, instead of in front of his face.
     if (air) air.style.opacity = ramp(p, 0.2, 0.34)
     const there = ramp(p, 0.74, 1)
