@@ -85,12 +85,25 @@ starting it by hand once it's on `master`, also sends it to TestFlight. This has
    `group.com.timvisee.wobbo` and the app IDs `com.timvisee.wobbo`, `com.timvisee.wobbo.widgets` and
    `com.timvisee.wobbo.share`. Turn on **App Groups** for all three, and choose that group. Then add the app in
    [App Store Connect](https://appstoreconnect.apple.com/apps) with the first.
-3. Create a team key in App Store Connect, under **Users and Access, Integrations**, with the role **Admin**. Signing
-   without a certificate of your own needs that role.
+3. Create a team key in App Store Connect, under **Users and Access, Integrations**, with the role **Admin**, which
+   making a certificate needs.
 4. Add four secrets on GitHub, under **Settings, Secrets and variables, Actions**: `APPLE_API_KEY` with the contents of the
    `.p8` file, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `APPLE_TEAM_ID` from your
    [membership](https://developer.apple.com/account#MembershipDetailsCard).
-5. In App Store Connect, add yourself to a group for internal testing under **TestFlight**, and install the TestFlight app on
+5. Add a fifth secret with a key to sign with. This makes one that is kept nowhere else:
+   `openssl genrsa 2048 | gh secret set APPLE_SIGNING_KEY`. The workflow makes a certificate for it, and a new one each year.
+   Make another key if it may have leaked, and revoke the old certificate under
+   [Certificates](https://developer.apple.com/account/resources/certificates/list).
+6. In App Store Connect, add yourself to a group for internal testing under **TestFlight**, and install the TestFlight app on
    your iPhone.
 
 Without these secrets the app is only built.
+
+`ios/sign.py` gets the certificate and the profiles, as Xcode can't do that here: Apple doesn't let it see app groups with a
+key. So a new part of the app needs its app ID there too, and that ID needs the app group.
+
+## The page in the App Store
+
+The texts and pictures are kept in App Store Connect. The version there has to be the one in `Cargo.toml` to choose a build for
+it. Before a review it also needs the address of the [privacy page](privacy.md), **App Privacy**, the age rating, the price, and
+how to reach you. Reviewers also need a server and an account to sign in with.
