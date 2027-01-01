@@ -428,6 +428,12 @@ impl App {
                 "/projects/{id}/look",
                 put(look::update).layer(DefaultBodyLimit::max(look::MAX_BYTES)),
             )
+            .route(
+                "/projects/{id}/own-look",
+                put(look::update_own)
+                    .delete(look::delete_own)
+                    .layer(DefaultBodyLimit::max(look::MAX_BYTES)),
+            )
             .route("/projects/{id}/images/{image}", get(look::image))
             .route("/projects/{id}/members", post(projects::share))
             .route("/projects/{id}/members/{user}", delete(projects::unshare))

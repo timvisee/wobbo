@@ -4,6 +4,10 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ## Unreleased
 
+### New
+
+- Give a shared project a look that only you see, like you could with its name and color.
+
 ### Better
 
 - iOS: a task that waits for another one shows that at the top, and a tap opens the other task.

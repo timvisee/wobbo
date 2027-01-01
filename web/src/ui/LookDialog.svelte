@@ -3,8 +3,8 @@
   import { onDestroy, untrack } from 'svelte'
   import { newId } from '../lib/actions'
   import { EMOJI, SOME_HEADERS, isDrawing, tintOf, titleOf, type Look } from '../lib/looks'
-  import { imageOf, loadImage, lookOf, preview, setLook, showImage, shrink } from '../lib/looks.svelte'
-  import { isShared } from '../lib/store.svelte'
+  import { imageOf, loadImage, lookOf, preview, setLook, sharedLook, showImage, shrink } from '../lib/looks.svelte'
+  import { membersOf, store } from '../lib/store.svelte'
   import { COLORS, color } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import EmojiPicker from './EmojiPicker.svelte'
@@ -17,7 +17,8 @@
 
   let { project, onclose }: { project: Project; onclose: () => void } = $props()
 
-  let look = $state<Look>(untrack(() => ({ tint: null, header: null, image: null, position: 50, emoji: null, ...$state.snapshot(project.look) })))
+  const filled = (look?: Look | null): Look => ({ tint: null, header: null, image: null, position: 50, emoji: null, ...$state.snapshot(look) })
+  let look = $state<Look>(untrack(() => filled(project.look)))
   /** New pictures, by their ID. */
   const added: Record<string, string> = {}
   let problem = $state('')
@@ -28,7 +29,21 @@
     preview.look = $state.snapshot(look)
   })
   onDestroy(() => (preview.project = undefined))
-  if (untrack(() => look.image)) void loadImage(untrack(() => project.id), untrack(() => look.image!))
+  for (const image of untrack(() => [project.look?.image, sharedLook(project)?.image])) if (image) void loadImage(untrack(() => project.id), image)
+
+  const together = $derived(!project.is_inbox && membersOf(project.id).length > 1)
+  /** Whether they can change it for everyone. */
+  const allowed = $derived(project.owner_id === store.user?.id || !!project.members_edit)
+  let onlyMe = $state(untrack(() => together && (!allowed || !!project.own_look)))
+  const same = (a: Look | null, b: Look | null) => JSON.stringify(a) === JSON.stringify(b)
+  const different = $derived(onlyMe && !same(result(look), result(filled(sharedLook(project)))))
+
+  function choose(me: boolean) {
+    // What they changed already is for whom they choose now.
+    const untouched = same(result(look), result(filled(onlyMe ? project.look : sharedLook(project))))
+    onlyMe = me
+    if (untouched) look = filled(me ? project.look : sharedLook(project))
+  }
 
   const shade = $derived(color(look.tint ?? project.color))
   /** One that isn't in the short list. */
@@ -58,12 +73,17 @@
     }
   }
 
+  /** Without what doesn't matter. */
+  function result({ tint, header, image, position, emoji }: Look): Look | null {
+    const picture = header === 'image' ? image : null
+    return tint || header || emoji ? { tint, header, image: picture, position: picture ? position : 0, emoji } : null
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault()
-    const { tint, header, image, position, emoji } = $state.snapshot(look)
-    const own = header === 'image' && image
-    const result: Look | null = plain ? null : { tint, header, image: own ? image : null, position: own ? position : 0, emoji }
-    if (JSON.stringify(result) !== JSON.stringify($state.snapshot(project.look) ?? null)) void setLook(project, result, own ? added[image] : undefined)
+    const next = result($state.snapshot(look) as Look)
+    const current = onlyMe ? project.look : sharedLook(project)
+    if (!same(next, result(filled(current))) || (together && !onlyMe && project.own_look)) void setLook(project, next, onlyMe, next?.image ? added[next.image] : undefined)
     onclose()
   }
 </script>
@@ -121,7 +141,19 @@
       </div>
     </fieldset>
 
-    {#if isShared(project.id)}<p class="muted small">Everyone in this project sees this.</p>{/if}
+    {#if together}
+      {#if allowed}
+        <fieldset class="who">
+          <legend>Show this to</legend>
+          <label><input type="radio" name="who" checked={!onlyMe} onchange={() => choose(false)} />Everyone</label>
+          <label><input type="radio" name="who" checked={onlyMe} onchange={() => choose(true)} />Only me</label>
+        </fieldset>
+      {/if}
+      <p class="muted small">
+        {#if onlyMe}Only you see this look.{#if different}{' '}<button type="button" class="link" onclick={() => (look = filled(sharedLook(project)))}>Use the same as others</button>{/if}
+        {:else}Everyone in this project sees this, except those who chose their own.{/if}
+      </p>
+    {/if}
     <div class="row">
       <button class="btn primary" disabled={busy}>Save</button>
       <button type="button" class="btn" onclick={onclose}>Cancel</button>
@@ -135,6 +167,9 @@
   form { display: grid; gap: 16px; padding: 8px 18px 18px; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   legend { font-weight: 600; font-size: 14px; padding-bottom: 6px; }
+  .who { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .who label { display: flex; align-items: center; gap: 8px; }
+  .who + p { margin-top: -8px; }
   .preview { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
   .band { --header: 74px; }
   .sample { display: grid; gap: 7px; padding: 11px 14px 13px; font-size: 13px; }

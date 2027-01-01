@@ -404,16 +404,26 @@ class Actions(private val space: Space) {
         }
     }
 
-    /** Change the look for everyone. A new picture comes along. */
-    fun setLook(project: Project, look: Look?, picture: ByteArray? = null) {
-        fun save(look: Look?, picture: ByteArray?) = space.change(
-            "PUT", "/projects/${project.id}/look",
-            jsonOf("look" to look) + if (picture != null) jsonOf("data" to Base64.getEncoder().encodeToString(picture)) else JsonObject(emptyMap()), "the look of ${project.name}",
-        ) { data -> data.copy(projects = data.projects.map { if (it.id == project.id) it.copy(look = look) else it }) }
-        save(look, picture)
-        // The server only keeps the picture in use, so that can't come back.
-        val before = project.look
-        if (before?.image == null || before.image == look?.image) tell("Look saved") { save(before, null) } else tell("Look saved")
+    /** Change the look for everyone, or only for this user. A new picture comes along. */
+    fun setLook(project: Project, look: Look?, onlyMe: Boolean, picture: ByteArray? = null) {
+        fun save(method: String, path: String, input: JsonObject?, change: (Project) -> Project) =
+            space.change(method, "/projects/${project.id}/$path", input, "the look of ${project.name}") { data -> data.copy(projects = data.projects.map { if (it.id == project.id) change(it) else it }) }
+        fun input(look: Look?, picture: ByteArray?) = jsonOf("look" to look) + if (picture != null) jsonOf("data" to Base64.getEncoder().encodeToString(picture)) else JsonObject(emptyMap())
+        fun saveShared(look: Look?, picture: ByteArray? = null) = save("PUT", "look", input(look, picture)) { it.withSharedLook(look) }
+        fun saveOwn(look: Look?, picture: ByteArray? = null) = save("PUT", "own-look", input(look, picture)) { it.withOwnLook(look) }
+        fun dropOwn() = save("DELETE", "own-look", null) { it.withoutOwnLook() }
+
+        val before = project.lookForAll
+        val own = project.look
+        // The same as the others isn't a look of their own.
+        if (!onlyMe) saveShared(look, picture) else if (look == before) dropOwn() else saveOwn(look, picture)
+        // The server only keeps the pictures in use, so those can't come back.
+        val lost = listOfNotNull(own?.image.takeIf { project.ownLook }, before?.image.takeIf { !onlyMe }) - listOfNotNull(look?.image).toSet()
+        if (lost.isNotEmpty()) return tell("Look saved")
+        tell("Look saved") {
+            if (!onlyMe) saveShared(before)
+            if (project.ownLook) saveOwn(own) else if (onlyMe) dropOwn()
+        }
     }
 
     fun addSection(projectId: String, name: String) {

@@ -58,6 +58,17 @@ pub struct Project {
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shared_color: Option<String>,
+    /// Their own look, which can also be a plain one.
+    #[sqlx(rename = "own_look", try_from = "Option<String>")]
+    #[serde(skip)]
+    pub personal_look: look::Stored,
+    /// Whether `look` is only for this member, and `shared_look` for the others.
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_look: bool,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "look::Stored::is_plain")]
+    pub shared_look: look::Stored,
 }
 
 impl Project {
@@ -68,6 +79,10 @@ impl Project {
         }
         if let Some(color) = self.own_color.clone() {
             self.shared_color = Some(std::mem::replace(&mut self.color, color));
+        }
+        if let Some(look) = self.personal_look.chosen() {
+            self.own_look = true;
+            self.shared_look = std::mem::replace(&mut self.look, look);
         }
         self
     }
@@ -86,7 +101,7 @@ pub struct Section {
 
 const SELECT_PROJECT: &str =
     "SELECT p.id, p.owner_id, p.name, p.color, p.is_inbox, p.archived, p.look,
-        p.members_edit, m.own_name, m.own_color, m.position, m.favorite, m.layout, m.view
+        p.members_edit, m.own_name, m.own_color, m.own_look, m.position, m.favorite, m.layout, m.view
      FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = $1";
 
 /// Load a project, or fail as if it doesn't exist when the user has no access.
@@ -101,7 +116,7 @@ pub async fn require_member(conn: &mut Conn, user_id: &str, project_id: &str) ->
     .ok_or_else(Error::not_found)
 }
 
-/// All projects of a user, with their own names and colors.
+/// All projects of a user, with their own names, colors and looks.
 pub async fn load_all(conn: &mut Conn, user_id: &str) -> Result<Vec<Project>> {
     let projects = load_shared(conn, user_id).await?;
     Ok(projects.into_iter().map(Project::personal).collect())
@@ -584,6 +599,7 @@ pub async fn unshare(
     };
     audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;
     crate::turns::leave(&mut tx, &id, &member_id).await?;
+    look::forget(&mut tx, &id, &member_id).await?;
     sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2")
         .bind(&id)
         .bind(&member_id)

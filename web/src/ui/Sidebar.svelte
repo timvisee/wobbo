@@ -260,7 +260,7 @@
             <button type="button" onclick={() => { close(); dialog = { kind: 'edit', project } }}><Icon name="edit" size={16} />Rename or edit…</button>
             <button type="button" onclick={() => { close(); updateProject(project, { favorite: !project.favorite }) }}><Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
             <button type="button" onclick={() => { close(); dialog = { kind: 'share', project } }}><Icon name="users" size={16} />{owner ? 'Share…' : 'People…'}</button>
-            {#if owner || project.members_edit}<button type="button" onclick={() => { close(); dialog = { kind: 'look', project } }}><Icon name="palette" size={16} />Look…</button>{/if}
+            <button type="button" onclick={() => { close(); dialog = { kind: 'look', project } }}><Icon name="palette" size={16} />Look…</button>
             {#if owner}
               <button type="button" onclick={() => { close(); updateProject(project, { archived: !project.archived }) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
               <hr />

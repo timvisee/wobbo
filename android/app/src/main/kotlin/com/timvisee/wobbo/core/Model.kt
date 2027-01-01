@@ -63,7 +63,17 @@ data class Project(
     val ownColor: String? = null,
     val sharedName: String? = null,
     val sharedColor: String? = null,
+    /** Whether `look` is only for this user. What others see is in `sharedLook` then. */
+    val ownLook: Boolean = false,
+    val sharedLook: Look? = null,
 ) {
+    val lookForAll get() = if (ownLook) sharedLook else look
+
+    /** With a look of their own, or that of everyone. */
+    fun withOwnLook(look: Look?) = copy(look = look, ownLook = true, sharedLook = lookForAll)
+    fun withoutOwnLook() = copy(look = lookForAll, ownLook = false, sharedLook = null)
+    fun withSharedLook(look: Look?) = copy(look = look, ownLook = false, sharedLook = null)
+
     val isBoard get() = layout == "board"
     val nameForAll get() = sharedName ?: name
     val colorForAll get() = sharedColor ?: color

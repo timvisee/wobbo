@@ -370,6 +370,16 @@ class CoreTest {
     }
 
     @Test
+    fun `a project can have an own look`() {
+        val project = Project("home", name = "Home", look = Look(tint = "pink"))
+        val own = project.withOwnLook(Look(tint = "blue"))
+        assertEquals(listOf("blue", "pink"), listOf(own.look?.tint, own.lookForAll?.tint))
+        assertEquals("pink", own.withOwnLook(null).lookForAll?.tint)
+        assertEquals(project, own.withoutOwnLook())
+        assertEquals(Project("home", name = "Home"), own.withSharedLook(null))
+    }
+
+    @Test
     fun `a project can have an own name`() {
         val project = Project("home", name = "Home", color = "red")
         val own = project.changed(jsonOf("own_name" to "House"))

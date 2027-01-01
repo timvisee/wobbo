@@ -559,7 +559,7 @@ fun Ui.projectMenu(id: String) = sheet(project = { id }) { close ->
             Item("Save as template…", Symbol.Template) { run { saveTemplate(project = project) } }
         }
     }
-    if (owner || project.membersEdit) Item("Look…", Symbol.Palette) { run { editLook(id) } }
+    Item("Look…", Symbol.Palette) { run { editLook(id) } }
     if (project.isInbox) return@sheet
     Sep()
     Item("Edit", Symbol.Edit) { run { editProject(project) } }

@@ -290,3 +290,102 @@ async fn members_can_have_their_own_name_for_a_project() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn members_can_have_their_own_look_for_a_project() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let path = format!("/projects/{project}");
+    let (shared, own) = (format!("{path}/look"), format!("{path}/own-look"));
+    let invite = anna.ok("POST", &format!("{path}/invites"), NONE).await;
+    let invite = token(&invite);
+    let mut bob = server.register("bob", Some(&invite)).await;
+    bob.call("POST", &format!("/invites/{invite}/accept"), NONE)
+        .await;
+    async fn seen(client: &mut Client<'_>, project: &str) -> Value {
+        let state = client.state().await;
+        let projects = state["projects"].as_array().unwrap().clone();
+        let mut projects = projects.into_iter();
+        projects.find(|p| p["id"] == project).unwrap()
+    }
+    let tinted = |tint: &str| json!({ "look": { "tint": tint } });
+    anna.ok("PUT", &shared, tinted("teal")).await;
+
+    // Only for him, without having to be allowed anything.
+    bob.ok("PUT", &own, tinted("pink")).await;
+    let his = seen(&mut bob, &project).await;
+    assert_eq!(his["look"]["tint"], "pink");
+    assert_eq!(his["own_look"], true);
+    assert_eq!(his["shared_look"]["tint"], "teal");
+    let hers = seen(&mut anna, &project).await;
+    assert_eq!(hers["look"]["tint"], "teal");
+    assert_eq!(hers["own_look"], NONE);
+    // Also when it changes for everyone, or to have none at all.
+    anna.ok("PUT", &shared, tinted("blue")).await;
+    assert_eq!(look(&mut bob, &project).await["tint"], "pink");
+    bob.ok("PUT", &own, json!({ "look": null })).await;
+    let his = seen(&mut bob, &project).await;
+    assert_eq!(his["look"], NONE);
+    assert_eq!(his["own_look"], true);
+    assert_eq!(his["shared_look"]["tint"], "blue");
+    bob.ok("DELETE", &own, NONE).await;
+    let his = seen(&mut bob, &project).await;
+    assert_eq!(his["look"]["tint"], "blue");
+    assert_eq!(his["own_look"], NONE);
+
+    // A picture of his own is for nobody else.
+    let image = new_id();
+    let with = |image: &str| json!({ "header": "image", "image": image, "position": 20 });
+    bob.err("PUT", &own, json!({ "look": with(&image) }), 400)
+        .await;
+    let body = json!({ "look": with(&image), "data": picture() });
+    bob.ok("PUT", &own, body.clone()).await;
+    let used = look(&mut bob, &project).await["image"].clone();
+    assert_eq!(used, image);
+    bob.ok("GET", &format!("{path}/images/{image}"), NONE).await;
+    anna.err("GET", &format!("{path}/images/{image}"), NONE, 404)
+        .await;
+    anna.err("PUT", &shared, json!({ "look": with(&image) }), 400)
+        .await;
+    // Nor does it go away with one for everyone.
+    let hers = new_id();
+    let body_of_hers = json!({ "look": with(&hers), "data": picture() });
+    anna.ok("PUT", &shared, body_of_hers).await;
+    bob.ok("GET", &format!("{path}/images/{image}"), NONE).await;
+
+    // With the picture of everyone he gets a copy, as they can replace theirs.
+    bob.ok("PUT", &own, json!({ "look": with(&hers) })).await;
+    let copy = look(&mut bob, &project).await["image"].clone();
+    assert_ne!(copy, hers);
+    anna.ok("PUT", &shared, tinted("red")).await;
+    let copy = format!("{path}/images/{}", copy.as_str().unwrap());
+    bob.ok("GET", &copy, NONE).await;
+
+    // Who changes it for everyone sees that too, and can use their own picture.
+    anna.ok("PATCH", &path, json!({ "members_edit": true }))
+        .await;
+    bob.ok("PUT", &own, body).await;
+    bob.ok("PUT", &shared, json!({ "look": with(&image) }))
+        .await;
+    assert_eq!(seen(&mut bob, &project).await["own_look"], NONE);
+    anna.ok("GET", &format!("{path}/images/{image}"), NONE)
+        .await;
+
+    // It is gone after leaving.
+    bob.ok("PUT", &own, tinted("pink")).await;
+    let state = bob.state().await;
+    let member = state["user"]["id"].as_str().unwrap().to_owned();
+    bob.ok("DELETE", &format!("{path}/members/{member}"), NONE)
+        .await;
+    bob.err("PUT", &own, tinted("pink"), 404).await;
+    let inbox = state["projects"].as_array().unwrap();
+    let inbox = id(inbox.iter().find(|p| p["is_inbox"] == true).unwrap());
+    bob.err(
+        "PUT",
+        &format!("/projects/{inbox}/own-look"),
+        tinted("pink"),
+        400,
+    )
+    .await;
+}

@@ -46,6 +46,9 @@ export interface Project {
   /** What only this user calls it. That is in `name` then, and what others see in `shared_name`. */
   own_name?: string | null
   own_color?: string | null
+  /** Whether `look` is only for this user, and what it is for the others then. */
+  own_look?: boolean
+  shared_look?: Look | null
   shared_name?: string
   shared_color?: string
 }

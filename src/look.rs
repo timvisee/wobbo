@@ -1,5 +1,5 @@
 //! The look of a project: a tint, a header and an emoji. It is optional, and
-//! the same for everyone in the project.
+//! the same for everyone in the project, except for those who chose their own.
 
 use std::collections::HashMap;
 
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     App,
     auth::User,
-    db::{Conn, client_id, new_id, now},
+    db::{Conn, client_id, id_taken, new_id, now},
     error::{Error, Result},
     projects::{clean_color, require_editor, require_member},
 };
@@ -78,11 +78,21 @@ impl Look {
 }
 
 /// How it is read from the database.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(transparent)]
 pub struct Stored(Option<Look>);
 
 impl Stored {
+    pub fn is_plain(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// What someone chose for themselves, if anything. Plain is a choice too.
+    pub fn chosen(&self) -> Option<Self> {
+        let look = self.0.clone()?;
+        Some(Self((look != Look::default()).then_some(look)))
+    }
+
     /// For those without an account. The picture is only for people in the project.
     pub fn without_image(&self) -> Option<Look> {
         let mut look = self.0.clone()?;
@@ -97,6 +107,7 @@ impl From<Option<String>> for Stored {
     }
 }
 
+/// For everyone.
 async fn save(conn: &mut Conn, project_id: &str, look: Option<&Look>) -> Result<()> {
     sqlx::query("UPDATE projects SET look = $1 WHERE id = $2")
         .bind(look.map(serde_json::to_string).transpose()?)
@@ -104,11 +115,13 @@ async fn save(conn: &mut Conn, project_id: &str, look: Option<&Look>) -> Result<
         .execute(&mut *conn)
         .await?;
     // Only keep the picture that is in use.
-    sqlx::query("DELETE FROM project_images WHERE project_id = $1 AND id <> $2")
-        .bind(project_id)
-        .bind(look.and_then(|look| look.image.as_deref()).unwrap_or(""))
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "DELETE FROM project_images WHERE project_id = $1 AND id <> $2 AND user_id IS NULL",
+    )
+    .bind(project_id)
+    .bind(look.and_then(|look| look.image.as_deref()).unwrap_or(""))
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -145,11 +158,39 @@ pub async fn restore(
     save(conn, project_id, look.clean()?.as_ref()).await
 }
 
-/// The pictures in use by projects of a user, by project.
+/// Only for one member. Without a look they see the same as everyone.
+async fn save_own(
+    conn: &mut Conn,
+    project_id: &str,
+    user_id: &str,
+    look: Option<&Look>,
+) -> Result<()> {
+    sqlx::query("UPDATE project_members SET own_look = $1 WHERE project_id = $2 AND user_id = $3")
+        .bind(look.map(serde_json::to_string).transpose()?)
+        .bind(project_id)
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM project_images WHERE project_id = $1 AND id <> $2 AND user_id = $3")
+        .bind(project_id)
+        .bind(look.and_then(|look| look.image.as_deref()).unwrap_or(""))
+        .bind(user_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Forget the look that someone has for themselves.
+pub async fn forget(conn: &mut Conn, project_id: &str, user_id: &str) -> Result<()> {
+    save_own(conn, project_id, user_id, None).await
+}
+
+/// The pictures that a user sees in projects, by project.
 pub async fn images(conn: &mut Conn, user_id: &str) -> Result<HashMap<String, String>> {
     let images: Vec<(String, String)> = sqlx::query_as(
         "SELECT i.project_id, i.data FROM project_images i
-         JOIN project_members m ON m.project_id = i.project_id AND m.user_id = $1",
+         JOIN project_members m ON m.project_id = i.project_id AND m.user_id = $1
+         WHERE i.user_id = $1 OR (i.user_id IS NULL AND m.own_look IS NULL)",
     )
     .bind(user_id)
     .fetch_all(conn)
@@ -189,21 +230,99 @@ pub async fn update(
             .execute(&mut *tx)
             .await?;
         }
-        if find(&mut tx, &id, &image).await?.is_none() {
+        if find(&mut tx, &id, &user.id, &image).await?.is_none() {
             return Err(Error::bad("The picture is gone, choose it again"));
         }
+        // It may be one that only they had until now.
+        sqlx::query("UPDATE project_images SET user_id = NULL WHERE id = $1")
+            .bind(&image)
+            .execute(&mut *tx)
+            .await?;
     }
     save(&mut tx, &id, look.as_ref()).await?;
+    // Or they wouldn't see what they just changed.
+    forget(&mut tx, &id, &user.id).await?;
     tx.commit().await?;
     app.notify_project(&id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn find(conn: &mut Conn, project_id: &str, image: &str) -> Result<Option<String>> {
-    let sql = "SELECT data FROM project_images WHERE id = $1 AND project_id = $2";
-    Ok(sqlx::query_scalar(sql)
+/// Change how it looks for this user only.
+pub async fn update_own(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+    Json(input): Json<Change>,
+) -> Result<StatusCode> {
+    let look = input.look.map(Look::clean).transpose()?.flatten();
+    let mut look = look.unwrap_or_default();
+    let data = input.data.map(|data| check_image(&data).map(|()| data));
+    let data = data.transpose()?;
+    let mut tx = app.write().await?;
+    let project = require_member(&mut tx, &user.id, &id).await?;
+    if project.is_inbox.0 {
+        return Err(Error::bad("Only you see your inbox already"));
+    }
+    if let Some(image) = look.image.take() {
+        let mut image = client_id(Some(image))?;
+        let found = match data {
+            Some(data) => Some((data, None)),
+            None => find(&mut tx, &id, &user.id, &image).await?,
+        };
+        let (data, owner) =
+            found.ok_or_else(|| Error::bad("The picture is gone, choose it again"))?;
+        if owner.is_none() {
+            // That of everyone can be replaced, so this needs one of its own.
+            if id_taken(&mut tx, "project_images", &image).await? {
+                image = new_id();
+            }
+            sqlx::query(
+                "INSERT INTO project_images (id, project_id, data, created_at, user_id)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(&image)
+            .bind(&id)
+            .bind(data)
+            .bind(now())
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        look.image = Some(image);
+    }
+    save_own(&mut tx, &id, &user.id, Some(&look)).await?;
+    tx.commit().await?;
+    app.hub.notify([user.id]);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Go back to what everyone sees.
+pub async fn delete_own(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    let mut tx = app.write().await?;
+    require_member(&mut tx, &user.id, &id).await?;
+    forget(&mut tx, &id, &user.id).await?;
+    tx.commit().await?;
+    app.hub.notify([user.id]);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A picture that this user can see, and whether it's only for them.
+async fn find(
+    conn: &mut Conn,
+    project_id: &str,
+    user_id: &str,
+    image: &str,
+) -> Result<Option<(String, Option<String>)>> {
+    let sql = "SELECT data, user_id FROM project_images
+         WHERE id = $1 AND project_id = $2 AND (user_id IS NULL OR user_id = $3)";
+    Ok(sqlx::query_as(sql)
         .bind(image)
         .bind(project_id)
+        .bind(user_id)
         .fetch_optional(conn)
         .await?)
 }
@@ -217,8 +336,9 @@ pub async fn image(
 ) -> Result<impl IntoResponse> {
     let mut tx = app.db.begin().await?;
     require_member(&mut tx, &user.id, &id).await?;
-    let data = find(&mut tx, &id, &image).await?;
-    let bytes = BASE64_STANDARD.decode(data.ok_or_else(Error::not_found)?)?;
+    let found = find(&mut tx, &id, &user.id, &image).await?;
+    let (data, _) = found.ok_or_else(Error::not_found)?;
+    let bytes = BASE64_STANDARD.decode(data)?;
     Ok(([(header::CONTENT_TYPE, "image/jpeg")], bytes))
 }
 

@@ -49,12 +49,10 @@ test('gives a project a look that everyone sees', async ({ app, browser }) => {
   await expect(page.locator('main .header svg')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'House', level: 1 })).toBeVisible()
 
-  // Bob sees it, can't change it, and can turn it off for himself.
+  // Bob sees it, and can turn it off for himself.
   await bob.open(`/project/${id}`, 'House')
   await expect(bob.page.locator('main .header svg')).toBeVisible()
   await expect(bob.page.getByRole('link', { name: 'House' }).first()).toContainText('🏡')
-  await bob.page.getByLabel('Project actions').click()
-  await expect(bob.page.getByRole('button', { name: 'Look…' })).toHaveCount(0)
   await bob.open('/settings', 'Settings')
   await bob.page.getByLabel('Show the look of projects').uncheck()
   await bob.open(`/project/${id}`, 'House')
@@ -64,6 +62,69 @@ test('gives a project a look that everyone sees', async ({ app, browser }) => {
   await app.undo()
   await app.saved((state) => state.projects.find((project) => project.id === id)?.look).toBe(null)
   await expect(page.locator('main .header')).toHaveCount(0)
+  await bob.page.context().close()
+})
+
+test('has another look for one person', async ({ app, browser }) => {
+  const { page, dialog } = app
+  const { id } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
+  await app.api('PUT', `/projects/${id}/look`, { look: { tint: 'pink', header: 'hills' } })
+  const { token } = await app.api('POST', `/projects/${id}/invites`)
+  const bob = await newPerson(browser, app.url)
+  await bob.signUp('Bob', 'bob@example.com', `/invite/${token}`).catch(() => {})
+  await bob.api('POST', `/invites/${token}/accept`).catch(() => {})
+  const edit = async (someone: App) => {
+    await someone.page.getByLabel('Project actions').click()
+    await someone.page.getByRole('button', { name: 'Look…' }).click()
+  }
+  const mine = async (someone: App) => {
+    const { look, own_look, shared_look } = (await someone.state()).projects.find((project) => project.id === id)!
+    return [look?.tint ?? null, !!own_look, shared_look?.tint ?? null]
+  }
+
+  await bob.open(`/project/${id}`, 'House')
+  await edit(bob)
+  await expect(bob.dialog.getByText('Only you see this look.')).toBeVisible()
+  await expect(bob.dialog.getByRole('radio', { name: 'Everyone' })).toHaveCount(0)
+  await bob.dialog.getByRole('radio', { name: 'teal' }).check()
+  await bob.dialog.getByLabel('Choose a picture').setInputFiles(await picture(bob, 400, 300))
+  await expect(bob.dialog.getByLabel('Your picture')).toBeChecked()
+  await bob.dialog.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => mine(bob)).toEqual(['teal', true, 'pink'])
+  await expect(bob.page.locator('main .header img')).toBeVisible()
+  expect(await mine(app)).toEqual(['pink', false, null])
+
+  // Undo, and back to that of the others.
+  await bob.undo()
+  await expect.poll(() => mine(bob)).toEqual(['pink', false, null])
+  await expect(bob.page.locator('main .header svg')).toBeVisible()
+  await edit(bob)
+  await bob.dialog.getByRole('radio', { name: 'blue' }).check()
+  await bob.dialog.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => mine(bob)).toEqual(['blue', true, 'pink'])
+  await edit(bob)
+  await bob.dialog.getByRole('button', { name: 'Use the same as others' }).click()
+  await bob.dialog.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => mine(bob)).toEqual(['pink', false, null])
+
+  // The owner can choose, and what was changed already stays.
+  await app.open(`/project/${id}`, 'House')
+  await edit(app)
+  await dialog.getByRole('radio', { name: 'red', exact: true }).check()
+  await dialog.getByRole('radio', { name: 'Only me' }).check()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => mine(app)).toEqual(['red', true, 'pink'])
+  await edit(app)
+  await expect(dialog.getByRole('radio', { name: 'Only me' })).toBeChecked()
+  await dialog.getByRole('radio', { name: 'Everyone' }).check()
+  await expect(dialog.getByRole('radio', { name: 'pink' })).toBeChecked()
+  await dialog.getByRole('radio', { name: 'blue' }).check()
+  await dialog.screenshot({ path: 'test-results/own-look.png' })
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => mine(app)).toEqual(['blue', false, null])
+  expect(await mine(bob)).toEqual(['blue', false, null])
+  await app.undo()
+  await expect.poll(() => mine(app)).toEqual(['red', true, 'pink'])
   await bob.page.context().close()
 })
 

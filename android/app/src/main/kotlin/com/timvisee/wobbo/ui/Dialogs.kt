@@ -274,17 +274,30 @@ fun Ui.pickEmoji(chosen: String?, onPick: (String) -> Unit) = sheet("Emoji", ful
 fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { close ->
     val project = state.project(id) ?: return@sheet close()
     var look by remember { mutableStateOf(project.look ?: Look()) }
+    val together = !project.isInbox && state.membersOf(id).size > 1
+    /** Whether they can change it for everyone. */
+    val allowed = project.ownerId == state.me || project.membersEdit
+    var onlyMe by remember { mutableStateOf(together && (!allowed || project.ownLook)) }
+    /** Without what doesn't matter. */
+    fun cleaned(look: Look): Look? {
+        val own = look.header == "image" && look.image != null
+        return if (look.isPlain) null else look.copy(image = look.image.takeIf { own }, position = if (own) look.position ?: 50 else 0)
+    }
+    fun current(me: Boolean) = if (me) project.look else project.lookForAll
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    /** The picture that `bytes` is of. */
+    var picked by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf("") }
-    val existing = picture(id, look.image.takeIf { bytes == null })
-    val picture: ImageBitmap? = remember(bytes, existing) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } ?: existing }
+    val existing = picture(id, look.image.takeIf { it != picked })
+    val picture: ImageBitmap? = remember(bytes, existing, look.image == picked) { bytes?.takeIf { look.image == picked }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } ?: existing }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) launch {
             val small = withContext(Dispatchers.IO) { shrink(uri) }
             problem = if (small == null) "That picture can’t be used. Try another one." else ""
             if (small != null) {
                 bytes = small
-                look = look.copy(header = "image", image = newId(), position = 50)
+                picked = newId()
+                look = look.copy(header = "image", image = picked, position = 50)
             }
         }
     }
@@ -337,16 +350,24 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
                 Alignment.Center,
             ) { Icon(Symbol.Plus, tones.muted, size = 18.dp) }
         }
-        if (state.isShared(id)) Small("Everyone in this project sees this.")
+        if (together) {
+            if (allowed) Select("Show this to", listOf(false to "Everyone", true to "Only me"), onlyMe) {
+                // What they changed already is for whom they choose now.
+                if (cleaned(look) == current(onlyMe)) look = current(it) ?: Look()
+                onlyMe = it
+            }
+            Small(if (onlyMe) "Only you see this look." else "Everyone in this project sees this, except those who chose their own.")
+            if (onlyMe && cleaned(look) != project.lookForAll) TextLink("Use the same as others") { look = project.lookForAll ?: Look() }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Button("Save", kind = Weight.Primary) {
-                val own = look.header == "image" && look.image != null
-                val next = if (look.isPlain) null else look.copy(image = look.image.takeIf { own }, position = if (own) look.position ?: 50 else 0)
+                val next = cleaned(look)
                 close()
-                if (next != project.look) {
-                    val added = bytes.takeIf { own }
-                    if (added != null) launch { space.keepPicture(look.image!!, added) }
-                    actions.setLook(project, next, added)
+                if (next != current(onlyMe) || (!onlyMe && project.ownLook)) {
+                    // Going back to the picture of the others can be done without the new one.
+                    val added = bytes.takeIf { next?.image != null && next.image == picked }
+                    if (added != null) launch { space.keepPicture(next!!.image!!, added) }
+                    actions.setLook(project, next, onlyMe, added)
                 }
             }
             if (!look.isPlain) Button("Back to plain", kind = Weight.Quiet) { look = look.copy(tint = null, header = null, emoji = null) }

@@ -124,7 +124,7 @@ makes those a link.
 
 ### The look of a project
 
-The owner of a project, and others if the owner allows it, can choose *Look…* in its menu, to give it a background,
+Choose *Look…* in the menu of a project, to give it a background,
 a drawing or picture at the top, and an emoji. Everyone in the project sees it, and tasks
 that you open from it have the same background.
 *More* next to the headers shows all 55 drawings of places, themes and patterns, which you can search by what they are about.
@@ -144,8 +144,8 @@ People from your other projects are suggested, so adding them takes one click.
 
 Everyone in a project can change its tasks and sections. Only the owner can share or delete it.
 
-**Name and color:** with *Edit* in the menu of a project, everyone can give it a name and color that only they see.
-The owner can also turn on *Others can change the name, color and look* there. Then everyone can change those for the whole project.
+**Name, color and look:** with *Edit* and *Look* in the menu of a project, everyone can give it a name, color and look that only they see.
+The owner can also turn on *Others can change the name, color and look* under *Edit*. Then everyone can change those for the whole project.
 
 Changes show up for everyone right away. For people without
 an account there are [guest links](#guest-links).

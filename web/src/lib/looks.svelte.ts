@@ -14,21 +14,42 @@ export function lookOf({ id, look }: Pick<Project, 'id' | 'look'>): Look | null 
   return settings().looks ? (look ?? null) : null
 }
 
-/** Change the look for everyone. A new picture comes along as data URL. */
-export async function setLook(project: Project, look: Look | null, picture?: string) {
+/** The look that everyone sees who didn't choose their own. */
+export const sharedLook = (project: Project): Look | null => (project.own_look ? project.shared_look : project.look) ?? null
+
+type Saved = { look: Look | null; picture?: string }
+
+/** Change the look for everyone, or only for this user. A new picture comes along as data URL. */
+export async function setLook(project: Project, look: Look | null, onlyMe: boolean, picture?: string) {
   const { id, name } = project
-  const before = $state.snapshot(project.look) ?? null
-  // The server only keeps the one in use, so hold on to it for undoing.
-  const old = before?.image && before.image !== look?.image ? await findImage(id, before.image).catch(() => undefined) : undefined
-  const save = (look: Look | null, picture?: string) => {
-    if (look?.image && picture) void keep(look.image, picture)
-    change('PUT', `/projects/${id}/look`, { look, data: picture?.split(',')[1] }, () => {
+  // The server only keeps the ones in use, so hold on to those for undoing.
+  const hold = async (look: Look | null): Promise<Saved> => ({ look, picture: look?.image ? await findImage(id, look.image).catch(() => undefined) : undefined })
+  const shared = $state.snapshot(sharedLook(project)) as Look | null
+  const own = project.own_look ? await hold(($state.snapshot(project.look) ?? null) as Look | null) : undefined
+  const before = onlyMe ? undefined : await hold(shared)
+
+  const save = (path: string, next: Saved | undefined, apply: (project: Project) => void) => {
+    if (next?.look?.image && next.picture) void keep(next.look.image, next.picture)
+    change(next ? 'PUT' : 'DELETE', `/projects/${id}/${path}`, next && { look: next.look, data: next.picture?.split(',')[1] }, () => {
       const project = store.projects.find((project) => project.id === id)
-      if (project) project.look = look
+      if (project) apply(project)
     }, `the look of ${name}`)
   }
-  save(look, picture)
-  toast('Look saved', { undo: () => save(before, old) })
+  const saveOwn = (next?: Saved) => save('own-look', next, (project) => {
+    const shared = sharedLook(project)
+    Object.assign(project, next ? { look: next.look, own_look: true, shared_look: shared } : { look: shared, own_look: undefined, shared_look: undefined })
+  })
+  const saveShared = (next: Saved) => save('look', next, (project) => Object.assign(project, { look: next.look, own_look: undefined, shared_look: undefined }))
+
+  // The same as the others isn't a look of their own.
+  if (onlyMe) saveOwn(JSON.stringify(look) === JSON.stringify(shared) ? undefined : { look, picture })
+  else saveShared({ look, picture })
+  toast('Look saved', {
+    undo: () => {
+      if (before) saveShared(before)
+      if (own || onlyMe) saveOwn(own)
+    },
+  })
 }
 
 // Pictures. They are stored along with the other data, to have them offline and
