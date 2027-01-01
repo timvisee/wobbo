@@ -191,6 +191,11 @@ pub async fn list(
         .bind(search.cursor.unwrap_or_else(|| "zzzz".into()))
         .fetch_all(&mut *conn)
         .await?;
+    for item in &mut items {
+        if item.task_id.is_some() {
+            item.name = crate::notify::plain_name(&item.name);
+        }
+    }
     let more = items.len() > limit;
     items.truncate(limit);
     let next_cursor = items.last().filter(|_| more).map(|last| last.id.clone());

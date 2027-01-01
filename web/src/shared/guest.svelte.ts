@@ -2,6 +2,7 @@
 // kept on the device until they are sent, and so is the list itself, for a shop
 // without reception.
 
+import { plainOf } from '../lib/prose'
 import { ApiError, api } from '../lib/api'
 import { copy } from '../lib/clipboard'
 import { dismiss, toast, toasts } from '../lib/toasts.svelte'
@@ -131,7 +132,7 @@ function refused(change: Change, reason: string) {
   const input = change.kind === 'add' || change.kind === 'edit' ? change.input : undefined
   if (change.kind === 'add') guest.refused.push(change.id)
   const typed = [input?.content, input?.description].filter(Boolean).join('\n')
-  const name = input?.content ?? known
+  const name = plainOf(input?.content ?? known ?? '')
   const what = name ? `“${name.length > 40 ? `${name.slice(0, 40)}…` : name}”` : 'a change'
   if (!typed) return toast(`Couldn’t save ${what}: ${reason}`, { error: true })
   const all = [...lost, typed]

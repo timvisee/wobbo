@@ -1,5 +1,6 @@
 <script lang="ts">
   // What was completed today, and what is next once nothing is left.
+  import { nameOf } from '../lib/prose'
   import { formatDate, localDate } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
@@ -28,7 +29,7 @@
   {#if next.length}
     <a class="next small muted" href="/upcoming">
       <span>{formatDate(next[0].due_date!, store.today)}</span>
-      <strong class="truncate">{next[0].content}</strong>
+      <strong class="truncate">{nameOf(next[0])}</strong>
       {#if next.length > 1}<span>and {next.length - 1} more</span>{/if}
     </a>
   {/if}

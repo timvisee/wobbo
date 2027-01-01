@@ -76,7 +76,7 @@ fun overview(state: State): Push? {
     val overdue = mine.count { it.dueDate!! < state.today }
     if (today.isEmpty() && overdue == 0) return null
     val title = listOfNotNull(plural(today.size, "task").takeIf { today.isNotEmpty() }?.plus(" today"), "$overdue overdue".takeIf { overdue > 0 }).joinToString(", ")
-    return Push(title, today.take(5).joinToString("\n") { it.content } + if (today.size > 5) "\nand ${today.size - 5} more" else "", page = "/today", tag = "overview")
+    return Push(title, today.take(5).joinToString("\n") { it.name } + if (today.size > 5) "\nand ${today.size - 5} more" else "", page = "/today", tag = "overview")
 }
 
 class Notifier(private val app: App) {
@@ -165,7 +165,7 @@ class Notifier(private val app: App) {
         val due = task.due
         // The server may have been first.
         if (!again && !firstTime("$accountId ${task.id} $due")) return
-        show(accountId, Push(task.content, describeDue(task.dueDate!!, task.dueTime!!, state.today), task.id, due, tag = task.id), known = true)
+        show(accountId, Push(task.name, describeDue(task.dueDate!!, task.dueTime!!, state.today), task.id, due, tag = task.id), known = true)
     }
 
     private val Task.due get() = "${dueDate}T$dueTime"

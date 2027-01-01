@@ -36,6 +36,10 @@ export interface Context {
   people?: (projectId: string) => (Named & { email: string })[]
   /** What can be referred to with `&`. Only asked for when there is one in the text. */
   tasks?: () => (Named & { project_id: string })[]
+  /** Those that the text has already, which are meant before others with the same name. */
+  refs?: Named[]
+  /** What to put in the name for a task that it mentions, instead of what that is called. */
+  link?: (task: Named) => string
   /** Whether it can wait for another task in its project, without going in circles. */
   canWait?: (id: string) => boolean
   /** Where the task goes unless the text says otherwise. */
@@ -296,12 +300,13 @@ function parseTime([hour12, minute12, half, hour, minute, bare, hourAt, minuteAt
 }
 
 /** What is left without some pieces, in order. Doesn't leave a comma on its own. */
-function without(text: string, pieces: Range[]): string {
+function without(text: string, pieces: (Range & { instead?: string })[]): string {
   let rest = ''
   let from = 0
-  for (const { start, end } of pieces) {
-    rest += text.slice(from, start)
+  for (const { start, end, instead } of pieces) {
+    rest += text.slice(from, start) + (instead ?? '')
     from = end
+    if (instead) continue
     const [mark] = new RegExp(`^${PUNCTUATION}*`).exec(text.slice(end))!
     if (!mark) continue
     rest = rest.trimEnd()
@@ -367,17 +372,21 @@ export function parse(text: string, context: Context): Parsed {
 
   const ends = new RegExp(`^${PUNCTUATION}*(?:\\s|$)`)
   // First, as the name of a task can have anything in it.
-  const mentions: { match: Match; at: number; task: Named & { project_id: string } }[] = []
+  const mentions: { match: Match; at: number; task: Named & { project_id?: string } }[] = []
   if (context.tasks && text.includes('&')) {
     const near = (task: { project_id: string }) => Number(task.project_id === context.projectId)
+    const known = context.refs ?? []
     const tasks = context.tasks().filter(({ name }) => name).sort((a, b) => b.name.length - a.name.length || near(b) - near(a))
     for (let at = text.indexOf('&'); at >= 0; at = text.indexOf('&', at + 1)) {
       if (at > 0 && !/\s/.test(text[at - 1])) continue
       const rest = text.slice(at + 1)
-      const task = tasks.find(({ name }) => rest.slice(0, name.length).toLowerCase() === name.toLowerCase() && ends.test(rest.slice(name.length)))
+      const isNext = ({ name }: Named) => rest.slice(0, name.length).toLowerCase() === name.toLowerCase() && ends.test(rest.slice(name.length))
+      const old = known.find(isNext)
+      const other = tasks.find(isNext)
+      const task = old && !(other && other.name.length > old.name.length) ? old : other
       if (!task) continue
       const end = at + 1 + task.name.length
-      const wait = context.waiting !== false && (context.canWait?.(task.id) ?? true) ? /(?<!\S)(?:wait|hide)\s+(?:until|till)\s+$/i.exec(text.slice(0, at)) : null
+      const wait = task !== old && context.waiting !== false && (context.canWait?.(task.id) ?? true) ? /(?<!\S)(?:wait|hide)\s+(?:until|till)\s+$/i.exec(text.slice(0, at)) : null
       if (wait ? claim('wait', wait.index, end) : claim('task', at, end)) mentions.push({ match: matches.at(-1)!, at, task })
     }
   }
@@ -502,7 +511,10 @@ export function parse(text: string, context: Context): Parsed {
 
   matches.sort((a, b) => a.start - b.start)
   // Without the symbol, the name of another task is just text.
-  parsed.content = without(text, matches.map((match) => (match.kind === 'task' ? { start: match.start, end: match.start + 1 } : match))).replace(/\s+/g, ' ').trim()
+  parsed.content = without(text, matches.map((match) => {
+    const task = match.kind === 'task' && mentions.find((mention) => mention.match === match)?.task
+    return !task ? match : context.link ? { ...match, instead: context.link(task) } : { start: match.start, end: match.start + 1 }
+  })).replace(/\s+/g, ' ').trim()
   return parsed
 }
 
@@ -511,7 +523,8 @@ export function recognized(text: string, context: Context): Ignored[] {
   const ignored: Ignored[] = []
   // Ignoring one can make way for another.
   for (;;) {
-    const { matches } = parse(text, { ...context, ignored })
+    // Links to other tasks stay what they are.
+    const matches = parse(text, { ...context, ignored }).matches.filter(({ kind, text }) => kind !== 'task' || !context.refs?.some(({ name }) => `&${name}` === text))
     if (!matches.length) return ignored
     ignored.push(...matches.map(({ start, end }) => ({ start, end, fixed: true })))
   }

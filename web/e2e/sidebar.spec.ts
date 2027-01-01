@@ -45,6 +45,41 @@ test('labels can be changed from the sidebar', async ({ app }) => {
   await app.savedTask('Paint').toMatchObject({ labels: [] })
 })
 
+test('pages and sections have a menu too', async ({ app }) => {
+  const { page, dialog } = app
+  const nav = page.locator('aside'), menu = page.locator('.panel:popover-open')
+  const { id } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
+  await app.api('POST', `/projects/${id}/sections`, { name: 'Attic' })
+  await app.open(`/project/${id}`, 'House')
+  // The same menu from the button, which is there for the mouse.
+  const item = nav.locator('.item').filter({ hasText: 'House' }), more = item.getByRole('button', { name: 'More for House' })
+  await expect(more).toHaveCSS('opacity', '0')
+  await item.hover()
+  await expect(more).toHaveCSS('opacity', '1')
+  await more.click()
+  await expect(menu.getByRole('button', { name: 'Share…' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/sidebar-menu.png' })
+  await more.click()
+  await expect(menu).toHaveCount(0)
+  await more.click()
+  await menu.getByRole('button', { name: 'Add task' }).click()
+  await dialog.getByLabel('Task name').fill('Sweep')
+  await page.keyboard.press('Enter')
+  await app.savedTask('Sweep').toMatchObject({ project_id: id, due_date: null })
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('heading', { name: 'Attic' }).click({ button: 'right' })
+  await expect(menu.getByRole('button', { name: 'Archive' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await nav.getByRole('link', { name: 'Inbox' }).click({ button: 'right' })
+  await menu.getByRole('button', { name: 'Use as start page' }).click()
+  await app.saved((state) => state.user.settings.home).toBe('inbox')
+  await nav.getByRole('link', { name: 'Today' }).click({ button: 'right' })
+  await page.screenshot({ path: 'test-results/today-menu.png' })
+  await menu.getByRole('link', { name: 'Plan my day' }).click()
+  await expect(page).toHaveURL(/plan$/)
+})
+
 test('the sidebar can be dark while the rest is light', async ({ app }) => {
   const { page } = app
   await page.emulateMedia({ colorScheme: 'light' })
@@ -154,4 +189,21 @@ test('priorities and dates can have other colors', async ({ app }) => {
   await page.getByRole('button', { name: 'Customize…' }).click()
   await dialog.getByRole('button', { name: 'Back to normal: Tomorrow' }).click()
   await app.saved((state) => state.user.settings.look?.signals?.tomorrow).toBe(undefined)
+})
+
+test('finds the newest emoji when they can be shown', async ({ app }) => {
+  const { page, dialog } = app
+  const { id } = await app.api('POST', '/projects', { name: 'Bread', color: 'orange', layout: 'list' })
+  await app.open(`/project/${id}`, 'Bread')
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Look…' }).click()
+  await dialog.getByRole('button', { name: 'All emoji' }).click()
+  const find = page.getByLabel('Find an emoji')
+  await find.fill('phoenix')
+  await expect(page.getByRole('button', { name: 'phoenix' })).toBeVisible()
+  // Pasting one works everywhere.
+  await find.fill('🫪')
+  await find.press('Enter')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await app.saved((state) => state.projects.find((project) => project.id === id)?.look).toMatchObject({ emoji: '🫪' })
 })

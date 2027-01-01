@@ -6,14 +6,14 @@
   import { describeRule, formatMoment, formatSchedule, inText, localDate } from '../lib/dates'
   import { neighborsOf, onTaskOpened, onTasksClosed } from '../lib/neighbors'
   import { onFirstLine } from '../lib/caret'
-  import { taskUrl, withLinks } from '../lib/references'
-  import { hasLink, onListEnter, styles, toggleBox } from '../lib/prose'
+  import { fitting, taskUrl, toTyped } from '../lib/references'
+  import { hasLink, onListEnter, styles, toggleBox, nameOf } from '../lib/prose'
   import { askFirst, quoted } from '../lib/question.svelte'
   import { go, openTask, route } from '../lib/router.svelte'
   import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, moveTasks, reopenTask, reorderTasks, setTurns, skipTurn, updateComment, updateTask, updateTasks, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule, type Ignored } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
-  import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
+  import { ancestorsOf, isShared, isWaiting, membersOf, mentioned, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { connection, loadComments, onSignedOut } from '../lib/sync.svelte'
   import { lookOf } from '../lib/looks.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
@@ -57,11 +57,13 @@
     return latest
   })
 
-  const context = $derived(parseContext(task.project_id, !!task.parent_id, task))
+  /** The other tasks that its name has links to. In the field, those are `&` and their name. */
+  let refs = $state.raw(untrack(() => typedName(task.content).refs))
+  const context = $derived(parseContext(task.project_id, !!task.parent_id, task, refs))
   // Only what is typed from now on has a meaning, not what was there already.
   // Clicking such a word to edit the name shouldn't change that either.
-  let content = $state(untrack(() => task.content))
-  let ignored = $state.raw<Ignored[]>(untrack(() => recognized(task.content, context)))
+  let content = $state(untrack(() => typedName(task.content).text))
+  let ignored = $state.raw<Ignored[]>(untrack(() => recognized(typedName(task.content).text, context)))
   const parsed = $derived(parse(content, { ...context, ignored }))
   let description = $state(untrack(() => task.description))
   let focused = $state<'content' | 'description' | null>(null)
@@ -72,8 +74,11 @@
     original = what === 'content' ? content : description
   }
   // Follow edits by others, but not while typing.
+  const typed = $derived(typedName(task.content).text)
   $effect(() => {
     const next = task.content
+    // Those that it mentions can get another name.
+    void typed
     if (untrack(() => focused) !== 'content') untrack(() => showContent(next))
   })
   $effect(() => {
@@ -97,16 +102,20 @@
   const held = $derived(waitingFor(task.id))
   let choosingWait = $state(false)
 
-  function showContent(text: string) {
-    content = text
-    ignored = recognized(text, context)
+  function typedName(name: string) { return toTyped(name, mentioned) }
+  function showContent(name: string) {
+    const typed = typedName(name)
+    content = typed.text
+    refs = typed.refs
+    ignored = recognized(typed.text, context)
   }
   // Also once someone else completed it, which takes it off the page. The server still has it then.
   function saveContent() {
     if (focused !== 'content') return
     focused = null
     if (content === original) return showContent(task.content)
-    const { content: next, matches, priority, labels, project_id, section_id, assignee_id, wait_until, waits_for, refs } = parsed
+    const { matches, priority, labels, project_id, section_id, assignee_id, wait_until, waits_for } = parsed
+    const next = fitting(parsed.content)
     const input: TaskInput = {}
     // Typing only details, over the name, keeps the name.
     if (next && next !== task.content) input.content = next
@@ -116,10 +125,6 @@
     if (project_id && project_id !== task.project_id) Object.assign(input, { project_id, section_id: section_id ?? null })
     else if (section_id) input.section_id = section_id
     if (assignee_id) input.assignee_id = assignee_id
-    if (refs.length) {
-      const next = withLinks(task.description, refs)
-      if (next !== task.description) input.description = next
-    }
     if (wait_until || waits_for) {
       const until = formatWait({ wait_until: wait_until ?? null, waits_for: waits_for ?? null }, store.today, (id) => findTask(id)?.content)
       updateTasks([task], () => ({ ...input, ...(wait_until && { wait_until }), ...(waits_for && { waits_for }) }), `hidden ${until}`)
@@ -201,7 +206,7 @@
           keepDraft(taskId, '')
           addComment(from, unsent)
         }
-        toast(`Your comment on “${from.content}” isn’t sent yet`, { action: { label: 'Send', run: send }, seconds: 20 })
+        toast(`Your comment on “${nameOf(from)}” isn’t sent yet`, { action: { label: 'Send', run: send }, seconds: 20 })
       }
       if (route.task !== null) return
       onTasksClosed()
@@ -325,19 +330,19 @@
 </script>
 
 <svelte:window {onkeydown} onpagehide={saveTyped} />
-<Modal title={task.content} look={where && lookOf(where)} bare full width={820} onclose={close}>
+<Modal title={nameOf(task)} look={where && lookOf(where)} bare full width={820} onclose={close}>
   <div class="app">{#if linked}<AppBar />{/if}</div>
   <div class="detail" tabindex="-1" bind:this={detail} {@attach calm}>
     <div class="head">
       {#if above.length}
         <nav class="above small" aria-label="Part of">
-          {#each above as { id, content } (id)}<button type="button" class="link truncate" onclick={() => openTask(id)}>{content}</button><Icon name="right" size={12} />{/each}
+          {#each above as other (other.id)}<button type="button" class="link truncate" onclick={() => openTask(other.id)}>{nameOf(other)}</button><Icon name="right" size={12} />{/each}
         </nav>
       {/if}
       <div class="title">
         <button type="button" class={['check', { done: task.completed_at, waiting: isWaiting(task) }]} style:--color={priorityColor(task.priority)}
           aria-label={task.completed_at ? 'Reopen task' : 'Complete task'} onclick={complete}><Icon name="check" size={15} /></button>
-        <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} links refers={{ self: task.id, waiting: uses('waiting') && !task.completed_at }} onleave={toDescription}
+        <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} shown={task.content} refers={{ self: task.id, waiting: uses('waiting') && !task.completed_at }} onleave={toDescription}
           onfocus={() => edit('content')} onblur={saveContent} onsubmit={leaveField} />
       </div>
       {#if isWaiting(task)}
@@ -346,7 +351,7 @@
           <div class="grow">
             {#if blocker}
               <span class="small muted">Waiting for</span>
-              <button type="button" title="Open this task" onclick={() => openTask(blocker.id)}><span class="circle" style:--color={priorityColor(blocker.priority)}></span><strong>{blocker.content}</strong><Icon name="right" size={16} /></button>
+              <button type="button" title="Open this task" onclick={() => openTask(blocker.id)}><span class="circle" style:--color={priorityColor(blocker.priority)}></span><strong>{nameOf(blocker)}</strong><Icon name="right" size={16} /></button>
             {/if}
             {#if (task.wait_until ?? '') > store.today}<span>{blocker ? 'And until' : 'Waiting until'} <strong>{inText(task.wait_until!, store.today)}</strong></span>
             {:else if !blocker}<span>Waiting along with the task that this is part of</span>{/if}
@@ -509,7 +514,7 @@
         <div class="held">
           <h3 id="held-{task.id}">Waiting for this <span class="muted">{held.length}</span></h3>
           <ul aria-labelledby="held-{task.id}">
-            {#each held as { id, content } (id)}<li><button type="button" class="small" title={content} onclick={() => openTask(id)}><Icon name="wait" size={14} /><span class="truncate">{content}</span></button></li>{/each}
+            {#each held as other (other.id)}<li><button type="button" class="small" title={nameOf(other)} onclick={() => openTask(other.id)}><Icon name="wait" size={14} /><span class="truncate">{nameOf(other)}</span></button></li>{/each}
           </ul>
         </div>
       {/if}
@@ -567,8 +572,8 @@
   aside :global(.value) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; margin-left: -8px; border-radius: 6px; font-size: 14px; }
   aside :global(.value:hover) { background: var(--bg-hover); }
   .held { min-width: 0; }
-  .held ul { list-style: none; margin: 2px 0 0; padding: 0; max-height: 190px; overflow: auto; }
-  .held button { display: flex; align-items: center; gap: 7px; width: calc(100% + 8px); margin-left: -8px; padding: 4px 8px; border-radius: 6px; text-align: left; color: var(--muted); }
+  .held ul { list-style: none; margin: 2px -8px 0; padding: 0; max-height: 190px; overflow: auto; }
+  .held button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 8px; border-radius: 6px; text-align: left; color: var(--muted); }
   .held button:hover { background: var(--bg-hover); color: var(--text); }
   .ripe { display: grid; gap: 4px; }
   .labels { display: flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; overflow-wrap: anywhere; }

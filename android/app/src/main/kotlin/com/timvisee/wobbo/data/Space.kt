@@ -445,7 +445,7 @@ class Space(
     private suspend fun refuse(change: Change, reason: String) {
         val body = change.body as? JsonObject
         val written = listOfNotNull(body?.get("content").text, body?.get("description").text).filter { it.isNotEmpty() }.joinToString("\n\n")
-        giveUp(change, "Couldn’t save ${change.name?.let(::quoted) ?: "a change"}: $reason", written.ifEmpty { null })
+        giveUp(change, "Couldn’t save ${change.name?.let { quoted(plainOf(it)) } ?: "a change"}: $reason", written.ifEmpty { null })
     }
 
     private suspend fun giveUp(change: Change, text: String, content: String? = null) = withContext(writer) {

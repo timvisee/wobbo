@@ -176,7 +176,7 @@ fun SearchPage() {
     val state = state
     var query by rememberSaveable { mutableStateOf("") }
     // Prepared once, as it takes long for thousands of tasks.
-    val texts = remember(state) { state.open.map { it to fold("${it.content} ${it.description} ${it.labels.joinToString(" ") { label -> "@$label" }}") } }
+    val texts = remember(state) { state.open.map { it to fold("${it.name} ${it.description} ${it.labels.joinToString(" ") { label -> "@$label" }}") } }
     val places = remember(state) { ui.places(state) }
     val list = rememberLazyListState()
     val results = remember(query, state) {
@@ -184,8 +184,8 @@ fun SearchPage() {
         fun matches(text: String) = fold(text).let { folded -> words.all { it in folded } }
         fun starts(text: String) = startsWords(fold(text), words)
         if (words.isEmpty()) return@remember emptyList()
-        val tasks = texts.filter { (_, text) -> words.all { it in text } }.map { it.first }.sortedWith(compareBy<Task> { !starts(it.content) }.thenBy { !matches(it.content) }.then(byDate)).take(60).map { task ->
-            Found(task.id, task.content, Symbol.Done, "${if (state.isWaiting(task)) "Waiting · " else ""}${state.project(task.projectId)?.name.orEmpty()}", task = task) { ui.openTask(task.id) }
+        val tasks = texts.filter { (_, text) -> words.all { it in text } }.map { it.first }.sortedWith(compareBy<Task> { !starts(it.name) }.thenBy { !matches(it.name) }.then(byDate)).take(60).map { task ->
+            Found(task.id, task.name, Symbol.Done, "${if (state.isWaiting(task)) "Waiting · " else ""}${state.project(task.projectId)?.name.orEmpty()}", task = task) { ui.openTask(task.id) }
         }
         val text = query.trim()
         val near = places.filter { starts(it.name) }.take(8)
@@ -355,11 +355,11 @@ fun ActivityPage(startAt: String?) {
                 Row(Modifier.fillMaxWidth().clickable { if (!several) show(entry) else if (group.id in open) open -= group.id else open[group.id] = Unit }.padding(horizontal = 20.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp)) {
                     Avatar(entry.user?.id, entry.user?.name ?: "?", 28.dp)
                     Column(Modifier.weight(1f)) {
-                        if (entry.taskId != null && !several) Text(entry.content, style = type.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (entry.taskId != null && !several) Text(plainOf(entry.content), style = type.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${who(entry, state.me)} ${group.text}", style = type.bodySmall)
                         if (!several && entry.task == "trash") Small("In the trash")
-                        if (several && group.id in open) for (each in group.entries) TextLink(each.content, color = if (each.task == "gone") tones.muted else tones.accent) { show(each) }
-                        else if (several) Small(group.entries.joinToString { it.content }, maxLines = 1)
+                        if (several && group.id in open) for (each in group.entries) TextLink(plainOf(each.content), color = if (each.task == "gone") tones.muted else tones.accent) { show(each) }
+                        else if (several) Small(group.entries.joinToString { plainOf(it.content) }, maxLines = 1)
                     }
                     Column(Modifier.widthIn(max = 110.dp), horizontalAlignment = Alignment.End) {
                         Small(formatTime(localTime(entry.at)))
@@ -403,15 +403,15 @@ fun TrashPage() {
                 val task = item.tasks[0]
                 Row(Modifier.animateItem().fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Linked(task.content, maxLines = 2, struck = task.isDone)
+                        TaskName(task.content, maxLines = 2, struck = task.isDone)
                         Small(listOfNotNull(state.project(task.projectId)?.name, if (item.tasks.size > 1) plural(item.tasks.size - 1, "subtask") else null).joinToString(" · "))
                     }
                     TextLink("Restore") {
                         ui.actions.restore(item.tasks)
                         ui.tell("Restored to ${state.project(task.projectId)?.name ?: "its project"}", "Open") { ui.openTask(task.id) }
                     }
-                    IconButton(Symbol.Trash, "Delete ${task.content} for good", size = 18.dp) {
-                        ui.ask("Delete ${quoted(task.content)} for good?", "This can’t be undone.", "Delete task") { ui.ask("DELETE", "/trash/${item.id}") { removed = removed + item.id } }
+                    IconButton(Symbol.Trash, "Delete ${task.name} for good", size = 18.dp) {
+                        ui.ask("Delete ${quoted(task.name)} for good?", "This can’t be undone.", "Delete task") { ui.ask("DELETE", "/trash/${item.id}") { removed = removed + item.id } }
                     }
                 }
             }

@@ -71,7 +71,7 @@ fun Check(task: Task, checked: Boolean, modifier: Modifier = Modifier, size: Dp 
         modifier.size(44.dp).clickable(remember { MutableInteractionSource() }, ripple(false, 20.dp), role = Role.Checkbox) {
             haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
             onClick()
-        }.semantics { toggleableState = ToggleableState(checked); contentDescription = if (task.isDone) "Reopen ${task.content}" else "Complete ${task.content}" },
+        }.semantics { toggleableState = ToggleableState(checked); contentDescription = if (task.isDone) "Reopen ${task.name}" else "Complete ${task.name}" },
         Alignment.Center,
     ) {
         Box(Modifier.size(size).background(if (task.priority < 4) color.copy(0.13f) else Color.Transparent, CircleShape).border(if (task.priority < 4) 2.dp else 1.7.dp, color, CircleShape), Alignment.Center) {
@@ -233,7 +233,7 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
             Check(task, completing || task.isDone, Modifier.alignBy { it.measuredHeight / 2 + middle }) { ui.toggle(task) }
             Column(Modifier.weight(1f).alignBy(FirstBaseline).padding(vertical = style.rowPadding.dp)) {
                 val done = completing || task.isDone
-                Linked(task.content, style = type.bodyLarge, color = if (done) tones.muted else tones.text, maxLines = if (card) 6 else 4, struck = done)
+                TaskName(task.content, style = type.bodyLarge, color = if (done) tones.muted else tones.text, maxLines = if (card) 6 else 4, struck = done)
                 val summary = remember(task.description) { summaryOf(task.description) }
                 if (summary.isNotEmpty()) Linked(summary, color = tones.muted, style = type.bodySmall, maxLines = 1)
                 Details(task, showProject, hideDate, card)
@@ -420,7 +420,7 @@ fun LazyListScope.groups(list: GroupList) = list.into(this)
 // What can be done with tasks.
 
 /** The menu of a task, or of all that are selected. */
-fun Ui.taskMenu(task: Task) = sheet(task.content, project = { state.task(task.id)?.projectId ?: task.projectId }) { close ->
+fun Ui.taskMenu(task: Task) = sheet(task.name, project = { state.task(task.id)?.projectId ?: task.projectId }) { close ->
     val state = state
     val current = state.task(task.id) ?: task
     val next = nextTurn(current, state.membersOf(current.projectId))
@@ -490,7 +490,7 @@ fun SelectionBar(modifier: Modifier = Modifier) {
         IconButton(Symbol.More, "More", color = tones.text) {
             // All that can be done with a task, when it's only one.
             val single = tasks.singleOrNull()
-            ui.sheet(single?.content ?: "${tasks.size} selected tasks") { close ->
+            ui.sheet(single?.name ?: "${tasks.size} selected tasks") { close ->
                 val labels = tasks.map { it.labels.toSet() }.reduceOrNull { a, b -> a intersect b }.orEmpty().toList()
                 Item("Labels…", Symbol.Label) {
                     close()

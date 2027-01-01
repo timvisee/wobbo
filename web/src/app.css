@@ -220,6 +220,8 @@ label.stack .field { font-weight: 400; font-size: 15px; }
   transition: background-color 0.12s;
 }
 /* Towards the color of the text, so it's also noticed in dark. */
+/* As high as what it's next to. */
+.row:has(> input.field, > select.field) > .btn { align-self: stretch; }
 .btn:hover:not(:disabled) { background: color-mix(in oklab, var(--text) 6%, var(--bg-hover)); }
 .btn:active:not(:disabled) { background: color-mix(in oklab, var(--text) 12%, var(--bg-hover)); }
 .btn.primary { background: var(--accent); color: var(--on-accent); }

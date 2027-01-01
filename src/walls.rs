@@ -413,7 +413,7 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
                 _ => None,
             };
             Some(json!({
-                "id": task.id, "content": task.content, "person": person, "priority": task.priority,
+                "id": task.id, "content": crate::notify::plain_name(&task.content), "person": person, "priority": task.priority,
                 "due_date": task.due_date, "due_time": task.due_time, "recurrence": task.recurrence,
                 "completed_at": task.completed_at, "last_done_at": task.last_done_at, "project": place,
                 "labels": task.labels.iter().filter(shows).collect::<Vec<_>>(),

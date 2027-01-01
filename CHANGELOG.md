@@ -9,9 +9,10 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Syncing a project that you share with someone at the other app now gives you one project together, instead of one each.
   If you already have it twice, you can [merge them](docs/features.md#projects-that-you-share-there).
 - Type `&` to [mention another task](docs/features.md#mentioning-tasks), and pick a day or task after `wait until`.
+- **Bold**, *slanted* and ~~crossed out~~ text, `code` and links in the names of tasks.
 - Archive a section of a project, and bring it back later.
 - Give a shared project a name and color that only you see. Owners can let others change them for everyone.
-- Rename, share, archive or delete a project or label by right-clicking it in the sidebar.
+- Right-click a project, label or page in the sidebar for a menu, or use the ⋯ that appears when you point at it.
 - *Plan my day*: swipe a task to the right for today, or to the left for tomorrow.
 - A dark sidebar next to a light page, under *Settings, Appearance*.
 - 55 headers for projects, for all kinds of subjects and with patterns. Find one by name.

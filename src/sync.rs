@@ -1179,7 +1179,8 @@ impl Apply<'_> {
                 };
                 self.remember(conn, &item.id, id, &gone).await?;
                 if stays && let Some(task) = task {
-                    let name = shorten(&task.content, 60).unwrap_or_default();
+                    let name =
+                        shorten(&crate::notify::plain_name(&task.content), 60).unwrap_or_default();
                     let remark = format!("“{name}” was deleted there. It stays here");
                     self.counts.remarks.push(remark);
                 }
@@ -1193,7 +1194,8 @@ impl Apply<'_> {
             };
             if let Ok(task) = tasks::find(conn, &user_id, id).await {
                 if let Some(reason) = self.reason_to_keep(conn, &task).await? {
-                    let name = shorten(&task.content, 60).unwrap_or_default();
+                    let name =
+                        shorten(&crate::notify::plain_name(&task.content), 60).unwrap_or_default();
                     let remark = format!("“{name}” was deleted there. It stays here, {reason}");
                     self.counts.remarks.push(remark);
                 } else {

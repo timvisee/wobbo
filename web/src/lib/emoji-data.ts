@@ -1,5 +1,6 @@
 // All emoji with their name and what else to find them by. Made from emojibase-data
-// 18.0.0, see public/emoji-license.txt. Without those that are newer than most phones.
+// 18.0.0, see public/emoji-license.txt. Those with a
+// plus are from after 2022, which not every device can show.
 export default `# Faces
 😀 grinning face|cheerful cheery grin happy laugh nice smile smiling teeth
 😃 grinning face with big eyes|awesome grin happy mouth open smile smiling teeth yay
@@ -12,6 +13,7 @@ export default `# Faces
 🙂 slightly smiling face|happy smile
 🙃 upside-down face|hehe smile
 🫠 melting face|disappear dissolve embarrassed haha heat hot liquid lol melt sarcasm sarcastic
++🫫 cracking face|breaking crumbling masking resilience reveal tension transformation
 😉 winking face|flirt heartbreaker sexy slide tease wink winks
 😊 smiling face with smiling eyes|blush eye glad satisfied smile
 😇 smiling face with halo|angel angelic angels blessed fairy fairytale fantasy happy innocent peaceful smile spirit tale
@@ -51,11 +53,14 @@ export default `# Faces
 😮‍💨 face exhaling|blow blowing exhale exhausted gasp groan relief sigh smiley smoke whisper whistle
 🤥 lying face|liar lie pinocchio
 🫨 shaking face|crazy daze earthquake omg panic shock surprise vibrate whoa wow
++🙂‍↔️ head shaking horizontally|no shake
++🙂‍↕️ head shaking vertically|nod yes
 😌 relieved face|calm peace relief zen
 😔 pensive face|awful bored dejected died disappointed losing lost sad sucks
 😪 sleepy face|crying good night sad sleep sleeping tired
 🤤 drooling face
 😴 sleeping face|bed bedtime good goodnight nap night sleep tired whatever yawn zzz
++🫩 face with bags under eyes|bored exhausted fatigued late sleepy tired weary
 😷 face with medical mask|cold dentist dermatologist doctor dr germs medicine sick
 🤒 face with thermometer|ill sick
 🤕 face with head-bandage|bandage hurt injury ouch
@@ -83,6 +88,7 @@ export default `# Faces
 😯 hushed face|epic omg stunned surprised whoa woah
 😲 astonished face|cost no omg shocked totally way
 😳 flushed face|amazed awkward crazy dazed dead disbelief embarrassed geez heat hot impressed jeez what wow
++🫪 distorted face|anxiety bloated panic shocked surprised vulnerable
 🥺 pleading face|begging big eyes mercy not please pretty puppy sad why
 🥹 face holding back tears|admiration aww cry embarrassed feelings grateful gratitude joy please proud resist sad
 😦 frowning face with open mouth|caught frown guard scared scary surprise what wow
@@ -156,6 +162,7 @@ export default `# Faces
 💋 kiss mark|dating emotion heart kissing lips romance sexy
 💯 hundred points|100 true a+ agree clearly definitely faithful fleek full keep perfect point score truth yup
 💢 anger symbol|angry comic mad upset
++🫯 fight cloud|argument brawl debate disagreement ruckus wrestle
 💥 collision|bomb boom collide comic explode
 💫 dizzy|comic shining shooting star stars
 💦 sweat droplets|comic drip droplet drops splashing squirt water wet work workout
@@ -197,6 +204,8 @@ export default `# Faces
 🫵 index pointing at the viewer|finger hand poke you
 👍 thumbs up|+1 good hand like thumb yes
 👎 thumbs down|-1 bad dislike good hand no nope thumb
++🫹 leftwards thumb sign|grip left neutral point that this
++🫺 rightwards thumb sign|grip neutral point right that this
 ✊ raised fist|clenched hand punch solidarity
 👊 oncoming fist|absolutely agree boom bro bruh bump clenched correct hand knuckle pound punch rock ttyl
 🤛 left-facing fist|leftwards
@@ -401,6 +410,7 @@ export default `# Faces
 🧟‍♂️ man zombie|apocalypse dead halloween horror scary undead walking
 🧟‍♀️ woman zombie|apocalypse dead halloween horror scary undead walking
 🧌 troll|fairy fantasy monster tale trolling
++🫈 hairy creature|bigfoot cryptid forest giant sasquatch woodwose yeti
 💆 person getting massage|face headache relax relaxing salon soothe spa tension therapy treatment
 💆‍♂️ man getting massage|face headache relax relaxing salon soothe spa tension therapy treatment
 💆‍♀️ woman getting massage|face headache relax relaxing salon soothe spa tension therapy treatment
@@ -410,24 +420,43 @@ export default `# Faces
 🚶 person walking|amble gait hike man pace pedestrian stride stroll walk
 🚶‍♂️ man walking|amble gait hike pace pedestrian stride stroll walk
 🚶‍♀️ woman walking|amble gait hike man pace pedestrian stride stroll walk
++🚶‍➡️ person walking: facing right|amble gait hike man pace pedestrian stride stroll walk walking
++🚶‍♀️‍➡️ woman walking: facing right|amble gait hike man pace pedestrian stride stroll walk walking
++🚶‍♂️‍➡️ man walking: facing right|amble gait hike pace pedestrian stride stroll walk walking
 🧍 person standing|stand
 🧍‍♂️ man standing|stand
 🧍‍♀️ woman standing|stand
 🧎 person kneeling|kneel knees
 🧎‍♂️ man kneeling|kneel knees
 🧎‍♀️ woman kneeling|kneel knees
++🧎‍➡️ person kneeling: facing right|kneel kneeling knees
++🧎‍♀️‍➡️ woman kneeling: facing right|kneel kneeling knees
++🧎‍♂️‍➡️ man kneeling: facing right|kneel kneeling knees
 🧑‍🦯 person with white cane|accessibility blind probing
++🧑‍🦯‍➡️ person with white cane: facing right|accessibility blind cane probing
 👨‍🦯 man with white cane|accessibility blind probing
++👨‍🦯‍➡️ man with white cane: facing right|accessibility blind cane probing
 👩‍🦯 woman with white cane|accessibility blind probing
++👩‍🦯‍➡️ woman with white cane: facing right|accessibility blind cane probing
 🧑‍🦼 person in motorized wheelchair|accessibility
++🧑‍🦼‍➡️ person in motorized wheelchair: facing right|accessibility wheelchair
 👨‍🦼 man in motorized wheelchair|accessibility
++👨‍🦼‍➡️ man in motorized wheelchair: facing right|accessibility wheelchair
 👩‍🦼 woman in motorized wheelchair|accessibility
++👩‍🦼‍➡️ woman in motorized wheelchair: facing right|accessibility wheelchair
 🧑‍🦽 person in manual wheelchair|accessibility
++🧑‍🦽‍➡️ person in manual wheelchair: facing right|accessibility wheelchair
 👨‍🦽 man in manual wheelchair|accessibility
++👨‍🦽‍➡️ man in manual wheelchair: facing right|accessibility wheelchair
 👩‍🦽 woman in manual wheelchair|accessibility
++👩‍🦽‍➡️ woman in manual wheelchair: facing right|accessibility wheelchair
 🏃 person running|fast hurry marathon move quick race racing run rush speed
 🏃‍♂️ man running|fast hurry marathon move quick race racing run rush speed
 🏃‍♀️ woman running|fast hurry marathon move quick race racing run rush speed
++🏃‍➡️ person running: facing right|fast hurry marathon move quick race racing run rush speed
++🏃‍♀️‍➡️ woman running: facing right|fast hurry marathon move quick race racing run rush speed
++🏃‍♂️‍➡️ man running: facing right|fast hurry marathon move quick race racing run rush speed
++🧑‍🩰 ballet dancer
 💃 woman dancing|dance dancer elegant festive flair flamenco groove let’s salsa tango
 🕺 man dancing|dance dancer elegant festive flair flamenco groove let’s salsa tango
 🕴️ person in suit levitating|business
@@ -530,7 +559,12 @@ export default `# Faces
 👥 busts in silhouette|bff bust everyone friend friends people
 🫂 people hugging|comfort embrace farewell friendship goodbye hello hug love thanks
 👪 family|child
++🧑‍🧑‍🧒 family: adult, adult, child|adult family
++🧑‍🧑‍🧒‍🧒 family: adult, adult, child, child|adult family
++🧑‍🧒 family: adult, child|adult family
++🧑‍🧒‍🧒 family: adult, child, child|adult family
 👣 footprints|barefoot clothing footprint omw print walk
++🫆 fingerprint|clue crime detective forensics identity mystery print safety trace
 # Animals and nature
 🐵 monkey face|animal banana
 🐒 monkey|animal banana
@@ -619,6 +653,7 @@ export default `# Faces
 🪽 wing|angelic ascend aviation bird fly flying heavenly mythology soar
 🐦‍⬛ black bird|animal beak caw corvid crow ornithology raven rook
 🪿 goose|animal bird duck flock fowl gaggle gander geese honk ornithology silly
++🐦‍🔥 phoenix|ascend ascension emerge fantasy firebird glory immortal rebirth reincarnation reinvent renewal revival revive rise transform
 🐸 frog|animal face
 🐊 crocodile|animal zoo
 🐢 turtle|animal terrapin tortoise
@@ -631,6 +666,7 @@ export default `# Faces
 🐳 spouting whale|animal beach face ocean
 🐋 whale|animal beach ocean
 🐬 dolphin|animal beach flipper ocean
++🫍 orca|marine ocean whale
 🦭 seal|animal lion ocean sea
 🐟 fish|pisces animal dinner fishes fishing zodiac
 🐠 tropical fish|animal fishes
@@ -647,6 +683,7 @@ export default `# Faces
 🦪 oyster|diving pearl
 🐌 snail|animal escargot garden nature slug
 🦋 butterfly|insect pretty
++🫌 monarch butterfly|caterpillar change fragile hope insect metamorphosis migration transformation
 🐛 bug|animal garden insect
 🐜 ant|animal garden insect
 🐝 honeybee|animal bee bumblebee honey insect nature spring
@@ -689,12 +726,14 @@ export default `# Faces
 🪹 empty nest|branch home nesting
 🪺 nest with eggs|bird branch egg nesting
 🍄 mushroom|fungus toadstool
++🪾 leafless tree|bare barren branches dead drought trunk winter wood
 # Food and drink
 🍇 grapes|dionysus fruit grape
 🍈 melon|cantaloupe fruit
 🍉 watermelon|fruit
 🍊 tangerine|c citrus fruit nectarine orange vitamin
 🍋 lemon|citrus fruit sour
++🍋‍🟩 lime|acidity citrus cocktail fruit garnish key margarita mojito refreshing salsa sour tangy tequila tropical zest
 🍌 banana|fruit potassium
 🍍 pineapple|colada fruit pina tropical
 🥭 mango|food fruit tropical
@@ -717,6 +756,7 @@ export default `# Faces
 🌶️ hot pepper
 🫑 bell pepper|capsicum food vegetable
 🥒 cucumber|food pickle vegetable
++🫝 pickle|brine condiment cucumber ferment gherkin relish trouble
 🥬 leafy green|bok burgers cabbage choy kale lettuce salad
 🥦 broccoli|cabbage wild
 🧄 garlic|flavoring
@@ -726,6 +766,8 @@ export default `# Faces
 🌰 chestnut|almond plant
 🫚 ginger root|beer health herb natural spice
 🫛 pea pod|beans beanstalk edamame legume soybean vegetable veggie
++🍄‍🟫 brown mushroom|food fungi fungus nature pizza portobello shiitake shroom spore sprout toppings truffle vegetable vegetarian veggie
++🫜 root vegetable|beet food garden radish salad turnip vegetarian
 🍞 bread|carbs food grain loaf restaurant toast wheat
 🥐 croissant|bread breakfast crescent food french roll
 🥖 baguette bread|food french
@@ -828,6 +870,7 @@ export default `# Faces
 🧭 compass|direction magnetic navigation orienteering
 🏔️ snow-capped mountain|cold snow
 ⛰️ mountain
++🛘 landslide|avalanche danger disaster earthquake mountain mudslide rocks
 🌋 volcano|eruption mountain nature
 🗻 mount fuji|mountain nature
 🏕️ camping
@@ -935,6 +978,7 @@ export default `# Faces
 🚦 vertical traffic light|drove intersection signal stop stoplight
 🛑 stop sign|octagonal
 🚧 construction|barrier
++🛙 lighthouse|beacon enlightenment guidance hope light maritime navigation sea signal
 ⚓ anchor|ship tool
 🛟 ring buoy|float life lifesaver preserver rescue safety save saver swim
 ⛵ sailboat|boat resort sailing sea yacht
@@ -1034,6 +1078,7 @@ export default `# Faces
 ☃️ snowman|cold man snow
 ⛄ snowman without snow|cold man
 ☄️ comet|space
++🪋 meteor|apocalypse falling fireball gravity rock space star
 🔥 fire|af burn flame hot lit litaf tool
 💧 droplet|cold comic drop nature sad sweat tear water weather
 🌊 water wave|nature ocean surf surfer surfing
@@ -1191,6 +1236,7 @@ export default `# Faces
 📻 radio|entertainment tbt video
 🎷 saxophone|instrument music sax
 🎺 trumpet|instrument music
++🪊 trombone|brass instrument jazz music sad slide
 🪗 accordion|box concertina instrument music squeeze squeezebox
 🎸 guitar|instrument music strat
 🎹 musical keyboard|instrument music piano
@@ -1200,6 +1246,7 @@ export default `# Faces
 🪘 long drum|beat conga instrument rhythm
 🪇 maracas|cha dance instrument music party percussion rattle shake shaker
 🪈 flute|band fife flautist instrument marching music orchestra piccolo pipe recorder woodwind
++🪉 harp|cupid instrument love music orchestra
 📱 mobile phone|cell communication telephone
 📲 mobile phone with arrow|build call cell communication receive telephone
 ☎️ telephone|phone
@@ -1255,6 +1302,7 @@ export default `# Faces
 🏷️ label|tag
 🪙 coin|dollar euro gold metal money rich silver treasure
 💰 money bag|bank bet billion cash cost dollar gold million moneybag paid paying pot rich win
++🪎 treasure chest|gem gold jewels loot money prize silver valuables wealth
 💴 yen banknote|bank bill currency money note
 💵 dollar banknote|bank bill currency money note
 💶 euro banknote|100 bank bill currency money note rich
@@ -1283,6 +1331,7 @@ export default `# Faces
 🖌️ paintbrush|painting
 🖍️ crayon
 📝 memo|communication media notes pencil
++🪌 eraser|correction delete drawing erase error mistake remove rub undo writing
 💼 briefcase|office
 📁 file folder
 📂 open file folder
@@ -1312,6 +1361,7 @@ export default `# Faces
 🔐 locked with key|bike closed lock secure
 🔑 key|keys lock major password unlock
 🗝️ old key|clue lock
++🪍 net with handle|catch collect mesh trap
 🔨 hammer|home improvement repairs tool
 🪓 axe|ax chop hatchet split wood
 ⛏️ pick|hammer mining tool
@@ -1332,11 +1382,13 @@ export default `# Faces
 ⚖️ balance scale|libra justice scales tool weight zodiac
 🦯 white cane|accessibility blind probing
 🔗 link|links
++⛓️‍💥 broken chain|break breaking cuffs freedom
 ⛓️ chains|chain
 🪝 hook|catch crook curve ensnare point selling
 🧰 toolbox|box chest mechanic red tool
 🧲 magnet|attraction horseshoe magnetic negative positive shape u
 🪜 ladder|climb rung step
++🪏 shovel|bury dig garden hole plant scoop snow spade
 ⚗️ alembic|chemistry tool
 🧪 test tube|chemist chemistry experiment lab science
 🧫 petri dish|bacteria biologist biology culture lab
@@ -1523,6 +1575,7 @@ export default `# Faces
 ©️ copyright|c
 ®️ registered|r
 ™️ trade mark|tm trademark
++🫟 splatter|drip holi ink liquid mess paint spill stain
 🔟 keycap: 10|keycap
 🔠 input latin uppercase|abcd letters
 🔡 input latin lowercase|abcd letters
@@ -1656,6 +1709,7 @@ export default `# Faces
 🇨🇳 flag: China|cn flag
 🇨🇴 flag: Colombia|co flag
 🇨🇵 flag: Clipperton Island|cp flag
++🇨🇶 flag: Sark|CQ flag
 🇨🇷 flag: Costa Rica|cr flag
 🇨🇺 flag: Cuba|cu flag
 🇨🇻 flag: Cape Verde|cv flag

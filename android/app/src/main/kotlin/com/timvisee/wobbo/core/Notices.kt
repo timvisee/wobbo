@@ -114,7 +114,7 @@ private fun kotlinx.serialization.json.JsonElement?.strings() = (this as? JsonAr
 
 /** What someone did, such as “renamed it”. */
 fun changed(changes: JsonObject, today: String, me: String?): List<String> = buildList {
-    changes.change("content")?.let { (from, to) -> add("renamed it from “${from.text}” to “${to.text}”") }
+    changes.change("content")?.let { (from, to) -> add("renamed it from “${plainOf(from.text.orEmpty())}” to “${plainOf(to.text.orEmpty())}”") }
     changes.change("due")?.let { (old, new) ->
         val from = old.schedule()
         val to = new.schedule()

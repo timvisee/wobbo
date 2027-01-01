@@ -1,5 +1,6 @@
 // Completed tasks are not part of the state, so these are loaded when shown.
 
+import { nameOf } from './prose'
 import { gone } from './actions'
 import { fold } from './fold'
 import { store } from './store.svelte'
@@ -31,7 +32,7 @@ export class CompletedTasks {
     const { projectId, search = '' } = filter
     const words = wordsOf(search)
     return [...store.tasks, ...this.#loaded.filter(({ id }) => !this.#local.has(id))]
-      .filter((task) => task.completed_at && (!projectId || task.project_id === projectId) && !gone.has(task.id) && hasAll(`${task.content}\n${task.description}`, words))
+      .filter((task) => task.completed_at && (!projectId || task.project_id === projectId) && !gone.has(task.id) && hasAll(`${nameOf(task)}\n${task.description}`, words))
       .sort((a, b) => b.completed_at! - a.completed_at!)
   })
   /** The server didn't answer this search yet. */

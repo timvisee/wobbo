@@ -283,7 +283,7 @@ class Actions(private val space: Space) {
         val included = data.withoutSubtasks(tasks).map(::Completed)
         if (included.isEmpty()) return {}
         val ready = included.flatMap { it.waiters }.mapNotNull { state.task(it.first) }.filter { (it.waitUntil ?: "") <= today }
-        val follows = if (ready.isEmpty()) "" else if (ready.size == 1) ", ${quoted(ready[0].content)} is up next" else ", ${ready.size} more tasks are up next"
+        val follows = if (ready.isEmpty()) "" else if (ready.size == 1) ", ${quoted(ready[0].name)} is up next" else ", ${ready.size} more tasks are up next"
         space.change(included.map { done ->
             val (id, dueDate) = done.task.id to done.task.dueDate
             Step("POST", "/tasks/$id/complete", jsonOf("today" to today, "due_date" to dueDate, "at" to at), done.task.content) { it.completing(id, today, at) }

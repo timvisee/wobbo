@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nameOf } from '../lib/prose'
   import { givesFocusBack } from '../lib/focus'
   import { resumeKeys } from '../lib/keys'
   import { restoreTask } from '../lib/actions'
@@ -11,8 +12,8 @@
   import { color } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
   import Empty from '../ui/Empty.svelte'
+  import Inline from '../ui/Inline.svelte'
   import Icon from '../ui/Icon.svelte'
-  import Links from '../ui/Links.svelte'
   import Loading from '../ui/Loading.svelte'
 
   /** A deleted task, followed by its subtasks. */
@@ -51,7 +52,7 @@
     toast(`Restored to ${project(tasks[0].project_id)?.name ?? 'its project'}`, { action: { label: 'Open', run: () => openTask(tasks[0].id) } })
   }
   async function remove({ id, tasks }: Trashed) {
-    if (!(await askFirst({ title: `Delete ${quoted(tasks[0].content)} for good?`, text: 'This can’t be undone.', button: 'Delete task', danger: true }))) return
+    if (!(await askFirst({ title: `Delete ${quoted(nameOf(tasks[0]))} for good?`, text: 'This can’t be undone.', button: 'Delete task', danger: true }))) return
     await request('DELETE', `/trash/${id}`)
     refresh()
   }
@@ -86,14 +87,14 @@
 {#snippet row({ task, subtasks, where, ...item }: NonNullable<typeof trash>[number])}
   <li class="row" {@attach givesFocusBack}>
     <div class="grow">
-      <span class={['content', { done: task.completed_at }]}><Links text={task.content} /></span>
+      <span class={['content', { done: task.completed_at }]}><Inline text={task.content} name /></span>
       <span class="small muted meta">
         {#if where}<span class="dot" style:background={color(where.color)}></span>{where.name}{/if}
         {#if subtasks}<Icon name="subtasks" size={13} />{subtasks} {subtasks === 1 ? 'subtask' : 'subtasks'}{/if}
       </span>
     </div>
-    <button type="button" class="btn" aria-label="Restore {task.content}" onclick={() => { restore(item); void resumeKeys() }}>Restore</button>
-    <button type="button" class="icon-btn" title="Delete for good" aria-label="Delete {task.content} for good" onclick={() => remove(item)}><Icon name="trash" /></button>
+    <button type="button" class="btn" aria-label="Restore {nameOf(task)}" onclick={() => { restore(item); void resumeKeys() }}>Restore</button>
+    <button type="button" class="icon-btn" title="Delete for good" aria-label="Delete {nameOf(task)} for good" onclick={() => remove(item)}><Icon name="trash" /></button>
   </li>
 {/snippet}
 

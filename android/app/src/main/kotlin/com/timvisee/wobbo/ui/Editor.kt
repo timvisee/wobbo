@@ -126,10 +126,10 @@ private fun suggestionsFor(typed: Typed, parsed: Parsed, state: State, projectId
         if (settled(rest.length)) return 0 to emptyList()
         val query = rest.trim().removePrefix("&")
         val days = if ('&' in rest) emptyList() else listOf("Tomorrow", "Next week").filter { fold(query) in fold(it) }.map { Suggestion(it, " ${it.lowercase()} ") } + listOf(Suggestion("Pick a date…", null)).filter { query.isEmpty() }
-        return rest.length to days + state.suggestWaits(query, projectId, self, parent).map { Suggestion("&${it.content}", " &${it.content} ") }
+        return rest.length to days + state.suggestWaits(query, projectId, self, parent).map { Suggestion("&${it.typedName}", " &${it.typedName} ") }
     }
     val task = TASK.find(before)?.groupValues?.get(1)
-    if (task != null) return task.length to if (settled(task.length)) emptyList() else state.suggestTasks(task.drop(1), projectId, self).map { Suggestion("&${it.content}", "&${it.content} ") }
+    if (task != null) return task.length to if (settled(task.length)) emptyList() else state.suggestTasks(task.drop(1), projectId, self).map { Suggestion("&${it.typedName}", "&${it.typedName} ") }
     val (word, names) = namesFor(before, state, projectId, subtask)
     return word.length to names.map { Suggestion("${word[0]}$it", "${word[0]}$it ") }
 }
@@ -149,14 +149,13 @@ private fun namesFor(before: String, state: State, projectId: String, subtask: B
 private fun Tones.colorOf(match: Match, parsed: Parsed) = if (match.kind == Kind.Priority) priority(parsed.priority ?: 4) else accent
 
 /** A rounded background behind a part of a text, on each line that it's on. */
-private fun DrawScope.highlight(text: TextLayoutResult, start: Int, end: Int, color: androidx.compose.ui.graphics.Color, radius: Float) {
+fun DrawScope.highlight(text: TextLayoutResult, start: Int, end: Int, color: androidx.compose.ui.graphics.Color, radius: Float, aside: Float = 1.5.dp.toPx()) {
     for (line in text.getLineForOffset(start)..text.getLineForOffset(end - 1)) {
         val from = maxOf(start, text.getLineStart(line))
         val to = minOf(end, text.getLineEnd(line, true))
         if (from >= to) continue
         val left = text.getBoundingBox(from)
         val right = text.getBoundingBox(to - 1)
-        val aside = 1.5.dp.toPx()
         val x = minOf(left.left, right.left) - aside
         drawRoundRect(color, Offset(x, text.getLineTop(line)), Size(maxOf(left.right, right.right) + aside - x, text.getLineBottom(line) - text.getLineTop(line)), CornerRadius(radius))
     }
@@ -304,9 +303,9 @@ fun Ui.addTask(defaults: Defaults = Defaults()) {
 private class Picked(val schedule: Schedule?, val priority: Int?, val assigned: Pair<String?, Unit>?, val turns: List<String>, val labels: List<String>?, val over: String?, /** Labels in the text that were taken off. */ val unlabeled: List<String>)
 
 /** Everything about a new task as it is now. */
-private class Entry(text: String, ignored: List<Span>, state: State, private val defaults: Defaults, base: Pair<String, String?>, picked: Picked) {
+private class Entry(text: String, ignored: List<Span>, state: State, link: (Task) -> String, private val defaults: Defaults, base: Pair<String, String?>, picked: Picked) {
     private val subtask = defaults.parentId != null
-    val parsed = parse(text, state.context(base.first, subtask, ignored = ignored))
+    val parsed = parse(text, state.context(base.first, subtask, ignored = ignored, link = link))
     /** What was typed about the place. What is picked wins over that, until it's another one. */
     val typedPlace = "${parsed.projectId.orEmpty()}/${parsed.sectionId.orEmpty()}"
     private val over = picked.over != null && picked.over == typedPlace
@@ -325,7 +324,8 @@ private class Entry(text: String, ignored: List<Span>, state: State, private val
     /** It may go to another project than what was typed. */
     val waitsFor = parsed.waitsFor?.takeIf { state.task(it)?.projectId == projectId }
 
-    fun input(description: String, content: String = parsed.content): JsonObject {
+    fun input(description: String, name: String = parsed.content): JsonObject {
+        val content = fitting(name)
         val long = content.length > 2000
         return jsonOf(
             "content" to if (long) "${content.take(1990)}…" else content, "description" to if (long) listOf(content, description).filter { it.isNotEmpty() }.joinToString("\n\n").take(20_000) else description, "priority" to priority, "labels" to labels, "wait_until" to parsed.waitUntil, "waits_for" to waitsFor, "assignee_id" to assignee?.id,
@@ -368,7 +368,7 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
     val base = place ?: ((defaults.projectId ?: state.data.projects.find { it.isInbox }?.id.orEmpty()) to defaults.sectionId)
 
     val picked = Picked(schedule, pickedPriority, assigned, turns, pickedLabels, over, unlabeled)
-    fun entry(text: String, ignored: List<Span>) = Entry(text, ignored, state, defaults, base, picked)
+    fun entry(text: String, ignored: List<Span>) = Entry(text, ignored, state, { linkTo(ui.space.account.server, it) }, defaults, base, picked)
     val now = entry(typed.text, typed.ignored)
     val parsed = now.parsed
     LaunchedEffect(now.projectId) { onPlace(now.projectId) }
@@ -435,7 +435,7 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
             if (typed.text.isBlank()) close()
             return
         }
-        val id = ui.actions.addTask(now.input(withLinks(description.trim(), ui.space.account.server, parsed.refs)))
+        val id = ui.actions.addTask(now.input(description.trim()))
         given.before?.let { ui.actions.placeBefore(listOf(id), it) }
         ui.markFresh(listOf(id))
         if (!subtask) {
@@ -553,7 +553,7 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
         val typed = TASK.find(field.state.text.take(caret))?.groupValues?.get(1)
         val found = remember(typed, state, mentions) { typed?.let { state.suggestTasks(it.drop(1), mentions.projectId, mentions.self) }.orEmpty() }
         if (typed != null && found.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), Arrangement.spacedBy(7.dp)) {
-            for (task in found) Pill("&${task.content}") {
+            for (task in found) Pill("&${task.name}") {
                 field.state.edit {
                     val link = "${linkTo(ui.space.account.server, task)} "
                     replace(caret - typed.length, caret, link)

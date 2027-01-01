@@ -606,7 +606,7 @@ fun Ui.saveTemplate(project: Project? = null, task: Task? = null) = sheet("Save 
     val origin = remember { if (task == null) origins[within.id] else null }
     val original = remember { state.data.templates.find { it.id == origin?.template } }
     var replaces by remember { mutableStateOf(original?.id) }
-    var name by remember { mutableStateOf(original?.name ?: (task?.content ?: within.name).take(120)) }
+    var name by remember { mutableStateOf(original?.name ?: (task?.name ?: within.name).take(120)) }
     var tasks by remember { mutableStateOf(if (task != null) listOf(task) + state.descendantsOf(task.id) else state.data.tasks.filter { it.projectId == within.id }) }
     var include by remember { mutableStateOf<Boolean?>(null) }
     var picked by remember { mutableStateOf(origin?.day) }
@@ -634,7 +634,7 @@ fun Ui.saveTemplate(project: Project? = null, task: Task? = null) = sheet("Save 
             Small("Such as the day you leave. You pick that day again when using the template.")
             val dated = chosen.filter { it.dueDate != null }.sortedWith(compareBy<Task> { it.dueDate }.then(byPosition))
             for (each in dated.take(6)) Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text(each.content, Modifier.weight(1f), style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(each.name, Modifier.weight(1f), style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Small(describeDays(daysBetween(day, each.dueDate!!)))
             }
             if (dated.size > 6) Small("and ${dated.size - 6} more, up to ${formatDate(dated.last().dueDate!!, state.today)}")
@@ -709,7 +709,7 @@ private fun Ui.applyTemplate(template: Template, into: String?) = sheet(template
                 if (title.isNotEmpty()) Text(title, Modifier.padding(top = 4.dp), style = type.titleSmall)
                 for (task in tasks) Row(Modifier.padding(start = (level(task) * 16).dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                     Box(Modifier.size(13.dp).border(1.4.dp, tones.priority(task.priority), androidx.compose.foundation.shape.CircleShape))
-                    Text(task.content, Modifier.weight(1f), style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(plainOf(task.content), Modifier.weight(1f), style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     dateOf(task, day)?.let { date -> Small("${formatDate(date, today)}${task.dueTime?.let { " ${formatTime(it)}" }.orEmpty()}", color = if (date < today) tones.danger else tones.muted) }
                 }
             }

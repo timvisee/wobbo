@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nameOf } from '../lib/prose'
   import { go, openTask } from '../lib/router.svelte'
   import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, sorted, store, waitingTasks } from '../lib/store.svelte'
   import { isFlexible } from '../lib/chores'
@@ -55,7 +56,7 @@
     ...SECTIONS.map(({ path, heading, title, words }) => ({ key: `section ${title}`, icon: 'settings' as const, name: title, hint: 'Settings', words, run: () => { go(path); showHeading(heading) } })),
   ]
   /** What to look in, prepared once as it takes long for thousands of tasks. */
-  const texts = $derived(openTasks().map((task) => ({ task, text: fold(`${task.content} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`) })))
+  const texts = $derived(openTasks().map((task) => ({ task, text: fold(`${nameOf(task)} ${task.description} ${task.labels.map((label) => `@${label}`).join(' ')}`) })))
   const results = $derived.by<Result[]>(() => {
     const words = fold(query).split(/[\s/]+/).filter(Boolean)
     const matches = (text: string) => {
@@ -86,7 +87,7 @@
     }))
     const found = texts.filter(({ text }) => words.every((word) => text.includes(word))).map(({ task }) => task)
     const tasks = sorted(found, byDate).map((task) => ({
-      key: task.id, icon: 'done' as const, priority: task.priority, name: task.content, run: () => openTask(task.id),
+      key: task.id, icon: 'done' as const, priority: task.priority, name: nameOf(task), run: () => openTask(task.id),
       // Only looked up for those that are shown.
       get hint() { return [isWaiting(task) && 'Waiting', !isFlexible(task) && formatSchedule(task, store.today), project(task.project_id)?.name].filter(Boolean).join(' · ') },
     }))

@@ -420,3 +420,36 @@ async fn archived_sections_are_left_out() {
     anna.ok("PATCH", &path, json!({ "archived": false })).await;
     assert_eq!(anna.state().await["sections"][0]["archived"], false);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn names_with_links_to_other_tasks() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = token(&anna.ok("POST", "/invites", Value::Null).await);
+    let mut ben = server.register("ben", Some(&invite)).await;
+    let paint = anna.task(json!({ "content": "Buy paint" })).await;
+    let secret = ben.task(json!({ "content": "Secret" })).await;
+    let link = |id: &str| format!("http://localhost/today?task={id}");
+    let name = format!("**Ask** about [Buy paint]({}) today", link(&paint));
+    let ask = json!({ "content": name, "description": link(&secret), "due_date": "2027-04-30" });
+    let ask = anna.task(ask).await;
+    assert_eq!(anna.find(&ask).await.unwrap()["content"], name);
+    assert_eq!(anna.state().await["mentioned"], json!([]));
+
+    // Clients don't know about completed tasks otherwise. Not about those of others.
+    for (who, id) in [(&mut anna, &paint), (&mut ben, &secret)] {
+        let path = format!("/tasks/{id}/complete");
+        who.ok("POST", &path, json!({ "today": "2027-01-01" }))
+            .await;
+    }
+    let expected = json!([{ "id": paint, "content": "Buy paint" }]);
+    assert_eq!(anna.state().await["mentioned"], expected);
+
+    let calendar = anna.ok("POST", "/me/calendar", NONE).await;
+    let request = Request::get(calendar["path"].as_str().unwrap());
+    let request = request.body(Body::empty()).unwrap();
+    let response = server.0.clone().oneshot(request).await.unwrap();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(text.contains("SUMMARY:Ask about Buy paint today"), "{text}");
+}

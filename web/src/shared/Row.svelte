@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nameOf } from '../lib/prose'
   import { onDestroy, tick } from 'svelte'
   import { isLost, toContent } from '../lib/focus'
   import { isFresh } from '../lib/fresh.svelte'
@@ -6,10 +7,10 @@
   import { describeRule, formatSchedule } from '../lib/dates'
   import { isPressed } from '../lib/pressed'
   import { priorityColor } from '../lib/theme.svelte'
+  import Inline from '../ui/Inline.svelte'
   import Icon from '../ui/Icon.svelte'
   import { hasLink } from '../lib/prose'
   import Linkify from '../ui/Linkify.svelte'
-  import Links from '../ui/Links.svelte'
   import Self from './Row.svelte'
   import type { GuestTask, View } from './changes'
 
@@ -78,7 +79,7 @@
     if (target) queueMicrotask(finish)
   })
 
-  const opens = $derived(`${can.change && !done ? 'Change' : 'Show'} ${task.content}`)
+  const opens = $derived(`${can.change && !done ? 'Change' : 'Show'} ${nameOf(task)}`)
   // The whole row opens it. Only the circle checks it off, so that never happens
   // by accident.
   function onclick(event: MouseEvent) {
@@ -93,15 +94,15 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class={['task', { done, checking, fresh: isFresh(task.id) }]} data-task={task.id} {onclick}>
     {#if can.complete}
-      <button type="button" bind:this={circle} class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)} aria-label="{done ? 'Uncheck' : 'Check off'} {task.content}" onclick={toggle}><Icon name="check" size={15} /></button>
+      <button type="button" bind:this={circle} class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)} aria-label="{done ? 'Uncheck' : 'Check off'} {nameOf(task)}" onclick={toggle}><Icon name="check" size={15} /></button>
     {:else}
       <span class="bullet" style:background={priorityColor(task.priority)}>{#if done}<Icon name="check" size={13} />{/if}</span>
     {/if}
     <div class="grow">
       {#if hasLink(task.content)}
         <!-- A button can't have links in it, so this one is behind the text. -->
-        <div class="linked"><button type="button" class="cover" aria-label={opens} onclick={() => onopen(task)}></button><span class="content"><Links text={task.content} /></span></div>
-      {:else}<button type="button" class="name" aria-label={opens} onclick={() => onopen(task)}><span class="content">{task.content}</span></button>{/if}
+        <div class="linked"><button type="button" class="cover" aria-label={opens} onclick={() => onopen(task)}></button><span class="content"><Inline text={task.content} name /></span></div>
+      {:else}<button type="button" class="name" aria-label={opens} onclick={() => onopen(task)}><span class="content"><Inline text={task.content} name /></span></button>{/if}
       {#if task.description && !done}<p class="description muted small prose"><Linkify text={task.description} /></p>{/if}
       {#if !done && (task.due_date || task.labels.length || task.guest_name)}
         <p class="meta muted">
@@ -111,7 +112,7 @@
         </p>
       {/if}
     </div>
-    {#if done && ondelete}<button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {task.content}" onclick={() => ondelete(task)}><Icon name="trash" size={16} /></button>{/if}
+    {#if done && ondelete}<button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {nameOf(task)}" onclick={() => ondelete(task)}><Icon name="trash" size={16} /></button>{/if}
   </div>
   {#if children.length && !done}
     <ul>{#each children as child (child.id)}<Self task={child} {tasks} {can} {today} {ontoggle} {onopen} />{/each}</ul>

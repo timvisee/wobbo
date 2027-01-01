@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { plainOf } from '../lib/prose'
   import { tick } from 'svelte'
   import { fly } from 'svelte/transition'
   import { markFresh } from '../lib/fresh.svelte'
@@ -156,7 +157,7 @@
   /** Two people often think of the same thing. */
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0
 
-  const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text)
+  const short = (marked: string) => { const text = plainOf(marked); return text.length > 40 ? `${text.slice(0, 40)}…` : text }
 
   function toggle(task: GuestTask) {
     const { id, due_date, content } = task
@@ -172,7 +173,7 @@
   }
 
   async function remove(tasks: GuestTask[]) {
-    const what = tasks.length === 1 ? quoted(tasks[0].content) : `all ${tasks.length} tasks that are checked off`
+    const what = tasks.length === 1 ? quoted(plainOf(tasks[0].content)) : `all ${tasks.length} tasks that are checked off`
     if (!(await askFirst({ title: `Delete ${what}?`, text: `${tasks.length === 1 ? 'It goes' : 'They go'} away for everyone with this list.`, button: tasks.length === 1 ? 'Delete task' : 'Delete tasks', danger: true }))) return
     // Someone may have put one back on the list in the meantime.
     tasks = done.filter(({ id }) => tasks.some((task) => task.id === id))

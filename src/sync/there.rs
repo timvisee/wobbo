@@ -867,7 +867,8 @@ impl Plan<'_> {
             .fetch_one(&mut *conn)
             .await?;
             if same > 0 {
-                let name = shorten(&task.content, 60).unwrap_or_default();
+                let name =
+                    shorten(&crate::notify::plain_name(&task.content), 60).unwrap_or_default();
                 let what = "wasn’t added there, as one with the same name is there already";
                 self.remarks.push(format!("“{name}” {what}"));
                 return Ok(());

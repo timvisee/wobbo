@@ -1,5 +1,6 @@
 // Saving and using templates. Like other changes, these work offline.
 
+import { nameOf } from './prose'
 import { keep } from './keep'
 import { last, newId, newTask } from './actions'
 import { askFirst, quoted } from './question.svelte'
@@ -143,7 +144,7 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
     const added: Task[] = []
     for (const input of inputs) added.push(newTask(input, added, start + added.length))
     store.tasks.push(...added)
-  }, project?.name ?? data.tasks[0]?.content)
+  }, project?.name ?? (data.tasks[0] && nameOf(data.tasks[0])))
 
   if (template && project) {
     const given = editing ? Object.fromEntries(data.tasks.map(({ day, assignee_id, turns }, i) => [inputs[i].id, { day, assignee_id, turns, due_date: inputs[i].due_date }])) : undefined

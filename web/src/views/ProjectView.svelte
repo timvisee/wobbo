@@ -31,6 +31,7 @@
   import Icon from '../ui/Icon.svelte'
   import Lazy from '../ui/Lazy.svelte'
   import LookHeader from '../ui/LookHeader.svelte'
+  import { onContextMenu } from '../lib/context-menu'
   import Popover from '../ui/Popover.svelte'
   import ProjectDialog from '../ui/ProjectDialog.svelte'
   import TaskList from '../ui/TaskList.svelte'
@@ -239,6 +240,8 @@
   }
   const focusSection = (id: string) =>
     document.querySelector<HTMLElement>(`main [data-section="${CSS.escape(id)}"] [aria-label="Section actions"]`)?.focus({ preventScroll: true })
+  /** Of which section the menu is open. */
+  let sectionMenu = $state.raw<{ id: string; at?: { x: number; y: number } }>()
 </script>
 
 {#snippet sectionForm(section: Section | null)}
@@ -249,18 +252,19 @@
   </form>
 {/snippet}
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 {#snippet heading(section: Section, index: number, count: number)}
   {#if editing === section.id}
     {@render sectionForm(section)}
   {:else}
-    <div class={['row section-title', { lined: !board }]} data-section={section.id} data-drop={isFolded(section.id) ? dropPlace(project.id, section.id) : undefined}>
+    <div class={['row section-title', { lined: !board }]} data-section={section.id} data-drop={isFolded(section.id) ? dropPlace(project.id, section.id) : undefined} oncontextmenu={onContextMenu((at) => (sectionMenu = { id: section.id, at }))}>
       {#if !board}
         <button type="button" class={['fold', { folded: isFolded(section.id) }]} aria-expanded={!isFolded(section.id)} aria-label="Show tasks in {section.name}" onclick={() => fold(section.id)}><Icon name="down" size={16} /></button>
       {/if}
       <div class={['row grow name', { movable: sections.length > 1 }]} title={sections.length > 1 ? 'Drag to move' : undefined} {@attach handle}>
         <h2 class={{ truncate: !board }}>{section.name}</h2><span class="muted small">{count || ''}</span>
       </div>
-      <Popover label="Section actions">
+      <Popover label="Section actions" bind:open={() => sectionMenu?.id === section.id, (open) => (sectionMenu = open ? { id: section.id, at: sectionMenu?.at } : undefined)} bind:at={() => sectionMenu?.at, (at) => { if (sectionMenu) sectionMenu = { ...sectionMenu, at } }}>
         {#snippet button()}<Icon name="more" />{/snippet}
         {#snippet children(close)}
           <div class="menu">

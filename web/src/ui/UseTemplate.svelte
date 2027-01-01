@@ -1,5 +1,6 @@
 <script lang="ts">
   // Pick a template, and add what is in it.
+  import { nameOf } from '../lib/prose'
   import { untrack } from 'svelte'
   import { formatDate, formatTime } from '../lib/dates'
   import { fold } from '../lib/fold'
@@ -114,7 +115,7 @@
           <ul>
             {#each items as { task, level, date }, i (i)}
               <li style:padding-left="{level * 16}px">
-                <span class="circle"></span><span class="grow truncate">{task.content}</span>
+                <span class="circle"></span><span class="grow truncate">{nameOf(task)}</span>
                 {#if date}<span class={['muted date', { warn: date < store.today }]}>{#if task.recurrence}<Icon name="repeat" size={12} />{/if}{formatDate(date, store.today)}{task.due_time ? ` ${formatTime(task.due_time)}` : ''}</span>{/if}
               </li>
             {/each}

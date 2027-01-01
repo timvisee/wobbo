@@ -27,6 +27,10 @@ data class Context(
     val ignored: List<Span> = emptyList(),
     /** What can be referred to with `&`. Only asked for when there is one in the text. */
     val tasks: () -> List<Task> = { emptyList() },
+    /** Those that the text has already, which are meant before others with the same name. */
+    val refs: List<Task> = emptyList(),
+    /** What to put in the name for a task that it mentions, instead of what that is called. */
+    val link: ((Task) -> String)? = null,
     /** Whether it can wait for another task in its project, without going in circles. */
     val canWait: (String) -> Boolean = { true },
 )
@@ -288,12 +292,13 @@ private val BARE_HOUR = Regex("^at\\s+\\d{1,2}(?:\\s?o'?clock)?\\z", RegexOption
 private val ROUGH = Regex("^(?:once\\s+)?$ROUGHLY|^(?:once\\s+)?\\S+\\s+(?:~|$ROUGHLY)|\\sso\\z", RegexOption.IGNORE_CASE)
 
 /** What is left without some pieces, in order. Doesn't leave a comma on its own. */
-private fun without(text: String, pieces: List<Match>): String {
+private fun without(text: String, pieces: List<Pair<Match, String?>>): String {
     var rest = ""
     var from = 0
-    for (piece in pieces) {
-        rest += text.substring(from, piece.start)
+    for ((piece, instead) in pieces) {
+        rest += text.substring(from, piece.start) + instead.orEmpty()
         from = piece.end
+        if (instead != null) continue
         val mark = STARTS_WITH_MARKS.find(text.substring(piece.end))!!.value
         if (mark.isEmpty()) continue
         rest = rest.trimEnd()
@@ -378,12 +383,17 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
     // First, as the name of a task can have anything in it.
     val mentions = mutableListOf<Mention>()
     if ('&' in text) {
-        val tasks = context.tasks().filter { it.content.isNotEmpty() }.sortedWith(compareBy({ -it.content.length }, { it.projectId != context.projectId }))
+        fun named(tasks: List<Task>) = tasks.map { it.typedName to it }.filter { it.first.isNotEmpty() }
+        val known = named(context.refs)
+        val tasks = named(context.tasks()).sortedWith(compareBy({ -it.first.length }, { it.second.projectId != context.projectId }))
         for (at in text.indices) {
             if (text[at] != '&' || (at > 0 && !text[at - 1].isWhitespace())) continue
-            val task = tasks.find { text.startsWith(it.content, at + 1, ignoreCase = true) && ENDS.containsMatchIn(text.substring(at + 1 + it.content.length)) } ?: continue
-            val end = at + 1 + task.content.length
-            val wait = if (context.waiting && context.canWait(task.id)) WAIT.find(text.substring(0, at)) else null
+            val isNext = { (name, _): Pair<String, Task> -> text.startsWith(name, at + 1, ignoreCase = true) && ENDS.containsMatchIn(text.substring(at + 1 + name.length)) }
+            val old = known.find(isNext)
+            val other = tasks.find(isNext)
+            val (name, task) = (if (old != null && (other == null || other.first.length <= old.first.length)) old else other) ?: continue
+            val end = at + 1 + name.length
+            val wait = if (task !== old?.second && context.waiting && context.canWait(task.id)) WAIT.find(text.substring(0, at)) else null
             if (if (wait != null) claim(Kind.Wait, wait.range.first, end) else claim(Kind.Task, at, end)) mentions += Mention(matches.last(), at, task)
         }
     }
@@ -479,9 +489,10 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
     val awaited = mentions.findLast { it.match.kind == Kind.Wait && it.task.projectId == where }
     val mentioned = mentions.filter { it !== awaited }
     for (mention in mentioned) matches[matches.indexOf(mention.match)] = Match(Kind.Task, mention.at, mention.match.end, text.substring(mention.at, mention.match.end))
+    val link = context.link
     val ordered = matches.sortedBy { it.start }
     // Without the symbol, the name of another task is just text.
-    Parsed(without(text, ordered.map { if (it.kind == Kind.Task) it.copy(end = it.start + 1) else it }).replace(SPACES, " ").trim(), dueDate, dueTime, recurrence, waitUntil, priority, projectId, sectionId, assigneeId, labels, ordered, awaited?.task?.id, mentioned.map { it.task }.distinctBy { it.id })
+    Parsed(without(text, ordered.map { match -> if (match.kind != Kind.Task) match to null else if (link == null) match.copy(end = match.start + 1) to null else match to link(mentioned.first { it.at == match.start }.task) }).replace(SPACES, " ").trim(), dueDate, dueTime, recurrence, waitUntil, priority, projectId, sectionId, assigneeId, labels, ordered, awaited?.task?.id, mentioned.map { it.task }.distinctBy { it.id })
 }
 
 /** Everything in a text that would be recognized, to leave it alone. */
@@ -489,7 +500,8 @@ fun recognized(text: String, context: Context): List<Span> {
     val ignored = mutableListOf<Span>()
     // Ignoring one can make way for another.
     while (true) {
-        val matches = parse(text, context.copy(ignored = ignored.toList())).matches
+        // Links to other tasks stay what they are.
+        val matches = parse(text, context.copy(ignored = ignored.toList())).matches.filter { match -> match.kind != Kind.Task || context.refs.none { "&${it.typedName}" == match.text } }
         if (matches.isEmpty()) return ignored
         ignored += matches.map { Span(it.start, it.end, fixed = true) }
     }

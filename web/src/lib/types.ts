@@ -164,6 +164,8 @@ export interface Data {
   user: User | null
   projects: Project[]
   sections: Section[]
+  /** Completed tasks that open ones have a link to. Older servers don't tell. */
+  mentioned?: { id: string; content: string }[]
   /** By project. */
   members: Record<string, Member[]>
   tasks: Task[]

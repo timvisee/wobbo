@@ -2,6 +2,7 @@
 // supports that, which also works while the app is closed. Otherwise the app
 // itself reminds of tasks when their time comes, for as long as it is open.
 
+import { plainOf } from './prose'
 import { keep } from './keep'
 import { completeTasks } from './actions'
 import { api, isUnreachable } from './api'
@@ -120,7 +121,8 @@ function check() {
   for (const task of firstTime([...found])) remind(task)
 }
 
-async function remind({ id, content, due_date, due_time }: Task) {
+async function remind({ id, content: marked, due_date, due_time }: Task) {
+  const content = plainOf(marked)
   const when = describeDue(due_date!, due_time!, store.today)
   if (canNotify && Notification.permission === 'granted') {
     const options = { body: when, icon: '/notification.png', badge: '/badge.png', tag: id, data: { task: id, due: `${due_date}T${due_time}` } }

@@ -185,6 +185,9 @@ fun describeMerge(merged: Merged, owner: String): String {
 
 /** Everything that the user can see, which is kept on the device. */
 @Serializable
+data class Mentioned(val id: String, val content: String)
+
+@Serializable
 data class Data(
     val user: User? = null,
     val projects: List<Project> = emptyList(),
@@ -200,6 +203,8 @@ data class Data(
     val unread: List<String> = emptyList(),
     /** Projects that are here twice. */
     val doubles: List<SameProject> = emptyList(),
+    /** Completed tasks that open ones have a link to. */
+    val mentioned: List<Mentioned> = emptyList(),
     /** By task. */
     val comments: Map<String, List<Comment>> = emptyMap(),
 )

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { plainOf } from '../lib/prose'
   import { SvelteSet } from 'svelte/reactivity'
   import { grouped, merge, who, type Entry, type Page } from '../lib/activity'
   import { api } from '../lib/api'
@@ -89,8 +90,8 @@
   {#if !connection.online && loaded}<p class="small muted">From when you were last connected.</p>{/if}
 
   {#snippet name(entry: Entry)}
-    {#if entry.task === 'gone'}<span class="task">{entry.content}</span>
-    {:else}<button type="button" class="task link" onclick={() => show(entry)}>{entry.content}</button>{/if}
+    {#if entry.task === 'gone'}<span class="task">{plainOf(entry.content)}</span>
+    {:else}<button type="button" class="task link" onclick={() => show(entry)}>{plainOf(entry.content)}</button>{/if}
     {#if entry.task === 'trash'}<span class="small muted">in the trash</span>{/if}
   {/snippet}
   {#each days as { day, groups } (day)}
@@ -110,7 +111,7 @@
             {/if}
             {#if several}
               <button type="button" class="fold small muted" aria-expanded={open.has(id)} onclick={() => (open.has(id) ? open.delete(id) : open.add(id))}>
-                <span class="truncate">{open.has(id) ? 'Show less' : entries.map(({ content }) => content).join(', ')}</span><Icon name="right" size={14} />
+                <span class="truncate">{open.has(id) ? 'Show less' : entries.map(({ content }) => plainOf(content)).join(', ')}</span><Icon name="right" size={14} />
               </button>
             {/if}
           </div>

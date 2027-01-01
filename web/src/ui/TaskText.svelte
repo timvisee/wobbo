@@ -1,11 +1,12 @@
 <script lang="ts">
   // The name of a task, in which details can be typed too. Recognized words are
   // drawn as labels, and names of projects and such are suggested.
+  import Inline from './Inline.svelte'
   import { fold } from '../lib/fold'
   import { tick } from 'svelte'
   import { flushSync } from 'svelte'
   import { moveIgnored, type Ignored, type Match, type Parsed } from '../lib/quickadd'
-  import { partsOf } from '../lib/prose'
+  import { hasMarks, nameOf, styles } from '../lib/prose'
   import { suggestTasks, suggestWaits } from '../lib/suggest'
   import { addDays, format, weekday } from '../lib/dates'
   import { activeProjects, allLabels, membersOf, project, sectionsOf, store } from '../lib/store.svelte'
@@ -26,8 +27,8 @@
     refers?: { self?: string; parent?: string | null; waiting: boolean }
     placeholder?: string
     autofocus?: boolean
-    /** Makes links in the text work, as long as it isn't being changed. */
-    links?: boolean
+    /** What it is now, with links and such. To see as long as it isn't being changed. */
+    shown?: string
     onsubmit: () => void
     /** Pressing the arrow down on the last line. */
     onleave?: () => void
@@ -36,13 +37,13 @@
     onblur?: () => void
   }
   let {
-    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, refers, placeholder, autofocus = false, links = false, onsubmit, onleave, onpaste, onfocus, onblur,
+    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, refers, placeholder, autofocus = false, shown: named, onsubmit, onleave, onpaste, onfocus, onblur,
   }: Props = $props()
 
   let input: HTMLTextAreaElement
   const listId = $props.id()
   let editing = $state(false)
-  const linked = $derived(links && !editing)
+  const marked = $derived(named !== undefined && !editing && hasMarks(named))
   export const focus = () => input.focus()
   export function focusEnd() {
     input.focus()
@@ -92,12 +93,12 @@
       return [
         ...days.filter(({ label }) => fold(label).includes(fold(query))).map(({ label, date }) => ({ key: label, label, hint: format(date, { weekday: 'short', day: 'numeric', month: 'short' }), insert: ` ${label.toLowerCase()} ` })),
         ...(query || word.includes('&') ? [] : [{ key: 'pick', label: 'Pick a date…' }]),
-        ...suggestWaits(query, projectId, refers!.self, refers!.parent).map(({ id, content }) => ({ key: id, label: content, mark: '&', insert: ` &${content} ` })),
+        ...suggestWaits(query, projectId, refers!.self, refers!.parent).map((task) => ({ key: task.id, label: nameOf(task), mark: '&', insert: ` &${nameOf(task)} ` })),
       ]
     }
     if (word[0] === '&') {
       if (settled) return []
-      return suggestTasks(word.slice(1), projectId, refers!.self).map(({ id, content, project_id }) => ({ key: id, label: content, mark: '&', insert: `&${content} `, hint: project_id === projectId ? undefined : project(project_id)?.name }))
+      return suggestTasks(word.slice(1), projectId, refers!.self).map((task) => ({ key: task.id, label: nameOf(task), mark: '&', insert: `&${nameOf(task)} `, hint: task.project_id === projectId ? undefined : project(task.project_id)?.name }))
     }
     const names = {
       '#': () => (subtask ? [] : activeProjects().map(({ name }) => name)),
@@ -248,8 +249,6 @@
     return [...pieces, { text: value.slice(end) }]
   })
 
-  const hasLinks = $derived(linked && partsOf(value).length > 1)
-
   let shown: HTMLElement
   /**
    * Clicking a recognized word makes it plain text, so that one before it can
@@ -277,10 +276,11 @@
 <!-- Already while adding a task, or text would jump at the first label. -->
 <div class={['text', { roomy: autofocus || parsed.matches.length }]}>
   <!-- Shows the text, as a text field can't style parts of it. -->
-  <div class={['shown', { above: hasLinks }]} aria-hidden={!hasLinks} bind:this={shown}>{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else if linked}{#each partsOf(text) as part, j}{#if j % 2}<a href={part} target="_blank" rel="noopener noreferrer">{part}</a>{:else if hasLinks}<span aria-hidden="true">{part}</span>{:else}{part}{/if}{/each}{:else}{text}{/if}{/each}&#8203;</div>
+  <div class={['shown', { above: marked }]} aria-hidden={!marked} bind:this={shown}>{#if marked}<Inline text={named!} name />{:else}{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else}{text}{/if}{/each}{/if}&#8203;</div>
   <textarea rows="1" maxlength="2000" enterkeyhint="done" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"
     aria-autocomplete="list" aria-controls={suggestions.length ? listId : undefined} aria-activedescendant={suggestions.length ? `${listId}-${active}` : undefined}
     {onkeydown} {onpaste} onfocus={() => { editing = true; onfocus?.() }} onblur={() => { editing = false; onblur?.() }} {onclick} oninput={track} onkeyup={track}
+    {@attach styles}
     {@attach (element) => {
       if (!autofocus) return
       element.focus()
@@ -313,7 +313,7 @@
   }
   /* Only the links are in the way of the field, to click on. */
   .above { position: relative; z-index: 1; pointer-events: none; }
-  .above a { pointer-events: auto; color: var(--accent); text-decoration: underline; font-weight: 500; }
+  .above :global(a) { pointer-events: auto; }
   textarea::placeholder { color: var(--muted); font-weight: 400; }
   textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
   /* Drawn around the word without taking space, to stay aligned with the field. */

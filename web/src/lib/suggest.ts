@@ -1,4 +1,5 @@
 // Which other tasks to suggest while typing.
+import { nameOf } from './prose'
 import { fold } from './fold'
 import { byPosition, openTasks, store, task as findTask } from './store.svelte'
 import type { Task } from './types'
@@ -6,7 +7,7 @@ import { candidates } from './waiting'
 
 const matching = (tasks: readonly Task[], text: string) => {
   const words = fold(text).split(/\s+/).filter(Boolean)
-  return tasks.filter(({ content }) => { const name = fold(content); return words.every((word) => name.includes(word)) })
+  return tasks.filter((task) => { const name = fold(nameOf(task)); return words.every((word) => name.includes(word)) })
 }
 
 /** Tasks to refer to, starting with those in the same project. */

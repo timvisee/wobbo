@@ -2,6 +2,7 @@
 // the server is going to do. The state is loaded again after, so a prediction
 // only has to be right enough until then.
 
+import { nameOf } from './prose'
 import { askFirst, quoted, type Question } from './question.svelte'
 import { toRestore } from './reopened'
 import { SvelteSet } from 'svelte/reactivity'
@@ -305,7 +306,7 @@ export function completeTasks(tasks: Task[], special?: { text: string; undo: Ste
     return { task: { ...task }, done, waiters, next: recurrence && due_date ? nextOccurrence(recurrence, due_date, today) : null, turn: nextTurn(task, membersOf(task.project_id)) }
   })
   const ready = included.flatMap(({ waiters }) => waiters).map(([id]) => findTask(id)!).filter(({ wait_until }) => (wait_until ?? '') <= today)
-  const follows = !ready.length ? '' : ready.length === 1 ? `, “${ready[0].content}” is up next` : `, ${ready.length} more tasks are up next`
+  const follows = !ready.length ? '' : ready.length === 1 ? `, “${nameOf(ready[0])}” is up next` : `, ${ready.length} more tasks are up next`
   const text = `${special?.text ?? `${count(tasks)} completed`}${follows}`
   changeAll(
     included.map(({ task: { id, content, due_date }, next, turn, waiters }) => ({

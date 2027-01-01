@@ -1,7 +1,9 @@
 // Links to other tasks. In text they are Markdown links to where the task opens, so that
 // they also work in other apps. `&` in front of a name is the quick way to make one.
+import { nameOf, plainOf } from './prose'
 
-const MAX = 20_000
+/** For a name. */
+const MAX = 2000
 
 export const taskUrl = (id: string) => `${location.origin}/today?task=${id}`
 
@@ -15,13 +17,22 @@ export function taskIn(url: string): string | undefined {
 export const linkTo = ({ id, name }: { id: string; name: string }) =>
   `[${name.slice(0, 400).replaceAll('[', '(').replaceAll(']', ')').replace(/[\\`*_~]/g, '\\$&')}](${taskUrl(id)})`
 
-/** Add links to a description, other than those that are in there already. */
-export function withLinks(description: string, tasks: { id: string; name: string }[]): string {
-  let text = description
-  for (const task of tasks) {
-    if (text.includes(`task=${task.id}`)) continue
-    const next = [text.trimEnd(), linkTo(task)].filter(Boolean).join('\n')
-    if (next.length <= MAX) text = next
-  }
-  return text
+const LINK = /(?<=^|\s)\[([^\[\]\n]{1,1000})\]\((https?:\/\/[^\s()<>]+)\)(?=[.,;:!?)]*(?:\s|$))/g
+
+/** A name to edit, in which links to other tasks are `&` and what those are called. */
+export function toTyped(content: string, find: (id: string) => { content: string } | undefined): { text: string; refs: { id: string; name: string }[] } {
+  const refs: { id: string; name: string }[] = []
+  const text = content.replace(LINK, (link, label: string, url: string) => {
+    const id = taskIn(url)
+    if (!id) return link
+    const other = find(id)
+    const name = (other ? nameOf(other) : plainOf(label)).replace(/\s+/g, ' ').trim()
+    if (!name) return link
+    refs.push({ id, name })
+    return `&${name}`
+  })
+  return { text, refs }
 }
+
+/** A name can't be longer, so links are the first to go. */
+export const fitting = (content: string): string => (content.length > MAX ? plainOf(content) : content)

@@ -1,5 +1,6 @@
 // Tasks that wait for a day, or for another task in their project to be done.
 
+import { plainOf } from './prose'
 import { addDays, daysBetween, inText } from './dates'
 import type { Task } from './types'
 
@@ -7,7 +8,7 @@ type Wait = Pick<Task, 'wait_until' | 'waits_for'>
 
 /** Such as “until Friday” and “until “Buy paint” is done”. Leaves out what is over. */
 export function formatWait({ wait_until, waits_for }: Wait, today: string, name: (id: string) => string | undefined): string {
-  const other = waits_for && name(waits_for)
+  const other = waits_for && plainOf(name(waits_for) ?? '')
   const date = (wait_until ?? '') > today && inText(wait_until!, today)
   return [date && `until ${date}`, other && `until “${other}” is done`].filter(Boolean).join(' and ')
 }

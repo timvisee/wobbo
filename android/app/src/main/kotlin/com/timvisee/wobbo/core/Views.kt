@@ -142,7 +142,7 @@ fun comparatorOf(sort: Sort): Comparator<Task> = when (sort) {
     Sort.Manual -> byPosition
     Sort.Date -> byDate
     Sort.Priority -> compareBy<Task> { it.priority }.then(byDate)
-    Sort.Name -> Comparator<Task> { a, b -> natural.compare(a.content, b.content) }.then(byPosition)
+    Sort.Name -> Comparator<Task> { a, b -> natural.compare(a.name, b.name) }.then(byPosition)
     Sort.Added -> compareByDescending<Task> { it.createdAt }.then(byPosition)
     Sort.Wait -> compareBy<Task> { it.waitUntil ?: "9" }.then(byDate)
 }

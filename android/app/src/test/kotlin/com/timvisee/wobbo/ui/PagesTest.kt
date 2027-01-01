@@ -144,7 +144,7 @@ class PagesTest {
     }
 
     @Test
-    fun `mentions another task in a description`() {
+    fun `mentions another task in the name`() {
         open("/project/home")
         compose.onNodeWithContentDescription("Add task").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Task name").fetchSemanticsNodes().isNotEmpty() }
@@ -154,8 +154,8 @@ class PagesTest {
         compose.onNodeWithText("Add").performClick()
         eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
         val sent = server.changes.single { "$it" == "POST /tasks" }.json
-        assertEquals("Ask about Hike to the glacier", sent["content"].text)
-        assertEquals("[Hike to the glacier](${server.address.trimEnd('/')}/today?task=hike)", sent["description"].text)
+        assertEquals("Ask about [Hike to the glacier](${server.address.trimEnd('/')}/today?task=hike)", sent["content"].text)
+        assertEquals("", sent["description"].text)
     }
 
     @Test

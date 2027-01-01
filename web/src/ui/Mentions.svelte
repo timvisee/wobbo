@@ -1,6 +1,7 @@
 <script lang="ts">
   // Suggests tasks after typing `&` in a field for Markdown, and puts a link there. Goes next to
   // the fields, which have `data-mentions`.
+  import { nameOf } from '../lib/prose'
   import { placeOf } from '../lib/caret'
   import { linkTo } from '../lib/references'
   import { suggestTasks } from '../lib/suggest'
@@ -31,12 +32,12 @@
     // Later, as a field can lose the focus while something else is being drawn, which would depend on this.
     queueMicrotask(() => (typed = ''))
   }
-  function accept({ id, content }: Task) {
+  function accept(task: Task) {
     if (!field) return
     const at = field.selectionStart
     field.setSelectionRange(at - typed.length, at)
     // The only way that keeps undo working.
-    document.execCommand('insertText', false, `${linkTo({ id, name: content })} `)
+    document.execCommand('insertText', false, `${linkTo({ id: task.id, name: nameOf(task) })} `)
     close()
   }
   function onkeydown(event: KeyboardEvent) {
@@ -93,7 +94,7 @@
       {#each found as task, i (task.id)}
         <button type="button" role="option" id="{id}-{i}" tabindex="-1" aria-selected={i === active} class={{ active: i === active }} {@attach (element) => { if (i === active) element.scrollIntoView({ block: 'nearest' }) }}
           onmousedown={(event) => { event.preventDefault(); accept(task) }}>
-          <span class="truncate grow">{task.content}</span>{#if task.project_id !== projectId}<span class="small muted truncate">{project(task.project_id)?.name}</span>{/if}
+          <span class="truncate grow">{nameOf(task)}</span>{#if task.project_id !== projectId}<span class="small muted truncate">{project(task.project_id)?.name}</span>{/if}
         </button>
       {/each}
     </div>

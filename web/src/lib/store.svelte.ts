@@ -1,6 +1,8 @@
 // Application state, and ways to look things up in it. It holds everything the
 // user can see, so that most of the app works without asking the server.
 
+import { nameOf, plainOf } from './prose'
+import { linkTo } from './references'
 import { keep } from './keep'
 import { isOn } from './features'
 import { localDate } from './dates'
@@ -18,6 +20,7 @@ export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; toda
   user: null,
   projects: [],
   sections: [],
+  mentioned: [],
   members: {},
   tasks: [],
   labels: [],
@@ -39,6 +42,11 @@ export const serverName = () => (store.user ? store.server.name : store.auth?.na
 
 export const project = (id: string) => store.projects.find((project) => project.id === id)
 export const task = (id: string | null) => (id ? store.tasks.find((task) => task.id === id) : undefined)
+/** One that a text has a link to, which can be completed. */
+export const mentioned = (id: string): { content: string; completed_at: number | null } | undefined => {
+  const done = store.mentioned?.find((task) => task.id === id)
+  return task(id) ?? (done && { ...done, completed_at: 1 })
+}
 export const inbox = () => store.projects.find((project) => project.is_inbox)!
 export const activeProjects = () => store.projects.filter((project) => !project.archived)
 /** Also those that are archived. */
@@ -141,13 +149,13 @@ export const sorted = (tasks: readonly Task[], compare: (a: Task, b: Task) => nu
   tasks
     .map((task) => {
       const { content, priority, due_date, due_time, wait_until, position, created_at } = task
-      return { task, sort: { content, priority, due_date, due_time, wait_until, position, created_at } as Task }
+      return { task, sort: { content: plainOf(content), priority, due_date, due_time, wait_until, position, created_at } as Task }
     })
     .sort((a, b) => compare(a.sort, b.sort))
     .map(({ task }) => task)
 
 /** What typed text can refer to, see `parse`. */
-export const parseContext = (projectId: string, subtask: boolean, self?: Task): Context => ({
+export const parseContext = (projectId: string, subtask: boolean, self?: Task, refs?: Context['refs']): Context => ({
   today: store.today,
   now: new Date().toTimeString().slice(0, 5),
   projects: subtask ? [] : activeProjects(),
@@ -157,8 +165,10 @@ export const parseContext = (projectId: string, subtask: boolean, self?: Task): 
     const open = new Set(openTasks())
     return store.tasks
       .filter((task) => task !== self && task.id !== self?.id && (open.has(task) || (task.project_id === projectId && task.completed_at === null)))
-      .map(({ id, content, project_id }) => ({ id, name: content, project_id }))
+      .map((task) => ({ id: task.id, name: nameOf(task), project_id: task.project_id }))
   },
+  refs,
+  link: linkTo,
   canWait: (id) => !self || candidates(store.tasks, self).some((task) => task.id === id),
   projectId,
   waiting: isOn(store.user?.settings, 'waiting'),

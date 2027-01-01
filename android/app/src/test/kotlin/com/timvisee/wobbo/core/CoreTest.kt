@@ -337,14 +337,34 @@ class CoreTest {
     }
 
     @Test
+    fun `a name goes to the field and back`() {
+        val server = "https://todo.example.com"
+        val paint = task("paint") { copy(content = "Buy **blue** paint") }
+        val twin = task("twin") { copy(content = "Buy blue paint") }
+        val old = linkTo(server, paint.copy(content = "Buy paint"))
+        val link = linkTo(server, paint)
+        fun again(content: String, more: String = ""): Pair<String, String> {
+            val (text, refs) = toTyped(content, { url -> url.substringAfter("$server/today?task=", "").ifEmpty { null } }) { if (it == "paint") paint else null }
+            val context = withTasks.copy(tasks = { listOf(twin) }, refs = refs, link = { linkTo(server, it) })
+            return text to parse(text + more, context.copy(ignored = recognized(text, context))).content
+        }
+        assertEquals("Ask Sam about &Buy blue paint, or not" to "Ask Sam about $link, or not", again("Ask Sam about $old, or not"))
+        assertEquals("&Buy blue paint" to link, again(old, " tomorrow"))
+        assertEquals("**Wait** until &Buy blue paint" to "**Wait** until $link", again("**Wait** until $old"))
+        val gone = linkTo(server, task("gone") { copy(content = "Sand walls") })
+        assertEquals("&Sand walls and &Buy blue paint" to "$gone and $link", again("$gone and $old"))
+        for (text in listOf("See [this](https://elsewhere.example/today?task=x)", "($link)", "Salt & pepper")) assertEquals(text to text, again(text))
+        assertEquals("Ask about Buy blue paint", task("a") { copy(content = "*Ask* about $link") }.name)
+    }
+
+    @Test
     fun `mentions other tasks`() {
         assertEquals(listOf("Ask Bo about buy paint", null, "paint"), refs("Ask Bo about &buy paint today"))
         assertEquals(listOf("Call Sam, then Buy paint and call sam", null, "far,paint"), refs("&Call Sam, then &Buy paint and &call sam"))
         for (text in listOf("Salt & pepper", "R&D", "Ask about &nothing", "&", "a & Buy paint")) assertEquals(listOf(text, null, ""), refs(text))
-        val paint = task("paint") { copy(content = "Buy *paint* [red]") }
+        val paint = task("paint") { copy(content = "Buy \\*paint\\* [red]") }
         val link = """[Buy \*paint\* (red)](https://todo.example.com/today?task=paint)"""
-        assertEquals(link, withLinks("", "https://todo.example.com/", listOf(paint)))
-        assertEquals("See $link", withLinks("See $link", "https://todo.example.com", listOf(paint)))
+        assertEquals(link, linkTo("https://todo.example.com/", paint))
         assertEquals("Buy *paint* (red)", plainOf(link))
     }
 

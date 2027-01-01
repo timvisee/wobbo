@@ -1,5 +1,6 @@
 <script lang="ts">
   // Go through what is due one task at a time, to end up with a day that fits.
+  import { nameOf } from '../lib/prose'
   import { tick, untrack } from 'svelte'
   import { cubicOut } from 'svelte/easing'
   import { describeRipeness } from '../lib/chores'
@@ -191,11 +192,11 @@
             <span class={['mark', 'today', { armed: held?.armed }]} style:opacity={held && held.x > 0 ? Math.min(1, held.x / 70) : 0} aria-hidden="true">Today</span>
             <span class={['mark', 'tomorrow', { armed: held?.armed }]} style:opacity={held && held.x < 0 ? Math.min(1, -held.x / 70) : 0} aria-hidden="true">Tomorrow</span>
             <p class="top"><span class={['why', current!.reason]}>{why}</span><span class="muted count">{number} of {total}</span></p>
-            <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{task.content}</button></h2>
+            <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{nameOf(task)}</button></h2>
             {#if task.description}<p class="description muted"><Linkify text={task.description} /></p>{/if}
             <p class="details muted">
               <span><i class="dot" style:background={color(project(task.project_id)?.color ?? '')}></i>{project(task.project_id)?.name}</span>
-              {#if task.parent_id && findTask(task.parent_id)}<span><Icon name="subtasks" size={15} />{findTask(task.parent_id)!.content}</span>{/if}
+              {#if task.parent_id && findTask(task.parent_id)}<span><Icon name="subtasks" size={15} />{nameOf(findTask(task.parent_id)!)}</span>{/if}
               {#if task.priority < 4}<span><i style:color={priorityColor(task.priority)}><Icon name="flag" size={15} /></i>{PRIORITY_NAMES[task.priority]}</span>{/if}
               {#if task.due_time}<span><Icon name="clock" size={15} />{formatTime(task.due_time)}</span>{/if}
               {#if task.recurrence}<span><Icon name="repeat" size={15} />{describeRule(task.recurrence)}</span>{/if}
@@ -233,7 +234,7 @@
         <button type="button" class="quiet" title="Leave the rest as it is" onclick={() => act(finishPlan)}>That’s enough<Icon name="right" size={16} /></button>
       </div>
       {#if !knows}<p class="small muted tip touch">Or swipe the card: right for today, left for tomorrow</p>{/if}
-      <p class="visually-hidden" aria-live="polite">{why}: {task.content}. {number} of {total}.</p>
+      <p class="visually-hidden" aria-live="polite">{why}: {nameOf(task)}. {number} of {total}.</p>
     {:else}
       <section class="day" aria-label="Your day">
         {#if day.length}

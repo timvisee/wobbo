@@ -198,6 +198,11 @@ fn plain(text: &str) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+/// What a task is called, for where its name can't have links and such.
+pub fn plain_name(content: &str) -> String {
+    plain_line(content)
+}
+
 fn plain_line(line: &str) -> String {
     let is_letter = |letter: Option<char>| letter.is_some_and(char::is_alphanumeric);
     let mut out = String::new();
@@ -515,11 +520,16 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
         }
         let (title, body) = match comment {
             Some(comment) => (
-                format!("{name} on “{}”", shorten(&task.content, 120)),
+                format!("{name} on “{}”", shorten(&plain_name(&task.content), 120)),
                 plain(comment["content"].as_str().unwrap_or_default()),
             ),
-            None if change.completed.is_some() => ("It's your turn".into(), task.content.clone()),
-            None => (format!("Assigned to you by {name}"), task.content.clone()),
+            None if change.completed.is_some() => {
+                ("It's your turn".into(), plain_name(&task.content))
+            }
+            None => (
+                format!("Assigned to you by {name}"),
+                plain_name(&task.content),
+            ),
         };
         let entry = Entry {
             user_id,
@@ -850,11 +860,11 @@ impl QueuedTask {
         let mut row = self.row;
         // These may have changed since.
         row.body = match row.kind.as_str() {
-            "assigned" => shorten(&row.content, 500),
+            "assigned" => shorten(&plain_name(&row.content), 500),
             _ => shorten(&row.body, 500),
         };
         if let Some(due) = row.due.as_deref().filter(|_| row.kind == "due") {
-            row.title = shorten(&row.content, 200);
+            row.title = shorten(&plain_name(&row.content), 200);
             row.body = describe_due(due, now, settings);
             if !self.is_inbox.0 {
                 row.body += &format!(" · {}", self.project);
@@ -925,7 +935,7 @@ async fn read_overview(
     let mut lines: Vec<String> = shown
         .into_iter()
         .map(|(_, content, date, time, overdue)| {
-            let content = shorten(content, 80);
+            let content = shorten(&plain_name(content), 80);
             match time {
                 _ if *overdue == 1 => format!("{content} · overdue"),
                 Some(time) if date == today => {
@@ -987,7 +997,7 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
             let left_out = tasks.len().saturating_sub(MAX_LINES_EMAIL);
             tasks.truncate(MAX_LINES_EMAIL);
             for row in &rows {
-                let name = shorten(&row.content, 80);
+                let name = shorten(&plain_name(&row.content), 80);
                 if !names.contains(&name) {
                     names.push(name);
                 }
@@ -1442,7 +1452,7 @@ impl App {
             }
             about.push(project);
             mail::Item {
-                name: shorten(&content, 200),
+                name: shorten(&plain_name(&content), 200),
                 about: about.join(" · "),
                 priority,
                 link: Some(format!("{}/today?task={id}", self.config.public_url)),

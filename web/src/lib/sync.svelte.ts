@@ -5,6 +5,7 @@
 // can be reached. Once it is empty, the state is loaded from the server again to
 // pick up changes by others. The server handles changes that are sent twice.
 
+import { plainOf } from './prose'
 import { keep } from './keep'
 import { forgetDrafts } from './drafts'
 import { ApiError, api, apiChanged, isUnreachable } from './api'
@@ -49,11 +50,11 @@ let revision = 0
 let dragging = false
 let events: EventSource | undefined
 
-const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], templates: [], server: SERVER, comments: {}, unread: [], doubles: [] }
+const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], templates: [], server: SERVER, comments: {}, unread: [], doubles: [], mentioned: [] }
 
 function localData(): Data {
-  const { user, projects, sections, members, tasks, labels, templates, server, comments, unread, doubles } = store
-  return plain({ user, projects, sections, members, tasks, labels, templates, server, comments, unread, doubles }, shown && { ...shown.data, comments: undefined })
+  const { user, projects, sections, members, tasks, labels, templates, server, comments, unread, doubles, mentioned } = store
+  return plain({ user, projects, sections, members, tasks, labels, templates, server, comments, unread, doubles, mentioned }, shown && { ...shown.data, comments: undefined })
 }
 
 /**
@@ -386,7 +387,7 @@ export const isReachable = () => api('GET', '/auth', undefined, undefined, 5000)
 /** Say that a change is not going to be saved, along with what was written. */
 function refuse({ user, name, body }: Change, reason: string) {
   const { content, description } = (body ?? {}) as Record<string, string | undefined>
-  addNotice(user, `Couldn't save ${name ? `“${name}”` : 'a change'}: ${reason}`, [content, description].filter(Boolean).join('\n\n') || undefined)
+  addNotice(user, `Couldn't save ${name ? `“${plainOf(name)}”` : 'a change'}: ${reason}`, [content, description].filter(Boolean).join('\n\n') || undefined)
 }
 
 /** Give up on the change that the server fails to save, to get on with the rest. */
@@ -421,7 +422,7 @@ async function rescue(change: Change, { status, message }: ApiError): Promise<bo
       if (await isTemporary(error, change)) return 'later'
       continue
     }
-    addNotice(user, `“${rest.content}” was added ${how}`)
+    addNotice(user, `“${plainOf(String(rest.content))}” was added ${how}`)
     return true
   }
   return false

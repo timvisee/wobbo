@@ -371,14 +371,14 @@ fun Ui.pickWait(tasks: List<Task>, done: () -> Unit = {}) = sheet(if (tasks.size
     else listOf(
         Triple("Tomorrow", addDays(today, 1), Symbol.Tomorrow), Triple("Weekend", weekend(today), Symbol.Weekend), Triple("Next week", nextWeek(today), Symbol.Week), Triple("Next month", addMonths(monthStart(today), 1), Symbol.Calendar),
     ).filter { it.first.contains(query, ignoreCase = true) }.distinctBy { it.second }.sortedBy { it.second }
-    val others = remember(state, query) { single?.let { task -> waitCandidates(state.data.tasks, task).filter { it.id != task.waitsFor && fold(query) in fold(it.content) }.sortedWith(byPosition).take(30) }.orEmpty() }
+    val others = remember(state, query) { single?.let { task -> waitCandidates(state.data.tasks, task).filter { it.id != task.waitsFor && fold(query) in fold(it.name) }.sortedWith(byPosition).take(30) }.orEmpty() }
     fun pick(vararg input: Pair<String, Any?>) {
         close()
         actions.wait(tasks.mapNotNull { state.task(it.id) }, jsonOf(*input))
         done()
     }
     if (until != null) Item(formatDate(until, today), Symbol.Wait, end = "Stop waiting") { pick("wait_until" to null) }
-    if (other != null) Item("“${other.content}” is done", Symbol.Wait, end = "Stop waiting") { pick("waits_for" to null) }
+    if (other != null) Item("“${other.name}” is done", Symbol.Wait, end = "Stop waiting") { pick("waits_for" to null) }
     if (until != null || other != null) Sep()
     Field(text, { text = it }, Modifier.padding(sheetPadding).padding(bottom = 6.dp), hint = if (single != null) "Type a date or find a task" else "Type a date", sentences = false) {
         if (query.isNotEmpty()) dates.firstOrNull()?.let { pick("wait_until" to it.second) } ?: others.firstOrNull()?.let { pick("waits_for" to it.id) }
@@ -391,7 +391,7 @@ fun Ui.pickWait(tasks: List<Task>, done: () -> Unit = {}) = sheet(if (tasks.size
     if (others.isNotEmpty()) {
         if (dates.isNotEmpty()) Sep()
         Small("This other task is done", Modifier.padding(sheetPadding).padding(vertical = 4.dp))
-        for (task in others) Item(task.content, Symbol.Done) { pick("waits_for" to task.id) }
+        for (task in others) Item(task.name, Symbol.Done) { pick("waits_for" to task.id) }
     }
     if (dates.isEmpty() && others.isEmpty()) Small("Nothing found. Try “friday” or “in 2 weeks”.", Modifier.padding(20.dp))
 }

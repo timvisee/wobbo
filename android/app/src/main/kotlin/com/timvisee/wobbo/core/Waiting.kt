@@ -5,7 +5,7 @@ package com.timvisee.wobbo.core
 
 /** Such as “until Friday” and “until “Buy paint” is done”. Leaves out what is over. */
 fun formatWait(waitUntil: String?, waitsFor: String?, today: String, name: (String) -> String?): String {
-    val other = waitsFor?.let(name)
+    val other = waitsFor?.let(name)?.let(::plainOf)
     return listOfNotNull(
         waitUntil?.takeIf { it > today }?.let { "until ${inText(it, today)}" },
         other?.let { "until “$it” is done" },

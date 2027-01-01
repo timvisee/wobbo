@@ -146,7 +146,16 @@ fun inlineOf(text: String, links: Boolean = true): List<Inline> {
 }
 
 /** Only the words, for where there is no room for more than that. */
-fun plainOf(text: String): String = plainOf(inlineOf(text))
+fun plainOf(text: String): String =
+    // Most names have none of it, and some pages go through thousands of them.
+    if (text.any { it in "\\`*_~[" }) plainOf(inlineOf(text)) else text
+
+/** What a task is called, where its name can't have links and such. */
+val Task.name: String get() = plainOf(content)
+
+/** Whether a name looks different from how it was typed. */
+fun hasMarks(text: String): Boolean = linksIn(text).isNotEmpty() || plainOf(text) != text
+
 private fun plainOf(parts: List<Inline>): String = parts.joinToString("") { part ->
     when (part) {
         is Inline.Text -> part.text

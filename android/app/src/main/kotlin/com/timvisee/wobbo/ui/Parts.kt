@@ -2,14 +2,6 @@
 
 package com.timvisee.wobbo.ui
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
-import androidx.compose.ui.unit.DpSize
-import com.timvisee.wobbo.core.plainOf
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.layout.layout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,11 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.BasicSecureTextField
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldBuffer
@@ -35,7 +29,6 @@ import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalTextStyle
@@ -47,33 +40,39 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -82,10 +81,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.timvisee.wobbo.core.*
+import com.timvisee.wobbo.core.plainOf
 import com.timvisee.wobbo.data.Link
 import kotlinx.coroutines.delay
 
@@ -403,9 +406,58 @@ private fun AnnotatedString.Builder.appendInline(parts: List<Inline>, code: Span
         is Inline.Struck -> within(SpanStyle(textDecoration = TextDecoration.LineThrough), part.parts)
         is Inline.Link -> withLink(LinkAnnotation.Clickable(part.url, links) { open(part.url) }) {
             val task = taskAt(part.url)
-            if (task != null) withStyle(SpanStyle(textDecoration = if (task.isDone) TextDecoration.LineThrough else null)) { append(task.content) }
+            if (task != null) withStyle(SpanStyle(textDecoration = if (task.isDone) TextDecoration.LineThrough else null)) { append(task.name) }
             else if (part.parts == null) append(shortUrl(part.url)) else appendInline(part.parts, code, links, open, taskAt)
         }
+    }
+}
+
+private const val PILL = "pill"
+
+/** The name of a task, in which links, Markdown and other tasks work. Those stand out. */
+@Composable
+fun TaskName(text: String, modifier: Modifier = Modifier, color: Color = tones.text, style: TextStyle = LocalTextStyle.current, maxLines: Int = Int.MAX_VALUE, struck: Boolean = false) {
+    val look = if (struck) style.copy(textDecoration = TextDecoration.LineThrough) else style
+    if (!remember(text) { hasMarks(text) }) return Text(text, modifier, color, style = look, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    val ui = ui
+    val tones = tones
+    val links = linkStyle()
+    val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.92.em, background = tones.hover)
+    val state = state
+    val others = if ("task=" in text) state else null
+    val shown = remember(text, links, code, others) {
+        buildAnnotatedString {
+            fun add(part: Inline) {
+                val id = (part as? Inline.Link)?.let { Link.taskIn(it.url, ui.space.account.server) } ?: return appendInline(listOf(part), code, links, ui::link) { null }
+                // One that is gone is just text.
+                val task = state.mentioned(id) ?: return appendInline((part as Inline.Link).parts ?: listOf(Inline.Text(shortUrl(part.url))), code, links, ui::link) { null }
+                append("\u2009")
+                val start = length
+                val ink = if (task.isDone) tones.muted else lerp(tones.accent, tones.text, 0.25f)
+                withLink(LinkAnnotation.Clickable((part as Inline.Link).url, TextLinkStyles(SpanStyle(ink, fontWeight = FontWeight.Medium))) { ui.openTask(id) }) {
+                    append(if (task.isDone) "●\u00a0" else "○\u00a0")
+                    withStyle(SpanStyle(textDecoration = if (task.isDone) TextDecoration.LineThrough else null)) { append(task.name) }
+                }
+                addStringAnnotation(PILL, if (task.isDone) "done" else "", start, length)
+                append("\u2009")
+            }
+            inlineOf(text).forEach(::add)
+        }
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val round = LocalStyle.current.round
+    ExactLinks {
+        Text(
+            shown,
+            modifier.drawBehind {
+                val at = layout ?: return@drawBehind
+                for (pill in shown.getStringAnnotations(PILL, 0, shown.length)) {
+                    val end = minOf(pill.end, at.getLineEnd(at.lineCount - 1, true))
+                    if (pill.start < end) highlight(at, pill.start, end, if (pill.item == "done") tones.hover else tones.accent.copy(0.14f), 7.dp.toPx() * round, 3.dp.toPx())
+                }
+            },
+            color, style = look, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },
+        )
     }
 }
 
@@ -419,7 +471,7 @@ private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = t
     // Another task goes by the name that it has now.
     val tasks = if ("task=" in text) state else null
     val shown = remember(text, links, code, tasks) {
-        buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) { url -> Link.taskIn(url, ui.space.account.server)?.let(state::task) } }
+        buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) { url -> Link.taskIn(url, ui.space.account.server)?.let(state::mentioned) } }
     }
     ExactLinks { Text(shown, modifier, color, style = style) }
 }

@@ -1,5 +1,6 @@
 // Turns what happened to tasks into sentences, see `src/activity.rs`.
 
+import { plainOf } from './prose'
 import { describeRule, formatDate, formatSchedule, localDate } from './dates'
 import { PRIORITY_NAMES } from './priorities'
 import type { Schedule } from './types'
@@ -79,7 +80,7 @@ function changedDate({ from, to }: Change<Schedule>, today: string): string[] {
 export function changed(changes: Changes, { today, me }: Context): string[] {
   const { content, due, priority, assignee, labels, wait_until, section, parent, waits_for, description, turns } = changes
   const parts: string[] = []
-  if (content) parts.push(`renamed it from ${quote(content.from)} to ${quote(content.to)}`)
+  if (content) parts.push(`renamed it from ${quote(plainOf(content.from))} to ${quote(plainOf(content.to))}`)
   if (due) parts.push(...changedDate(due, today))
   if (priority) parts.push(priority.to === 4 ? 'removed its priority' : `set its priority to ${PRIORITY_NAMES[priority.to].toLowerCase()}`)
   if (assignee) parts.push(assignee.to ? `assigned it to ${assignee.to.id === me ? 'you' : assignee.to.name}` : 'unassigned it')

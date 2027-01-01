@@ -1,5 +1,6 @@
 <script lang="ts">
   // Everything about a task, for guests who can't change it.
+  import { nameOf } from '../lib/prose'
   import { describeRule, formatSchedule } from '../lib/dates'
   import { PRIORITY_NAMES, priorityColor } from '../lib/theme.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -22,7 +23,7 @@
   const section = $derived(view.sections.find(({ id }) => id === task.section_id))
 </script>
 
-<Modal title={task.content} look={view.look} {onclose}>
+<Modal title={nameOf(task)} look={view.look} {onclose}>
   <div class="details">
     {#if task.description}<p class="note"><Linkify text={task.description} /></p>{/if}
     <dl>

@@ -70,7 +70,8 @@ another page or load the page again, *Continue* brings back what you typed and c
   everyone in your shared projects. Renaming one to a label that you have already puts them together, which
   can't be undone.
   The sidebar lists those with open tasks, and the others under *Show unused*.
-- **Right-click** a project or label in the sidebar to rename, share, archive or delete it.
+- **Right-click** a project or label in the sidebar to rename, share, archive or delete it, or use the ⋯ that appears when you point at it.
+  *Inbox*, *Today*, *Upcoming* and *Trash* have a menu as well, such as to plan your day, and so do sections of a project.
 - **Folding:** each device remembers which sections and subtasks you folded in lists. What is folded at first is under *Settings,
   Appearance*.
 - **Undo** is in the message after completing, reopening, deleting and most other changes. For a project that you
@@ -83,8 +84,9 @@ another page or load the page again, *Continue* brings back what you typed and c
 
 Type `&` and the start of a name to refer to another task, in the name of a task, a description or a comment.
 Pick one from the list, and it becomes a link that opens that task. The link shows the name that the task has now, and
-is crossed out when it's done. In the name of a task, the link goes in its description. An `&` within a word or with a space after it
-is just text.
+is crossed out when it's done. In the name of a task it stands out, and you see `&` and the name again while you edit it. Once the
+other task is deleted, its name is just text. So is an `&` within a word or with a space after it. Notifications, calendars and wall
+displays show only the name.
 
 ## Projects
 
@@ -100,7 +102,8 @@ or for guests. *Show archived sections* at the bottom of the project has them, t
 
 ### Text with Markdown
 
-Descriptions and comments can have:
+Descriptions and comments can have all of this. The name of a task can have what works within a line: bold, slanted and
+crossed out text, code and links.
 
 | Type | For |
 | --- | --- |

@@ -3,7 +3,7 @@ import data from './emoji-data'
 import { readEmoji, searchEmoji } from './emoji'
 import { EMOJI, findEmoji } from './looks'
 
-const groups = readEmoji(data)
+const groups = readEmoji(data, () => true)
 const all = groups.flatMap(({ emoji }) => emoji)
 
 test('reads all emoji', () => {
@@ -13,6 +13,13 @@ test('reads all emoji', () => {
   // Each can be used for a project.
   expect(all.filter(({ emoji }) => findEmoji(emoji) !== emoji)).toEqual([])
   expect(EMOJI.filter((emoji) => !all.some((other) => other.emoji === emoji))).toEqual([])
+})
+
+test('leaves out new ones that can’t be shown', () => {
+  expect(all.map(({ emoji }) => emoji)).toContain('🫪')
+  const old = readEmoji(data, () => false).flatMap(({ emoji }) => emoji)
+  expect(old.map(({ emoji }) => emoji)).not.toContain('🫪')
+  expect(all.length - old.length).toBeGreaterThan(40)
 })
 
 test('finds emoji by name and by what they are about', () => {

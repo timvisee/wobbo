@@ -354,7 +354,7 @@
       const link = (event.target as Element).closest('a')
       if (link && menuOpen) link.pathname === route.path ? void closeMenu() : (menuOpen = false)
     }} style:translate={menuSwipe && menuSwipe.x < 0 ? `${menuSwipe.x}px` : undefined} {@attach swipes(() => menuOpen, (next) => (menuSwipe = next), (right) => right || closeMenu())} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
-      <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} onleave={() => (menuOpen = false)} />
+      <Sidebar onadd={(given) => { menuOpen = false; if (given) draft = { due_date: undefined, project_id: undefined, labels: undefined, ...given } as Defaults; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} onleave={() => (menuOpen = false)} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={closeMenu}></button>{/if}
     <main id="content" inert={menuOpen} {...tintOf(look)}>

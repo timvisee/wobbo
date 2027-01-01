@@ -332,9 +332,9 @@ class RowService : RemoteViewsService() {
         private fun row(row: Row, colors: Colors) = RemoteViews(packageName, R.layout.widget_row).apply {
             val task = row.task
             setImageViewResource(R.id.check, if (row.done) R.drawable.widget_done else R.drawable.widget_circle)
-            setContentDescription(R.id.check, if (row.done) "Reopen ${task.content}" else "Complete ${task.content}")
+            setContentDescription(R.id.check, if (row.done) "Reopen ${task.name}" else "Complete ${task.name}")
             colors.set(this, R.id.check, "setColorFilter") { palette -> if (row.done) palette.accent else listOf(palette.p1, palette.p2, palette.p3, palette.p4)[(task.priority - 1).coerceIn(0, 3)] }
-            setTextViewText(R.id.content, task.content)
+            setTextViewText(R.id.content, task.name)
             colors.set(this, R.id.content, "setTextColor") { if (row.done) it.muted else it.text }
             setInt(R.id.content, "setPaintFlags", Paint.ANTI_ALIAS_FLAG or if (row.done) Paint.STRIKE_THRU_TEXT_FLAG else 0)
             setTextViewText(R.id.due, row.due)

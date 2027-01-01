@@ -1,5 +1,6 @@
 <script lang="ts">
   // Pick what tasks wait for: a day, another task in the project, or both.
+  import { nameOf } from '../lib/prose'
   import { onDestroy } from 'svelte'
   import { waitTasks } from '../lib/actions'
   import { addDays, addMonths, format, formatDate, weekday } from '../lib/dates'
@@ -32,7 +33,7 @@
   )
   const others = $derived(
     single
-      ? candidates(store.tasks, single).filter(({ id, content }) => id !== single.waits_for && fold(content).includes(fold(text.trim()))).sort(byPosition).slice(0, 30)
+      ? candidates(store.tasks, single).filter((task) => task.id !== single.waits_for && fold(nameOf(task)).includes(fold(text.trim()))).sort(byPosition).slice(0, 30)
       : [],
   )
 
@@ -68,7 +69,7 @@
   <p class="small muted intro">{tasks.length > 1 ? `Hide ${tasks.length} tasks` : 'Hide this task'} until…</p>
   {#if until || other}
     {#if until}<button type="button" onclick={() => pick({ wait_until: null })} aria-label="Stop waiting until {formatDate(until, today)}"><Icon name="wait" size={16} /><span class="grow truncate">{formatDate(until, today)}</span><span class="end"><Icon name="close" size={15} /></span></button>{/if}
-    {#if other}<button type="button" onclick={() => pick({ waits_for: null })} aria-label="Stop waiting for {other.content}"><Icon name="wait" size={16} /><span class="grow truncate">“{other.content}” is done</span><span class="end"><Icon name="close" size={15} /></span></button>{/if}
+    {#if other}<button type="button" onclick={() => pick({ waits_for: null })} aria-label="Stop waiting for {nameOf(other)}"><Icon name="wait" size={16} /><span class="grow truncate">“{nameOf(other)}” is done</span><span class="end"><Icon name="close" size={15} /></span></button>{/if}
     <hr />
   {/if}
   <input class="field" data-autofocus placeholder={single ? 'Type a date or find a task' : 'Type a date'} aria-label={single ? 'Type a date or find a task' : 'Type a date'} bind:value={text}
@@ -81,8 +82,8 @@
     {#if others.length}
       {#if dates.length}<hr />{/if}
       <p class="small muted intro">This other task is done</p>
-      {#each others as { id, content } (id)}
-        <button type="button" onclick={() => pick({ waits_for: id })}><Icon name="done" size={16} /><span class="truncate">{content}</span></button>
+      {#each others as task (task.id)}
+        <button type="button" onclick={() => pick({ waits_for: task.id })}><Icon name="done" size={16} /><span class="truncate">{nameOf(task)}</span></button>
       {/each}
     {/if}
     {#if !dates.length && !others.length}<p class="small muted intro">Nothing found. Try “friday” or “in 2 weeks”.</p>{/if}

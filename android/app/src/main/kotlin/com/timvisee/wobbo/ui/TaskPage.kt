@@ -2,8 +2,6 @@
 
 package com.timvisee.wobbo.ui
 
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.Lifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -26,7 +24,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.timvisee.wobbo.core.*
+import com.timvisee.wobbo.data.Link
 import com.timvisee.wobbo.data.State
 import com.timvisee.wobbo.data.ancestorsOf
 import com.timvisee.wobbo.data.person
@@ -42,7 +43,7 @@ fun TaskPage(id: String) {
 }
 
 /** Everything that already means something in a name, so that opening it for editing changes nothing. */
-private fun recognized(text: String, state: State, task: Task): List<Span> = recognized(text, state.context(task.projectId, task.parentId != null, self = task))
+private fun recognized(text: String, state: State, task: Task, refs: List<Task>): List<Span> = recognized(text, state.context(task.projectId, task.parentId != null, self = task, refs = refs))
 
 @Composable
 private fun TaskContent(task: Task) {
@@ -50,15 +51,26 @@ private fun TaskContent(task: Task) {
     val state = state
     val tones = tones
     val latest by rememberUpdatedState(task)
-    val typed = remember(task.id) { Typed(task.content, recognized(task.content, state, task)) }
+    val server = ui.space.account.server
+    /** A name as it is in the field, where other tasks are `&` and their name. */
+    fun typedOf(name: String) = toTyped(name, { Link.taskIn(it, server) }) { ui.state.mentioned(it) }
+    var refs by remember(task.id) { mutableStateOf(typedOf(task.content).second) }
+    val typed = remember(task.id) { typedOf(task.content).let { (text, refs) -> Typed(text, recognized(text, state, task, refs)) } }
     var description by remember(task.id) { mutableStateOf(task.description) }
     var naming by remember { mutableStateOf<String?>(null) }
+    /** The field takes the place of a name with links in it. */
+    var renaming by remember { mutableStateOf(false) }
+    val nameFocus = remember { FocusRequester() }
     var describing by remember { mutableStateOf<String?>(null) }
-    val parsed = remember(typed.text, typed.ignored, state) { parse(typed.text, state.context(task.projectId, task.parentId != null, ignored = typed.ignored, self = task)) }
+    val parsed = remember(typed.text, typed.ignored, state) { parse(typed.text, state.context(task.projectId, task.parentId != null, ignored = typed.ignored, self = task, refs = refs)) }
 
-    fun showName(text: String) = typed.set(text, recognized(text, ui.state, latest))
+    fun showName(name: String) {
+        val (text, others) = typedOf(name)
+        refs = others
+        typed.set(text, recognized(text, ui.state, latest, others))
+    }
     // Follow edits by others, but not while typing.
-    LaunchedEffect(task.content) { if (naming == null && typed.text != task.content) showName(task.content) }
+    LaunchedEffect(task.content, typedOf(task.content).first) { if (naming == null && typed.text != typedOf(task.content).first) showName(task.content) }
     LaunchedEffect(task.description) { if (describing == null) description = task.description }
 
     // Also once someone else completed it, which takes it away here. The server still has it then.
@@ -67,7 +79,7 @@ private fun TaskContent(task: Task) {
         naming = null
         val now = ui.state.task(task.id) ?: latest
         if (typed.text == before) return showName(now.content)
-        val found = parse(typed.text, ui.state.context(now.projectId, now.parentId != null, ignored = typed.ignored, self = now))
+        val found = parse(typed.text, ui.state.context(now.projectId, now.parentId != null, ignored = typed.ignored, self = now, refs = refs, link = { linkTo(server, it) })).let { it.copy(content = fitting(it.content)) }
         var input = JsonObject(emptyMap())
         // Typing only details, over the name, keeps the name.
         if (found.content.isNotEmpty() && found.content != now.content) input += jsonOf("content" to found.content)
@@ -77,7 +89,6 @@ private fun TaskContent(task: Task) {
         if (found.projectId != null && found.projectId != now.projectId) input += jsonOf("project_id" to found.projectId, "section_id" to found.sectionId)
         else if (found.sectionId != null) input += jsonOf("section_id" to found.sectionId)
         if (found.assigneeId != null) input += jsonOf("assignee_id" to found.assigneeId)
-        withLinks(now.description, ui.space.account.server, found.refs).let { if (it != now.description) input += jsonOf("description" to it) }
         val until = formatWait(found.waitUntil, found.waitsFor, ui.state.today) { ui.state.task(it)?.content }
         if (found.waitUntil != null) input += jsonOf("wait_until" to found.waitUntil)
         if (found.waitsFor != null) input += jsonOf("waits_for" to found.waitsFor)
@@ -102,7 +113,7 @@ private fun TaskContent(task: Task) {
     }
     // It can also go on after that.
     LaunchedEffect(typed.text) {
-        val content = ui.state.task(task.id)?.content
+        val content = ui.state.task(task.id)?.content?.let { typedOf(it).first }
         if (naming == null && content != null && typed.text != content) naming = content
     }
 
@@ -130,7 +141,7 @@ private fun TaskContent(task: Task) {
             if (unsent.isNotEmpty()) {
                 val from = latest
                 if (ui.state.task(from.id) != null) ui.tell("Your comment isn’t sent yet", "Open") { ui.openTask(from.id) }
-                else ui.tell("Your comment on “${from.content}” isn’t sent yet", "Send") {
+                else ui.tell("Your comment on “${from.name}” isn’t sent yet", "Send") {
                     ui.prefs.edit().remove(draft).apply()
                     ui.actions.addComment(from, unsent)
                 }
@@ -173,7 +184,7 @@ private fun TaskContent(task: Task) {
                 Column {
                     if (above.isNotEmpty()) Row(Modifier.padding(start = 14.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                         for (parent in above) {
-                            Text(parent.content, Modifier.weight(1f, false).clip(shapes.small).clickable { ui.openTask(parent.id) }.padding(6.dp), tones.accent, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(parent.name, Modifier.weight(1f, false).clip(shapes.small).clickable { ui.openTask(parent.id) }.padding(6.dp), tones.accent, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Symbol.Right, tones.muted, 12.dp)
                         }
                     }
@@ -188,15 +199,19 @@ private fun TaskContent(task: Task) {
                                 if (ui.page == "/task/${task.id}" && ui.state.task(task.id)?.isDone != false) ui.back()
                             }
                         }
-                        TaskText(
+                        if (!renaming && naming == null && hasMarks(task.content)) Row(Modifier.weight(1f)) {
+                            TaskName(task.content, Modifier.weight(1f).clip(shapes.small).clickable(onClickLabel = "Edit name") { renaming = true }.padding(top = 8.dp, bottom = 6.dp), style = type.titleLarge, struck = false)
+                            // Tapping a link opens it, and there may be nothing else to tap.
+                            if (linksIn(task.content).isNotEmpty()) IconButton(Symbol.Edit, "Edit name", size = 18.dp) { renaming = true }
+                        } else TaskText(
                             typed, if (naming != null) parsed else Parsed(typed.text), Modifier.weight(1f).padding(top = 8.dp, bottom = 6.dp),
-                            onFocus = { if (it) naming = naming ?: typed.text else saveName() },
+                            focus = nameFocus,
+                            onFocus = { if (it) naming = naming ?: typed.text else if (naming != null) { renaming = false; saveName() } },
                         ) { finishTyping() }
                     }
                     if (naming != null) Suggestions(typed, parsed, parsed.projectId ?: task.projectId, task.parentId != null, self = task.id)
-                    // The name is a field, in which they can't be opened.
-                    val links = remember(task.content) { linksIn(task.content).map { task.content.substring(it) }.distinct() }
-                    if (links.isNotEmpty() && naming == null) Column(Modifier.padding(start = 42.dp, end = 10.dp, bottom = 4.dp)) { for (url in links) TextLink(shortUrl(url)) { ui.link(url) } }
+                    // It was shown as text until now.
+                    LaunchedEffect(renaming) { if (renaming) nameFocus.requestFocus() }
                     if (waiting) WaitNote(task, blocker)
                     Box(Modifier.padding(start = 52.dp, end = 20.dp, bottom = 12.dp)) {
                         if (describing != null || description.isEmpty()) {
@@ -214,7 +229,7 @@ private fun TaskContent(task: Task) {
                     Properties(task, ::finishTyping)
                     if (held.isNotEmpty()) {
                         GroupHeader("Waiting for this", held.size)
-                        for (other in held) Item(other.content, Symbol.Wait) { ui.openTask(other.id) }
+                        for (other in held) Item(other.name, Symbol.Wait) { ui.openTask(other.id) }
                     }
                 }
             }
@@ -260,7 +275,7 @@ private fun WaitNote(task: Task, blocker: Task?) {
         Column(Modifier.weight(1f)) {
             if (blocker != null) {
                 Small("Waiting for")
-                Text(blocker.content, style = type.titleSmall)
+                Text(blocker.name, style = type.titleSmall)
             }
             if ((task.waitUntil ?: "") > today) Text("${if (blocker != null) "And until" else "Waiting until"} ${inText(task.waitUntil!!, today)}")
             else if (blocker == null) Text("Waiting along with the task that this is part of")
@@ -457,7 +472,7 @@ private fun CompletedTaskPage(id: String) {
         if (task == null) return@Column if (missing || (loaded != null && connection.loaded)) Empty("This task isn’t here", "It was deleted, or you have no access to it.", Mood.Puzzled) else Loading()
         LazyColumn(contentPadding = PaddingValues(20.dp, 0.dp, 20.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Linked(task.content, style = type.titleLarge)
+                TaskName(task.content, style = type.titleLarge)
                 val where = state.project(task.projectId)
                 Small("Completed ${formatMoment(task.completedAt!!)}${where?.let { " · ${it.name}" }.orEmpty()}${task.labels.joinToString("") { " @$it" }}", Modifier.padding(top = 4.dp))
             }

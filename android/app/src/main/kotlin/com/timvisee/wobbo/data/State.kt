@@ -36,6 +36,8 @@ class State(val data: Data, val today: String, /** Projects that are only there 
     private val tasksById by lazy { data.tasks.associateBy { it.id } }
     private val projectsById by lazy { data.projects.associateBy { it.id } }
     fun task(id: String?): Task? = tasksById[id]
+    /** One that a text has a link to, which can be completed. */
+    fun mentioned(id: String): Task? = task(id) ?: data.mentioned.find { it.id == id }?.let { Task(id = id, projectId = "", content = it.content, completedAt = 1) }
     fun project(id: String?): Project? = projectsById[id]
     fun membersOf(projectId: String) = data.membersOf(projectId)
     fun isShared(projectId: String) = membersOf(projectId).size > 1
@@ -105,10 +107,11 @@ class State(val data: Data, val today: String, /** Projects that are only there 
     fun forPage(page: Page, tasks: List<Task>): List<Task> = if (viewOf(page).others) tasks else tasks.filter { !isForOther(it, me) }
 
     /** What typed text can refer to. */
-    fun context(projectId: String?, subtask: Boolean = false, now: String? = localTime(), ignored: List<Span> = emptyList(), self: Task? = null) = Context(
+    fun context(projectId: String?, subtask: Boolean = false, now: String? = localTime(), ignored: List<Span> = emptyList(), self: Task? = null, refs: List<Task> = emptyList(), link: ((Task) -> String)? = null) = Context(
         today, now, if (subtask) emptyList() else activeProjects, if (subtask) emptyList() else data.sections.filter { !it.archived }, ::membersOf, projectId,
         uses(Feature.Waiting), uses(Feature.Chores), ignored,
         { (open + data.tasks.filter { !it.isDone && it.projectId == projectId }).filter { it.id != self?.id }.distinctBy { it.id } },
+        refs, link,
         { id -> self == null || waitCandidates(data.tasks, self).any { it.id == id } },
     )
 
@@ -122,6 +125,6 @@ class State(val data: Data, val today: String, /** Projects that are only there 
 
     private fun matching(tasks: List<Task>, text: String): List<Task> {
         val words = fold(text).split(' ').filter { it.isNotEmpty() }
-        return tasks.filter { task -> fold(task.content).let { name -> words.all { it in name } } }
+        return tasks.filter { task -> fold(task.name).let { name -> words.all { it in name } } }
     }
 }

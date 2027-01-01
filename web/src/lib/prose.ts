@@ -105,7 +105,12 @@ export function inlineOf(text: string, links = true): Inline[] {
 
 /** Only the words, for where there is no room for more than that. */
 export const plainOf = (text: string): string =>
-  plainParts(inlineOf(text))
+  // Most names have none of it, and some pages go through thousands of them.
+  /[\\`*_~[]/.test(text) ? plainParts(inlineOf(text)) : text
+/** What a task is called, where its name can't have links and such. */
+export const nameOf = ({ content }: { content: string }): string => plainOf(content)
+/** Whether a name looks different from how it was typed. */
+export const hasMarks = (text: string): boolean => hasLink(text) || plainOf(text) !== text
 const plainParts = (parts: Inline[]): string =>
   parts.map((part) => (part.kind === 'text' || part.kind === 'code' ? part.text : part.parts ? plainParts(part.parts) : part.kind === 'link' ? part.url : '')).join('')
 

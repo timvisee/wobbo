@@ -1,6 +1,7 @@
 <script lang="ts">
   // Everything about a task that a guest can change. Uses the fields of the
   // browser, which work well on phones and keep this page small.
+  import { fitting, linkTo, toTyped } from '../lib/references'
   import { onDestroy, untrack } from 'svelte'
   import { describeRule } from '../lib/dates'
   import { PRIORITY_NAMES } from '../lib/theme.svelte'
@@ -22,8 +23,11 @@
 
   // As it was when opened. Only what is different gets sent, so that others can
   // change something else in the meantime.
+  const named = untrack(() => toTyped(task.content, () => undefined))
+  /** Puts the links to other tasks back, as far as those are still in there. */
+  const withLinks = (text: string) => named.refs.reduce((text, ref) => text.replace(`&${ref.name}`, () => linkTo(ref)), text)
   const before = untrack(() => ({
-    content: task.content, description: task.description, due_date: task.due_date ?? '', due_time: task.due_time ?? '', priority: task.priority, section_id: task.section_id ?? '',
+    content: named.text, description: task.description, due_date: task.due_date ?? '', due_time: task.due_time ?? '', priority: task.priority, section_id: task.section_id ?? '',
   }))
   let after = $state({ ...before })
   $effect(() => { changed = JSON.stringify(after) !== JSON.stringify(before) })
@@ -37,7 +41,7 @@
     event.preventDefault()
     const { due_date, due_time } = after
     const input: Details = {}
-    if (after.content.trim() !== before.content) input.content = after.content.trim()
+    if (after.content.trim() !== before.content) input.content = fitting(withLinks(after.content.trim()))
     if (after.description.trim() !== before.description) input.description = after.description.trim()
     if (due_date !== before.due_date) input.due_date = due_date || null
     if (due_time !== before.due_time) input.due_time = due_time || null
@@ -50,7 +54,7 @@
 
 <Modal title="Change task" {look} onclose={leave}>
   <form onsubmit={save}>
-    <label class="stack">Name<input class="field" required maxlength="500" bind:value={after.content} /></label>
+    <label class="stack">Name<input class="field" required maxlength="2000" bind:value={after.content} /></label>
     <label class="stack">Note<textarea class="field" rows="3" maxlength="5000" bind:value={after.description}></textarea></label>
     <div class="pair">
       <label class="stack">Date<input class="field" type="date" bind:value={after.due_date} /></label>

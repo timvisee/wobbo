@@ -1,5 +1,6 @@
 <script lang="ts">
   // Save a project, or a task with its subtasks, as a template.
+  import { nameOf, plainOf } from '../lib/prose'
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { daysBetween, formatDate } from '../lib/dates'
@@ -18,7 +19,7 @@
   const original = findTemplate(origin?.template)
 
   let replaces = $state(original?.id ?? '')
-  let name = $state(original?.name ?? (task?.content ?? project.name).slice(0, 120))
+  let name = $state(original?.name ?? (task ? nameOf(task) : project.name).slice(0, 120))
   let tasks = $state.raw<Task[]>(task ? [task, ...descendantsOf(task.id)] : store.tasks.filter(({ project_id }) => project_id === project.id))
   let include = $state<boolean>()
   let picked = $state(origin?.day ?? '')
@@ -67,7 +68,7 @@
         <p class="small muted">Such as the day you leave. You pick that day again when using the template.</p>
         <ul class="small">
           {#each dated.slice(0, SHOWN) as { id, content, due_date } (id)}
-            <li><span class="truncate grow">{content}</span><span class="muted" title={longDate(due_date!)}>{describeDay(daysBetween(day, due_date!))}</span></li>
+            <li><span class="truncate grow">{plainOf(content)}</span><span class="muted" title={longDate(due_date!)}>{describeDay(daysBetween(day, due_date!))}</span></li>
           {/each}
           {#if dated.length > SHOWN}<li class="muted">and {dated.length - SHOWN} more, up to {formatDate(dated.at(-1)!.due_date!, store.today)}</li>{/if}
         </ul>

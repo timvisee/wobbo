@@ -11,9 +11,9 @@
   import { color, labelColor } from '../lib/theme.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
   import type { Comment, Task } from '../lib/types'
+  import Inline from './Inline.svelte'
   import Icon from './Icon.svelte'
   import Linkify from './Linkify.svelte'
-  import Links from './Links.svelte'
   import Modal from './Modal.svelte'
   import TaskActivity from './TaskActivity.svelte'
   import Loading from './Loading.svelte'
@@ -49,7 +49,7 @@
 <Modal title="Completed task" look={where && lookOf(where)} width={560} onclose={() => openTask(null)}>
   {#if task}
     <div class="content">
-      <h3><Links text={task.content} /></h3>
+      <h3><Inline text={task.content} name /></h3>
       <p class="muted small meta">
         <span>Completed {formatMoment(task.completed_at!)}</span>
         {#if where}<span><span class="dot" style:background={color(where.color)}></span><a href={where.is_inbox ? '/inbox' : `/project/${where.id}`}>{where.name}</a></span>{/if}

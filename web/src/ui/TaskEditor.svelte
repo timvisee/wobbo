@@ -44,7 +44,7 @@
   import { describeRule, formatSchedule } from '../lib/dates'
   import { onFirstLine } from '../lib/caret'
   import { onListEnter, styles } from '../lib/prose'
-  import { withLinks } from '../lib/references'
+  import { fitting } from '../lib/references'
   import { parse } from '../lib/quickadd'
   import { addTask, addTasks } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
@@ -158,8 +158,8 @@
 
   /** The task as it is now. */
   const input = () => ({
-      content: parsed.content,
-      description: withLinks(description, parsed.refs),
+      content: fitting(parsed.content),
+      description,
       ...when,
       priority,
       labels,

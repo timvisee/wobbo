@@ -467,6 +467,50 @@ pub async fn load_open(conn: &mut Conn, user_id: &str) -> Result<Vec<Task>> {
     load_ids(conn, user_id, OPEN, "").await
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Mentioned {
+    id: String,
+    content: String,
+}
+
+/// The completed tasks that these have a link to, as clients only know about open ones.
+pub async fn mentioned(conn: &mut Conn, user_id: &str, tasks: &[Task]) -> Result<Vec<Mentioned>> {
+    let mut ids = BTreeSet::new();
+    for text in tasks
+        .iter()
+        .flat_map(|task| [&task.content, &task.description])
+    {
+        for (_, rest) in text
+            .match_indices("/today?task=")
+            .map(|(at, mark)| text.split_at(at + mark.len()))
+        {
+            let end =
+                rest.find(|letter: char| !letter.is_ascii_alphanumeric() && !"-_".contains(letter));
+            ids.insert(&rest[..end.unwrap_or(rest.len())]);
+        }
+    }
+    for task in tasks {
+        ids.remove(task.id.as_str());
+    }
+    let ids: Vec<&str> = ids.into_iter().filter(|id| !id.is_empty()).collect();
+    let mut found = vec![];
+    for ids in ids.chunks(500) {
+        let places: Vec<String> = (2..ids.len() + 2).map(|n| format!("${n}")).collect();
+        let sql = format!(
+            "SELECT t.id, t.content FROM tasks t
+             JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+             WHERE t.completed_at IS NOT NULL AND t.id IN ({}) ORDER BY t.id",
+            places.join(", ")
+        );
+        let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(user_id);
+        for id in ids {
+            query = query.bind(*id);
+        }
+        found.extend(query.fetch_all(&mut *conn).await?);
+    }
+    Ok(found)
+}
+
 /// The tasks in one project, with those that were completed since some time.
 pub async fn load_in_project(
     conn: &mut Conn,
@@ -1704,7 +1748,8 @@ pub async fn completed(
         let text = if words.is_empty() {
             String::new()
         } else {
-            fold(&format!("{}\n{}", task.content, task.description))
+            let name = crate::notify::plain_name(&task.content);
+            fold(&format!("{name}\n{}", task.description))
         };
         if words.iter().all(|word| text.contains(word)) {
             tasks.push(task);

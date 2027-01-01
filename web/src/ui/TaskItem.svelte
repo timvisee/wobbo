@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nameOf } from '../lib/prose'
   import { isPressed } from '../lib/pressed'
   import { resumeKeys } from '../lib/keys'
   import { foldedTasks } from '../lib/folding.svelte'
@@ -20,6 +21,7 @@
   import { formatWait } from '../lib/waiting'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
+  import Inline from './Inline.svelte'
   import Icon from './Icon.svelte'
   import Links from './Links.svelte'
   import Popover from './Popover.svelte'
@@ -240,7 +242,7 @@
 
 {#snippet text()}
       {#if selected}<span class="visually-hidden">Selected:</span>{/if}
-      <span class="content"><Links text={task.content} /></span>
+      <span class="content"><Inline text={task.content} name /></span>
       {#if summary}<span class="description truncate"><Links text={summary} /></span>{/if}
       {#if due || (task.recurrence && hideDate) || (card && children.length) || task.comment_count || task.labels.length || where || until || held}
         <span class="meta">
@@ -275,7 +277,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class={['task', { card, done, completing, selected, waiting, swiping: swipe, away, fresh: isFresh(task.id) }]} style:translate={swipe ? `${swipe.x}px` : undefined} data-task={task.id} bind:this={row} {@attach swipes(canSwipe, (next) => (swipe = next), swiped)} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
     <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
-      aria-label={done ? `Reopen ${task.content}` : `Complete ${task.content}`} onclick={tapped}>
+      aria-label={done ? `Reopen ${nameOf(task)}` : `Complete ${nameOf(task)}`} onclick={tapped}>
       <Icon name="check" size={13} />
     </button>
     {#if hasLink(task.content) || hasLink(summary)}

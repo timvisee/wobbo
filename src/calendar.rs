@@ -136,7 +136,10 @@ impl Calendar {
         if let Some(rule) = rule.and_then(|rule| rule.ical(date, task.due_time.is_some())) {
             self.line("RRULE", &rule);
         }
-        self.line("SUMMARY", &escape(&task.content));
+        self.line(
+            "SUMMARY",
+            &escape(&crate::notify::plain_name(&task.content)),
+        );
         if !task.description.is_empty() {
             self.line("DESCRIPTION", &escape(&task.description));
         }

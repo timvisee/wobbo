@@ -223,6 +223,8 @@ pub struct Everything {
     unread: Vec<String>,
     /// Projects that are the same as one of someone else.
     doubles: Vec<twice::Double>,
+    /// Completed tasks that others have a link to.
+    mentioned: Vec<tasks::Mentioned>,
 }
 
 /// Everything the client needs to render, apart from completed tasks and
@@ -253,6 +255,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
     .fetch_all(&mut *tx)
     .await?;
     let tasks = tasks::load_open(&mut tx, &user.id).await?;
+    let mentioned = tasks::mentioned(&mut tx, &user.id, &tasks).await?;
     let labels = labels::load(&mut tx, &user.id).await?;
     let templates = templates::load(&mut tx, &user.id).await?;
     let unread = notices::unread(&mut tx, &user.id).await?;
@@ -279,6 +282,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
         server,
         unread,
         doubles,
+        mentioned,
     })
 }
 

@@ -325,7 +325,7 @@ private fun PlanCard(item: ToPlan, count: String) {
             Text(why, Modifier.weight(1f), if (reason == Reason.Overdue) tones.overdue else tones.accent, style = type.labelMedium)
             Small(count)
         }
-        Text(task.content, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        Text(task.name, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
         if (task.description.isNotEmpty()) Text(task.description, color = tones.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
         @Composable
         fun Detail(icon: Symbol, text: String, color: androidx.compose.ui.graphics.Color = tones.muted) = Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -338,7 +338,7 @@ private fun PlanCard(item: ToPlan, count: String) {
                 Dot(colorNamed(project?.color), 9.dp)
                 Small(project?.name.orEmpty())
             }
-            state.task(task.parentId)?.let { Detail(Symbol.Subtasks, it.content) }
+            state.task(task.parentId)?.let { Detail(Symbol.Subtasks, it.name) }
             if (task.priority < 4) Detail(Symbol.Flag, PRIORITY_NAMES[task.priority], tones.priority(task.priority))
             if (task.dueTime != null) Detail(Symbol.Clock, formatTime(task.dueTime))
             if (task.recurrence != null) Detail(Symbol.Repeat, describeRule(task.recurrence))

@@ -255,7 +255,7 @@ private fun Ui.archivedSections(project: Project) = sheet("Archived sections", p
                 IconButton(Symbol.Trash, "Delete ${section.name}", size = 19.dp) { close(); askDeleteSection(section) }
             }
             for (task in tasks.take(20)) key(task.id) {
-                Text(task.content, Modifier.fillMaxWidth().clickable { close(); openTask(task.id) }.padding(horizontal = 20.dp, vertical = 9.dp), color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(task.name, Modifier.fillMaxWidth().clickable { close(); openTask(task.id) }.padding(horizontal = 20.dp, vertical = 9.dp), color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (tasks.size > 20) Small("And ${tasks.size - 20} more", Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         }

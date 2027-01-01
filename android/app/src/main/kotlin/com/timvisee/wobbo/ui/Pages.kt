@@ -235,7 +235,7 @@ private fun DayDone(finished: Boolean, next: List<Task>) {
         )
         if (next.isNotEmpty()) Row(Modifier.padding(horizontal = 24.dp).clip(shapes.medium).clickable { ui.open("/upcoming") }.border(1.dp, tones.line, shapes.medium).padding(14.dp, 11.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
             Small(formatDate(next[0].dueDate!!, state.today))
-            Text(next[0].content, Modifier.weight(1f, false), style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(next[0].name, Modifier.weight(1f, false), style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (next.size > 1) Small("and ${next.size - 1} more")
         }
     } else if (done > 0) Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).clip(shapes.small).clickable { ui.open("/completed") }.padding(8.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
@@ -428,9 +428,9 @@ fun CompletedRow(task: Task, others: List<Task>, showProject: Boolean = false, m
     val tones = tones
     Row(modifier.fillMaxWidth().clickable { ui.openTask(task.id) }.padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Check(task, true, size = 20.dp) { ui.actions.reopen(task, others) }
-        Text(task.content, Modifier.weight(1f).padding(vertical = 9.dp), tones.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(task.name, Modifier.weight(1f).padding(vertical = 9.dp), tones.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (showProject) Small(state.project(task.projectId)?.name.orEmpty(), Modifier.padding(start = 8.dp).widthIn(max = 110.dp), maxLines = 1)
-        IconButton(Symbol.Trash, "Delete ${task.content}", size = 17.dp) { ui.actions.delete(listOf(task)) }
+        IconButton(Symbol.Trash, "Delete ${task.name}", size = 17.dp) { ui.actions.delete(listOf(task)) }
     }
 }
 
