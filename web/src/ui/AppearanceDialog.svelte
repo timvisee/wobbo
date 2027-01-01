@@ -1,11 +1,12 @@
 <script lang="ts">
   // Everything about the look that goes beyond the theme and accent.
   import { onDestroy } from 'svelte'
-  import { cleanLook, COLOR_NAMES, FONTS, PRESETS, problems, shownColors, type ColorKey, type Look, type Mode } from '../lib/appearance'
+  import { cleanLook, COLOR_NAMES, FONTS, PRESETS, SIGNAL_NAMES, SIGNAL_SETS, problems, shownColors, shownSignals, type ColorKey, type Look, type Mode, type SignalKey } from '../lib/appearance'
   import { currentMode, preview, savedLook, usualMode } from '../lib/appearance.svelte'
   import { settings, updateSettings } from '../lib/settings.svelte'
   import { toast } from '../lib/toasts.svelte'
   import AppearancePreview from './AppearancePreview.svelte'
+  import Icon from './Icon.svelte'
 
   const HINTS: Record<ColorKey, string> = {
     background: 'Dialogs and lines follow it', sidebar: '', tasks: 'Behind each task in lists and on boards', text: '', accent: 'Instead of the color in the settings',
@@ -16,6 +17,10 @@
   const other = $derived<Mode>(mode === 'light' ? 'dark' : 'light')
   const accent = $derived(settings().accent)
   const shown = $derived(shownColors(look, mode, accent))
+  const signals = $derived(shownSignals(look, mode, accent))
+  const withSignal = (key: SignalKey, color: string | undefined): Look => ({ ...look, signals: { ...look.signals, [key]: color } })
+  /** Which colors are chosen together. */
+  const set = $derived(look.signals ? Object.entries(SIGNAL_SETS).find(([, colors]) => JSON.stringify(cleanLook({ signals: colors }).signals) === JSON.stringify(cleanLook(look).signals))?.[0] : 'Normal')
   const changed = $derived(Object.keys(saved).length > 0)
 
   /** What it was before each change made here. */
@@ -116,6 +121,29 @@
   </div>
 
   <div class="block">
+    <strong id="look-signals">Priorities and dates</strong>
+    <div class="sets" role="radiogroup" aria-labelledby="look-signals">
+      {#each [['Normal', undefined], ...Object.entries(SIGNAL_SETS)] as const as [name, colors] (name)}
+        {const shown = $derived(shownSignals({ ...look, signals: colors }, mode, accent))}
+        <label><input type="radio" name="look-signals" checked={set === name} onchange={() => save({ ...look, signals: colors })} />
+          <span class="dots">{#each Object.keys(SIGNAL_NAMES) as key (key)}<i style:background={shown[key as SignalKey]}></i>{/each}</span>{name}</label>
+      {/each}
+    </div>
+    <div class="signals">
+      {#each Object.entries(SIGNAL_NAMES) as [name, title] (name)}
+        {const key = $derived(name as SignalKey)}
+        <div>
+          <label style:color={signals[key]}><Icon name={key.startsWith('p') ? 'flag' : 'calendar'} size={16} fill={key.startsWith('p')} /><span>{title}</span>
+            <input type="color" id="look-{key}" class={{ chosen: look.signals?.[key] }} aria-label="{title} color" value={signals[key]}
+              oninput={(event) => (preview.look = withSignal(key, event.currentTarget.value))}
+              onchange={(event) => save(withSignal(key, event.currentTarget.value))} onblur={() => (preview.look = undefined)} /></label>
+          {#if look.signals?.[key]}<button type="button" class="icon-btn" title="Back to normal" aria-label="Back to normal: {title}" onclick={() => { save(withSignal(key, undefined)); toColor(key) }}><Icon name="close" size={15} /></button>{:else}<span class="gone"></span>{/if}
+        </div>
+      {/each}
+    </div>
+    <p class="muted small">The same in light and dark mode, in a shade that is easy to read.</p>
+  </div>
+  <div class="block">
     <strong id="look-font">Font</strong>
     <div class="fonts" role="radiogroup" aria-labelledby="look-font">
       {#each Object.entries(FONTS) as [value, font] (value)}
@@ -157,6 +185,19 @@
   .fonts label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .fonts input { position: absolute; opacity: 0; pointer-events: none; }
   .fonts b { font-weight: 600; }
+  .sets { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 10px; }
+  .sets label { display: grid; gap: 5px; padding: 8px 11px 6px; border: 1px solid var(--line); border-radius: 9px; font-size: 13.5px; cursor: pointer; }
+  .sets label:hover { border-color: var(--p4); }
+  .sets label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .sets label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sets input { position: absolute; opacity: 0; pointer-events: none; }
+  .dots { display: flex; gap: 4px; }
+  .dots i { width: 11px; height: 11px; border-radius: 50%; }
+  .signals { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 4px 22px; margin-bottom: 6px; }
+  .signals > div { display: flex; align-items: center; gap: 4px; min-height: 42px; }
+  .signals .icon-btn, .gone { width: 28px; flex: none; }
+  .signals label { display: flex; align-items: center; gap: 8px; flex: 1; font-weight: 600; cursor: pointer; }
+  .signals label span { flex: 1; }
   .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 9px; padding: 2px 0 14px; }
   .presets button { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; height: 66px; padding: 9px 10px 7px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; font-weight: 600; text-align: right; }
   .presets button:hover { border-color: var(--p4); }

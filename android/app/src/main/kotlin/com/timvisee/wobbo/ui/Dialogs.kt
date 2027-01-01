@@ -2,6 +2,9 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -143,6 +146,31 @@ private fun Ui.shrink(uri: Uri): ByteArray? = runCatching {
     listOf(82, 70, 55, 40, 25).firstNotNullOfOrNull { quality -> ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray().takeIf { it.size <= MAX_BYTES } }
 }.getOrNull()
 
+/** All drawings, by what they are about. */
+private fun Ui.browseHeaders(color: Color, chosen: String?, onPick: (String) -> Unit) = sheet("Headers", full = true) { close ->
+    var text by remember { mutableStateOf("") }
+    val found = remember(text) { HEADERS.values.filter { it.fits(text) }.groupBy { it.group } }
+    Column(Modifier.padding(sheetPadding).padding(bottom = 18.dp), Arrangement.spacedBy(10.dp)) {
+        Field(text, { text = it }, hint = "Find a header, such as “garden”", sentences = false)
+        for ((group, headers) in found) {
+            Text(group, Modifier.padding(top = 6.dp), style = type.titleSmall)
+            for (pair in headers.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (header in pair) key(header.name) {
+                    val picked = header.name == chosen
+                    // Each has a lot of shapes, so only once it's in view.
+                    var seen by remember { mutableStateOf(false) }
+                    Column(Modifier.weight(1f).onGloballyPositioned { if (!seen && !it.boundsInRoot().isEmpty) seen = true }.clip(shapes.medium).selectable(picked, role = Role.RadioButton) { onPick(header.name); close() }, Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.fillMaxWidth().height(62.dp).clip(shapes.medium).background(tones.hover).border(if (picked) 2.5.dp else 1.dp, if (picked) tones.accent else tones.line, shapes.medium)) { if (seen) HeaderArt(header.name, color, modifier = Modifier.fillMaxSize()) }
+                        Small(header.title, Modifier.padding(horizontal = 3.dp))
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        if (found.isEmpty()) Small("Nothing found. You can also choose a picture of your own.")
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { close ->
     val project = state.project(id) ?: return@sheet close()
@@ -188,8 +216,9 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
             Tile("None", look.header == null, { look = look.copy(header = null) }) { Small("None") }
             Tile("Choose a picture", false, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Symbol.Upload, tones.muted) }
             if (look.image != null) Tile("Your picture", look.header == "image", { look = look.copy(header = "image") }) { LookHeader(look.copy(header = "image"), project.color, picture, Modifier.fillMaxSize()) }
-            for ((name, title) in HEADERS) Tile(title, look.header == name, { look = look.copy(header = name) }) { HeaderArt(name, colorNamed(look.tint ?: project.color), modifier = Modifier.fillMaxSize()) }
+            for (name in listOfNotNull(look.header?.takeIf { it in HEADERS && it !in SOME_HEADERS }) + SOME_HEADERS) Tile(HEADERS.getValue(name).title, look.header == name, { look = look.copy(header = name) }) { HeaderArt(name, colorNamed(look.tint ?: project.color), modifier = Modifier.fillMaxSize()) }
         }
+        Button("Browse all headers", icon = Symbol.Search) { browseHeaders(colorNamed(look.tint ?: project.color), look.header) { look = look.copy(header = it) } }
         ErrorText(problem)
         if (look.header == "image") Column {
             Small("Which part to show")

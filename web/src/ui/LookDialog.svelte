@@ -2,12 +2,13 @@
   // Choose how a project looks. The page behind shows it too, until this closes.
   import { onDestroy, untrack } from 'svelte'
   import { newId } from '../lib/actions'
-  import { EMOJI, HEADERS, tintOf, type Drawing, type Look } from '../lib/looks'
+  import { EMOJI, SOME_HEADERS, isDrawing, tintOf, titleOf, type Look } from '../lib/looks'
   import { imageOf, loadImage, lookOf, preview, setLook, showImage, shrink } from '../lib/looks.svelte'
   import { isShared } from '../lib/store.svelte'
   import { COLORS, color } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import EmojiPicker from './EmojiPicker.svelte'
+  import HeaderPicker from './HeaderPicker.svelte'
   import HeaderArt from './HeaderArt.svelte'
   import Icon from './Icon.svelte'
   import LookHeader from './LookHeader.svelte'
@@ -32,6 +33,9 @@
   const shade = $derived(color(look.tint ?? project.color))
   /** One that isn't in the short list. */
   const other = $derived(look.emoji && !EMOJI.includes(look.emoji) ? look.emoji : undefined)
+  /** A few, with the one that is chosen. */
+  const headers = $derived(!isDrawing(look.header) || SOME_HEADERS.includes(look.header) ? SOME_HEADERS : [look.header, ...SOME_HEADERS.slice(0, -1)])
+  let browsing = $state(false)
   const plain = $derived(!look.tint && !look.header && !look.emoji)
 
   async function pick(event: Event & { currentTarget: HTMLInputElement }) {
@@ -78,14 +82,17 @@
       <legend>Header</legend>
       <div class="headers">
         <label class="none"><input type="radio" name="header" class="visually-hidden" value={null} bind:group={look.header} /><span class="tile">None</span></label>
-        {#each Object.entries(HEADERS) as [name, title] (name)}
-          <label title={title}><input type="radio" name="header" class="visually-hidden" value={name} bind:group={look.header} aria-label={title} /><span class="tile"><HeaderArt name={name as Drawing} color={shade} /></span></label>
+        {#each headers as name (name)}
+          {const title = $derived(titleOf(name))}
+          <label {title}><input type="radio" name="header" class="visually-hidden" value={name} bind:group={look.header} aria-label={title} /><span class="tile"><HeaderArt {name} color={shade} /></span></label>
         {/each}
         {#if look.image}
           <label title="Your picture"><input type="radio" name="header" class="visually-hidden" value="image" bind:group={look.header} aria-label="Your picture" /><span class="tile"><img src={imageOf(look)} alt="" /></span></label>
         {/if}
         <label class="upload"><input type="file" accept="image/*" class="visually-hidden" onchange={pick} disabled={busy} aria-label="Choose a picture" /><span class="tile"><Icon name="plus" size={16} />{busy ? 'One moment' : look.image ? 'Another' : 'Picture'}</span></label>
       </div>
+      <button type="button" class="link small browse" aria-expanded={browsing} onclick={() => (browsing = !browsing)}>{browsing ? 'Hide all headers' : 'Browse all headers'}</button>
+      {#if browsing}<HeaderPicker value={look.header} color={shade} onpick={(name) => (look.header = name)} />{/if}
       {#if look.header === 'image'}
         <label class="part small">Which part to show<input type="range" min="0" max="100" bind:value={look.position} /></label>
       {/if}
@@ -158,6 +165,7 @@
   .emoji > [aria-pressed='true'] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
   .emoji > :global(.more) { display: flex; align-items: center; gap: 5px; height: 34px; margin-left: 3px; padding: 0 12px 0 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
   .emoji > :global(.more:hover) { background: var(--bg-hover); }
+  .browse { margin-top: 9px; }
   .reset { margin-left: auto; }
   @media (max-width: 420px) { .headers { grid-template-columns: repeat(4, 1fr); } }
 </style>

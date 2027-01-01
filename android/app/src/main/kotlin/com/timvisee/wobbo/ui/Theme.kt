@@ -64,6 +64,8 @@ class Tones(val palette: Palette) {
     val today = palette.today.toColor()
     val danger = palette.danger.toColor()
     val soon = palette.soon.toColor()
+    val overdue = palette.overdue.toColor()
+    val tomorrow = palette.tomorrow.toColor()
     private val priorities = listOf(palette.p1, palette.p2, palette.p3, palette.p4).map { it.toColor() }
     fun priority(level: Int) = priorities[(level - 1).coerceIn(0, 3)]
 }

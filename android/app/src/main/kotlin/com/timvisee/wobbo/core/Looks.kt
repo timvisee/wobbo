@@ -26,9 +26,8 @@ data class Look(
     fun withoutImage(): Look? = copy(header = header.takeIf { it != "image" }, image = null, position = null).takeIf { !it.isPlain }
 }
 
-val HEADERS = linkedMapOf(
-    "hills" to "Hills", "waves" to "Waves", "garden" to "Garden", "kitchen" to "Kitchen", "city" to "City", "paper" to "Paper", "stars" to "Stars", "confetti" to "Confetti",
-)
+/** To choose from right away. */
+val SOME_HEADERS = listOf("hills", "waves", "garden", "kitchen", "work", "confetti", "ribbons")
 val EMOJI = listOf("🏡", "🍳", "🌱", "🛒", "✈️", "🎉", "🎁", "📚", "💼", "💻", "🎨", "🎵", "⚽", "🚲", "🐾", "❤️")
 
 /** Hue and strength for each color. The lightness is always the same, so that text stays readable. */
@@ -44,6 +43,8 @@ private val TINTS = mapOf(
 data class Appearance(
     val light: Map<String, String> = emptyMap(),
     val dark: Map<String, String> = emptyMap(),
+    /** Of priorities and dates, see [SIGNAL_NAMES]. The same in light and dark. */
+    val signals: Map<String, String> = emptyMap(),
     val font: String? = null,
     val size: String? = null,
     val corners: String? = null,
@@ -53,6 +54,12 @@ data class Appearance(
 )
 
 val COLOR_NAMES = linkedMapOf("background" to "Background", "sidebar" to "Sidebar", "tasks" to "Tasks", "text" to "Text", "accent" to "Accent")
+val SIGNAL_NAMES = linkedMapOf("p1" to "Urgent", "p2" to "High", "p3" to "Medium", "overdue" to "Overdue", "today" to "Today", "tomorrow" to "Tomorrow")
+val SIGNAL_SETS = linkedMapOf(
+    "Calm" to mapOf("p1" to "#b0605c", "p2" to "#a98350", "p3" to "#64849f", "overdue" to "#b0605c", "today" to "#4f7f6c", "tomorrow" to "#74797f"),
+    "Bright" to mapOf("p1" to "#e3002b", "p2" to "#ff7a00", "p3" to "#0a7cff", "overdue" to "#e3002b", "today" to "#00934a", "tomorrow" to "#8a3ffc"),
+    "Easy to tell apart" to mapOf("p1" to "#d55e00", "p2" to "#e69f00", "p3" to "#0072b2", "overdue" to "#d55e00", "today" to "#0072b2", "tomorrow" to "#a8568a"),
+)
 val FONTS = linkedMapOf(
     "system" to "Standard", "inter" to "Inter", "rounded" to "Nunito", "serif" to "Merriweather", "literata" to "Literata", "legible" to "Atkinson", "mono" to "JetBrains Mono",
 )
@@ -116,7 +123,14 @@ data class Palette(
     val text: String, val muted: String, val line: String, val lineSoft: String,
     val accent: String, val accentSoft: String, val onAccent: String, val today: String,
     val danger: String, val soon: String, val p1: String, val p2: String, val p3: String, val p4: String,
-)
+    val overdue: String = danger, val tomorrow: String = soon,
+) {
+    /** With the colors that someone chose, in a shade that can be read here. */
+    fun with(signals: Map<String, String>): Palette {
+        fun of(key: String, usual: String) = signals[key]?.takeIf(::isHex)?.let { readable(it, background, if (key.startsWith("p")) 3.0 else 4.5) } ?: usual
+        return copy(p1 = of("p1", p1), p2 = of("p2", p2), p3 = of("p3", p3), overdue = of("overdue", overdue), today = of("today", today), tomorrow = of("tomorrow", tomorrow))
+    }
+}
 
 private fun onAccent(accent: String) = if (isDark(accent)) "#ffffff" else fromLch(0.2, 0.03, toLch(accent).h)
 
@@ -187,7 +201,7 @@ fun palettes(look: Appearance, dark: Boolean, accentName: String): Palettes {
     else standard(dark, named.hue, named.tint, accent)
     // Text that can't be read here is only for the rest of the page.
     fun part(key: String) = colors[key]?.let { color -> surface(color, text?.takeIf { contrast(it, color) >= 4.5 }, accentOn(color, 5.3)) }
-    return Palettes(page, part("sidebar") ?: page.copy(background = page.side), part("tasks"))
+    return Palettes(page.with(look.signals), (part("sidebar") ?: page.copy(background = page.side)).with(look.signals), part("tasks")?.with(look.signals))
 }
 
 /** What is in a project that has a tint of its own. Text keeps the contrast that it has elsewhere. */

@@ -10,6 +10,8 @@ val version = providers.fileContents(rootProject.layout.projectDirectory.file(".
 
 android {
     namespace = "com.timvisee.wobbo"
+    // The drawings for the top of projects, which the website has too.
+    sourceSets.getByName("main").assets.srcDir("../../web/src/headers")
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }

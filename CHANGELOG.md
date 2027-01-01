@@ -12,11 +12,14 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Rename, share, archive or delete a project or label by right-clicking it in the sidebar.
 - *Plan my day*: swipe a task to the right for today, or to the left for tomorrow.
 - A dark sidebar next to a light page, under *Settings, Appearance*.
+- 55 headers for projects, for all kinds of subjects and with patterns. Find one by name.
+- Choose the colors of priorities and dates, under *Settings, Appearance, Advanced*.
 - Pick any emoji for a project, with a search.
 
 ### Better
 
 - *Today* and *Upcoming* leave out tasks that are assigned to others, and say how many. Show them under *View*.
+- Android: hold the title of a section on a board to move it.
 - Folded sections and subtasks stay that way after reloading, and you can choose what is folded at first.
 - While syncing, people with the same email address are linked by themselves, so tasks are for the right person.
 

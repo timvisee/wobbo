@@ -379,9 +379,9 @@
   .until > :global(svg) { margin-top: 0.2em; }
   .dot { width: 8px; height: 8px; }
   .narrow .dot { margin-top: 0.42em; }
-  .meta .overdue { color: var(--danger); }
+  .meta .overdue { color: var(--overdue); }
   .meta .today { color: var(--today); font-weight: 600; }
-  .meta .tomorrow { color: var(--soon); }
+  .meta .tomorrow { color: var(--tomorrow); }
   .meta .narrow { display: none; }
   .where { display: flex; align-items: center; gap: 6px; max-width: 150px; margin-top: 2px; }
   .where:hover { color: var(--text); }

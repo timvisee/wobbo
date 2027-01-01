@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { cleanLook as clean, shownSignals, SIGNAL_SETS } from './appearance'
 import { contrast, fromLch, isDark, mix, readable, toLch } from './color'
 import { applied, cleanLook, colorsFor, PRESETS, problems, type Look, type Mode } from './appearance'
 
@@ -93,4 +94,17 @@ test('dialogs and buttons can be seen on black', () => {
     const { style } = applied({ dark: { background: '#000000', text } }, 'dark', 'green')
     for (const [name, least] of [['bg-raised', 1.1], ['bg-hover', 1.15], ['line', 1.3]] as const) expect(contrast(style[`--${name}`], '#000000'), name).toBeGreaterThan(least)
   }
+})
+
+test('priorities and dates can have other colors, which can always be read', () => {
+  expect(clean({ signals: { p1: '#FF0000', p4: '#00ff00', today: 'red' } })).toEqual({ signals: { p1: '#ff0000' } })
+  for (const signals of [...Object.values(SIGNAL_SETS), { p1: '#ffffff', tomorrow: '#000000' }]) for (const mode of ['light', 'dark'] as const) for (const background of [undefined, '#f3e7cf', '#0c1222']) {
+    const look = clean({ signals, light: { background }, dark: { background } })
+    const { style } = applied(look, mode, 'green')
+    const on = style['--bg'] ?? (mode === 'light' ? '#ffffff' : '#1a201d')
+    for (const name of Object.keys(signals)) expect(contrast(style[`--${name}`], on), name).toBeGreaterThanOrEqual(name.startsWith('p') ? 2.9 : 4.4)
+  }
+  // Only what is chosen.
+  expect(Object.keys(applied({ signals: { p2: '#123456' } }, 'light', 'green').style)).toEqual(['--p2'])
+  expect(shownSignals({}, 'light', 'green').tomorrow).toBe('#8a5a00')
 })

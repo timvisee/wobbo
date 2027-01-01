@@ -174,10 +174,10 @@ private val HINTS = mapOf("background" to "Dialogs and lines follow it", "tasks"
 
 /** Only what differs from the default, which is all that is stored. */
 private fun clean(look: Appearance): JsonObject {
-    fun colors(from: Map<String, String>) = from.filter { (key, color) -> key in COLOR_NAMES && isHex(color) }.mapValues { JsonPrimitive(it.value.lowercase()) }.takeIf { it.isNotEmpty() }?.let(::JsonObject)
+    fun colors(from: Map<String, String>, names: Map<String, String> = COLOR_NAMES) = names.keys.mapNotNull { key -> from[key]?.let { key to it } }.toMap().filter { (_, color) -> isHex(color) }.mapValues { JsonPrimitive(it.value.lowercase()) }.takeIf { it.isNotEmpty() }?.let(::JsonObject)
     fun pick(value: String?, options: Collection<String>, usual: String?) = value?.takeIf { it in options && it != usual }?.let(::JsonPrimitive)
     return JsonObject(listOf<Pair<String, JsonElement?>>(
-        "light" to colors(look.light), "dark" to colors(look.dark), "font" to pick(look.font, FONTS.keys, "system"), "size" to pick(look.size, SIZES.keys, "normal"), "corners" to pick(look.corners, CORNERS.keys, "normal"),
+        "light" to colors(look.light), "dark" to colors(look.dark), "signals" to colors(look.signals, SIGNAL_NAMES), "font" to pick(look.font, FONTS.keys, "system"), "size" to pick(look.size, SIZES.keys, "normal"), "corners" to pick(look.corners, CORNERS.keys, "normal"),
         "density" to pick(look.density, listOf("compact", "roomy"), null), "style" to pick(look.style, listOf("plain", "cards"), null),
     ).mapNotNull { (key, value) -> value?.let { key to it } }.toMap())
 }
@@ -250,6 +250,25 @@ private fun AppearanceSettings() = FormPage("Appearance") {
             if (contrast(chosen, shown.page.background) >= least) continue
             Small("This $key color is hard to read on this background, so it may show in a clearer shade.", color = tones.soon)
             TextLink("Use a clearer shade") { readable(chosen, shown.page.background, 4.5).let { save(if (dark) look.copy(dark = look.dark + (key to it)) else look.copy(light = look.light + (key to it))) } }
+        }
+    }
+    Part("Priorities and dates", about = "The same in light and dark mode, in a shade that is easy to read") {
+        fun shown(signals: Map<String, String>) = palettes(look.copy(signals = signals), dark, state.accent).page.let { linkedMapOf("p1" to it.p1, "p2" to it.p2, "p3" to it.p3, "overdue" to it.overdue, "today" to it.today, "tomorrow" to it.tomorrow) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(9.dp)) {
+            for ((name, signals) in mapOf("Normal" to emptyMap<String, String>()) + SIGNAL_SETS) {
+                val chosen = look.signals == signals
+                Column(Modifier.clip(shapes.medium).background(if (chosen) tones.accentSoft else tones.raised).border(if (chosen) 2.5.dp else 1.dp, if (chosen) tones.accent else tones.line, shapes.medium).selectable(chosen, role = Role.RadioButton) { save(look.copy(signals = signals)) }.padding(13.dp, 11.dp), Arrangement.spacedBy(7.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { for (color in shown(signals).values) Dot(color.toColor(), 12.dp) }
+                    Text(name)
+                }
+            }
+        }
+        val now = shown(look.signals)
+        for ((key, title) in SIGNAL_NAMES) Row(Modifier.fillMaxWidth().clip(shapes.small).clickable { ui.pickColor(title, now.getValue(key)) { save(look.copy(signals = look.signals + (key to it))) } }.heightIn(min = 46.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Icon(if (key.startsWith("p")) Symbol.Flag else Symbol.Calendar, now.getValue(key).toColor(), 19.dp)
+            Text(title, Modifier.weight(1f), style = type.bodyLarge)
+            if (key in look.signals) TextLink("Back to normal") { save(look.copy(signals = look.signals - key)) }
+            Box(Modifier.size(30.dp).clip(CircleShape).background(now.getValue(key).toColor()).border(1.dp, tones.line, CircleShape))
         }
     }
     Part("Text") {

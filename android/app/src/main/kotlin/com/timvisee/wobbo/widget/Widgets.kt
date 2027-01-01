@@ -339,7 +339,7 @@ class RowService : RemoteViewsService() {
             setInt(R.id.content, "setPaintFlags", Paint.ANTI_ALIAS_FLAG or if (row.done) Paint.STRIKE_THRU_TEXT_FLAG else 0)
             setTextViewText(R.id.due, row.due)
             setViewVisibility(R.id.due, if (row.due.isEmpty()) View.GONE else View.VISIBLE)
-            colors.set(this, R.id.due, "setTextColor") { when (row.urgency) { Urgency.Late -> it.danger; Urgency.Today -> it.today; Urgency.Later -> it.muted } }
+            colors.set(this, R.id.due, "setTextColor") { when (row.urgency) { Urgency.Late -> it.overdue; Urgency.Today -> it.today; Urgency.Later -> it.muted } }
             setTextViewText(R.id.project, row.project)
             colors.set(this, R.id.project, "setTextColor") { it.muted }
             setViewVisibility(R.id.details, if (row.due.isEmpty() && row.project.isEmpty()) View.GONE else View.VISIBLE)

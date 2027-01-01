@@ -22,6 +22,8 @@
   --danger: light-dark(#ad2c30, #f08482);
   --today: light-dark(#23704f, #6cc3a3);
   --soon: light-dark(#8a5a00, #dfb45c);
+  --overdue: var(--danger);
+  --tomorrow: var(--soon);
   --p1: light-dark(#cf3e40, #f07b79);
   --p2: light-dark(#d2701f, #f0a05c);
   --p3: light-dark(#3176c9, #7bb0ee);
@@ -72,13 +74,13 @@
 :root[data-side] .app > aside {
   color: var(--side-text); background-color: var(--side-bg);
   --bg: var(--side-bg); --bg-side: var(--side-bg-side); --bg-raised: var(--side-bg-raised); --bg-hover: var(--side-bg-hover); --bg-row: var(--side-bg-row); --bg-column: var(--side-bg-column);
-  --text: var(--side-text); --muted: var(--side-muted); --line: var(--side-line); --line-soft: var(--side-line-soft); --today: var(--side-today); --soon: var(--side-soon); --danger: var(--side-danger);
+  --text: var(--side-text); --muted: var(--side-muted); --line: var(--side-line); --line-soft: var(--side-line-soft); --today: var(--side-today); --soon: var(--side-soon); --danger: var(--side-danger); --overdue: var(--side-overdue); --tomorrow: var(--side-tomorrow);
   --accent: var(--side-accent); --accent-soft: var(--side-accent-soft); --on-accent: var(--side-on-accent); --p1: var(--side-p1); --p2: var(--side-p2); --p3: var(--side-p3); --p4: var(--side-p4);
 }
 :root[data-tasks] :where(main, #dnd-action-dragged-el) .task {
   color: var(--task-text);
   --bg: var(--task-bg); --bg-side: var(--task-bg-side); --bg-raised: var(--task-bg-raised); --bg-hover: var(--task-bg-hover); --bg-row: var(--task-bg-row); --bg-column: var(--task-bg-column);
-  --text: var(--task-text); --muted: var(--task-muted); --line: var(--task-line); --line-soft: var(--task-line-soft); --today: var(--task-today); --soon: var(--task-soon); --danger: var(--task-danger);
+  --text: var(--task-text); --muted: var(--task-muted); --line: var(--task-line); --line-soft: var(--task-line-soft); --today: var(--task-today); --soon: var(--task-soon); --danger: var(--task-danger); --overdue: var(--task-overdue); --tomorrow: var(--task-tomorrow);
   --accent: var(--task-accent); --accent-soft: var(--task-accent-soft); --on-accent: var(--task-on-accent); --p1: var(--task-p1); --p2: var(--task-p2); --p3: var(--task-p3); --p4: var(--task-p4);
 }
 :root[data-tasks] :where(main, #dnd-action-dragged-el) .task:not(.selected) { background-color: var(--bg); }

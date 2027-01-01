@@ -66,7 +66,7 @@
   const members = $derived(membersOf(project.id))
   const doubles = $derived(store.doubles?.filter(({ project_id, other_id }) => project_id === project.id || other_id === project.id) ?? [])
   const look = $derived(lookOf(project))
-  const banner = $derived(!!look && (isDrawing(look.header) || (look.header === 'image' && !!look.image)))
+  const banner = $derived(!!look && ((look.header === 'image' && !!look.image) || isDrawing(look.header)))
   $effect(() => {
     if (look?.header === 'image' && look.image) void loadImage(project.id, look.image)
   })

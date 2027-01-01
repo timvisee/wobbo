@@ -293,7 +293,7 @@ private fun Properties(task: Task, before: () -> Unit) {
         Property("Project", { open { task -> ui.pickProject(task.projectId, task.sectionId) { to, into -> ui.actions.move(listOf(task), to, into) } } }, { ProjectMark(project) }) {
             Text((project?.name ?: "") + (section?.let { " / ${it.name}" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val color = if (task.isDone || task.dueDate == null || task.isFlexible) tones.text else if (task.dueDate < today) tones.danger else if (task.dueDate == today) tones.today else tones.text
+        val color = if (task.isDone || task.dueDate == null || task.isFlexible) tones.text else if (task.dueDate < today) tones.overdue else if (task.dueDate == today) tones.today else tones.text
         Property("Date", { open { task -> ui.pickDate(task.schedule) { change -> ui.reschedule(listOf(task.id), change) } } }, { Icon(Symbol.Calendar, if (task.dueDate == null) tones.muted else color) }) {
             if (ripe != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {

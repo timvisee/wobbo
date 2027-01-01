@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.zIndex
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.State
@@ -246,6 +248,14 @@ private class Held(val task: Task, val start: Rect, val from: Offset) {
     val shift get() = at - from
 }
 
+/** A section on its way to another place. */
+private class Carried(val key: String, order: List<String>, /** Where it was on the screen. */ val left: Float, private val from: Float) {
+    var order by mutableStateOf(order)
+    var at by mutableStateOf(from)
+    var moved = false
+    val shift get() = at - from
+}
+
 @Composable
 private fun Board(
     project: Project, columns: List<BoardColumn>, view: View, actions: @Composable RowScope.() -> Unit, header: @Composable () -> Unit, bare: Boolean, nothing: @Composable () -> Unit, completed: Completed?, hidden: Int,
@@ -262,11 +272,42 @@ private fun Board(
     val cardBounds = remember { HashMap<String, Rect>() }
     var root by remember { mutableStateOf(Offset.Zero) }
     var held by remember { mutableStateOf<Held?>(null) }
+    /** A section that is being moved, and the order that it leads to. */
+    var carried by remember { mutableStateOf<Carried?>(null) }
     val latest by rememberUpdatedState(columns)
+    val shownColumns = carried?.order?.let { order -> columns.sortedBy { column -> order.indexOf(column.key).let { if (column.section == null) -1 else if (it < 0) order.size else it } } } ?: columns
     // Nearly as wide as a phone, with a bit of the next one.
     val width = minOf(LocalConfiguration.current.screenWidthDp * 0.86f, 340f).dp
     val step = with(density) { (width + COLUMN_GAP).toPx() }
     val snap = remember(across, step) { ColumnSnap(across, step) }
+
+    /** Where the one that is carried is now, next to the place that it has in the row. */
+    val side = with(density) { 12.dp.toPx() }
+    fun strayed(carried: Carried, index: Int) = carried.left + carried.shift - (side + index * step - across.value)
+    /** Trades places once it's more than halfway over the next one. */
+    fun carry(carried: Carried) {
+        val first = latest.count { it.section == null }
+        val from = carried.order.indexOf(carried.key)
+        val to = ((carried.left + carried.shift + across.value - side) / step).roundToInt().minus(first).coerceIn(0, carried.order.lastIndex)
+        if (to == from || from < 0) return
+        haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        carried.order = carried.order.toMutableList().apply { add(to, removeAt(from)) }
+    }
+    LaunchedEffect(carried) {
+        val current = carried
+        if (current == null) {
+            if (!across.isScrollInProgress) across.animateScrollTo(snap.nearest().roundToInt())
+            return@LaunchedEffect
+        }
+        val edge = with(density) { 64.dp.toPx() }
+        while (true) {
+            val x = current.at - root.x
+            val by = if (x < edge) x - edge else if (x > across.viewportSize - edge) x - (across.viewportSize - edge) else 0f
+            if (by != 0f && current.moved) across.dispatchRawDelta((by / edge).coerceIn(-1f, 1f) * 14)
+            if (current.moved) carry(current)
+            delay(16)
+        }
+    }
 
     fun aim(held: Held) {
         val center = held.start.translate(held.shift).center
@@ -316,7 +357,7 @@ private fun Board(
             delay(16)
         }
     }
-    DisposableEffect(Unit) { onDispose { if (held != null) ui.space.setDragging(false) } }
+    DisposableEffect(Unit) { onDispose { if (held != null || carried != null) ui.space.setDragging(false) } }
 
     // On its side, a phone has hardly any room for columns below all of that.
     val short = LocalConfiguration.current.screenHeightDp < 480
@@ -326,15 +367,46 @@ private fun Board(
         if (bare) nothing()
         Box(Modifier.weight(1f).onGloballyPositioned { root = it.boundsInRoot().topLeft }) {
             Row(Modifier.fillMaxHeight().horizontalScroll(across, flingBehavior = rememberSnapFlingBehavior(snap)).padding(start = 12.dp, end = 12.dp, bottom = if (short) 8.dp else 92.dp), Arrangement.spacedBy(COLUMN_GAP)) {
-                for (column in columns) key(column.key) {
+                shownColumns.forEachIndexed { place, column -> key(column.key) {
                     val scroll = rememberScrollState()
                     DisposableEffect(column.key) {
                         scrolls[column.key] = scroll
                         onDispose { scrolls -= column.key; columnBounds -= column.key; listBounds -= column.key }
                     }
                     val aimed = held?.target?.first == column.key
-                    Column(Modifier.width(width).onGloballyPositioned { columnBounds[column.key] = it.boundsInRoot() }.clip(shapes.large).background(if (aimed) tones.hover else tones.column)) {
-                        Row(Modifier.heightIn(min = 46.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val lifted = carried?.takeIf { it.key == column.key }
+                    val latestPlace by rememberUpdatedState(place)
+                    // The others make room for it.
+                    val slid by animateFloatAsState(place.toFloat(), label = "place")
+                    Column(Modifier.zIndex(if (lifted != null) 1f else 0f).offset { IntOffset(carried?.takeIf { it.key == column.key }?.let { strayed(it, latestPlace).roundToInt() } ?: ((slid - latestPlace) * step).roundToInt(), 0) }.then(if (lifted != null) Modifier.shadow(12.dp, shapes.large) else Modifier).width(width).onGloballyPositioned { columnBounds[column.key] = it.boundsInRoot() }.clip(shapes.large).background(if (aimed) tones.hover else tones.column)) {
+                        // Holding the title moves the section.
+                        Row(Modifier.then(if (column.section == null) Modifier else Modifier.pointerInput(column.key) {
+                            fun end() {
+                                carried = null
+                                ui.space.setDragging(false)
+                            }
+                            detectDragGesturesAfterLongPress(
+                                { offset ->
+                                    val order = latest.filter { it.section != null }.map { it.key }
+                                    val bounds = columnBounds[column.key]
+                                    if (order.size < 2 || bounds == null) return@detectDragGesturesAfterLongPress
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    ui.space.setDragging(true)
+                                    carried = Carried(column.key, order, side + latest.indexOfFirst { it.key == column.key } * step - across.value, bounds.left + offset.x)
+                                },
+                                {
+                                    carried?.let { if (it.order != latest.filter { each -> each.section != null }.map { each -> each.key }) ui.actions.reorderSections(project.id, it.order) }
+                                    end()
+                                },
+                                { end() },
+                            ) { change, by ->
+                                carried?.let {
+                                    change.consume()
+                                    it.at += by.x
+                                    if (abs(it.shift) > viewConfiguration.touchSlop) it.moved = true
+                                }
+                            }
+                        }).heightIn(min = 46.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Heading(column.title ?: project.name, Modifier.weight(1f), if (column.tasks.isEmpty()) "" else "${column.tasks.size}", type.titleSmall)
                             if (column.section != null) IconButton(Symbol.More, "Section actions", size = 18.dp) { ui.sectionMenu(project, column.section) }
                         }
@@ -385,7 +457,7 @@ private fun Board(
                             Text("Add task", color = tones.muted, style = type.labelMedium)
                         }
                     }
-                }
+                } }
                 Column(Modifier.width(200.dp), Arrangement.spacedBy(8.dp)) {
                     if (view.group == GroupBy.Section) Button("Add section", Modifier.fillMaxWidth(), Weight.Quiet, Symbol.Plus) { ui.addSection(project) }
                     if (hidden > 0) WaitingHint(hidden, Page.Project, project)

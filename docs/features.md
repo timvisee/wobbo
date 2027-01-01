@@ -112,6 +112,7 @@ makes those a link.
 The owner of a project can choose *Look…* in its menu, to give it a background,
 a drawing or picture at the top, and an emoji. Everyone in the project sees it, and tasks
 that you open from it have the same background.
+*Browse all headers* shows 55 drawings of places, themes and patterns, which you can search by what they are about.
 You can turn this off for yourself in the settings.
 
 Pictures are made smaller in the browser, which also removes details such as
@@ -428,6 +429,8 @@ in a project you share.
 *Dark sidebar* in the settings makes the sidebar dark next to a light page.
 
 Below the theme and color in the settings, **Advanced** opens a dialog with more to choose, next to a preview: colors for the background, sidebar, tasks, text and accent, the font, text size, spacing, corners and how tasks in lists are set apart. The fonts come with the app, under the [Open Font License](../web/public/fonts-license.txt). Start from a ready-made look, or paste one that someone shared as text.
+**Priorities and dates** have colors of their own there, with a few ready-made sets. One of those is easy to tell apart
+when you don't see all colors.
 Dark mode follows the colors for light mode until you choose its own, and the other way around. Everything else, such as lines and dialogs, follows from your colors. Text that would be hard to read is shown in a clearer shade.
 
 ## Two-step sign-in

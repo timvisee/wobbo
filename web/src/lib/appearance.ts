@@ -9,6 +9,16 @@ export const COLOR_NAMES = { background: 'Background', sidebar: 'Sidebar', tasks
 export type ColorKey = keyof typeof COLOR_NAMES
 export type Colors = Partial<Record<ColorKey, string>>
 
+/** Of priorities and dates. One color for light and dark, as a shade that can be read is used. */
+export const SIGNAL_NAMES = { p1: 'Urgent', p2: 'High', p3: 'Medium', overdue: 'Overdue', today: 'Today', tomorrow: 'Tomorrow' }
+export type SignalKey = keyof typeof SIGNAL_NAMES
+export type Signals = Partial<Record<SignalKey, string>>
+export const SIGNAL_SETS: Record<string, Signals> = {
+  Calm: { p1: '#b0605c', p2: '#a98350', p3: '#64849f', overdue: '#b0605c', today: '#4f7f6c', tomorrow: '#74797f' },
+  Bright: { p1: '#e3002b', p2: '#ff7a00', p3: '#0a7cff', overdue: '#e3002b', today: '#00934a', tomorrow: '#8a3ffc' },
+  'Easy to tell apart': { p1: '#d55e00', p2: '#e69f00', p3: '#0072b2', overdue: '#d55e00', today: '#0072b2', tomorrow: '#a8568a' },
+}
+
 /** All but the first come with the app, see fonts.css. */
 export const FONTS = {
   system: { name: 'Standard', kind: 'Of your device', stack: 'system-ui, sans-serif' },
@@ -25,6 +35,7 @@ export const CORNERS = { square: 0, normal: 1, round: 1.8 }
 export interface Look {
   light?: Colors
   dark?: Colors
+  signals?: Signals
   font?: keyof typeof FONTS
   size?: keyof typeof SIZES
   corners?: keyof typeof CORNERS
@@ -48,8 +59,8 @@ const pick = <T extends object>(options: T, value: unknown) =>
 export function cleanLook(input: unknown): Look {
   if (!input || typeof input !== 'object') return {}
   const from = input as Record<string, unknown>
-  const colors = (value: unknown) => {
-    const entries = Object.keys(COLOR_NAMES).map((key) => [key, (value as Record<string, unknown> | undefined)?.[key]])
+  const colors = (value: unknown, names: object = COLOR_NAMES) => {
+    const entries = Object.keys(names).map((key) => [key, (value as Record<string, unknown> | undefined)?.[key]])
     const valid = entries.filter(([, color]) => isHex(color)).map(([key, color]) => [key, (color as string).toLowerCase()])
     return valid.length ? (Object.fromEntries(valid) as Colors) : undefined
   }
@@ -57,6 +68,7 @@ export function cleanLook(input: unknown): Look {
   const look: Look = {
     light: colors(from.light),
     dark: colors(from.dark),
+    signals: colors(from.signals, SIGNAL_NAMES) as Signals | undefined,
     font: normal(pick(FONTS, from.font), 'system') as Look['font'],
     size: normal(pick(SIZES, from.size), 'normal') as Look['size'],
     corners: normal(pick(CORNERS, from.corners), 'normal') as Look['corners'],
@@ -113,8 +125,12 @@ const LEAST_ACCENT = 1.6
 const modeOf = (background: string): Mode => (isDark(background) ? 'dark' : 'light')
 const onAccent = (accent: string) => (isDark(accent) ? '#ffffff' : fromLch([0.2, 0.03, toLch(accent)[2]]))
 
+/** Those that someone chose, in a shade that can be read here. Priorities are circles and flags, and dates are text. */
+const signalsOn = (background: string, signals: Signals = {}) =>
+  Object.fromEntries(Object.entries(signals).map(([name, color]) => [name, readable(color, background, name.startsWith('p') ? 3 : 4.5)])) as Signals
+
 /** All colors for whatever is on a background. */
-function surface(background: string, text: string | undefined, accent: string) {
+function surface(background: string, text: string | undefined, accent: string, chosen?: Signals) {
   const mode = modeOf(background)
   const dark = mode === 'dark'
   const [l, c, h] = toLch(background)
@@ -134,7 +150,7 @@ function surface(background: string, text: string | undefined, accent: string) {
   // Has text in both of these on it.
   let soft = 0.17 + lift
   while (soft > 0.08 && Math.min(contrast(accent, mix(background, accent, soft)), contrast(muted, mix(background, accent, soft))) < 4.5) soft -= 0.01
-  const signals = Object.entries(SIGNALS).map(([name, signal]) => [name, readable(signal[mode], background, signal.least)])
+  const signals = Object.fromEntries(Object.entries(SIGNALS).map(([name, signal]) => [name, readable(signal[mode], background, signal.least)])) as Record<keyof typeof SIGNALS, string>
   return {
     bg: background,
     'bg-side': side,
@@ -151,7 +167,10 @@ function surface(background: string, text: string | undefined, accent: string) {
     'on-accent': onAccent(accent),
     today: readable(accent, background, 4.5),
     p4: toward(0.48),
-    ...(Object.fromEntries(signals) as Record<keyof typeof SIGNALS, string>),
+    ...signals,
+    overdue: signals.danger,
+    tomorrow: signals.soon,
+    ...signalsOn(background, chosen),
   }
 }
 
@@ -190,16 +209,16 @@ export function applied(look: Look, mode: Mode, accentName: string, darkSidebar 
     set('', { hue: hue.toFixed(0), tint: Math.min(1, chroma / 0.06).toFixed(2), accent, 'on-accent': onAccent(accent) })
   }
   if (colors.background || colors.text) {
-    set('', surface(background, text, accent))
+    set('', surface(background, text, accent, look.signals))
     data.scheme = modeOf(background)
-  }
+  } else set('', signalsOn(background, look.signals) as Record<string, string>)
   for (const [key, prefix] of [['sidebar', 'side'], ['tasks', 'task']] as const) {
     const color = colors[key]
     if (!color) continue
     // Text that can't be read here is only for the rest of the page.
     const usable = text && contrast(text, color) >= 4.5 ? text : undefined
     // Stands out a bit more than needed, as it is also used on a shade of itself.
-    set(`${prefix}-`, surface(color, usable, accentOn(color, 5.3)))
+    set(`${prefix}-`, surface(color, usable, accentOn(color, 5.3), look.signals))
     data[key === 'sidebar' ? 'side' : 'tasks'] = modeOf(color)
   }
 
@@ -216,6 +235,13 @@ export function shownColors(look: Look, mode: Mode, accentName: string): Record<
   const { colors, background, text, accent } = main(look, mode, accentName)
   const all = surface(background, text, accent)
   return { background, sidebar: colors.sidebar ?? all['bg-side'], tasks: colors.tasks ?? background, text: colors.text ?? all.text, accent: colors.accent ?? accent }
+}
+
+/** What priorities and dates look like now. */
+export function shownSignals(look: Look, mode: Mode, accentName: string): Record<SignalKey, string> {
+  const { background, text, accent } = main(look, mode, accentName)
+  const { p1, p2, p3, overdue, today, tomorrow } = surface(background, text, accent, look.signals)
+  return { p1, p2, p3, overdue, today, tomorrow }
 }
 
 export interface Problem {

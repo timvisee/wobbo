@@ -290,7 +290,7 @@
   .mark.armed { background: var(--accent); color: var(--on-accent); }
   .top { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; }
   .why { font-weight: 650; color: var(--accent); }
-  .overdue { color: var(--soon); }
+  .overdue { color: var(--overdue); }
   .count { font-variant-numeric: tabular-nums; }
   h2 { margin: 16px 0 6px; font-size: 25px; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
   h2 button:hover { color: var(--accent); }

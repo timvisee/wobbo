@@ -322,7 +322,7 @@ private fun PlanCard(item: ToPlan, count: String) {
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).shadow(3.dp, shapes.large).clip(shapes.large).background(tones.raised).border(1.dp, tones.line, shapes.large).clickable(onClickLabel = "Open task") { ui.openTask(task.id) }.padding(18.dp), Arrangement.spacedBy(9.dp)) {
         Row {
-            Text(why, Modifier.weight(1f), if (reason == Reason.Overdue) tones.danger else tones.accent, style = type.labelMedium)
+            Text(why, Modifier.weight(1f), if (reason == Reason.Overdue) tones.overdue else tones.accent, style = type.labelMedium)
             Small(count)
         }
         Text(task.content, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis)

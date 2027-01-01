@@ -1,6 +1,8 @@
 // How a project can look: a tint, a header and an emoji. Everyone in the project
 // sees the same.
 
+import names from './header-names.json'
+
 export interface Look {
   /** Color for the background. */
   tint?: string | null
@@ -15,18 +17,19 @@ export interface Look {
 }
 
 /** Drawings, see `HeaderArt.svelte`. */
-export const HEADERS = {
-  hills: 'Hills',
-  waves: 'Waves',
-  garden: 'Garden',
-  kitchen: 'Kitchen',
-  city: 'City',
-  paper: 'Paper',
-  stars: 'Stars',
-  confetti: 'Confetti',
+export const HEADERS: { name: string; title: string; group: string; words: string }[] = names
+/** To choose from right away. */
+export const SOME_HEADERS = ['hills', 'waves', 'garden', 'kitchen', 'work', 'confetti', 'ribbons']
+export const titleOf = (header: string) => HEADERS.find(({ name }) => name === header)?.title ?? 'Header'
+export const isDrawing = (name: string | null | undefined): name is string => HEADERS.some((header) => header.name === name)
+/** Those with every word in their name or what they are about. */
+export function findHeaders(text: string) {
+  const wanted = text.split(/\s+/).filter(Boolean)
+  return HEADERS.filter(({ title, group, words }) => {
+    const all = `${title} ${group} ${words}`.toLowerCase().split(/[\s-]+/)
+    return wanted.every((part) => all.some((word) => word.startsWith(part)))
+  })
 }
-export type Drawing = keyof typeof HEADERS
-export const isDrawing = (name: string | null | undefined): name is Drawing => !!name && Object.hasOwn(HEADERS, name)
 
 export const EMOJI = ['🏡', '🍳', '🌱', '🛒', '✈️', '🎉', '🎁', '📚', '💼', '💻', '🎨', '🎵', '⚽', '🚲', '🐾', '❤️']
 

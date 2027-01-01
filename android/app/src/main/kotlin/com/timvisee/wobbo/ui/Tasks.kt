@@ -109,7 +109,7 @@ private fun Details(task: Task, showProject: Boolean, hideDate: Boolean, card: B
         if (ripe != null) Detail(describeRipeness(task, today, true), lead = { RipenessBar(ripe) })
         else if (due.isNotEmpty() || (task.recurrence != null && hideDate)) {
             val date = task.dueDate!!
-            val color = if (task.isDone || task.isFlexible) tones.muted else if (date < today) tones.danger else if (date == today) tones.today else if (date == addDays(today, 1)) tones.soon else tones.muted
+            val color = if (task.isDone || task.isFlexible) tones.muted else if (date < today) tones.overdue else if (date == today) tones.today else if (date == addDays(today, 1)) tones.tomorrow else tones.muted
             Detail(due, color, Symbol.Calendar.takeIf { !hideDate }, end = Symbol.Repeat.takeIf { task.recurrence != null })
         }
         if (children.isNotEmpty()) Detail("${children.count { it.isDone }}/${children.size}", icon = Symbol.Subtasks)
