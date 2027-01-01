@@ -101,3 +101,7 @@ private func html(_ parts: [Inline]) -> String {
     #expect(describeDevice("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36") == ("Chrome on Linux", false))
     #expect(describeDevice("curl/8.1").name == "curl" && describeDevice("").name == "Unknown device")
 }
+
+@Test func findsWords() {
+    #expect(startsWords("Café-garden (new)", wordsOf("cafe GAR")) && startsWords("@phone", wordsOf("pho")) && !startsWords("Groceries", wordsOf("ries")))
+}

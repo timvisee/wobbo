@@ -204,6 +204,15 @@ struct Step {
     /** What something was the last time that it was loaded. */
     public func remembered<T: Decodable>(_ path: String) -> T? { storage.load(path).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
 
+    /** Everything someone has access to, as JSON to keep. */
+    public func export() async -> Data? {
+        await synchronize()
+        do { return try await api.send("GET", "/export", user: account.userId).body } catch let error as ApiError {
+            tell(error.isUnreachable ? "This isn’t possible while offline" : error.message, error: true)
+        } catch { tell(error.localizedDescription, error: true) }
+        return nil
+    }
+
     /** The picture at the top of a project. */
     public func picture(_ projectId: String, _ image: String) async -> Data? {
         if let data = storage.load("image:\(image)") { return data }

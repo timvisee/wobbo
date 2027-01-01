@@ -162,4 +162,13 @@ func withHidden(_ ids: [String], tasks: [Task]) -> [String] {
 }
 
 /** Text to compare with, so that “cafe” finds “Café”. */
+/** The words that someone searches for. */
+public func wordsOf(_ query: String) -> [String] { fold(query).split(whereSeparator: \.isWhitespace).map(String.init) }
+
+/** Whether every word is the start of one in the text. */
+public func startsWords(_ text: String, _ words: [String]) -> Bool {
+    let text = fold(text), plain = " \(text) " + String(text.map { $0.isLetter || $0.isNumber ? $0 : " " })
+    return words.allSatisfy { plain.contains(" \($0)") }
+}
+
 func fold(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased() }

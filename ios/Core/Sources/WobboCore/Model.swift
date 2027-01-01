@@ -241,8 +241,10 @@ public struct Server: Codable, Sendable, Equatable {
     /** Whether it can send email. */
     public var mail: Bool
     public var guestLinks: Bool
+    /** Whether people can keep another account in sync. */
+    public var accountSync: Bool
 
-    enum CodingKeys: String, CodingKey { case name, version, accent, announcement, mail, keepDeletedDays = "keep_deleted_days", guestLinks = "guest_links" }
+    enum CodingKeys: String, CodingKey { case name, version, accent, announcement, mail, keepDeletedDays = "keep_deleted_days", guestLinks = "guest_links", accountSync = "account_sync" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         name = try fields.value(.name, or: "Wobbo")
@@ -252,6 +254,7 @@ public struct Server: Codable, Sendable, Equatable {
         keepDeletedDays = try fields.value(.keepDeletedDays, or: 30)
         mail = try fields.value(.mail, or: false)
         guestLinks = try fields.value(.guestLinks, or: true)
+        accountSync = try fields.value(.accountSync, or: false)
     }
 
     init() {
@@ -261,6 +264,7 @@ public struct Server: Codable, Sendable, Equatable {
         keepDeletedDays = 30
         mail = false
         guestLinks = true
+        accountSync = false
     }
 }
 
@@ -379,12 +383,17 @@ public struct AuthInfo: Decodable, Sendable {
     public let needsSetup: Bool
     /** Whether apps can sign in. Older servers don't say. */
     public let app: Bool
+    public let passwordLogin: Bool
+    /** The name of the provider for single sign-on. */
+    public let sso: String?
 
-    enum CodingKeys: String, CodingKey { case name, app, needsSetup = "needs_setup" }
+    enum CodingKeys: String, CodingKey { case name, app, sso, needsSetup = "needs_setup", passwordLogin = "password_login" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         name = try fields.value(.name, or: "Wobbo")
         needsSetup = try fields.value(.needsSetup, or: false)
         app = try fields.value(.app, or: false)
+        passwordLogin = try fields.value(.passwordLogin, or: true)
+        sso = try fields.decodeIfPresent(String.self, forKey: .sso)
     }
 }

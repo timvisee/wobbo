@@ -8,7 +8,7 @@ extension Snapshot {
     func membersOf(_ projectId: String) -> [Member] { members[projectId] ?? [] }
     func person(_ projectId: String, _ id: String?) -> Member? { membersOf(projectId).first { $0.id == id } }
     func sectionsOf(_ projectId: String) -> [ProjectSection] { sections.filter { $0.projectId == projectId }.sorted { $0.position < $1.position } }
-    var inbox: Project? { projects.first(where: \.isInbox) }
+    public var inbox: Project? { projects.first(where: \.isInbox) }
 
     /** Everything below a task, parents first. */
     func below(_ id: String) -> [Task] {
