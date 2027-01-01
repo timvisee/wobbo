@@ -1,0 +1,379 @@
+import SwiftUI
+import WobboCore
+
+struct TaskView: View {
+    @Environment(Space.self) private var space
+    @Environment(\.dismiss) private var dismiss
+    let id: String
+
+    var body: some View {
+        if let task = space.state.task(id) { TaskPage(task: task).id(id) }
+        else { ContentUnavailableView("This task isn’t here", systemImage: "questionmark.circle", description: Text("It was completed or deleted, or you have no access to it.")) }
+    }
+}
+
+private struct TaskPage: View {
+    @Environment(Space.self) private var space
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.open) private var open
+    @Environment(\.add) private var add
+    @Environment(\.scenePhase) private var phase
+    let task: Task
+    @State private var name = ""
+    /** Words that were there before typing, or that someone said mean nothing. */
+    @State private var ignored: [Span] = []
+    @State private var about = ""
+    @State private var comment = ""
+    @State private var sheet: Sheet?
+    @FocusState private var focus: Field?
+
+    private enum Field { case name, about, comment }
+    private enum Sheet: String, Identifiable {
+        case date, wait, labels
+        var id: String { rawValue }
+    }
+    private var state: Overview { space.state }
+    /** What it is by now, as saving happens at any moment. */
+    private var latest: Task { state.task(task.id) ?? task }
+    private func understood(_ text: String) -> Parsed { parse(text, state.context(projectId: task.projectId, subtask: task.parentId != nil, ignored: ignored)) }
+
+    var body: some View {
+        List {
+            Section {
+                let above = state.above(task)
+                if let parent = above.last { Button(above.map(\.content).joined(separator: " › "), systemImage: "arrow.turn.left.up") { open(.task(parent.id)) }.font(.footnote).lineLimit(1) }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    CheckButton(task: task, done: task.isDone, toggle: toggle)
+                    TextField("Name", text: $name, axis: .vertical).font(.title3.weight(.semibold)).focused($focus, equals: .name).submitLabel(.done).accessibilityIdentifier("name")
+                        .onChange(of: name) { before, after in
+                            guard focus == .name else { return }
+                            ignored = moveIgnored(ignored, before: before, after: after)
+                            if after.contains("\n") {
+                                name = after.replacingOccurrences(of: "\n", with: "")
+                                focus = nil
+                            }
+                        }
+                }
+                if focus == .name {
+                    let matches = understood(name).matches
+                    if !matches.isEmpty { MatchChips(matches: matches) { ignored.append($0.span) } }
+                }
+                TextField("Description", text: $about, axis: .vertical).focused($focus, equals: .about).accessibilityIdentifier("description")
+                ForEach(links, id: \.self) { Link($0.absoluteString, destination: $0).font(.footnote).lineLimit(1) }
+            }
+            .listRowSeparator(.hidden)
+            Section { properties }
+            subtasks
+            comments
+            Section {} footer: {
+                let author = state.isShared(task.projectId) ? state.person(task.projectId, task.createdBy).map { " by \($0.name)" } : nil
+                Text("Added \(moment(task.createdAt))\(author ?? "")")
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationBarTitleDisplayMode(.inline).navigationTitle("")
+        .toolbar {
+            if focus == .name || focus == .about { ToolbarItem(placement: .confirmationAction) { Button("Done") { focus = nil } } }
+            else {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("Task actions", systemImage: "ellipsis") {
+                        Button("Go to project", systemImage: "list.bullet") { open(.project(task.projectId)) }
+                        if state.settings.uses(.waiting) || state.isWaiting(task) { Button("Hide until a day", systemImage: "hourglass") { sheet = .wait } }
+                        Button("Delete", systemImage: "trash", role: .destructive) {
+                            space.delete([task])
+                            dismiss()
+                        }
+                    }
+                }
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom) { commentField }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .date: DateSheet(schedule: latest.schedule) { space.setSchedule([latest], $0) }
+            case .wait: WaitSheet(task: latest)
+            case .labels: LabelSheet(task: latest)
+            }
+        }
+        .onAppear(perform: show)
+        // Follow edits by others, but not while typing.
+        .onChange(of: task.content) { if focus != .name { show() } }
+        .onChange(of: task.description) { if focus != .about { about = task.description } }
+        .onChange(of: focus) { before, _ in
+            if before == .name { saveName() }
+            if before == .about { saveAbout() }
+        }
+        .onChange(of: phase) { if phase != .active { save() } }
+        .onDisappear(perform: save)
+        .task(id: task.commentCount) { await space.loadComments(task.id) }
+    }
+
+    // What is typed is saved once someone goes on to something else.
+
+    private func show() {
+        name = latest.content
+        about = latest.description
+        ignored = recognized(name, state.context(projectId: task.projectId, subtask: task.parentId != nil))
+    }
+
+    private func save() {
+        saveName()
+        saveAbout()
+    }
+
+    private func saveName() {
+        let now = latest
+        guard name != now.content, state.task(task.id) != nil else { return }
+        let found = understood(name), kinds = Set(found.matches.map(\.kind))
+        var input: Fields = [:]
+        // Typing only details, over the name, keeps the name.
+        if !found.content.isEmpty, found.content != now.content { input["content"] = .string(found.content) }
+        if !kinds.isDisjoint(with: [.date, .time, .repeat]) { input.merge(reschedule(now.schedule, found, today: state.today).fields) { $1 } }
+        if let priority = found.priority { input["priority"] = JSON(priority) }
+        if !found.labels.isEmpty { input["labels"] = JSON(now.labels + found.labels.filter { !now.labels.contains($0) }) }
+        if let project = found.projectId, project != now.projectId { input.merge(["project_id": .string(project), "section_id": JSON(found.sectionId)]) { $1 } }
+        else if let section = found.sectionId { input["section_id"] = .string(section) }
+        if let person = found.assigneeId { input["assignee_id"] = .string(person) }
+        if let until = found.waitUntil { input["wait_until"] = .string(until) }
+        if !input.isEmpty { space.update(now, input) }
+        name = latest.content
+        ignored = recognized(name, state.context(projectId: latest.projectId, subtask: latest.parentId != nil))
+    }
+
+    private func saveAbout() {
+        let text = about.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text != latest.description, state.task(task.id) != nil { space.update(latest, ["description": .string(text)]) }
+    }
+
+    private func toggle() {
+        save()
+        let task = latest
+        if task.isDone { return space.reopen(task) }
+        space.complete(task)
+        // One that repeats has a next time, and subtasks are part of something.
+        if latest.isDone, task.parentId == nil {
+            Job {
+                try? await Job.sleep(for: .milliseconds(450))
+                if state.task(task.id)?.isDone != false { dismiss() }
+            }
+        }
+    }
+
+    private var links: [URL] {
+        let text = "\(task.content)\n\(task.description)"
+        guard text.contains("://") || text.contains("www."), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+        var all: [URL] = []
+        for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            if let url = match.url, ["http", "https"].contains(url.scheme), !all.contains(url) { all.append(url) }
+        }
+        return all
+    }
+
+    // Its details.
+
+    @ViewBuilder private var properties: some View {
+        let today = state.today
+        Menu {
+            ForEach(state.activeProjects) { project in
+                let sections = state.sections(of: project.id)
+                if sections.isEmpty { Button(project.name) { space.move(latest, to: project.id, section: nil) } } else {
+                    Menu(project.name) {
+                        Button("No section") { space.move(latest, to: project.id, section: nil) }
+                        ForEach(sections) { section in Button(section.name) { space.move(latest, to: project.id, section: section.id) } }
+                    }
+                }
+            }
+        } label: {
+            row("Project") { ProjectMark(project: state.project(task.projectId)) } content: {
+                Text([state.project(task.projectId)?.name, state.section(task.sectionId)?.name].compactMap { $0 }.joined(separator: " / "))
+            }
+        }
+        Button { edit(.date) } label: {
+            row("Date") { Image(systemName: "calendar") } content: {
+                if task.dueDate == nil { Text("Add date").foregroundStyle(Color.secondary) } else {
+                    Text(state.describe(task.schedule)).foregroundStyle(!task.isDone && isOverdue(task, today: today) ? Color.red : .primary)
+                    if let rule = task.recurrence { Text(describeRule(rule).capitalizedFirst).font(.caption).foregroundStyle(Color.secondary) }
+                }
+            }
+        }
+        .accessibilityIdentifier("date")
+        Menu {
+            Picker("Priority", selection: Binding(get: { task.priority }, set: { space.update(latest, ["priority": JSON($0)]) })) { ForEach(1...4, id: \.self) { Text(priorityNames[$0]) } }
+        } label: {
+            row("Priority") { Image(systemName: task.priority < 4 ? "flag.fill" : "flag").foregroundStyle(Color.priority(task.priority)) } content: {
+                Text(task.priority < 4 ? priorityNames[task.priority] : "Add priority").foregroundStyle(task.priority < 4 ? Color.primary : .secondary)
+            }
+        }
+        Button { edit(.labels) } label: {
+            row("Labels") { Image(systemName: "tag") } content: {
+                if task.labels.isEmpty { Text("Add labels").foregroundStyle(Color.secondary) } else { Text(task.labels.map { "@\($0)" }.joined(separator: "  ")) }
+            }
+        }
+        if state.isShared(task.projectId) {
+            let person = state.person(task.projectId, task.assigneeId), next = nextTurn(task, members: state.members(of: task.projectId))
+            Menu {
+                Button("Nobody") { space.update(latest, ["assignee_id": nil]) }
+                ForEach(state.members(of: task.projectId)) { member in Button(member.name) { space.update(latest, ["assignee_id": .string(member.id)]) } }
+            } label: {
+                row(next == nil ? "Assignee" : "Turn") { Image(systemName: "person") } content: {
+                    Text(person?.name ?? "Assign").foregroundStyle(person == nil ? Color.secondary : .primary)
+                    if let next { Text("then \(next.name)").font(.caption).foregroundStyle(Color.secondary) }
+                }
+            }
+        }
+        let wait = state.describeWait(until: task.waitUntil, for: task.waitsFor)
+        if !task.isDone, !wait.isEmpty {
+            Button { edit(.wait) } label: { row("Waiting") { Image(systemName: "hourglass") } content: { Text("Waiting \(wait)") } }
+        }
+    }
+
+    /** What was typed in the name counts for what opens. */
+    private func edit(_ which: Sheet) {
+        save()
+        focus = nil
+        sheet = which
+    }
+
+    private func row(_ name: String, @ViewBuilder icon: () -> some View, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            icon().frame(width: 24).foregroundStyle(Color.secondary).accessibilityLabel(name)
+            VStack(alignment: .leading, spacing: 2) { content() }.foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var subtasks: some View {
+        let all = state.subtasks(of: task.id), level = state.above(task).count + 1
+        if !all.isEmpty || level < maxLevels {
+            Section {
+                TaskRows(tasks: all, showProject: false, canMove: true)
+                if level < maxLevels { Button("Add subtask", systemImage: "plus") { add(NewTask(projectId: task.projectId, parentId: task.id)) } }
+            } header: { if !all.isEmpty { Text("Subtasks \(all.count(where: \.isDone))/\(all.count)") } }
+        }
+    }
+
+    @ViewBuilder private var comments: some View {
+        let all = state.comments(on: task.id)
+        if !all.isEmpty {
+            Section("Comments") {
+                ForEach(all) { comment in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(comment.userName ?? "Former user").font(.subheadline.bold())
+                            Text(moment(comment.createdAt)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(formatted(comment.content)).textSelection(.enabled)
+                    }
+                    .swipeActions { if comment.userId == state.me { Button("Delete", systemImage: "trash", role: .destructive) { space.deleteComment(task, comment.id) } } }
+                }
+            }
+        }
+    }
+
+    private func formatted(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+
+    private var commentField: some View {
+        HStack(alignment: .bottom) {
+            TextField("Comment", text: $comment, axis: .vertical).lineLimit(1...5).focused($focus, equals: .comment).accessibilityIdentifier("comment")
+                .padding(.horizontal, 14).padding(.vertical, 9).background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20))
+            if !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("Send", systemImage: "arrow.up.circle.fill") {
+                    space.addComment(task, comment.trimmingCharacters(in: .whitespacesAndNewlines))
+                    comment = ""
+                    focus = nil
+                }
+                .labelStyle(.iconOnly).font(.title)
+            }
+        }
+        .padding(.horizontal).padding(.vertical, 8).background(.bar)
+    }
+}
+
+/** Hide a task until a day. */
+private struct WaitSheet: View {
+    @Environment(Space.self) private var space
+    @Environment(\.dismiss) private var dismiss
+    let task: Task
+    @State private var date = Date()
+
+    var body: some View {
+        let today = space.state.today
+        NavigationStack {
+            Form {
+                Section {
+                    option("Tomorrow", day(today, plus: 1))
+                    option("In a week", day(today, plus: 7))
+                    option("In a month", day(today, plus: 30))
+                    if space.state.isWaiting(task) { Button("Don’t wait", role: .destructive) { finish(nil) } }
+                } footer: { Text("It stays out of your lists until then. You can find it under Waiting.") }
+                DatePicker("Day", selection: $date, in: toDate(day(today, plus: 1))..., displayedComponents: .date).datePickerStyle(.graphical)
+            }
+            .navigationTitle("Hide until").navigationBarTitleDisplayMode(.inline)
+            .onAppear { date = toDate(max(task.waitUntil ?? "", day(today, plus: 1))) }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Hide") { finish(localDate(date)) } }
+            }
+        }
+    }
+
+    private func option(_ title: String, _ date: String) -> some View { Button(title) { finish(date) } }
+    private func finish(_ until: String?) {
+        space.wait([task], until: until)
+        dismiss()
+    }
+}
+
+private struct LabelSheet: View {
+    @Environment(Space.self) private var space
+    @Environment(\.dismiss) private var dismiss
+    let task: Task
+    @State private var chosen: [String] = []
+    @State private var typed = ""
+
+    /** The server takes no spaces in them. */
+    private var new: String { typed.split(whereSeparator: \.isWhitespace).joined(separator: "-").replacingOccurrences(of: "@", with: "") }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                TextField("Find or add a label", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done).onSubmit(create)
+                let all = space.state.labels + chosen.filter { !space.state.labels.contains($0) }
+                if !new.isEmpty, !all.contains(new) { Button("Add @\(new)", systemImage: "plus", action: create) }
+                ForEach(all.filter { new.isEmpty || $0.localizedStandardContains(new) }, id: \.self) { label in
+                    Button { toggle(label) } label: {
+                        HStack {
+                            Text("@\(label)").foregroundStyle(.primary)
+                            Spacer()
+                            if chosen.contains(label) { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        }
+                    }
+                    .accessibilityAddTraits(chosen.contains(label) ? .isSelected : [])
+                }
+            }
+            .navigationTitle("Labels").navigationBarTitleDisplayMode(.inline)
+            .onAppear { chosen = task.labels }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        if chosen != task.labels { space.update(task, ["labels": JSON(chosen)]) }
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func toggle(_ label: String) { if let index = chosen.firstIndex(of: label) { chosen.remove(at: index) } else { chosen.append(label) } }
+    private func create() {
+        guard !new.isEmpty else { return }
+        if !chosen.contains(new) { chosen.append(new) }
+        typed = ""
+    }
+}

@@ -1,0 +1,249 @@
+import SwiftUI
+import WobboCore
+
+struct ProjectView: View {
+    @Environment(Space.self) private var space
+    let id: String
+
+    var body: some View {
+        if let project = space.state.project(id) { ProjectPage(project: project) }
+        else { ContentUnavailableView("This project isn’t here", systemImage: "questionmark.circle", description: Text("It was deleted, or you have no access to it.")) }
+    }
+}
+
+private struct ProjectPage: View {
+    @Environment(Space.self) private var space
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.add) private var add
+    let project: Project
+    @State private var editing = false
+    @State private var deleting = false
+    @State private var naming = false
+    /** The section to rename, or a new one. */
+    @State private var section: ProjectSection?
+    @State private var name = ""
+    @State private var removing: ProjectSection?
+
+    var body: some View {
+        let state = space.state, view = state.options(.project, project)
+        let all = state.data.tasks.filter { $0.projectId == project.id && $0.parentId == nil }
+        let open = all.filter { !$0.isDone }
+        let shown = view.waiting ? open : open.filter { !state.isWaiting($0) }
+        let sections = state.sections(of: project.id)
+        List {
+            if view.group == .section {
+                let canMove = view.sort == .manual
+                TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
+                ForEach(sections) { section in
+                    Section {
+                        TaskRows(tasks: state.sorted(shown.filter { $0.sectionId == section.id }, view), showProject: false, canMove: canMove)
+                    } header: { header(section) }
+                }
+            } else {
+                ForEach(state.groups(shown, view, project)) { group in
+                    Section { TaskRows(tasks: group.tasks, showProject: false, canMove: view.group == .none && view.sort == .manual) } header: { if !group.title.isEmpty { Text(group.title) } }
+                }
+            }
+            WaitingHint(count: open.count - shown.count, page: .project, project: project)
+            if view.completed { CompletedSection(projectId: project.id) }
+        }
+        .listStyle(.plain)
+        .overlay { if open.isEmpty, sections.isEmpty, !view.completed { ContentUnavailableView("Nothing here", systemImage: "list.bullet", description: Text("Add a task to start with.")) } }
+        .animation(.default, value: state.data.tasks)
+        .refreshable { await space.synchronize() }
+        .navigationTitle(project.name)
+        .toolbar {
+            ToolbarItemGroup(placement: .secondaryAction) {
+                ViewMenu(page: .project, project: project)
+                Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
+                if !project.isInbox {
+                    Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
+                    if project.ownerId == state.me {
+                        Button("Edit project", systemImage: "pencil") { editing = true }
+                        Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
+                        Button("Delete project", systemImage: "trash", role: .destructive) { deleting = true }
+                    }
+                }
+            }
+        }
+        .adds(NewTask(projectId: project.id))
+        .sheet(isPresented: $editing) { ProjectSheet(project: project) }
+        .confirmationDialog("Delete “\(project.name)”?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete project", role: .destructive) {
+                space.delete(project)
+                dismiss()
+            }
+        } message: { Text("This deletes all of its tasks too, for everyone in it.") }
+        .confirmationDialog("Delete “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { section in
+            Button("Delete section", role: .destructive) { space.delete(section) }
+        } message: { _ in Text("This deletes the tasks in it too.") }
+        .alert(section == nil ? "Add section" : "Rename section", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                if let section { space.rename(section, to: name) } else { space.addSection(to: project.id, name: name) }
+            }
+        }
+    }
+
+    private func startNaming(_ section: ProjectSection?) {
+        self.section = section
+        name = section?.name ?? ""
+        naming = true
+    }
+
+    private func header(_ section: ProjectSection) -> some View {
+        HStack(spacing: 18) {
+            Text(section.name).font(.headline).foregroundStyle(.primary)
+            Spacer()
+            Menu("Section actions", systemImage: "ellipsis") {
+                Button("Rename", systemImage: "pencil") { startNaming(section) }
+                Button("Delete", systemImage: "trash", role: .destructive) { removing = section }
+            }
+            .labelStyle(.iconOnly)
+            Button("Add task to \(section.name)", systemImage: "plus") { add(NewTask(projectId: project.id, sectionId: section.id)) }.labelStyle(.iconOnly)
+        }
+        .textCase(nil)
+    }
+}
+
+/** A new project, or changing one. */
+struct ProjectSheet: View {
+    @Environment(Space.self) private var space
+    @Environment(\.dismiss) private var dismiss
+    var project: Project?
+    var created: (String) -> Void = { _ in }
+    @State private var name = ""
+    @State private var color = "blue"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $name).accessibilityIdentifier("project-name")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 48))], spacing: 10) {
+                    ForEach(projectColors, id: \.name) { each in
+                        Button { color = each.name } label: {
+                            Circle().fill(Color(rgb: each.value)).frame(width: 34, height: 34).overlay { if color == each.name { Image(systemName: "checkmark").foregroundStyle(.white).bold() } }
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(each.name.capitalized).accessibilityAddTraits(color == each.name ? .isSelected : [])
+                    }
+                }
+            }
+            .navigationTitle(project == nil ? "New project" : "Edit project").navigationBarTitleDisplayMode(.inline)
+            .onAppear { if let project { (name, color) = (project.name, project.color) } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func save() {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let project { space.update(project, ["name": .string(name), "color": .string(color)]) } else { created(space.addProject(name: name, color: color)) }
+        dismiss()
+    }
+}
+
+/** Tasks across projects, for labels and such. */
+struct QueryView: View {
+    @Environment(Space.self) private var space
+    let page: Page
+    let title: String
+    let tasks: @MainActor (Overview) -> [Task]
+
+    var body: some View {
+        let state = space.state, view = state.options(page), all = tasks(state)
+        let shown = view.waiting ? all : all.filter { !state.isWaiting($0) }
+        List {
+            ForEach(state.groups(shown, view)) { group in
+                Section { TaskRows(tasks: group.tasks, showProject: view.group != .project) } header: { if !group.title.isEmpty { Text(group.title) } }
+            }
+            WaitingHint(count: all.count - shown.count, page: page)
+        }
+        .listStyle(.plain)
+        .overlay { if all.isEmpty { ContentUnavailableView("Nothing here", systemImage: "tray") } }
+        .refreshable { await space.synchronize() }
+        .navigationTitle(title)
+        .toolbar { ToolbarItem(placement: .secondaryAction) { ViewMenu(page: page) } }
+        .adds(NewTask(label: page == .label ? String(title.dropFirst()) : nil))
+    }
+}
+
+/** Those are not part of the state, so they are loaded when shown. */
+private struct CompletedTasks<Content: View>: View {
+    @Environment(Space.self) private var space
+    var projectId: String?
+    @ViewBuilder let content: ([Task]?, Bool) -> Content
+    @State private var loaded: [Task]?
+    @State private var failed = false
+
+    var body: some View {
+        let path = "/tasks/completed?limit=200\(projectId.map { "&project_id=\($0)" } ?? "")"
+        content(loaded.map(merged), failed)
+            .task(id: space.connection.loads) {
+                if loaded == nil { loaded = space.remembered(path) }
+                if let fresh: [Task] = await space.load(path) { loaded = fresh }
+                failed = loaded == nil
+            }
+    }
+
+    /** What was completed on this device may not have reached the server yet. */
+    private func merged(_ loaded: [Task]) -> [Task] {
+        let state = space.state
+        return (state.data.tasks + loaded.filter { state.task($0.id) == nil })
+            .filter { $0.isDone && (projectId == nil || $0.projectId == projectId) && !space.gone.contains($0.id) }.sorted { $0.completedAt! > $1.completedAt! }
+    }
+}
+
+private struct CompletedSection: View {
+    let projectId: String
+
+    var body: some View {
+        CompletedTasks(projectId: projectId) { tasks, _ in
+            if let tasks, !tasks.isEmpty { Section("Completed") { ForEach(tasks) { CompletedRow(task: $0, showProject: false) } } }
+        }
+    }
+}
+
+private struct CompletedRow: View {
+    @Environment(Space.self) private var space
+    let task: Task
+    var showProject = true
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            CheckButton(task: task, done: true) { space.reopen(task) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(task.content).foregroundStyle(.secondary)
+                if showProject, let project = space.state.project(task.projectId), !project.isInbox { Text(project.name).font(.caption).foregroundStyle(.tertiary) }
+            }
+        }
+        .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) } }
+    }
+}
+
+struct CompletedView: View {
+    @Environment(Space.self) private var space
+
+    var body: some View {
+        CompletedTasks { tasks, failed in
+            let days = Dictionary(grouping: tasks ?? []) { localDate(ms: $0.completedAt!) }
+            List {
+                ForEach(days.keys.sorted(by: >), id: \.self) { date in
+                    Section(formatDate(date, today: space.state.today)) { ForEach(days[date]!) { CompletedRow(task: $0) } }
+                }
+            }
+            .listStyle(.plain)
+            .overlay {
+                if tasks?.isEmpty == true { ContentUnavailableView("Nothing completed yet", systemImage: "checkmark.circle") }
+                else if tasks == nil, failed { ContentUnavailableView("Not available right now", systemImage: "wifi.slash", description: Text("Completed tasks can be seen offline once you have opened this page before.")) }
+                else if tasks == nil { ProgressView() }
+            }
+        }
+        .navigationTitle("Completed")
+    }
+}

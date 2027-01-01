@@ -1,0 +1,123 @@
+import SwiftUI
+import WobboCore
+
+struct RootView: View {
+    @Environment(Space.self) private var space
+    @State private var adding: NewTask?
+    @State private var page = Tab.today
+
+    enum Tab { case today, upcoming, browse, search }
+
+    var body: some View {
+        TabView(selection: $page) {
+            tab(.today, "Today", "star") { TodayView() }
+            tab(.upcoming, "Upcoming", "calendar") { UpcomingView() }
+            tab(.browse, "Browse", "list.bullet") { BrowseView() }
+            tab(.search, "Search", "magnifyingglass") { SearchView() }
+        }
+        .tint(.accent(space.state.accent))
+        .environment(\.add) { adding = $0 }
+        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(space).tint(.accent(space.state.accent)) }
+        .alert("Something wasn’t saved", isPresented: Binding(get: { !space.problems.isEmpty && adding == nil }, set: { _ in }), presenting: space.problems.first) { problem in
+            if let content = problem.content {
+                Button("Copy what you wrote") {
+                    UIPasteboard.general.string = content
+                    space.dismiss(problem)
+                }
+            }
+            Button("OK", role: .cancel) { space.dismiss(problem) }
+        } message: { Text($0.text) }
+    }
+
+    private func tab(_ tab: Tab, _ title: String, _ icon: String, @ViewBuilder _ content: () -> some View) -> some View {
+        Pages(content: content)
+            // Above the tab bar, on every page.
+            .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote() }.padding(.bottom, 58) } }
+            .tabItem { Label(title, systemImage: icon) }
+            .tag(tab)
+    }
+}
+
+/** What just happened, and how to undo it. */
+private struct MessageNote: View {
+    @Environment(Space.self) private var space
+
+    var body: some View {
+        ZStack {
+            if let message = space.message {
+                HStack(spacing: 14) {
+                    Text(message.text).font(.subheadline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                    if let undo = message.undo {
+                        Button("Undo") {
+                            withAnimation {
+                                space.dismissMessage(message)
+                                undo()
+                            }
+                        }
+                        .font(.subheadline.bold()).foregroundStyle(.tint)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .foregroundStyle(message.isError ? .red : .primary)
+                .background(.regularMaterial, in: .rect(cornerRadius: 14)).shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .id(message.id)
+                .task {
+                    AccessibilityNotification.Announcement(message.text).post()
+                    try? await Job.sleep(for: .seconds(message.undo == nil ? 4 : 7))
+                    if !Job.isCancelled { space.dismissMessage(message) }
+                }
+            }
+        }
+        .animation(.snappy, value: space.message?.id)
+    }
+}
+
+/** Says when something keeps changes from being sent. A short interruption isn't mentioned. */
+private struct ConnectionNote: View {
+    @Environment(Space.self) private var space
+    @State private var shown: String?
+
+    private var text: String? {
+        let connection = space.connection
+        let waiting = connection.waiting == 0 ? "" : connection.waiting == 1 ? ", 1 change waits" : ", \(connection.waiting) changes wait"
+        if let closed = connection.closed { return closed }
+        if let stuck = connection.stuck { return "The server can’t save \(stuck.name.map { "“\($0)”" } ?? "a change"). Trying again" }
+        if connection.blocked { return "Something asks to sign in before Wobbo can reach your server" }
+        return connection.online ? nil : "Offline\(waiting)"
+    }
+
+    var body: some View {
+        ZStack {
+            if let shown {
+                HStack {
+                    Label(shown, systemImage: "wifi.slash").font(.caption).lineLimit(2)
+                    if space.connection.stuck != nil { Button("Skip") { Job { await space.skipStuck() } }.font(.caption.bold()) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: .capsule).shadow(color: .black.opacity(0.1), radius: 6, y: 2).padding(.horizontal, 24)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: shown)
+        .task(id: text) {
+            if shown == nil, text != nil { try? await Job.sleep(for: .seconds(2)) }
+            if !Job.isCancelled { shown = text }
+        }
+    }
+}
+
+/** The button to add a task, in the corner of a page. */
+struct AddButton: ViewModifier {
+    @Environment(\.add) private var add
+    let new: NewTask
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .primaryAction) { Button("Add task", systemImage: "plus") { add(new) }.accessibilityIdentifier("add") }
+        }
+    }
+}
+extension View {
+    func adds(_ new: NewTask) -> some View { modifier(AddButton(new: new)) }
+}

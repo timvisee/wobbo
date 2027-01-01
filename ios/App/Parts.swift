@@ -1,0 +1,262 @@
+// Pieces that several screens use.
+
+import SwiftUI
+import WobboCore
+
+/** Where people can go. */
+enum Route: Hashable {
+    case task(String), project(String), label(String), assigned, waiting, completed, settings
+}
+
+extension EnvironmentValues {
+    /** Opens something on top of the current page. */
+    @Entry var open: @MainActor (Route) -> Void = { _ in }
+    /** Shows the sheet to add a task. */
+    @Entry var add: @MainActor (NewTask) -> Void = { _ in }
+}
+
+/** A tab with its own pages. */
+struct Pages<Content: View>: View {
+    @State private var path: [Route] = []
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content.navigationDestination(for: Route.self) { route in
+                switch route {
+                case .task(let id): TaskView(id: id)
+                case .project(let id): ProjectView(id: id)
+                case .label(let name): QueryView(page: .label, title: "@\(name)") { $0.open.filter { $0.labels.contains(name) } }
+                case .assigned: QueryView(page: .assigned, title: "Assigned to me") { state in state.open.filter { $0.assigneeId == state.me } }
+                case .waiting: QueryView(page: .waiting, title: "Waiting") { $0.waitingTasks }
+                case .completed: CompletedView()
+                case .settings: SettingsView()
+                }
+            }
+        }
+        .environment(\.open) { route in if path.last != route { path.append(route) } }
+    }
+}
+
+extension Color {
+    init(rgb: UInt32) { self.init(red: Double(rgb >> 16 & 0xff) / 255, green: Double(rgb >> 8 & 0xff) / 255, blue: Double(rgb & 0xff) / 255) }
+    init(light: UInt32, dark: UInt32) { self.init(uiColor: UIColor { UIColor(Color(rgb: $0.userInterfaceStyle == .dark ? dark : light)) }) }
+
+    static func accent(_ name: String) -> Color {
+        switch name {
+        case "blue": Color(light: 0x2766b8, dark: 0x7fb2f0)
+        case "violet": Color(light: 0x6d4bb5, dark: 0xb39bea)
+        case "rose": Color(light: 0xb03468, dark: 0xef93b7)
+        case "amber": Color(light: 0x8f5a00, dark: 0xe0b04f)
+        case "slate": Color(light: 0x4a5866, dark: 0xaebccb)
+        default: Color(light: 0x23704f, dark: 0x6cc3a3)
+        }
+    }
+
+    static func priority(_ priority: Int) -> Color {
+        switch priority {
+        case 1: .red
+        case 2: .orange
+        case 3: .blue
+        default: .secondary
+        }
+    }
+}
+
+/** A task in a list. */
+struct TaskRow: View {
+    @Environment(Space.self) private var space
+    @Environment(\.open) private var open
+    let task: Task
+    var showProject = true
+    var showDate = true
+    @State private var scheduling = false
+    /** Shown as done before it goes away. */
+    @State private var completing = false
+
+    private var state: Overview { space.state }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            CheckButton(task: task, done: task.isDone || completing, toggle: toggle)
+            Button { open(.task(task.id)) } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(task.content).strikethrough(task.isDone).foregroundStyle(task.isDone ? .secondary : .primary)
+                    if !details.isEmpty { HStack(spacing: 8) { ForEach(details, id: \.text) { $0.view } }.font(.caption).lineLimit(1) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityHint("Opens the task")
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !task.isDone { Button("Complete", systemImage: "checkmark", action: toggle).tint(.green) }
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
+            Button("Date", systemImage: "calendar") { scheduling = true }.tint(.orange)
+        }
+        .contextMenu {
+            Button("Today", systemImage: "star") { space.setSchedule([task], moved(to: state.today)) }
+            Button("Tomorrow", systemImage: "sunrise") { space.setSchedule([task], moved(to: day(state.today, plus: 1))) }
+            Button("Pick a date", systemImage: "calendar") { scheduling = true }
+            PriorityMenu(value: task.priority) { space.update(task, ["priority": JSON($0)]) }
+            Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
+        }
+        .sheet(isPresented: $scheduling) { DateSheet(schedule: task.schedule) { space.setSchedule([task], $0) } }
+    }
+
+    private func moved(to date: String) -> Schedule { Schedule(dueDate: date, dueTime: task.dueTime, recurrence: task.recurrence) }
+
+    private func toggle() {
+        guard !completing else { return }
+        if task.isDone { return space.reopen(task) }
+        withAnimation(.snappy) { completing = true }
+        Job {
+            try? await Job.sleep(for: .milliseconds(350))
+            withAnimation { space.complete(task) }
+            completing = false
+        }
+    }
+
+    private struct Detail {
+        let text: String
+        var icon: String?
+        var color: Color = .secondary
+        @MainActor var view: some View {
+            HStack(spacing: 3) {
+                if let icon { Image(systemName: icon).imageScale(.small) }
+                if !text.isEmpty { Text(text) }
+            }
+            .foregroundStyle(color)
+        }
+    }
+
+    private var details: [Detail] {
+        var all: [Detail] = []
+        let late = isOverdue(task, today: state.today)
+        if let date = task.dueDate, !task.isFlexible, showDate || late || task.dueTime != nil {
+            let text = showDate || late ? state.describe(task.schedule) : formatTime(task.dueTime!, hour12: state.hour12)
+            all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? .red : date == state.today && showDate ? .green : .secondary))
+        } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", icon: "repeat")) }
+        if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: "hourglass")) }
+        let below = state.subtasks(of: task.id)
+        if !below.isEmpty { all.append(Detail(text: "\(below.count(where: \.isDone))/\(below.count)", icon: "checklist")) }
+        if task.commentCount > 0 { all.append(Detail(text: "\(task.commentCount)", icon: "bubble")) }
+        if state.isShared(task.projectId), let person = state.person(task.projectId, task.assigneeId) { all.append(Detail(text: person.id == state.me ? "You" : person.name, icon: "person")) }
+        if showProject, let project = state.project(task.projectId), !project.isInbox { all.append(Detail(text: project.name)) }
+        return all + task.labels.map { Detail(text: "@\($0)") }
+    }
+}
+
+struct CheckButton: View {
+    let task: Task
+    let done: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .contentTransition(.symbolEffect(.replace))
+                .font(.title2.weight(task.priority < 4 ? .bold : .regular)).foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.priority(task.priority)))
+                .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).sensoryFeedback(.success, trigger: done) { !$0 && $1 }
+        .accessibilityLabel("\(done ? "Reopen" : "Complete") \(task.content)")
+    }
+}
+
+/** Tasks that can be put in another order, if that is how they are sorted. */
+struct TaskRows: View {
+    @Environment(Space.self) private var space
+    let tasks: [Task]
+    var showProject = true
+    var showDate = true
+    var canMove = false
+
+    var body: some View {
+        ForEach(tasks) { TaskRow(task: $0, showProject: showProject, showDate: showDate) }
+            .onMove(perform: canMove ? { from, to in
+                var ids = tasks.map(\.id)
+                ids.move(fromOffsets: from, toOffset: to)
+                space.reorder(ids)
+            } : nil)
+    }
+}
+
+/** Mentions tasks that are left out, so that those are never a surprise. */
+struct WaitingHint: View {
+    @Environment(Space.self) private var space
+    let count: Int
+    let page: Page
+    var project: Project?
+
+    var body: some View {
+        if count > 0 {
+            Button("\(count) waiting", systemImage: "hourglass") {
+                var view = space.state.options(page, project)
+                view.waiting = true
+                space.changeView(page, view, project)
+            }
+            .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+        }
+    }
+}
+
+/** How to sort and group a page. */
+struct ViewMenu: View {
+    @Environment(Space.self) private var space
+    let page: Page
+    var project: Project?
+
+    var body: some View {
+        let view = space.state.options(page, project)
+        func binding<T>(_ path: WritableKeyPath<ViewOptions, T>) -> Binding<T> {
+            Binding(get: { view[keyPath: path] }, set: { value in
+                var next = view
+                next[keyPath: path] = value
+                space.changeView(page, next, project)
+            })
+        }
+        return Menu("View", systemImage: "slider.horizontal.3") {
+            Picker("Sort by", selection: binding(\.sort)) { ForEach(page.sorts, id: \.self) { Text($0.title) } }.pickerStyle(.menu)
+            if !page.groups.isEmpty { Picker("Group by", selection: binding(\.group)) { ForEach(page.groups, id: \.self) { Text($0.title) } }.pickerStyle(.menu) }
+            if page != .waiting { Toggle("Show waiting tasks", isOn: binding(\.waiting)) }
+            if page == .today || page == .upcoming { Toggle("Show tasks of others", isOn: binding(\.others)) }
+            if page == .project { Toggle("Show completed tasks", isOn: binding(\.completed)) }
+            if view != page.usual { Button("Back to the usual view") { space.changeView(page, page.usual, project) } }
+        }
+    }
+}
+
+struct PriorityMenu: View {
+    let value: Int
+    let pick: (Int) -> Void
+
+    var body: some View {
+        Picker(selection: Binding(get: { value }, set: { pick($0) })) {
+            ForEach(1...4, id: \.self) { Text(priorityNames[$0]) }
+        } label: { Label("Priority", systemImage: "flag") }
+        .pickerStyle(.menu)
+    }
+}
+
+/** The color of a project, or that it's the inbox. */
+struct ProjectMark: View {
+    let project: Project?
+
+    var body: some View {
+        if project?.isInbox == true { Image(systemName: "tray").foregroundStyle(.secondary) }
+        else { Circle().fill(Color(rgb: projectColor(project?.color ?? "gray"))).frame(width: 11, height: 11) }
+    }
+}
+
+// Dates are text, except for what the system shows.
+
+private let gregorian = Calendar(identifier: .gregorian)
+func toDate(_ day: String, _ time: String? = nil) -> Date {
+    let parts = (day.split(separator: "-") + (time ?? "12:00").split(separator: ":")).compactMap { Int($0) }
+    guard parts.count == 5 else { return Date() }
+    return gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4])) ?? Date()
+}
+func day(_ date: String, plus days: Int) -> String { localDate(gregorian.date(byAdding: .day, value: days, to: toDate(date))!) }
+func moment(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened) }

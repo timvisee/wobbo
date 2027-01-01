@@ -1,0 +1,109 @@
+import SwiftUI
+import WobboCore
+
+struct BrowseView: View {
+    @Environment(Space.self) private var space
+    @Environment(\.open) private var open
+    @State private var adding = false
+
+    var body: some View {
+        let state = space.state, projects = state.activeProjects.filter { !$0.isInbox }, favorites = projects.filter(\.favorite)
+        let archived = state.data.projects.filter(\.archived)
+        List {
+            Section {
+                if let inbox = state.activeProjects.first(where: \.isInbox) { item("Inbox", "tray", .project(inbox.id), state.count(of: inbox.id)) }
+                if projects.contains(where: { state.isShared($0.id) }) { item("Assigned to me", "person", .assigned, state.open.count { $0.assigneeId == state.me }) }
+                item("Waiting", "hourglass", .waiting, state.waitingTasks.count)
+                item("Completed", "checkmark.circle", .completed)
+            }
+            if !favorites.isEmpty { Section("Favorites") { ForEach(favorites) { row($0) } } }
+            Section {
+                ForEach(projects.filter { !$0.favorite }) { row($0) }
+                Button("Add project", systemImage: "plus") { adding = true }
+            } header: { Text("Projects") }
+            if !state.labels.isEmpty { Section("Labels") { ForEach(state.labels, id: \.self) { item("@\($0)", "tag", .label($0)) } } }
+            if !archived.isEmpty { Section { DisclosureGroup("Archived") { ForEach(archived) { row($0) } } } }
+        }
+        .refreshable { await space.synchronize() }
+        .navigationTitle("Browse")
+        .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { open(.settings) } } }
+        .adds(NewTask())
+        .sheet(isPresented: $adding) { ProjectSheet { open(.project($0)) } }
+    }
+
+    private func row(_ project: Project) -> some View {
+        NavigationLink(value: Route.project(project.id)) {
+            HStack(spacing: 14) {
+                ProjectMark(project: project).frame(width: 22)
+                Text(project.name)
+                if space.state.isShared(project.id) { Image(systemName: "person.2").font(.caption).foregroundStyle(.secondary) }
+            }
+            .badge(space.state.count(of: project.id))
+        }
+    }
+
+    private func item(_ title: String, _ icon: String, _ route: Route, _ count: Int = 0) -> some View {
+        NavigationLink(value: route) { Label(title, systemImage: icon).badge(count) }
+    }
+}
+
+struct SearchView: View {
+    @Environment(Space.self) private var space
+    @Environment(\.open) private var open
+    @State private var text = ""
+
+    var body: some View {
+        let state = space.state, query = text.trimmingCharacters(in: .whitespaces)
+        let tasks = state.search(query), projects = query.isEmpty ? [] : state.activeProjects.filter { $0.name.localizedStandardContains(query) }
+        List {
+            if !projects.isEmpty { Section("Projects") { ForEach(projects) { project in NavigationLink(value: Route.project(project.id)) { HStack { ProjectMark(project: project); Text(project.name) } } } } }
+            if !tasks.isEmpty { Section("Tasks") { TaskRows(tasks: Array(tasks.prefix(100))) } }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if query.isEmpty { ContentUnavailableView("Search your tasks", systemImage: "magnifyingglass", description: Text("By name, description or label.")) }
+            else if tasks.isEmpty, projects.isEmpty { ContentUnavailableView.search(text: query) }
+        }
+        .navigationTitle("Search")
+        .searchable(text: $text, prompt: "Tasks and projects")
+    }
+}
+
+struct SettingsView: View {
+    @Environment(Space.self) private var space
+    @Environment(AppModel.self) private var model
+    @State private var leaving = false
+
+    var body: some View {
+        let state = space.state
+        func setting(_ name: String, _ value: String) -> Binding<String> { Binding(get: { value }, set: { space.updateSettings([name: .string($0)]) }) }
+        return Form {
+            Section("Account") {
+                LabeledContent("Name", value: space.account.name)
+                LabeledContent("Email", value: space.account.email)
+                LabeledContent("Server", value: space.account.server)
+            }
+            Section("Dates") {
+                Picker("Time", selection: setting("time_format", state.settings.timeFormat)) {
+                    Text("Like this device").tag("auto")
+                    Text("13:00").tag("24")
+                    Text("1:00 PM").tag("12")
+                }
+                Picker("Week starts on", selection: Binding(get: { state.settings.weekStart }, set: { space.updateSettings(["week_start": JSON($0)]) })) { ForEach(0..<7, id: \.self) { Text(dayNames[$0]) } }
+            }
+            Section("Color") {
+                Picker("Accent", selection: setting("accent", state.accent)) { ForEach(["green", "blue", "violet", "rose", "amber", "slate"], id: \.self) { Text($0.capitalized) } }
+            }
+            Section {
+                Link("Open the website", destination: URL(string: space.account.server)!)
+                Button("Sign out", role: .destructive) { leaving = true }
+            } footer: { Text("Other settings are on the website. Signing out removes everything from this device.") }
+        }
+        .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Sign out?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { Job { await model.signOut() } }
+        } message: {
+            if space.hasChanges { Text(space.connection.waiting == 1 ? "1 change wasn’t sent yet, and will be lost." : "\(space.connection.waiting) changes weren’t sent yet, and will be lost.") }
+        }
+    }
+}
