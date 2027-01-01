@@ -56,6 +56,7 @@ private struct TaskPage: View {
                         }
                 }
                 if focus == .name {
+                    SuggestionChips(text: $name, projectId: task.projectId, isSubtask: task.parentId != nil)
                     let matches = understood(name).matches
                     if !matches.isEmpty { MatchChips(matches: matches) { ignored.append($0.span) } }
                 }

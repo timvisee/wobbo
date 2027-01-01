@@ -232,10 +232,6 @@ struct FeatureSettings: View {
                     }
                 }
             } footer: { Footnote("Turn off what you don’t use. What you have is kept.") }
-            if settings.uses(.plan) { Toggle("Suggest to plan my day", isOn: Binding(get: { settings.planHint }, set: { space.updateSettings(["plan_hint": .bool($0)]) })) }
-            if settings.uses(.statistics) {
-                Stepper(value: Binding(get: { settings.goal }, set: { space.updateSettings(["goal": JSON($0)]) }), in: 0...50) { LabeledContent("Daily goal", value: settings.goal == 0 ? "None" : "\(settings.goal) task\(settings.goal == 1 ? "" : "s")") }
-            }
         }
         .navigationTitle("Features").navigationBarTitleDisplayMode(.inline)
     }

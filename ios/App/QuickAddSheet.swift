@@ -11,6 +11,14 @@ struct NewTask: Identifiable {
     var label: String?
     /** The task to put it above. */
     var before: String?
+    /** To start with. A list becomes a task for every line. */
+    var text = ""
+}
+
+/** What was typed but not added, to go on with later. */
+private struct Draft: Codable {
+    var text = "", about = "", pasted: [String] = []
+    var isEmpty: Bool { text.trimmed.isEmpty && about.trimmed.isEmpty && pasted.isEmpty }
 }
 
 struct QuickAddSheet: View {
@@ -28,7 +36,10 @@ struct QuickAddSheet: View {
     @State private var priority: Int?
     @State private var picking = false
     @State private var added = 0
+    /** A list, to become separate tasks. */
+    @State private var pasted: [String] = []
     @FocusState private var typing: Bool
+    @Environment(\.scenePhase) private var phase
 
     private var state: Overview { space.state }
     private var place: String? { project ?? new.projectId }
@@ -37,17 +48,28 @@ struct QuickAddSheet: View {
     var body: some View {
         let parsed = parsed
         VStack(alignment: .leading, spacing: 12) {
-            TextField(new.parentId == nil ? "Call mom tomorrow 17:00" : "New subtask", text: $text, axis: .vertical)
+            if !pasted.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("These are \(pasted.count) separate tasks").type(.headline)
+                    ForEach(Array(pasted.prefix(4).enumerated()), id: \.offset) { Text("•  \($1)").lineLimit(1).foregroundStyle(tones.muted) }
+                    if pasted.count > 4 { Footnote("and \(pasted.count - 4) more") }
+                    Button("Make it one task") { (text, pasted) = (pasted.joined(separator: " "), []) }.type(.subheadline).padding(.top, 4)
+                }
+            } else { TextField(new.parentId == nil ? "Call mom tomorrow 17:00" : "New subtask", text: $text, axis: .vertical)
                 .type(.title3).lineLimit(1...4).focused($typing).submitLabel(.done).accessibilityIdentifier("new-task")
                 .onChange(of: text) { before, after in
                     ignored = moveIgnored(ignored, before: before, after: after)
+                    let lines = after.count > before.count + 1 ? linesIn(after) : []
+                    if !lines.isEmpty { return (text, pasted) = ("", lines) }
                     // Return adds it, also in a field of several lines.
                     if after.contains("\n") {
                         text = after.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
                         save()
                     }
                 }
-            TextField("Description", text: $about, axis: .vertical).lineLimit(1...5).foregroundStyle(.secondary)
+            SuggestionChips(text: $text, projectId: parsed.projectId ?? place, isSubtask: new.parentId != nil)
+            }
+            TextField("Description", text: $about, axis: .vertical).lineLimit(1...5).foregroundStyle(.secondary).continuesLists($about)
             if !parsed.matches.isEmpty { MatchChips(matches: parsed.matches) { ignored.append($0.span) } }
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
@@ -56,6 +78,12 @@ struct QuickAddSheet: View {
                         ProjectMenu(projectId: parsed.projectId ?? place ?? state.data.projects.first(where: \.isInbox)?.id) { project = $0 }
                     }
                     PriorityMenu(value: parsed.priority ?? priority ?? 4) { priority = $0 }
+                    // These end up in the text, where they can be taken out again.
+                    if pasted.isEmpty {
+                        let labels = state.labels.filter { !parsed.labels.contains($0) }, people = state.members(of: parsed.projectId ?? place ?? state.data.inbox?.id ?? "")
+                        if !labels.isEmpty { Menu("Label", systemImage: "tag") { ForEach(labels, id: \.self) { label in Button("@\(label)") { write("@\(label)") } } } }
+                        if people.count > 1 { Menu(people.first { $0.id == parsed.assigneeId }?.name ?? "Assign", systemImage: "person") { ForEach(people) { person in Button(person.name) { write("+\(person.name)") } } } }
+                    }
                 }
                 .buttonStyle(.bordered).controlSize(.small)
             }
@@ -63,14 +91,18 @@ struct QuickAddSheet: View {
             HStack {
                 if added > 0 { Label(added == 1 ? "Added" : "\(added) added", systemImage: "checkmark").type(.footnote).foregroundStyle(.secondary) }
                 Spacer()
-                Button("Add", action: save).buttonStyle(.borderedProminent).foregroundStyle(parsed.content.isEmpty ? tones.muted : tones.onAccent).disabled(parsed.content.isEmpty).accessibilityIdentifier("save-task")
+                Button(pasted.isEmpty ? "Add" : "Add \(pasted.count) tasks", action: save).buttonStyle(.borderedProminent).foregroundStyle(isReady(parsed) ? tones.onAccent : tones.muted).disabled(!isReady(parsed)).accessibilityIdentifier("save-task")
             }
         }
         .padding(20).surface(tones)
         .frame(maxHeight: .infinity, alignment: .top).background(tones.background)
-        .presentationDetents([.height(parsed.matches.isEmpty ? 230 : 270), .medium]).presentationDragIndicator(.visible)
-        .onAppear { typing = true }
-        .interactiveDismissDisabled(!text.isEmpty && !about.isEmpty)
+        .presentationDetents([.height(pasted.isEmpty ? 275 : 340), .medium]).presentationDragIndicator(.visible)
+        .onAppear {
+            let lines = linesIn(new.text)
+            if !lines.isEmpty { pasted = lines } else if !new.text.isEmpty { text = new.text } else if let data = UserDefaults.standard.data(forKey: draftKey), let draft = try? JSONDecoder().decode(Draft.self, from: data) { (text, about, pasted) = (draft.text, draft.about, draft.pasted) }
+            typing = true
+        }
+        .onDisappear(perform: keep).onChange(of: phase) { if phase != .active { keep() } }
         .sheet(isPresented: $picking) { DateSheet(schedule: current(parsed)) { schedule = $0 } }
         .sensoryFeedback(.success, trigger: added)
     }
@@ -86,9 +118,34 @@ struct QuickAddSheet: View {
         return schedule.dueDate == nil ? "No date" : state.describe(schedule)
     }
 
+    private func isReady(_ parsed: Parsed) -> Bool { !pasted.isEmpty || !parsed.content.isEmpty }
+    private func write(_ word: String) { text = "\(text.trimmed) \(word) ".trimmingCharacters(in: .newlines) }
+
+    private var draftKey: String { "draft \(space.account.key) \(new.parentId ?? "")" }
+    private func keep() {
+        let draft = Draft(text: text, about: about, pasted: pasted)
+        UserDefaults.standard.set(draft.isEmpty ? nil : try? JSONEncoder().encode(draft), forKey: draftKey)
+    }
+
     private func save() {
-        let parsed = parsed
-        guard !parsed.content.isEmpty else { return }
+        var parsed = parsed
+        guard isReady(parsed) else { return }
+        var ids: [String] = []
+        if pasted.isEmpty { ids = [space.addTask(input(parsed))] } else {
+            ids = space.addTasks(pasted.map { line in
+                parsed = parse(line, state.context(projectId: place, subtask: new.parentId != nil))
+                if parsed.content.isEmpty { parsed = parse("", state.context(projectId: place)) }
+                return input(parsed) + (parsed.content.isEmpty ? ["content": .string(line)] : [:])
+            })
+        }
+        if let before = new.before { space.placeBefore(ids, before) }
+        // Ready for the next one.
+        added += ids.count
+        (text, about, ignored, pasted) = ("", "", [], [])
+        typing = true
+    }
+
+    private func input(_ parsed: Parsed) -> Fields {
         var input = current(parsed).fields + parsed.fields
         if let parent = new.parentId { input["parent_id"] = .string(parent) }
         if input["project_id"] == nil, let place {
@@ -99,15 +156,35 @@ struct QuickAddSheet: View {
         if input["priority"] == nil, let priority { input["priority"] = JSON(priority) }
         if let label = new.label, !parsed.labels.contains(label) { input["labels"] = JSON(parsed.labels + [label]) }
         if !about.isEmpty { input["description"] = .string(about) }
-        space.addTask(input)
-        // Ready for the next one.
-        added += 1
-        (text, about, ignored) = ("", "", [])
-        typing = true
+        return input
     }
 }
 
 private func + (a: Fields, b: Fields) -> Fields { a.merging(b) { $1 } }
+
+/** Names of projects, labels, people and sections, for the word that is being typed. */
+struct SuggestionChips: View {
+    @Environment(\.tones) private var tones
+    @Environment(Space.self) private var space
+    @Binding var text: String
+    let projectId: String?
+    let isSubtask: Bool
+
+    var body: some View {
+        let (word, names) = space.state.suggestions(for: text, projectId: projectId, subtask: isSubtask)
+        if !names.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(names, id: \.self) { name in
+                        Button("\(word.prefix(1))\(name)") { text = "\(text.dropLast(word.count))\(word.prefix(1))\(name) " }
+                            .type(.footnote).padding(.horizontal, 11).padding(.vertical, 7).background(tones.hover, in: .capsule).buttonStyle(.plain)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+}
 
 /** What was understood. A tap makes it text again. */
 struct MatchChips: View {

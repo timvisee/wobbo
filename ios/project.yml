@@ -44,6 +44,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # When holding the icon.
+        UIApplicationShortcutItems:
+          - { UIApplicationShortcutItemType: add, UIApplicationShortcutItemTitle: Add task, UIApplicationShortcutItemIconSymbolName: plus }
+          - { UIApplicationShortcutItemType: search, UIApplicationShortcutItemTitle: Search, UIApplicationShortcutItemIconSymbolName: magnifyingglass }
+          - { UIApplicationShortcutItemType: today, UIApplicationShortcutItemTitle: Today, UIApplicationShortcutItemIconSymbolName: star }
         # For “Open in the app” on the website.
         CFBundleURLTypes: [{ CFBundleURLName: com.timvisee.wobbo, CFBundleURLSchemes: [com.timvisee.wobbo] }]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

@@ -69,7 +69,7 @@ struct PlanView: View {
         }
         .foregroundStyle(Color(hex: Light.at(hour).look.ink))
         .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 112).frame(maxWidth: .infinity, alignment: .leading)
-        .background { Landscape(hour: hour, month: Int(space.state.today.dropFirst(5).prefix(2)) ?? 1).ignoresSafeArea(edges: .top) }
+        .background { LivelyLandscape(hour: hour, day: space.state.today).ignoresSafeArea(edges: .top) }
     }
 
     private func choices(_ item: ToPlan) -> some View {

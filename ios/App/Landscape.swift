@@ -49,6 +49,19 @@ private let stars: [(CGFloat, CGFloat, CGFloat)] = [
     (140, 90, 2), (300, 210, 1.5), (420, 70, 2.5), (560, 160, 1.5), (690, 60, 2), (830, 190, 2), (960, 90, 1.5), (1090, 230, 2.5), (220, 330, 1.5), (1010, 330, 1.5), (620, 300, 1.5), (360, 420, 2), (80, 470, 1.5), (540, 400, 2),
 ]
 
+/** With the weather. On New Year's evening there are fireworks too, where there is no text in the sky. */
+struct LivelyLandscape: View {
+    let hour: Double
+    /** As a date, such as `2026-12-31`. */
+    let day: String
+    var fireworks = false
+
+    var body: some View {
+        let month = Int(day.dropFirst(5).prefix(2)) ?? 1, light = Light.at(hour), isNewYear = ["12-31", "01-01"].contains(day.suffix(5)), evening = light == .dusk || light == .night
+        Landscape(hour: hour, month: month).overlay { Weather(season: .at(month: month), fireworks: fireworks && isNewYear && evening) }.clipped()
+    }
+}
+
 struct Landscape: View {
     let hour: Double
     let month: Int

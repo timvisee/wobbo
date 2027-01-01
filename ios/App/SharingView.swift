@@ -92,7 +92,7 @@ struct ShareSheet: View {
     }
 }
 
-private struct LinkRow: View {
+struct LinkRow: View {
     let link: String
     var body: some View {
         HStack {

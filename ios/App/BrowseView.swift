@@ -74,25 +74,99 @@ struct BrowseView: View {
 /** Short, to tell accounts apart. */
 func host(_ account: Account) -> String { account.server.components(separatedBy: "://").last ?? account.server }
 
+/** The page that `text` finds, or something else to do with it. */
+private struct Place: Identifiable {
+    let id: String
+    let name: String
+    let icon: String
+    var hint = ""
+    /** Other words to find it with. */
+    var words = ""
+    var project: Project?
+    let run: @MainActor () -> Void
+}
+
 struct SearchView: View {
     @Environment(Space.self) private var space
+    @Environment(AppModel.self) private var model
     @Environment(\.open) private var open
+    @Environment(\.add) private var add
     @State private var text = ""
+    @State private var using: TemplateUse?
+    @State private var adding = false
 
     var body: some View {
-        let state = space.state, query = text.trimmingCharacters(in: .whitespaces)
-        let tasks = state.search(query), projects = query.isEmpty ? [] : state.activeProjects.filter { $0.name.localizedStandardContains(query) }
+        let state = space.state, query = text.trimmed, words = wordsOf(query)
+        let tasks = state.search(query), places = words.isEmpty ? [] : places(state)
+        let near = Array(places.filter { startsWords($0.name, words) }.prefix(8)), ids = Set(near.map(\.id))
+        let others = places.filter { !ids.contains($0.id) && startsWords("\($0.hint) \($0.name) \($0.words)", words) }.prefix(10)
         PageList {
-            if !projects.isEmpty { Section("Projects") { ForEach(projects) { project in NavigationLink(value: Route.project(project.id)) { HStack { ProjectMark(project: project); Text(project.name) } } } } }
-            if !tasks.isEmpty { Section("Tasks") { TaskRows(tasks: Array(tasks.prefix(100))) } }
+            ForEach(near) { row($0) }
+            if !tasks.isEmpty { Section { TaskRows(tasks: Array(tasks.prefix(100))) } header: { Heading("Tasks") } }
+            if !others.isEmpty { Section { ForEach(others) { row($0) } } header: { Heading("Also") } }
+            if !query.isEmpty {
+                Section {
+                    Button("Add task “\(query)”", systemImage: "plus") { add(NewTask(text: query)) }
+                    Button("Find “\(query)” in completed tasks", systemImage: "magnifyingglass") { open(.found(query)) }
+                }
+                .foregroundStyle(.tint)
+            }
         }
-        .overlay {
-            if query.isEmpty { ContentUnavailableView("Search your tasks", systemImage: "magnifyingglass", description: Text("By name, description or label.")) }
-            else if tasks.isEmpty, projects.isEmpty { ContentUnavailableView.search(text: query) }
-        }
+        .overlay { if query.isEmpty { ContentUnavailableView("Search everything", systemImage: "magnifyingglass", description: Text("Tasks, projects, labels, templates and settings.")) } }
         .navigationTitle("Search")
-        .searchable(text: $text, prompt: "Tasks and projects")
+        .searchable(text: $text, prompt: "Find anything").autocorrectionDisabled()
+        .sheet(item: $using) { UseTemplateSheet(use: $0) }
+        .sheet(isPresented: $adding) { ProjectSheet { open(.project($0)) } }
     }
+
+    private func row(_ place: Place) -> some View {
+        Button(action: place.run) {
+            HStack(spacing: 12) {
+                Group { if let project = place.project { ProjectMark(project: project) } else { Image(systemName: place.icon).foregroundStyle(.secondary) } }.frame(width: 26)
+                Text(place.name)
+                Spacer()
+                Text(place.hint).type(.footnote).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func places(_ state: Overview) -> [Place] {
+        func page(_ name: String, _ icon: String, _ route: Route, _ words: String = "", hint: String = "") -> Place { Place(id: "page \(name)", name: name, icon: icon, hint: hint, words: words) { open(route) } }
+        var all = [Place(id: "today", name: "Today", icon: "star") { model.target = .today }, Place(id: "upcoming", name: "Upcoming", icon: "calendar") { model.target = .upcoming }]
+        if let inbox = state.data.inbox { all.append(page("Inbox", "tray", .project(inbox.id))) }
+        if state.settings.uses(.plan) { all.append(page("Plan my day", "sun.max", .plan)) }
+        all.append(page("Assigned to me", "person", .assigned))
+        if state.settings.uses(.waiting) || !state.waitingTasks.isEmpty { all.append(page("Waiting", "hourglass", .waiting)) }
+        all.append(page("Completed", "checkmark.circle", .completed))
+        if state.settings.uses(.statistics) { all.append(page("Statistics", "chart.bar", .statistics)) }
+        all += [page("Activity", "clock", .activity(nil)), page("Trash", "trash", .trash, "deleted"), page("Notifications", "bell", .notices), page("Settings", "gearshape", .settings)]
+        func project(_ project: Project, _ hint: String) -> Place { Place(id: project.id, name: project.name, icon: "list.bullet", hint: hint, project: project) { open(.project(project.id)) } }
+        all += state.activeProjects.filter { !$0.isInbox }.map { project($0, "") }
+        all += state.labels.map { label in Place(id: "@\(label)", name: "@\(label)", icon: "tag", words: label) { open(.label(label)) } }
+        all.append(Place(id: "new", name: "New project", icon: "plus", hint: "Do", words: "create list add") { adding = true })
+        if state.settings.uses(.templates) {
+            all += (state.data.templates + exampleTemplates).map { template in Place(id: "template \(template.id) \(template.name)", name: template.name, icon: "doc.on.doc", hint: template.id.isEmpty ? "Use example" : "Use template", words: "templates") { using = TemplateUse(template: template) } }
+        }
+        all += settingPages(state).map { page($0.title, $0.icon, $0.route, "\($0.about) \($0.words)", hint: "Settings") }
+        return all + state.data.projects.filter(\.archived).map { project($0, "Archived") }
+    }
+}
+
+@MainActor private func settingPages(_ state: Overview) -> [(title: String, about: String, icon: String, route: Route, words: String)] {
+    [
+        ("Appearance", "Theme, colors, font and spacing", "paintpalette", .appearance, "dark light mode night theme color text size wallpaper"),
+        ("General", "Date and time, start page and planning", "gearshape", .general, "week clock 24 hours goal home"),
+        ("Reminders", "What to be reminded of, and where", "bell", .reminders, "notifications push email ntfy"),
+        ("Features", "Turn off what you don’t use", "switch.2", .features, "plan templates chores waiting statistics"),
+        ("Labels", "Names, colors and favorites", "tag", .labels, "tags"),
+    ] + (state.settings.uses(.templates) ? [("Templates", "Projects and tasks to use again", "doc.on.doc", .templates, "")] : []) + [
+        ("Account", "Name, password and devices", "person.crop.circle", .account, "email sign out two-step sessions delete security sso"),
+        ("Import, export and calendar", "Move your tasks in or out", "square.and.arrow.up", .data, "backup csv json ics subscribe sync account"),
+        ("Tips", "Gestures, and what you can type", "questionmark.circle", .tips, "help how to gestures swipe"),
+        ("About", "Version, source code and problems", "info.circle", .about, "github report"),
+    ]
 }
 
 struct SettingsView: View {
@@ -103,8 +177,7 @@ struct SettingsView: View {
 
     var body: some View {
         let state = space.state
-        func setting(_ name: String, _ value: String) -> Binding<String> { Binding(get: { value }, set: { space.updateSettings([name: .string($0)]) }) }
-        return PageForm {
+        PageForm {
             Section(model.accounts.count > 1 ? "Accounts" : "Account") {
                 ForEach(model.accounts, id: \.key) { account in
                     Button { model.show(account.key) } label: {
@@ -124,30 +197,27 @@ struct SettingsView: View {
                 Button("Add account", systemImage: "plus") { model.isAdding = true }.foregroundStyle(.tint)
             }
             Section {
-                NavigationLink("Appearance", value: Route.appearance)
-                NavigationLink("Reminders", value: Route.reminders)
-                NavigationLink("Features", value: Route.features)
-                NavigationLink("Labels", value: Route.labels)
-                if state.settings.uses(.templates) { NavigationLink("Templates", value: Route.templates) }
-            }
-            Section("Dates") {
-                Picker("Time", selection: setting("time_format", state.settings.timeFormat)) {
-                    Text("Like this device").tag("auto")
-                    Text("13:00").tag("24")
-                    Text("1:00 PM").tag("12")
+                ForEach(settingPages(state), id: \.title) { page in
+                    NavigationLink(value: page.route) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(page.title)
+                                Footnote(page.about)
+                            }
+                        } icon: { Image(systemName: page.icon) }
+                    }
                 }
-                Picker("Week starts on", selection: Binding(get: { state.settings.weekStart }, set: { space.updateSettings(["week_start": JSON($0)]) })) { ForEach(0..<7, id: \.self) { Text(dayNames[$0]) } }
             }
-            Section {
-                Link("Open the website", destination: URL(string: space.account.server)!).foregroundStyle(.tint)
-                Button("Sign out", role: .destructive) { leaving = true }.foregroundStyle(tones.danger)
-            } footer: { Footnote("Other settings are on the website. Signing out removes everything of this account from this iPhone.") }
+            Section("On the website") {
+                website("API keys and webhooks", "key", "/settings/api")
+                website("Wall displays", "display", "/settings/data")
+                if state.user?.isAdmin == true { website("Administration", "shield", "/admin") }
+            }
+            Section { Button("Sign out", role: .destructive) { leaving = true }.foregroundStyle(tones.danger) }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Sign out?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Job { await model.remove(space.account.key) } }
-        } message: {
-            if space.hasChanges { Text(space.connection.waiting == 1 ? "1 change wasn’t sent yet, and will be lost." : "\(space.connection.waiting) changes weren’t sent yet, and will be lost.") }
-        }
+        .signsOut($leaving)
     }
+
+    private func website(_ title: String, _ icon: String, _ path: String) -> some View { Link(destination: URL(string: space.account.server + path)!) { Label(title, systemImage: icon) } }
 }

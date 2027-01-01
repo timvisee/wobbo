@@ -180,7 +180,7 @@ final class AppModel {
 
 /** Where to go in the app. */
 enum Target: Equatable {
-    case today, upcoming, add, route(Route)
+    case today, upcoming, add, search, route(Route)
 
     /** By a path on the website. What the app doesn't have opens the first page. */
     @MainActor init(_ page: String, _ state: Overview) {
@@ -199,6 +199,8 @@ enum Target: Equatable {
         case ("activity", 1): self = .route(.activity(nil))
         case ("trash", 1): self = .route(.trash)
         case ("upcoming", 1): self = .upcoming
+        case ("search", 1): self = .search
+        case ("settings", _): self = .route(["general": .general, "appearance": .appearance, "reminders": .reminders, "features": .features, "labels": .labels, "templates": .templates, "account": .account, "data": .data, "tips": .tips, "about": .about][parts.count > 1 ? parts[1] : ""] ?? .settings)
         default: self = .today
         }
     }

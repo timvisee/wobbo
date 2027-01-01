@@ -7,6 +7,7 @@ struct ReminderSettings: View {
     @Environment(\.scenePhase) private var phase
     @State private var on = false
     @State private var allowed = true
+    @State private var server: ServerNotifications.Status?
 
     var body: some View {
         let settings = space.state.settings
@@ -21,7 +22,8 @@ struct ReminderSettings: View {
             } footer: {
                 Footnote(on && !allowed ? "iOS doesn’t let Wobbo show notifications yet." : "Reminders for tasks work offline. The rest is checked now and then, when iOS allows it.")
             }
-            Section("When") {
+            ServerNotifications(status: $server)
+            Section {
                 Toggle("A task is due", isOn: toggle("notify_due", settings.notifyDue))
                 if settings.notifyDue {
                     Picker("When to remind", selection: Binding(get: { settings.notifyBefore }, set: { space.updateSettings(["notify_before": JSON($0)]) })) {
@@ -34,9 +36,9 @@ struct ReminderSettings: View {
                 }
                 Toggle("Someone assigns a task to me", isOn: toggle("notify_assigned", settings.notifyAssigned))
                 Toggle("Someone comments on my tasks", isOn: toggle("notify_comments", settings.notifyComments))
-            }
-            Section {} footer: { Footnote("When to notify you is the same on all of your devices. Email and other ways are on the website.") }
+            } header: { Text("When") } footer: { Footnote("This is the same on all of your devices.") }
         }
+        .loads("/me/notifications", into: $server)
         .navigationTitle("Reminders").navigationBarTitleDisplayMode(.inline)
         // Also after coming back from the settings of the system.
         .task(id: phase) {

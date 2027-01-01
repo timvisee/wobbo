@@ -5,7 +5,7 @@ import WobboCore
 
 /** Where people can go. */
 enum Route: Hashable {
-    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics, templates, labels, notices, activity(String?), trash
+    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics, templates, labels, notices, activity(String?), trash, found(String), general, account, data, tips, about
 }
 
 extension EnvironmentValues {
@@ -17,12 +17,8 @@ extension EnvironmentValues {
 
 /** A tab with its own pages. */
 struct Pages<Content: View>: View {
-    @Environment(Space.self) private var space
-    @Environment(AppModel.self) private var model
     @Environment(Selection.self) private var selection: Selection?
-    @State private var path: [Route] = []
-    /** Whether what a notification is about opens here. */
-    var isMain = false
+    @Binding var path: [Route]
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -46,19 +42,15 @@ struct Pages<Content: View>: View {
                 case .notices: NoticesView()
                 case .activity(let project): ActivityView(projectId: project)
                 case .trash: TrashView()
+                case .found(let text): CompletedView(search: text)
+                case .general: GeneralSettings()
+                case .account: AccountView()
+                case .data: DataSettings()
+                case .tips: TipsView()
+                case .about: AboutView()
                 } }
                 .selects()
             }
-        }
-        .onChange(of: model.target, initial: true) { _, target in
-            // Those of the account before are still there for a moment.
-            guard isMain, let target, model.space === space else { return }
-            switch target {
-            case .route(let route): path = [route]
-            case .today: path = []
-            case .upcoming, .add: break
-            }
-            model.target = nil
         }
         .onChange(of: path) { selection?.clear() }
         .environment(\.open) { route in if path.last != route { path.append(route) } }

@@ -7,9 +7,18 @@ struct RootView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var adding: NewTask?
     @State private var selection = Selection()
-    @State private var page = Tab.today
+    @State private var page: Tab
+    /** What is open in each tab. */
+    @State private var paths: [Tab: [Route]]
 
     enum Tab { case today, upcoming, browse, search }
+
+    /** Begins at the page that someone chose, unless there is something else to show. */
+    init(_ state: Overview, isAsked: Bool) {
+        let home = isAsked ? "" : state.settings.home
+        _page = State(initialValue: home == "upcoming" ? .upcoming : .today)
+        _paths = State(initialValue: home == "inbox" ? [.today: state.data.inbox.map { [.project($0.id)] } ?? []] : [:])
+    }
 
     var body: some View {
         TabView(selection: $page) {
@@ -23,7 +32,15 @@ struct RootView: View {
         .onChange(of: model.target, initial: true) { _, target in
             guard let target, model.space === space else { return }
             adding = target == .add ? NewTask() : nil
-            if target != .add { page = target == .upcoming ? .upcoming : .today }
+            switch target {
+            case .add: break
+            case .upcoming: page = .upcoming
+            case .search: page = .search
+            case .today: (page, paths[.today]) = (.today, [])
+            case .route(let route): (page, paths[.today]) = (.today, [route])
+            }
+            // Something else can have been asked for in the meantime.
+            if model.target == target { model.target = nil }
         }
         .sheet(item: $adding) { QuickAddSheet(new: $0) }
         .themed(space.state.settings.look, accent: space.state.accent).environment(\.isNight, scheme == .dark)
@@ -39,7 +56,7 @@ struct RootView: View {
     }
 
     private func tab(_ tab: Tab, _ title: String, _ icon: String, @ViewBuilder _ content: () -> some View) -> some View {
-        Pages(isMain: tab == .today, content: content)
+        Pages(path: Binding(get: { paths[tab] ?? [] }, set: { paths[tab] = $0 }), content: content)
             // Above the tab bar, on every page.
             .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote() }.padding(.bottom, 58) } }
             .tabItem { Label(title, systemImage: icon) }

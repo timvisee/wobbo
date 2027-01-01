@@ -16,6 +16,7 @@ private struct ProjectPage: View {
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     @Environment(\.add) private var add
+    @Environment(\.open) private var open
     @Environment(\.tones) private var tones
     let project: Project
     @State private var editing = false
@@ -32,45 +33,14 @@ private struct ProjectPage: View {
     @State private var removing: ProjectSection?
 
     var body: some View {
-        let state = space.state, view = state.options(.project, project)
-        let all = state.data.tasks.filter { $0.projectId == project.id && $0.parentId == nil }
-        let open = all.filter { !$0.isDone }
-        let shown = view.waiting ? open : open.filter { !state.isWaiting($0) }
-        let sections = state.sections(of: project.id)
-        Group {
-            if project.isBoard {
-                VStack(spacing: 0) {
-                    if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 84) }
-                    TemplateBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
-                    BoardView(project: project, view: view, tasks: shown, addSection: { startNaming(nil) }, sectionMenu: { AnyView(menu($0)) })
-                }
-                .surface(tones)
-            } else { list(state, view, open, shown, sections) }
-        }
+        let state = space.state
+        page
         .animation(.default, value: state.data.tasks)
         .refreshable { await space.synchronize() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(project.isBoard || state.look(of: project.id)?.hasHeader == true ? .inline : .automatic)
         .toolbar {
-            ToolbarItemGroup(placement: .secondaryAction) {
-                ViewMenu(page: .project, project: project)
-                Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
-                if space.state.settings.looks { Button("Look", systemImage: "paintpalette") { styling = true } }
-                if state.settings.uses(.templates) {
-                    Button("Add from a template", systemImage: "doc.on.doc") { using = TemplateUse(into: project.id) }
-                    Button("Save as template", systemImage: "square.and.arrow.down") { saving = true }
-                }
-                if !project.isInbox {
-                    Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
-                    Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
-                    if project.ownerId != state.me { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }
-                    if project.ownerId == state.me {
-                        Button("Edit project", systemImage: "pencil") { editing = true }
-                        Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
-                        Button("Delete project", systemImage: "trash", role: .destructive) { deleting = true }
-                    }
-                }
-            }
+            ToolbarItemGroup(placement: .secondaryAction) { actions }
         }
         .adds(NewTask(projectId: project.id))
         .sheet(isPresented: $editing) { ProjectSheet(project: project) }
@@ -104,16 +74,59 @@ private struct ProjectPage: View {
         }
     }
 
-    private func list(_ state: Overview, _ view: ViewOptions, _ open: [Task], _ shown: [Task], _ sections: [ProjectSection]) -> some View {
+    @ViewBuilder private var page: some View {
+        let state = space.state, view = state.options(.project, project)
+        let all = state.data.tasks.filter { $0.projectId == project.id && $0.parentId == nil }
+        let open = all.filter { !$0.isDone }
+        let shown = view.waiting ? open : open.filter { !state.isWaiting($0) }
+        let sections = state.sections(of: project.id)
+        Group {
+            if project.isBoard {
+                VStack(spacing: 0) {
+                    if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 84) }
+                    TemplateBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
+                    BoardView(project: project, view: view, tasks: shown, addSection: { startNaming(nil) }, sectionMenu: { AnyView(menu($0)) })
+                }
+                .surface(tones)
+            } else if view.completed, view.group == .section, state.settings.completedIn == "section" { CompletedTasks(projectId: project.id) { done, _ in list(state, view, open, shown, sections, done ?? []) } }
+            else { list(state, view, open, shown, sections) }
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        let state = space.state
+        ViewMenu(page: .project, project: project)
+        Button("Activity", systemImage: "clock") { open(.activity(project.id)) }
+        Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
+        if space.state.settings.looks { Button("Look", systemImage: "paintpalette") { styling = true } }
+        if state.settings.uses(.templates) {
+            Button("Add from a template", systemImage: "doc.on.doc") { using = TemplateUse(into: project.id) }
+            Button("Save as template", systemImage: "square.and.arrow.down") { saving = true }
+        }
+        if !project.isInbox {
+            Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
+            Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
+            if project.ownerId != state.me { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }
+            if project.ownerId == state.me {
+                Button("Edit project", systemImage: "pencil") { editing = true }
+                Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
+                Button("Delete project", systemImage: "trash", role: .destructive) { deleting = true }
+            }
+        }
+    }
+
+    private func list(_ state: Overview, _ view: ViewOptions, _ open: [Task], _ shown: [Task], _ sections: [ProjectSection], _ done: [Task]? = nil) -> some View {
         PageList {
             if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 118).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
             TemplateBanner(project: project)
             if view.group == .section {
                 let canMove = view.sort == .manual
                 TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
+                ForEach((done ?? []).filter { task in !sections.contains { $0.id == task.sectionId } }) { CompletedRow(task: $0, showProject: false) }
                 ForEach(sections) { section in
                     Section {
                         TaskRows(tasks: state.sorted(shown.filter { $0.sectionId == section.id }, view), showProject: false, canMove: canMove)
+                        ForEach((done ?? []).filter { $0.sectionId == section.id }) { CompletedRow(task: $0, showProject: false) }
                     } header: { header(section) }
                 }
             } else {
@@ -122,10 +135,10 @@ private struct ProjectPage: View {
                 }
             }
             WaitingHint(count: open.count - shown.count, page: .project, project: project)
-            if view.completed { CompletedSection(projectId: project.id) }
+            if view.completed, done == nil { CompletedSection(projectId: project.id) }
         }
         
-        .overlay { if open.isEmpty, sections.isEmpty, !view.completed { ContentUnavailableView("Nothing here", systemImage: "list.bullet", description: Text("Add a task to start with.")) } }
+        .overlay { if open.isEmpty, sections.isEmpty, !view.completed { Nothing(title: "Nothing here", mood: .calm, text: "Add a task to start with.") } }
     }
 
     private var title: String { [space.state.look(of: project.id)?.emoji, project.name].compactMap { $0 }.joined(separator: " ") }
@@ -206,7 +219,7 @@ struct QueryView: View {
             WaitingHint(count: all.count - shown.count, page: page)
         }
         
-        .overlay { if all.isEmpty { ContentUnavailableView("Nothing here", systemImage: "tray") } }
+        .overlay { if all.isEmpty { Nothing(title: "Nothing here", mood: .calm, text: "No tasks fit here right now.") } }
         .refreshable { await space.synchronize() }
         .navigationTitle(title)
         .toolbar { ToolbarItem(placement: .secondaryAction) { ViewMenu(page: page) } }
@@ -218,12 +231,13 @@ struct QueryView: View {
 private struct CompletedTasks<Content: View>: View {
     @Environment(Space.self) private var space
     var projectId: String?
+    var search = ""
     @ViewBuilder let content: ([Task]?, Bool) -> Content
     @State private var loaded: [Task]?
     @State private var failed = false
 
     var body: some View {
-        let path = "/tasks/completed?limit=200\(projectId.map { "&project_id=\($0)" } ?? "")"
+        let path = "/tasks/completed?limit=200\(projectId.map { "&project_id=\($0)" } ?? "")\(search.isEmpty ? "" : "&search=\(search.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")")"
         content(loaded.map(merged), failed)
             .task(id: space.connection.loads) {
                 if loaded == nil { loaded = space.remembered(path) }
@@ -236,7 +250,7 @@ private struct CompletedTasks<Content: View>: View {
     private func merged(_ loaded: [Task]) -> [Task] {
         let state = space.state
         return (state.data.tasks + loaded.filter { state.task($0.id) == nil })
-            .filter { $0.isDone && (projectId == nil || $0.projectId == projectId) && !space.gone.contains($0.id) }.sorted { $0.completedAt! > $1.completedAt! }
+            .filter { task in task.isDone && (search.isEmpty || loaded.contains { $0.id == task.id }) && (projectId == nil || task.projectId == projectId) && !space.gone.contains(task.id) }.sorted { $0.completedAt! > $1.completedAt! }
     }
 }
 
@@ -273,9 +287,10 @@ private struct CompletedRow: View {
 
 struct CompletedView: View {
     @Environment(Space.self) private var space
+    var search = ""
 
     var body: some View {
-        CompletedTasks { tasks, failed in
+        CompletedTasks(search: search) { tasks, failed in
             let days = Dictionary(grouping: tasks ?? []) { localDate(ms: $0.completedAt!) }
             PageList {
                 ForEach(days.keys.sorted(by: >), id: \.self) { date in
@@ -284,11 +299,11 @@ struct CompletedView: View {
             }
             
             .overlay {
-                if tasks?.isEmpty == true { ContentUnavailableView("Nothing completed yet", systemImage: "checkmark.circle") }
+                if tasks?.isEmpty == true { Nothing(title: search.isEmpty ? "Nothing completed yet" : "Nothing found", mood: search.isEmpty ? .calm : .puzzled, text: search.isEmpty ? "What you complete shows up here." : "No completed task has “\(search)” in its name or description.") }
                 else if tasks == nil, failed { ContentUnavailableView("Not available right now", systemImage: "wifi.slash", description: Text("Completed tasks can be seen offline once you have opened this page before.")) }
                 else if tasks == nil { ProgressView() }
             }
         }
-        .navigationTitle("Completed")
+        .navigationTitle(search.isEmpty ? "Completed" : "Completed: \(search)")
     }
 }

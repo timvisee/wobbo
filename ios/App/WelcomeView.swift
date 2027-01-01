@@ -39,7 +39,13 @@ struct WelcomeView: View {
             Spacer()
             Spacer()
         }
-        .padding(28).frame(maxWidth: 460)
+        .padding(28).frame(maxWidth: 460).frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            let clock = localTime().split(separator: ":").compactMap { Double($0) }
+            // Fades into the page, where the text is.
+            LivelyLandscape(hour: clock[0] + clock[1] / 60, day: localDate(), fireworks: true).frame(height: 285)
+                .mask { LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.ignoresSafeArea()
+        }
         .onChange(of: model.ended, initial: true) { _, ended in if let ended, !model.isAdding { typed = ended.server } }
         .confirmationDialog("This server doesn’t use HTTPS", isPresented: Binding(get: { unsafe != nil }, set: { if !$0 { unsafe = nil } }), titleVisibility: .visible, presenting: unsafe) { address in
             Button("Continue anyway") { run { try await signIn(address) } }
