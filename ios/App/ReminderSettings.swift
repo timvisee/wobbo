@@ -11,7 +11,7 @@ struct ReminderSettings: View {
     var body: some View {
         let settings = space.state.settings
         func toggle(_ name: String, _ value: Bool) -> Binding<Bool> { Binding(get: { value }, set: { space.updateSettings([name: .bool($0)]) }) }
-        return Form {
+        return PageForm {
             Section {
                 Toggle("Notifications on this iPhone", isOn: Binding(get: { on }, set: { value in
                     on = value
@@ -19,7 +19,7 @@ struct ReminderSettings: View {
                 }))
                 if on, !allowed { Button("Allow them in the settings of iOS") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) } } }
             } footer: {
-                Text(on && !allowed ? "iOS doesn’t let Wobbo show notifications yet." : "Reminders for tasks work offline. The rest is checked now and then, when iOS allows it.")
+                Footnote(on && !allowed ? "iOS doesn’t let Wobbo show notifications yet." : "Reminders for tasks work offline. The rest is checked now and then, when iOS allows it.")
             }
             Section("When") {
                 Toggle("A task is due", isOn: toggle("notify_due", settings.notifyDue))
@@ -35,7 +35,7 @@ struct ReminderSettings: View {
                 Toggle("Someone assigns a task to me", isOn: toggle("notify_assigned", settings.notifyAssigned))
                 Toggle("Someone comments on my tasks", isOn: toggle("notify_comments", settings.notifyComments))
             }
-            Section {} footer: { Text("When to notify you is the same on all of your devices. Email and other ways are on the website.") }
+            Section {} footer: { Footnote("When to notify you is the same on all of your devices. Email and other ways are on the website.") }
         }
         .navigationTitle("Reminders").navigationBarTitleDisplayMode(.inline)
         // Also after coming back from the settings of the system.

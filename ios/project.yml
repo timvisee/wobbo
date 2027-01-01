@@ -17,7 +17,11 @@ targets:
   Wobbo:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      # The same fonts as in the Android app.
+      - { path: ../android/app/src/main/res/font, name: Fonts, buildPhase: resources }
+      - { path: ../android/app/src/main/assets/fonts-license.txt, buildPhase: resources }
     dependencies:
       - package: WobboCore
     settings:
@@ -38,6 +42,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # People run their own server, also at home without HTTPS. The app warns about that.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        UIAppFonts: [atkinson.ttf, inter.ttf, jetbrains_mono.ttf, literata.ttf, merriweather.ttf, nunito.ttf]
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.timvisee.wobbo.sync]
         NSLocalNetworkUsageDescription: Wobbo needs this to reach a server in your own network.

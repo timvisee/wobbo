@@ -118,7 +118,7 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
     /** What was changed about how it shows its tasks. */
     public var view: Fields?
     /** Not used by the app yet, but kept. */
-    public var look: JSON?
+    public var look: Look?
 
     enum CodingKeys: String, CodingKey { case id, name, color, archived, position, favorite, layout, view, look, ownerId = "owner_id", isInbox = "is_inbox" }
     public init(from decoder: Decoder) throws {
@@ -133,7 +133,7 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
         favorite = try fields.value(.favorite, or: false)
         layout = try fields.value(.layout, or: "list")
         view = try fields.decodeIfPresent(Fields.self, forKey: .view)
-        look = try fields.decodeIfPresent(JSON.self, forKey: .look)
+        look = try fields.decodeIfPresent(Look.self, forKey: .look)
     }
 
     public init(id: String, name: String, ownerId: String = "", color: String = "gray", isInbox: Bool = false, archived: Bool = false, position: Double = 0, layout: String = "list", view: Fields? = nil) {

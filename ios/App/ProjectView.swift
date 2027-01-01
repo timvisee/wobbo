@@ -2,11 +2,12 @@ import SwiftUI
 import WobboCore
 
 struct ProjectView: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     let id: String
 
     var body: some View {
-        if let project = space.state.project(id) { ProjectPage(project: project) }
+        if let project = space.state.project(id) { ProjectPage(project: project).environment(\.tones, tones.tinted(space.state.look(of: id)?.tint)) }
         else { ContentUnavailableView("This project isn’t here", systemImage: "questionmark.circle", description: Text("It was deleted, or you have no access to it.")) }
     }
 }
@@ -17,6 +18,7 @@ private struct ProjectPage: View {
     @Environment(\.add) private var add
     let project: Project
     @State private var editing = false
+    @State private var styling = false
     @State private var deleting = false
     @State private var naming = false
     /** The section to rename, or a new one. */
@@ -30,7 +32,8 @@ private struct ProjectPage: View {
         let open = all.filter { !$0.isDone }
         let shown = view.waiting ? open : open.filter { !state.isWaiting($0) }
         let sections = state.sections(of: project.id)
-        List {
+        PageList {
+            if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 118).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
             if view.group == .section {
                 let canMove = view.sort == .manual
                 TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
@@ -41,21 +44,23 @@ private struct ProjectPage: View {
                 }
             } else {
                 ForEach(state.groups(shown, view, project)) { group in
-                    Section { TaskRows(tasks: group.tasks, showProject: false, canMove: view.group == .none && view.sort == .manual) } header: { if !group.title.isEmpty { Text(group.title) } }
+                    Section { TaskRows(tasks: group.tasks, showProject: false, canMove: view.group == .none && view.sort == .manual) } header: { if !group.title.isEmpty { Heading(group.title) } }
                 }
             }
             WaitingHint(count: open.count - shown.count, page: .project, project: project)
             if view.completed { CompletedSection(projectId: project.id) }
         }
-        .listStyle(.plain)
+        
         .overlay { if open.isEmpty, sections.isEmpty, !view.completed { ContentUnavailableView("Nothing here", systemImage: "list.bullet", description: Text("Add a task to start with.")) } }
         .animation(.default, value: state.data.tasks)
         .refreshable { await space.synchronize() }
-        .navigationTitle(project.name)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(state.look(of: project.id)?.hasHeader == true ? .inline : .automatic)
         .toolbar {
             ToolbarItemGroup(placement: .secondaryAction) {
                 ViewMenu(page: .project, project: project)
                 Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
+                if space.state.settings.looks { Button("Look", systemImage: "paintpalette") { styling = true } }
                 if !project.isInbox {
                     Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
                     if project.ownerId == state.me {
@@ -68,6 +73,7 @@ private struct ProjectPage: View {
         }
         .adds(NewTask(projectId: project.id))
         .sheet(isPresented: $editing) { ProjectSheet(project: project) }
+        .sheet(isPresented: $styling) { LookSheet(project: project) }
         .confirmationDialog("Delete “\(project.name)”?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete project", role: .destructive) {
                 space.delete(project)
@@ -88,6 +94,8 @@ private struct ProjectPage: View {
         }
     }
 
+    private var title: String { [space.state.look(of: project.id)?.emoji, project.name].compactMap { $0 }.joined(separator: " ") }
+
     private func startNaming(_ section: ProjectSection?) {
         self.section = section
         name = section?.name ?? ""
@@ -96,7 +104,7 @@ private struct ProjectPage: View {
 
     private func header(_ section: ProjectSection) -> some View {
         HStack(spacing: 18) {
-            Text(section.name).font(.headline).foregroundStyle(.primary)
+            Text(section.name).type(.headline).foregroundStyle(.primary)
             Spacer()
             Menu("Section actions", systemImage: "ellipsis") {
                 Button("Rename", systemImage: "pencil") { startNaming(section) }
@@ -120,16 +128,9 @@ struct ProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 TextField("Name", text: $name).accessibilityIdentifier("project-name")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 48))], spacing: 10) {
-                    ForEach(projectColors, id: \.name) { each in
-                        Button { color = each.name } label: {
-                            Circle().fill(Color(rgb: each.value)).frame(width: 34, height: 34).overlay { if color == each.name { Image(systemName: "checkmark").foregroundStyle(.white).bold() } }
-                        }
-                        .buttonStyle(.plain).accessibilityLabel(each.name.capitalized).accessibilityAddTraits(color == each.name ? .isSelected : [])
-                    }
-                }
+                ColorGrid(color: color) { color = $0 ?? color }
             }
             .navigationTitle(project == nil ? "New project" : "Edit project").navigationBarTitleDisplayMode(.inline)
             .onAppear { if let project { (name, color) = (project.name, project.color) } }
@@ -158,13 +159,13 @@ struct QueryView: View {
     var body: some View {
         let state = space.state, view = state.options(page), all = tasks(state)
         let shown = view.waiting ? all : all.filter { !state.isWaiting($0) }
-        List {
+        PageList {
             ForEach(state.groups(shown, view)) { group in
-                Section { TaskRows(tasks: group.tasks, showProject: view.group != .project) } header: { if !group.title.isEmpty { Text(group.title) } }
+                Section { TaskRows(tasks: group.tasks, showProject: view.group != .project) } header: { if !group.title.isEmpty { Heading(group.title) } }
             }
             WaitingHint(count: all.count - shown.count, page: page)
         }
-        .listStyle(.plain)
+        
         .overlay { if all.isEmpty { ContentUnavailableView("Nothing here", systemImage: "tray") } }
         .refreshable { await space.synchronize() }
         .navigationTitle(title)
@@ -204,7 +205,7 @@ private struct CompletedSection: View {
 
     var body: some View {
         CompletedTasks(projectId: projectId) { tasks, _ in
-            if let tasks, !tasks.isEmpty { Section("Completed") { ForEach(tasks) { CompletedRow(task: $0, showProject: false) } } }
+            if let tasks, !tasks.isEmpty { Section { ForEach(tasks) { CompletedRow(task: $0, showProject: false) } } header: { Heading("Completed") } }
         }
     }
 }
@@ -219,9 +220,10 @@ private struct CompletedRow: View {
             CheckButton(task: task, done: true) { space.reopen(task) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.content).foregroundStyle(.secondary)
-                if showProject, let project = space.state.project(task.projectId), !project.isInbox { Text(project.name).font(.caption).foregroundStyle(.tertiary) }
+                if showProject, let project = space.state.project(task.projectId), !project.isInbox { Text(project.name).type(.caption).foregroundStyle(.tertiary) }
             }
         }
+        .taskRow(isGrouped: false)
         .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) } }
     }
 }
@@ -232,12 +234,12 @@ struct CompletedView: View {
     var body: some View {
         CompletedTasks { tasks, failed in
             let days = Dictionary(grouping: tasks ?? []) { localDate(ms: $0.completedAt!) }
-            List {
+            PageList {
                 ForEach(days.keys.sorted(by: >), id: \.self) { date in
-                    Section(formatDate(date, today: space.state.today)) { ForEach(days[date]!) { CompletedRow(task: $0) } }
+                    Section { ForEach(days[date]!) { CompletedRow(task: $0) } } header: { Heading(formatDate(date, today: space.state.today)) }
                 }
             }
-            .listStyle(.plain)
+            
             .overlay {
                 if tasks?.isEmpty == true { ContentUnavailableView("Nothing completed yet", systemImage: "checkmark.circle") }
                 else if tasks == nil, failed { ContentUnavailableView("Not available right now", systemImage: "wifi.slash", description: Text("Completed tasks can be seen offline once you have opened this page before.")) }

@@ -2,17 +2,19 @@ import SwiftUI
 import WobboCore
 
 struct TaskView: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     let id: String
 
     var body: some View {
-        if let task = space.state.task(id) { TaskPage(task: task).id(id) }
+        if let task = space.state.task(id) { TaskPage(task: task).id(id).environment(\.tones, tones.tinted(space.state.look(of: task.projectId)?.tint)) }
         else { ContentUnavailableView("This task isn’t here", systemImage: "questionmark.circle", description: Text("It was completed or deleted, or you have no access to it.")) }
     }
 }
 
 private struct TaskPage: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     @Environment(\.open) private var open
@@ -38,13 +40,13 @@ private struct TaskPage: View {
     private func understood(_ text: String) -> Parsed { parse(text, state.context(projectId: task.projectId, subtask: task.parentId != nil, ignored: ignored)) }
 
     var body: some View {
-        List {
+        PageForm {
             Section {
                 let above = state.above(task)
-                if let parent = above.last { Button(above.map(\.content).joined(separator: " › "), systemImage: "arrow.turn.left.up") { open(.task(parent.id)) }.font(.footnote).lineLimit(1) }
+                if let parent = above.last { Button(above.map(\.content).joined(separator: " › "), systemImage: "arrow.turn.left.up") { open(.task(parent.id)) }.type(.footnote).lineLimit(1) }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     CheckButton(task: task, done: task.isDone, toggle: toggle)
-                    TextField("Name", text: $name, axis: .vertical).font(.title3.weight(.semibold)).focused($focus, equals: .name).submitLabel(.done).accessibilityIdentifier("name")
+                    TextField("Name", text: $name, axis: .vertical).type(.title3, .semibold).focused($focus, equals: .name).submitLabel(.done).accessibilityIdentifier("name")
                         .onChange(of: name) { before, after in
                             guard focus == .name else { return }
                             ignored = moveIgnored(ignored, before: before, after: after)
@@ -59,7 +61,7 @@ private struct TaskPage: View {
                     if !matches.isEmpty { MatchChips(matches: matches) { ignored.append($0.span) } }
                 }
                 TextField("Description", text: $about, axis: .vertical).focused($focus, equals: .about).accessibilityIdentifier("description")
-                ForEach(links, id: \.self) { Link($0.absoluteString, destination: $0).font(.footnote).lineLimit(1) }
+                ForEach(links, id: \.self) { Link($0.absoluteString, destination: $0).type(.footnote).lineLimit(1) }
             }
             .listRowSeparator(.hidden)
             Section { properties }
@@ -67,7 +69,7 @@ private struct TaskPage: View {
             comments
             Section {} footer: {
                 let author = state.isShared(task.projectId) ? state.person(task.projectId, task.createdBy).map { " by \($0.name)" } : nil
-                Text("Added \(moment(task.createdAt))\(author ?? "")")
+                Footnote("Added \(moment(task.createdAt))\(author ?? "")")
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -191,9 +193,9 @@ private struct TaskPage: View {
         }
         Button { edit(.date) } label: {
             row("Date") { Image(systemName: "calendar") } content: {
-                if task.dueDate == nil { Text("Add date").foregroundStyle(Color.secondary) } else {
-                    Text(state.describe(task.schedule)).foregroundStyle(!task.isDone && isOverdue(task, today: today) ? Color.red : .primary)
-                    if let rule = task.recurrence { Text(describeRule(rule).capitalizedFirst).font(.caption).foregroundStyle(Color.secondary) }
+                if task.dueDate == nil { Text("Add date").foregroundStyle(tones.muted) } else {
+                    Text(state.describe(task.schedule)).foregroundStyle(!task.isDone && isOverdue(task, today: today) ? tones.danger : tones.text)
+                    if let rule = task.recurrence { Text(describeRule(rule).capitalizedFirst).type(.caption).foregroundStyle(tones.muted) }
                 }
             }
         }
@@ -201,13 +203,13 @@ private struct TaskPage: View {
         Menu {
             Picker("Priority", selection: Binding(get: { task.priority }, set: { space.update(latest, ["priority": JSON($0)]) })) { ForEach(1...4, id: \.self) { Text(priorityNames[$0]) } }
         } label: {
-            row("Priority") { Image(systemName: task.priority < 4 ? "flag.fill" : "flag").foregroundStyle(Color.priority(task.priority)) } content: {
-                Text(task.priority < 4 ? priorityNames[task.priority] : "Add priority").foregroundStyle(task.priority < 4 ? Color.primary : .secondary)
+            row("Priority") { Image(systemName: task.priority < 4 ? "flag.fill" : "flag").foregroundStyle(tones.priority(task.priority)) } content: {
+                Text(task.priority < 4 ? priorityNames[task.priority] : "Add priority").foregroundStyle(task.priority < 4 ? tones.text : tones.muted)
             }
         }
         Button { edit(.labels) } label: {
             row("Labels") { Image(systemName: "tag") } content: {
-                if task.labels.isEmpty { Text("Add labels").foregroundStyle(Color.secondary) } else { Text(task.labels.map { "@\($0)" }.joined(separator: "  ")) }
+                if task.labels.isEmpty { Text("Add labels").foregroundStyle(tones.muted) } else { Text(task.labels.map { "@\($0)" }.joined(separator: "  ")) }
             }
         }
         if state.isShared(task.projectId) {
@@ -217,8 +219,8 @@ private struct TaskPage: View {
                 ForEach(state.members(of: task.projectId)) { member in Button(member.name) { space.update(latest, ["assignee_id": .string(member.id)]) } }
             } label: {
                 row(next == nil ? "Assignee" : "Turn") { Image(systemName: "person") } content: {
-                    Text(person?.name ?? "Assign").foregroundStyle(person == nil ? Color.secondary : .primary)
-                    if let next { Text("then \(next.name)").font(.caption).foregroundStyle(Color.secondary) }
+                    Text(person?.name ?? "Assign").foregroundStyle(person == nil ? tones.muted : tones.text)
+                    if let next { Text("then \(next.name)").type(.caption).foregroundStyle(tones.muted) }
                 }
             }
         }
@@ -237,8 +239,8 @@ private struct TaskPage: View {
 
     private func row(_ name: String, @ViewBuilder icon: () -> some View, @ViewBuilder content: () -> some View) -> some View {
         HStack(spacing: 12) {
-            icon().frame(width: 24).foregroundStyle(Color.secondary).accessibilityLabel(name)
-            VStack(alignment: .leading, spacing: 2) { content() }.foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+            icon().frame(width: 24).foregroundStyle(tones.muted).accessibilityLabel(name)
+            VStack(alignment: .leading, spacing: 2) { content() }.foregroundStyle(tones.text).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle()).accessibilityElement(children: .combine)
@@ -248,8 +250,8 @@ private struct TaskPage: View {
         let all = state.subtasks(of: task.id), level = state.above(task).count + 1
         if !all.isEmpty || level < maxLevels {
             Section {
-                TaskRows(tasks: all, showProject: false, canMove: true)
-                if level < maxLevels { Button("Add subtask", systemImage: "plus") { add(NewTask(projectId: task.projectId, parentId: task.id)) } }
+                TaskRows(tasks: all, showProject: false, canMove: true, isGrouped: true)
+                if level < maxLevels { Button("Add subtask", systemImage: "plus") { add(NewTask(projectId: task.projectId, parentId: task.id)) }.foregroundStyle(.tint) }
             } header: { if !all.isEmpty { Text("Subtasks \(all.count(where: \.isDone))/\(all.count)") } }
         }
     }
@@ -261,8 +263,8 @@ private struct TaskPage: View {
                 ForEach(all) { comment in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(comment.userName ?? "Former user").font(.subheadline.bold())
-                            Text(moment(comment.createdAt)).font(.caption).foregroundStyle(.secondary)
+                            Text(comment.userName ?? "Former user").type(.subheadline, .bold)
+                            Text(moment(comment.createdAt)).type(.caption).foregroundStyle(.secondary)
                         }
                         Text(formatted(comment.content)).textSelection(.enabled)
                     }
@@ -279,22 +281,23 @@ private struct TaskPage: View {
     private var commentField: some View {
         HStack(alignment: .bottom) {
             TextField("Comment", text: $comment, axis: .vertical).lineLimit(1...5).focused($focus, equals: .comment).accessibilityIdentifier("comment")
-                .padding(.horizontal, 14).padding(.vertical, 9).background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 20))
+                .padding(.horizontal, 14).padding(.vertical, 9).background(tones.hover, in: .rect(cornerRadius: 20))
             if !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("Send", systemImage: "arrow.up.circle.fill") {
                     space.addComment(task, comment.trimmingCharacters(in: .whitespacesAndNewlines))
                     comment = ""
                     focus = nil
                 }
-                .labelStyle(.iconOnly).font(.title)
+                .labelStyle(.iconOnly).type(.title)
             }
         }
-        .padding(.horizontal).padding(.vertical, 8).background(.bar)
+        .padding(.horizontal).padding(.vertical, 8).background(tones.background)
     }
 }
 
 /** Hide a task until a day. */
 private struct WaitSheet: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     let task: Task
@@ -303,13 +306,13 @@ private struct WaitSheet: View {
     var body: some View {
         let today = space.state.today
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     option("Tomorrow", day(today, plus: 1))
                     option("In a week", day(today, plus: 7))
                     option("In a month", day(today, plus: 30))
-                    if space.state.isWaiting(task) { Button("Don’t wait", role: .destructive) { finish(nil) } }
-                } footer: { Text("It stays out of your lists until then. You can find it under Waiting.") }
+                    if space.state.isWaiting(task) { Button("Don’t wait", role: .destructive) { finish(nil) }.foregroundStyle(tones.danger) }
+                } footer: { Footnote("It stays out of your lists until then. You can find it under Waiting.") }
                 DatePicker("Day", selection: $date, in: toDate(day(today, plus: 1))..., displayedComponents: .date).datePickerStyle(.graphical)
             }
             .navigationTitle("Hide until").navigationBarTitleDisplayMode(.inline)
@@ -340,7 +343,7 @@ private struct LabelSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PageForm {
                 TextField("Find or add a label", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done).onSubmit(create)
                 let all = space.state.labels + chosen.filter { !space.state.labels.contains($0) }
                 if !new.isEmpty, !all.contains(new) { Button("Add @\(new)", systemImage: "plus", action: create) }

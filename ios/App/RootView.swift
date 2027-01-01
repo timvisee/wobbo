@@ -4,6 +4,7 @@ import WobboCore
 struct RootView: View {
     @Environment(Space.self) private var space
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
     @State private var adding: NewTask?
     @State private var page = Tab.today
 
@@ -16,14 +17,14 @@ struct RootView: View {
             tab(.browse, "Browse", "list.bullet") { BrowseView() }
             tab(.search, "Search", "magnifyingglass") { SearchView() }
         }
-        .tint(.accent(space.state.accent))
         .environment(\.add) { adding = $0 }
         .onChange(of: model.target, initial: true) { _, target in
             guard target != nil else { return }
             adding = nil
             page = .today
         }
-        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(space).tint(.accent(space.state.accent)) }
+        .sheet(item: $adding) { QuickAddSheet(new: $0) }
+        .themed(space.state.settings.look, accent: space.state.accent).environment(\.isNight, scheme == .dark)
         .alert("Something wasn’t saved", isPresented: Binding(get: { !space.problems.isEmpty && adding == nil }, set: { _ in }), presenting: space.problems.first) { problem in
             if let content = problem.content {
                 Button("Copy what you wrote") {
@@ -46,13 +47,14 @@ struct RootView: View {
 
 /** What just happened, and how to undo it. */
 private struct MessageNote: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
 
     var body: some View {
         ZStack {
             if let message = space.message {
                 HStack(spacing: 14) {
-                    Text(message.text).font(.subheadline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(message.text).type(.subheadline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
                     if let undo = message.undo {
                         Button("Undo") {
                             withAnimation {
@@ -60,12 +62,12 @@ private struct MessageNote: View {
                                 undo()
                             }
                         }
-                        .font(.subheadline.bold()).foregroundStyle(.tint)
+                        .type(.subheadline, .bold).foregroundStyle(.tint)
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .foregroundStyle(message.isError ? .red : .primary)
-                .background(.regularMaterial, in: .rect(cornerRadius: 14)).shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+                .foregroundStyle(message.isError ? tones.danger : tones.text)
+                .background(tones.raised, in: .rect(cornerRadius: 14)).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(tones.line, lineWidth: 1) }.shadow(color: .black.opacity(0.12), radius: 10, y: 3)
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .id(message.id)
@@ -82,6 +84,7 @@ private struct MessageNote: View {
 
 /** Says when something keeps changes from being sent. A short interruption isn't mentioned. */
 private struct ConnectionNote: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @State private var shown: String?
 
@@ -98,10 +101,10 @@ private struct ConnectionNote: View {
         ZStack {
             if let shown {
                 HStack {
-                    Label(shown, systemImage: "wifi.slash").font(.caption).lineLimit(2)
-                    if space.connection.stuck != nil { Button("Skip") { Job { await space.skipStuck() } }.font(.caption.bold()) }
+                    Label(shown, systemImage: "wifi.slash").type(.caption).lineLimit(2)
+                    if space.connection.stuck != nil { Button("Skip") { Job { await space.skipStuck() } }.type(.caption, .bold) }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 6).background(.regularMaterial, in: .capsule).shadow(color: .black.opacity(0.1), radius: 6, y: 2).padding(.horizontal, 24)
+                .padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(tones.text).background(tones.raised, in: .capsule).overlay { Capsule().strokeBorder(tones.line, lineWidth: 1) }.shadow(color: .black.opacity(0.1), radius: 6, y: 2).padding(.horizontal, 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

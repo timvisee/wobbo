@@ -7,8 +7,10 @@ once the server can be reached.
 Turn on reminders under **Browse, Settings, Reminders**. Those for tasks come from the iPhone itself, also offline. Comments
 and assigned tasks are only looked for when iOS lets the app run in the background, which can take hours.
 
+The looks of the app and of projects are the same as on the website, and can be changed in the app too.
+
 Not there yet: widgets, sharing to the app, planning your day, templates, statistics,
-the board, looks, several accounts, and managing labels and members.
+the board, several accounts, and managing labels and members.
 
 ## Where things are
 

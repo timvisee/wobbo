@@ -2,6 +2,7 @@ import SwiftUI
 import WobboCore
 
 struct BrowseView: View {
+    @Environment(\.theme) private var theme
     @Environment(Space.self) private var space
     @Environment(\.open) private var open
     @State private var adding = false
@@ -9,7 +10,7 @@ struct BrowseView: View {
     var body: some View {
         let state = space.state, projects = state.activeProjects.filter { !$0.isInbox }, favorites = projects.filter(\.favorite)
         let archived = state.data.projects.filter(\.archived)
-        List {
+        PageForm {
             Section {
                 if let inbox = state.activeProjects.first(where: \.isInbox) { item("Inbox", "tray", .project(inbox.id), state.count(of: inbox.id)) }
                 if projects.contains(where: { state.isShared($0.id) }) { item("Assigned to me", "person", .assigned, state.open.count { $0.assigneeId == state.me }) }
@@ -19,11 +20,12 @@ struct BrowseView: View {
             if !favorites.isEmpty { Section("Favorites") { ForEach(favorites) { row($0) } } }
             Section {
                 ForEach(projects.filter { !$0.favorite }) { row($0) }
-                Button("Add project", systemImage: "plus") { adding = true }
+                Button("Add project", systemImage: "plus") { adding = true }.foregroundStyle(.tint)
             } header: { Text("Projects") }
             if !state.labels.isEmpty { Section("Labels") { ForEach(state.labels, id: \.self) { item("@\($0)", "tag", .label($0)) } } }
             if !archived.isEmpty { Section { DisclosureGroup("Archived") { ForEach(archived) { row($0) } } } }
         }
+        .environment(\.tones, theme.side)
         .refreshable { await space.synchronize() }
         .navigationTitle("Browse")
         .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { open(.settings) } } }
@@ -36,7 +38,7 @@ struct BrowseView: View {
             HStack(spacing: 14) {
                 ProjectMark(project: project).frame(width: 22)
                 Text(project.name)
-                if space.state.isShared(project.id) { Image(systemName: "person.2").font(.caption).foregroundStyle(.secondary) }
+                if space.state.isShared(project.id) { Image(systemName: "person.2").type(.caption).foregroundStyle(.secondary) }
             }
             .badge(space.state.count(of: project.id))
         }
@@ -55,11 +57,10 @@ struct SearchView: View {
     var body: some View {
         let state = space.state, query = text.trimmingCharacters(in: .whitespaces)
         let tasks = state.search(query), projects = query.isEmpty ? [] : state.activeProjects.filter { $0.name.localizedStandardContains(query) }
-        List {
+        PageList {
             if !projects.isEmpty { Section("Projects") { ForEach(projects) { project in NavigationLink(value: Route.project(project.id)) { HStack { ProjectMark(project: project); Text(project.name) } } } } }
             if !tasks.isEmpty { Section("Tasks") { TaskRows(tasks: Array(tasks.prefix(100))) } }
         }
-        .listStyle(.plain)
         .overlay {
             if query.isEmpty { ContentUnavailableView("Search your tasks", systemImage: "magnifyingglass", description: Text("By name, description or label.")) }
             else if tasks.isEmpty, projects.isEmpty { ContentUnavailableView.search(text: query) }
@@ -70,6 +71,7 @@ struct SearchView: View {
 }
 
 struct SettingsView: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Environment(AppModel.self) private var model
     @State private var leaving = false
@@ -77,13 +79,16 @@ struct SettingsView: View {
     var body: some View {
         let state = space.state
         func setting(_ name: String, _ value: String) -> Binding<String> { Binding(get: { value }, set: { space.updateSettings([name: .string($0)]) }) }
-        return Form {
+        return PageForm {
             Section("Account") {
                 LabeledContent("Name", value: space.account.name)
                 LabeledContent("Email", value: space.account.email)
                 LabeledContent("Server", value: space.account.server)
             }
-            Section { NavigationLink("Reminders", value: Route.reminders) }
+            Section {
+                NavigationLink("Appearance", value: Route.appearance)
+                NavigationLink("Reminders", value: Route.reminders)
+            }
             Section("Dates") {
                 Picker("Time", selection: setting("time_format", state.settings.timeFormat)) {
                     Text("Like this device").tag("auto")
@@ -92,13 +97,10 @@ struct SettingsView: View {
                 }
                 Picker("Week starts on", selection: Binding(get: { state.settings.weekStart }, set: { space.updateSettings(["week_start": JSON($0)]) })) { ForEach(0..<7, id: \.self) { Text(dayNames[$0]) } }
             }
-            Section("Color") {
-                Picker("Accent", selection: setting("accent", state.accent)) { ForEach(["green", "blue", "violet", "rose", "amber", "slate"], id: \.self) { Text($0.capitalized) } }
-            }
             Section {
-                Link("Open the website", destination: URL(string: space.account.server)!)
-                Button("Sign out", role: .destructive) { leaving = true }
-            } footer: { Text("Other settings are on the website. Signing out removes everything from this device.") }
+                Link("Open the website", destination: URL(string: space.account.server)!).foregroundStyle(.tint)
+                Button("Sign out", role: .destructive) { leaving = true }.foregroundStyle(tones.danger)
+            } footer: { Footnote("Other settings are on the website. Signing out removes everything from this device.") }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Sign out?", isPresented: $leaving, titleVisibility: .visible) {

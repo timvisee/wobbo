@@ -12,6 +12,7 @@ struct NewTask: Identifiable {
 }
 
 struct QuickAddSheet: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     let new: NewTask
@@ -35,7 +36,7 @@ struct QuickAddSheet: View {
         let parsed = parsed
         VStack(alignment: .leading, spacing: 12) {
             TextField(new.parentId == nil ? "Call mom tomorrow 17:00" : "New subtask", text: $text, axis: .vertical)
-                .font(.title3).lineLimit(1...4).focused($typing).submitLabel(.done).accessibilityIdentifier("new-task")
+                .type(.title3).lineLimit(1...4).focused($typing).submitLabel(.done).accessibilityIdentifier("new-task")
                 .onChange(of: text) { before, after in
                     ignored = moveIgnored(ignored, before: before, after: after)
                     // Return adds it, also in a field of several lines.
@@ -58,13 +59,13 @@ struct QuickAddSheet: View {
             }
             .scrollIndicators(.hidden)
             HStack {
-                if added > 0 { Label(added == 1 ? "Added" : "\(added) added", systemImage: "checkmark").font(.footnote).foregroundStyle(.secondary) }
+                if added > 0 { Label(added == 1 ? "Added" : "\(added) added", systemImage: "checkmark").type(.footnote).foregroundStyle(.secondary) }
                 Spacer()
-                Button("Add", action: save).buttonStyle(.borderedProminent).disabled(parsed.content.isEmpty).accessibilityIdentifier("save-task")
+                Button("Add", action: save).buttonStyle(.borderedProminent).foregroundStyle(parsed.content.isEmpty ? tones.muted : tones.onAccent).disabled(parsed.content.isEmpty).accessibilityIdentifier("save-task")
             }
         }
-        .padding(20)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(20).surface(tones)
+        .frame(maxHeight: .infinity, alignment: .top).background(tones.background)
         .presentationDetents([.height(parsed.matches.isEmpty ? 230 : 270), .medium]).presentationDragIndicator(.visible)
         .onAppear { typing = true }
         .interactiveDismissDisabled(!text.isEmpty && !about.isEmpty)
@@ -121,7 +122,7 @@ struct MatchChips: View {
                             Text(match.text)
                             Image(systemName: "xmark").imageScale(.small).opacity(0.6)
                         }
-                        .font(.footnote).padding(.horizontal, 10).padding(.vertical, 6).background(.tint.opacity(0.14), in: .capsule)
+                        .type(.footnote).padding(.horizontal, 10).padding(.vertical, 6).background(.tint.opacity(0.14), in: .capsule)
                     }
                     .accessibilityLabel("\(match.text), use as text instead")
                 }
@@ -159,6 +160,7 @@ struct ProjectMenu: View {
 
 /** Pick a day, a time and how it repeats, or type that. */
 struct DateSheet: View {
+    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     @State var schedule: Schedule
@@ -173,7 +175,7 @@ struct DateSheet: View {
     var body: some View {
         let today = space.state.today
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     TextField("Every friday 9:00", text: $typed).autocorrectionDisabled().submitLabel(.done).onSubmit { finish(result) }.accessibilityIdentifier("typed-date")
                     if !typed.isEmpty {
@@ -189,7 +191,7 @@ struct DateSheet: View {
                     quick("Today", "star", today)
                     quick("Tomorrow", "sunrise", day(today, plus: 1))
                     quick("Next week", "calendar.badge.clock", parseDate("next week", space.state.context(projectId: nil)).dueDate)
-                    Button("No date", systemImage: "calendar.badge.minus", role: .destructive) { finish(Schedule()) }
+                    Button("No date", systemImage: "calendar.badge.minus", role: .destructive) { finish(Schedule()) }.foregroundStyle(tones.danger)
                 }
                 Section {
                     DatePicker("Day", selection: Binding(get: { toDate(schedule.dueDate ?? today) }, set: { schedule.dueDate = localDate($0) }), displayedComponents: .date)

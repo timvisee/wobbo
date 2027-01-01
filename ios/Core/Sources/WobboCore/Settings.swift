@@ -11,6 +11,10 @@ public struct Settings: Sendable {
     public var timeFormat: String { fields["time_format"]?.text ?? "auto" }
     public var goal: Int { fields["goal"]?.number ?? 5 }
     public var timezone: String? { fields["timezone"]?.text }
+    /** What someone chose for the app. */
+    public var look: Appearance { Appearance(fields["look"]?.fields ?? [:]) }
+    /** Whether to show how others made their projects look. */
+    public var looks: Bool { fields["looks"]?.flag ?? true }
     public var notifyDue: Bool { fields["notify_due"]?.flag ?? true }
     /** In minutes. */
     public var notifyBefore: Int { fields["notify_before"]?.number ?? 0 }

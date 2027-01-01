@@ -6,19 +6,18 @@ struct TodayView: View {
 
     var body: some View {
         let state = space.state, lists = TodayLists(state), view = state.options(.today)
-        List {
+        PageList {
             if view.group == .date {
                 if !lists.overdue.isEmpty { Section { TaskRows(tasks: lists.overdue) } header: { OverdueHeader(tasks: lists.overdue) } }
-                if !lists.now.isEmpty { Section { TaskRows(tasks: lists.now, showDate: false) } header: { if !lists.overdue.isEmpty { Text("Today") } } }
+                if !lists.now.isEmpty { Section { TaskRows(tasks: lists.now, showDate: false) } header: { if !lists.overdue.isEmpty { Heading("Today") } } }
             } else {
                 ForEach(state.groups(lists.overdue + lists.now, view)) { group in
-                    Section { TaskRows(tasks: group.tasks, showProject: view.group != .project, showDate: false) } header: { if !group.title.isEmpty { Text(group.title) } }
+                    Section { TaskRows(tasks: group.tasks, showProject: view.group != .project, showDate: false) } header: { if !group.title.isEmpty { Heading(group.title) } }
                 }
             }
-            if !lists.good.isEmpty { Section("Good time for") { TaskRows(tasks: lists.good) } }
+            if !lists.good.isEmpty { Section { TaskRows(tasks: lists.good) } header: { Heading("Good time for") } }
             WaitingHint(count: lists.waiting, page: .today)
         }
-        .listStyle(.plain)
         .overlay {
             if !space.isEmpty, lists.isEmpty { ContentUnavailableView("You’re done for today", systemImage: "checkmark.circle", description: Text("Enjoy the rest of your day, or get ahead with something from Upcoming.")) }
             if space.isEmpty { ProgressView() }
@@ -27,7 +26,7 @@ struct TodayView: View {
         .refreshable { await space.synchronize() }
         .navigationTitle("Today")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Text(formatLongDate(state.today)).font(.footnote).foregroundStyle(.secondary).fixedSize() }.plain()
+            ToolbarItem(placement: .topBarLeading) { Text(formatLongDate(state.today)).type(.footnote).foregroundStyle(.secondary).fixedSize() }.plain()
             ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .today) }
         }
         .adds(NewTask(dueDate: state.today))
@@ -51,13 +50,13 @@ struct OverdueHeader: View {
         let mine = tasks.filter { $0.assigneeId == nil || $0.assigneeId == space.state.me }
         let moving = mine.isEmpty ? tasks : mine
         HStack {
-            Text("Overdue")
+            Heading("Overdue")
             Spacer()
             Menu("Move \(mine.count < tasks.count && !mine.isEmpty ? "yours" : "all")") {
                 Button("To today", systemImage: "star") { move(moving, space.state.today) }
                 Button("To tomorrow", systemImage: "sunrise") { move(moving, day(space.state.today, plus: 1)) }
             }
-            .font(.footnote).textCase(nil)
+            .type(.footnote).textCase(nil)
         }
     }
 
@@ -79,14 +78,14 @@ struct UpcomingView: View {
         let days = (0..<count).map { day(today, plus: $0) }
         let overdue = shown.filter { isOverdue($0, today: today) }
         let later = shown.filter { $0.dueDate! > days.last! }
-        List {
+        PageList {
             if !overdue.isEmpty { Section { TaskRows(tasks: overdue) } header: { OverdueHeader(tasks: overdue) } }
             ForEach(days, id: \.self) { date in
                 Section {
                     TaskRows(tasks: byDay[date] ?? [], showDate: false)
                 } header: {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(title(date)).font(.headline).foregroundStyle(date == today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        Text(title(date)).type(.headline).foregroundStyle(date == today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                         Text(toDate(date).formatted(.dateTime.day().month().locale(Locale(identifier: "en_GB")))).foregroundStyle(.secondary)
                         Spacer()
                         Button("Add task on \(formatLongDate(date))", systemImage: "plus") { add(NewTask(dueDate: date)) }.labelStyle(.iconOnly)
@@ -94,11 +93,10 @@ struct UpcomingView: View {
                     .textCase(nil)
                 }
             }
-            if !later.isEmpty { Section("Later") { TaskRows(tasks: later) } }
+            if !later.isEmpty { Section { TaskRows(tasks: later) } header: { Heading("Later") } }
             Button("Show two more weeks") { count += 14 }
             WaitingHint(count: all.count - shown.count, page: .upcoming)
         }
-        .listStyle(.plain)
         .refreshable { await space.synchronize() }
         .navigationTitle("Upcoming").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .upcoming) } }

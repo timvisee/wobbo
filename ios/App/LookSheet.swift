@@ -1,0 +1,310 @@
+// How a project looks for everyone in it, and the app for yourself.
+
+import PhotosUI
+import SwiftUI
+import WobboCore
+
+private let maxSide: CGFloat = 1600
+private let maxBytes = 600_000
+
+/** Make a picture small enough to send. */
+private func shrink(_ data: Data) -> Data? {
+    guard let image = UIImage(data: data), image.size.width > 0 else { return nil }
+    let scale = min(1, maxSide / max(image.size.width, image.size.height)), size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    // Drawing it also turns it the right way up.
+    let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+    return [0.82, 0.7, 0.55, 0.4, 0.25].lazy.compactMap { small.jpegData(compressionQuality: $0) }.first { $0.count <= maxBytes }
+}
+
+struct LookSheet: View {
+    @Environment(Space.self) private var space
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    let project: Project
+    @State private var look = Look()
+    @State private var picked: PhotosPickerItem?
+    @State private var picture: Data?
+    @State private var problem = ""
+    @State private var other = ""
+
+    var body: some View {
+        let chosen = picture.flatMap(UIImage.init), tones = theme.page.tinted(look.tint)
+        NavigationStack {
+            PageForm {
+                Section {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if look.hasHeader { LookHeader(look: look, project: project, chosen: chosen).frame(height: 84) }
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text("\(look.emoji.map { "\($0) " } ?? "")\(project.name)").type(.title3, .bold)
+                            ForEach(["Something to do", "Something else"], id: \.self) { Label($0, systemImage: "circle").foregroundStyle(tones.text, tones.muted) }
+                        }
+                        .padding(14)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).background(tones.background).listRowInsets(EdgeInsets())
+                }
+                Section("Header") {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            tile("None", look.header == nil) { look.header = nil } content: { Text("None").type(.footnote).foregroundStyle(.secondary) }
+                            PhotosPicker(selection: $picked, matching: .images) { [hover = theme.page.hover] in Image(systemName: "photo.badge.plus").frame(width: 92, height: 54).background(hover, in: .rect(cornerRadius: 10)) }.accessibilityLabel("Choose a picture")
+                            if look.image != nil { tile("Your picture", look.header == "image") { look.header = "image" } content: { LookHeader(look: image, project: project, chosen: chosen) } }
+                            ForEach(headers, id: \.name) { each in tile(each.title, look.header == each.name) { look.header = each.name } content: { HeaderArt(name: each.name, color: projectColorHex(look.tint ?? project.color)) } }
+                        }
+                        .padding(2)
+                    }
+                    .scrollIndicators(.hidden)
+                    if !problem.isEmpty { Text(problem).foregroundStyle(theme.page.danger) }
+                    if look.header == "image" {
+                        LabeledContent("Part to show") { Slider(value: Binding(get: { Double(look.position ?? 50) }, set: { look.position = Int($0) }), in: 0...100).accessibilityLabel("Which part to show") }
+                    }
+                }
+                Section("Background") { ColorGrid(color: look.tint, hasNone: true) { look.tint = $0 } }
+                Section("Emoji") {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 42))], spacing: 4) {
+                        ForEach([""] + lookEmoji, id: \.self) { emoji in
+                            let isChosen = (look.emoji ?? "") == emoji
+                            Button {
+                                look.emoji = emoji.isEmpty ? nil : emoji
+                                other = ""
+                            } label: {
+                                Group { if emoji.isEmpty { Circle().fill(Color(rgb: projectColor(project.color))).frame(width: 11, height: 11) } else { Text(emoji).font(.title3) } }
+                                    .frame(width: 42, height: 42).background(isChosen ? theme.page.accentSoft : .clear, in: .rect(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain).accessibilityLabel(emoji.isEmpty ? "No emoji" : emoji).accessibilityAddTraits(isChosen ? .isSelected : [])
+                        }
+                    }
+                    TextField("Another emoji", text: $other).onChange(of: other) { _, text in
+                        // Only the last one, however long it is.
+                        let last = text.last.flatMap { $0.unicodeScalars.contains { $0.value > 0x2000 } ? String($0) : nil } ?? ""
+                        if last != text { other = last }
+                        if !last.isEmpty { look.emoji = last }
+                    }
+                }
+                if !look.isPlain { Button("Back to plain") { (look.tint, look.header, look.emoji, other) = (nil, nil, nil, "") } }
+                if space.state.isShared(project.id) { Section {} footer: { Footnote("Everyone in this project sees this.") } }
+            }
+            .navigationTitle("Look").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
+            }
+        }
+        .onAppear {
+            look = project.look ?? Look()
+            other = look.emoji.flatMap { lookEmoji.contains($0) ? nil : $0 } ?? ""
+        }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            Job {
+                let data = try? await item.loadTransferable(type: Data.self)
+                guard let small = await Job.detached(operation: { data.flatMap(shrink) }).value else { return problem = "That picture can’t be used. Try another one." }
+                problem = ""
+                picture = small
+                (look.header, look.image, look.position) = ("image", newId(), 50)
+            }
+        }
+    }
+
+    private var image: Look {
+        var look = look
+        look.header = "image"
+        return look
+    }
+
+    private func tile(_ name: String, _ chosen: Bool, _ choose: @escaping () -> Void, @ViewBuilder content: () -> some View) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return Button(action: choose) {
+            content().frame(width: 92, height: 54).background(theme.page.hover).clipShape(shape).overlay { shape.strokeBorder(chosen ? theme.page.accent : theme.page.line, lineWidth: chosen ? 2.5 : 1) }
+        }
+        .buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func save() {
+        var chosen = look
+        if look.header == "image", look.image != nil { chosen.position = look.position ?? 50 } else { (chosen.image, chosen.position) = (nil, 0) }
+        let next = look.isPlain ? nil : chosen
+        if next != project.look { space.setLook(project, next, picture: look.header == "image" ? picture : nil) }
+        dismiss()
+    }
+}
+
+/** One of the colors for projects. */
+struct ColorGrid: View {
+    let color: String?
+    var hasNone = false
+    let pick: (String?) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 10) {
+            if hasNone {
+                Button { pick(nil) } label: { Image(systemName: color == nil ? "checkmark.circle" : "circle.slash").font(.title).frame(width: 36, height: 36) }
+                    .buttonStyle(.plain).accessibilityLabel("None").accessibilityAddTraits(color == nil ? .isSelected : [])
+            }
+            ForEach(projectColors, id: \.name) { each in
+                Button { pick(each.name) } label: {
+                    Circle().fill(Color(rgb: each.value)).frame(width: 34, height: 34).overlay { if color == each.name { Image(systemName: "checkmark").foregroundStyle(.white).bold() } }
+                }
+                .buttonStyle(.plain).accessibilityLabel(each.name.capitalized).accessibilityAddTraits(color == each.name ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct AppearanceSettings: View {
+    @Environment(Space.self) private var space
+    @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("theme") private var mode = "system"
+    @State private var history: [Appearance] = []
+    /** Being chosen, which is only saved once that stops for a moment. */
+    @State private var choosing: [String: String] = [:]
+    @State private var pasting = false
+    @State private var pasted = ""
+    /** What the system or someone asks for, as this page can be dark in light mode. */
+    @Environment(\.isNight) private var dark
+
+    private var look: Appearance { space.state.settings.look }
+
+    var body: some View {
+        let look = look, accent = space.state.accent
+        PageForm {
+            Section {
+                Picker("Theme", selection: $mode) {
+                    Text("Automatic").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .pickerStyle(.segmented)
+            } header: { Text("Theme") } footer: { Footnote("Only on this device. The rest is the same on all of your devices.") }
+            Section("Color") {
+                HStack(spacing: 12) {
+                    ForEach(accents, id: \.self) { name in
+                        Button { space.updateSettings(["accent": .string(name)]) } label: {
+                            Circle().fill(Color(hex: WobboCore.accentColor(name, dark: dark))).frame(width: 36, height: 36).overlay { if accent == name { Image(systemName: "checkmark").bold().foregroundStyle(dark ? .black : .white) } }
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(name.capitalized).accessibilityAddTraits(accent == name ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section("Ready-made looks") {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 9) {
+                        ForEach(presets, id: \.name) { preset in
+                            let page = Tones(palette: palettes(preset.look, dark: dark, accent: accent).page), isChosen = preset.look == look, shape = RoundedRectangle(cornerRadius: 10)
+                            Button { save(preset.look) } label: {
+                                HStack(spacing: 8) {
+                                    Circle().fill(page.accent).frame(width: 13, height: 13)
+                                    Text(preset.name).font(fontNamed(preset.look.font, size: 16) ?? .callout).foregroundStyle(page.text)
+                                }
+                                .padding(13).background(page.background, in: shape).overlay { shape.strokeBorder(isChosen ? theme.page.accent : theme.page.line, lineWidth: isChosen ? 2.5 : 1) }
+                            }
+                            .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
+                        }
+                    }
+                    .padding(2)
+                }
+                .scrollIndicators(.hidden)
+            }
+            Section {
+                ForEach(colorNames, id: \.key) { each in color(each.key, each.title) }
+            } header: { Text("Your own colors") } footer: { Footnote("For \(dark ? "dark" : "light") mode. The other mode follows these, unless you choose its own.") }
+            Section("Text") {
+                Picker("Font", selection: choice(\.font, usual: "system")) { ForEach(fonts, id: \.name) { Text($0.title).font(fontNamed($0.name, size: 17) ?? .body).tag($0.name) } }.pickerStyle(.navigationLink)
+                Picker("Text size", selection: choice(\.size, usual: "normal")) { ForEach(sizes, id: \.self) { Text($0.capitalized) } }
+            }
+            Section("Lists") {
+                options("Tasks", \.style, [("lines", "Lines"), ("plain", "Plain"), ("cards", "Cards")], usual: "lines")
+                options("Spacing", \.density, [("compact", "Compact"), ("normal", "Normal"), ("roomy", "Roomy")], usual: "normal")
+                options("Corners", \.corners, [("square", "Square"), ("normal", "Normal"), ("round", "Round")], usual: "normal")
+            }
+            Section {
+                Toggle("Show the looks of projects", isOn: Binding(get: { space.state.settings.looks }, set: { space.updateSettings(["looks": .bool($0)]) }))
+            }
+            Section {
+                Button("Copy this look") { UIPasteboard.general.string = look.text }.disabled(look == Appearance())
+                Button("Paste a look") { pasting = true }
+                Button("Undo") { if let last = history.popLast() { store(last) } }.disabled(history.isEmpty)
+                Button("Everything back to normal") { save(Appearance()) }.disabled(look == Appearance())
+            } footer: { Footnote("Copy it as text to share it with someone else.") }
+        }
+        .navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+        .alert("Paste a look", isPresented: $pasting) {
+            TextField("Text", text: $pasted)
+            Button("Cancel", role: .cancel) {}
+            Button("Use") {
+                if let next = Appearance(text: pasted) { save(next) } else { space.tell("That isn’t the text of a look", error: true) }
+                pasted = ""
+            }
+        }
+        .task(id: choosing) {
+            guard !choosing.isEmpty else { return }
+            try? await Job.sleep(for: .milliseconds(500))
+            if !Job.isCancelled { saveChosen() }
+        }
+        .onDisappear(perform: saveChosen)
+    }
+
+    private func saveChosen() {
+        guard !choosing.isEmpty else { return }
+        var next = look
+        if dark { next.dark.merge(choosing) { $1 } } else { next.light.merge(choosing) { $1 } }
+        choosing = [:]
+        save(next)
+    }
+
+    private func save(_ next: Appearance) {
+        // Only what is known, and not what is usual.
+        let next = Appearance(next.fields)
+        guard next != look else { return }
+        history.append(look)
+        store(next)
+    }
+    private func store(_ next: Appearance) { withAnimation { space.updateSettings(["look": .object(next.fields)]) } }
+
+    private func choice(_ path: WritableKeyPath<Appearance, String?>, usual: String) -> Binding<String> {
+        Binding(get: { look[keyPath: path] ?? usual }, set: { value in
+            var next = look
+            next[keyPath: path] = value == usual ? nil : value
+            save(next)
+        })
+    }
+
+    private func options(_ title: String, _ path: WritableKeyPath<Appearance, String?>, _ all: [(String, String)], usual: String) -> some View {
+        Picker(title, selection: choice(path, usual: usual)) { ForEach(all, id: \.0) { Text($0.1) } }
+    }
+
+    @ViewBuilder private func color(_ key: String, _ title: String) -> some View {
+        let own = dark ? look.dark : look.light, other = dark ? look.light : look.dark, page = theme.page.palette
+        let shown = choosing[key] ?? own[key] ?? ["background": page.background, "sidebar": theme.side.palette.background, "tasks": (theme.tasks ?? theme.page).palette.background, "text": page.text, "accent": page.accent][key]!
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if own[key] == nil, other[key] != nil { Text("Follows \(dark ? "light" : "dark") mode").type(.footnote).foregroundStyle(.secondary) }
+                if let least = ["text": 4.5, "accent": 3.0][key], let chosen = colorsFor(look, dark: dark)[key], WobboCore.contrast(chosen, page.background) < least {
+                    Text("Hard to read on this background, so it may show in a clearer shade").type(.footnote).foregroundStyle(theme.page.soon)
+                }
+            }
+            Spacer()
+            if own[key] != nil || other[key] != nil {
+                Button("Normal") {
+                    var next = look
+                    choosing[key] = nil
+                    next.light[key] = nil
+                    next.dark[key] = nil
+                    save(next)
+                }
+                .type(.footnote).buttonStyle(.borderless).accessibilityLabel("\(title) back to normal")
+            }
+            ColorPicker(title, selection: Binding(get: { Color(hex: shown) }, set: { choosing[key] = $0.hex }), supportsOpacity: false).labelsHidden()
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /** Whether dark mode is on, also on a page that has other colors. */
+    @Entry var isNight = false
+}

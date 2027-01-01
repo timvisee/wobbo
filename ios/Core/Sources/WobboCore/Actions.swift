@@ -224,6 +224,28 @@ extension Space {
 
     // The account.
 
+    /** Change the look for everyone. A new picture comes along. */
+    public func setLook(_ project: Project, _ look: Look?, picture: Data? = nil) {
+        func save(_ look: Look?, _ picture: Data?) {
+            var input: Fields = ["look": look.map { .object($0.fields) } ?? .null]
+            if let picture { input["data"] = .string(picture.base64EncodedString()) }
+            change("PUT", "/projects/\(project.id)/look", input, name: "the look of \(project.name)") { data in
+                var data = data
+                data.projects = data.projects.map { each in
+                    var each = each
+                    if each.id == project.id { each.look = look }
+                    return each
+                }
+                return data
+            }
+        }
+        if let picture, let image = look?.image { keepPicture(image, picture) }
+        save(look, picture)
+        // The server only keeps the picture in use, so that can't come back.
+        let before = project.look
+        tell("Look saved", undo: before?.image == nil || before?.image == look?.image ? { save(before, nil) } : nil)
+    }
+
     public func updateSettings(_ input: Fields) {
         change("PATCH", "/me", ["settings": .object(input)], name: "your settings") { data in
             var data = data

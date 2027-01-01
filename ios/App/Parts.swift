@@ -5,7 +5,7 @@ import WobboCore
 
 /** Where people can go. */
 enum Route: Hashable {
-    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders
+    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance
 }
 
 extension EnvironmentValues {
@@ -35,6 +35,7 @@ struct Pages<Content: View>: View {
                 case .completed: CompletedView()
                 case .settings: SettingsView()
                 case .reminders: ReminderSettings()
+                case .appearance: AppearanceSettings()
                 }
             }
         }
@@ -53,41 +54,24 @@ struct Pages<Content: View>: View {
 
 extension Color {
     init(rgb: UInt32) { self.init(red: Double(rgb >> 16 & 0xff) / 255, green: Double(rgb >> 8 & 0xff) / 255, blue: Double(rgb & 0xff) / 255) }
-    init(light: UInt32, dark: UInt32) { self.init(uiColor: UIColor { UIColor(Color(rgb: $0.userInterfaceStyle == .dark ? dark : light)) }) }
-
-    static func accent(_ name: String) -> Color {
-        switch name {
-        case "blue": Color(light: 0x2766b8, dark: 0x7fb2f0)
-        case "violet": Color(light: 0x6d4bb5, dark: 0xb39bea)
-        case "rose": Color(light: 0xb03468, dark: 0xef93b7)
-        case "amber": Color(light: 0x8f5a00, dark: 0xe0b04f)
-        case "slate": Color(light: 0x4a5866, dark: 0xaebccb)
-        default: Color(light: 0x23704f, dark: 0x6cc3a3)
-        }
-    }
-
-    static func priority(_ priority: Int) -> Color {
-        switch priority {
-        case 1: .red
-        case 2: .orange
-        case 3: .blue
-        default: .secondary
-        }
-    }
 }
 
 /** A task in a list. */
 struct TaskRow: View {
     @Environment(Space.self) private var space
     @Environment(\.open) private var open
+    @Environment(\.theme) private var theme
+    @Environment(\.tones) private var page
     let task: Task
     var showProject = true
     var showDate = true
+    var isGrouped = false
     @State private var scheduling = false
     /** Shown as done before it goes away. */
     @State private var completing = false
 
     private var state: Overview { space.state }
+    private var tones: Tones { isGrouped ? page : theme.tasks ?? page }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -95,12 +79,13 @@ struct TaskRow: View {
             Button { open(.task(task.id)) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(task.content).strikethrough(task.isDone).foregroundStyle(task.isDone ? .secondary : .primary)
-                    if !details.isEmpty { HStack(spacing: 8) { ForEach(details, id: \.text) { $0.view } }.font(.caption).lineLimit(1) }
+                    if !details.isEmpty { HStack(spacing: 8) { ForEach(details, id: \.text) { $0.view } }.type(.caption).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityHint("Opens the task")
         }
+        .taskRow(isGrouped: isGrouped)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if !task.isDone { Button("Complete", systemImage: "checkmark", action: toggle).tint(.green) }
         }
@@ -134,13 +119,13 @@ struct TaskRow: View {
     private struct Detail {
         let text: String
         var icon: String?
-        var color: Color = .secondary
+        var color: Color?
         @MainActor var view: some View {
             HStack(spacing: 3) {
                 if let icon { Image(systemName: icon).imageScale(.small) }
                 if !text.isEmpty { Text(text) }
             }
-            .foregroundStyle(color)
+            .foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
         }
     }
 
@@ -149,7 +134,7 @@ struct TaskRow: View {
         let late = isOverdue(task, today: state.today)
         if let date = task.dueDate, !task.isFlexible, showDate || late || task.dueTime != nil {
             let text = showDate || late ? state.describe(task.schedule) : formatTime(task.dueTime!, hour12: state.hour12)
-            all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? .red : date == state.today && showDate ? .green : .secondary))
+            all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? tones.danger : date == state.today && showDate ? tones.today : nil))
         } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", icon: "repeat")) }
         if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: "hourglass")) }
         let below = state.subtasks(of: task.id)
@@ -162,6 +147,7 @@ struct TaskRow: View {
 }
 
 struct CheckButton: View {
+    @Environment(\.tones) private var tones
     let task: Task
     let done: Bool
     let toggle: () -> Void
@@ -170,7 +156,7 @@ struct CheckButton: View {
         Button(action: toggle) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .contentTransition(.symbolEffect(.replace))
-                .font(.title2.weight(task.priority < 4 ? .bold : .regular)).foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.priority(task.priority)))
+                .font(.title2.weight(task.priority < 4 ? .bold : .regular)).foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(tones.priority(task.priority)))
                 .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain).sensoryFeedback(.success, trigger: done) { !$0 && $1 }
@@ -185,9 +171,10 @@ struct TaskRows: View {
     var showProject = true
     var showDate = true
     var canMove = false
+    var isGrouped = false
 
     var body: some View {
-        ForEach(tasks) { TaskRow(task: $0, showProject: showProject, showDate: showDate) }
+        ForEach(tasks) { TaskRow(task: $0, showProject: showProject, showDate: showDate, isGrouped: isGrouped) }
             .onMove(perform: canMove ? { from, to in
                 var ids = tasks.map(\.id)
                 ids.move(fromOffsets: from, toOffset: to)
@@ -210,7 +197,7 @@ struct WaitingHint: View {
                 view.waiting = true
                 space.changeView(page, view, project)
             }
-            .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+            .type(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
         }
     }
 }
@@ -255,10 +242,11 @@ struct PriorityMenu: View {
 
 /** The color of a project, or that it's the inbox. */
 struct ProjectMark: View {
+    @Environment(Space.self) private var space
     let project: Project?
 
     var body: some View {
-        if project?.isInbox == true { Image(systemName: "tray").foregroundStyle(.secondary) }
+        if let emoji = space.state.look(of: project?.id)?.emoji { Text(emoji) } else if project?.isInbox == true { Image(systemName: "tray").foregroundStyle(.secondary) }
         else { Circle().fill(Color(rgb: projectColor(project?.color ?? "gray"))).frame(width: 11, height: 11) }
     }
 }

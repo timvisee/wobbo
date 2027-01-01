@@ -4,6 +4,7 @@ import WobboCore
 @main
 struct WobboApp: App {
     @State private var model = AppModel()
+    @AppStorage("theme") private var theme = "system"
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -12,6 +13,7 @@ struct WobboApp: App {
                 if let space = model.space { RootView().environment(space).id(space.account.key) } else { WelcomeView() }
             }
             .environment(model)
+            .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .onChange(of: phase, initial: true) { _, phase in model.changed(phase) }
         }
         .backgroundTask(.appRefresh(Notifier.refreshId)) { await model.notifier.refresh() }

@@ -97,6 +97,8 @@ extension Snapshot {
     public func count(of projectId: String) -> Int { counts[projectId] ?? 0 }
 
     public func options(_ page: Page, _ project: Project? = nil) -> ViewOptions { page.complete(project == nil ? settings.view(page) : project?.view) }
+    /** How a project looks, for who wants to see that. */
+    public func look(of projectId: String?) -> Look? { settings.looks ? project(projectId)?.look : nil }
     public func sorted(_ tasks: [Task], _ view: ViewOptions) -> [Task] { tasks.sorted(by: view.sort.isBefore) }
     public func groups(_ tasks: [Task], _ view: ViewOptions, _ project: Project? = nil) -> [TaskGroup] {
         groupTasks(tasks.sorted(by: view.sort.isBefore), by: view.group, today: today, people: project.map { members(of: $0.id) } ?? [], projects: activeProjects)

@@ -191,6 +191,15 @@ struct Step {
     /** What something was the last time that it was loaded. */
     public func remembered<T: Decodable>(_ path: String) -> T? { storage.load(path).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
 
+    /** The picture at the top of a project. */
+    public func picture(_ projectId: String, _ image: String) async -> Data? {
+        if let data = storage.load("image:\(image)") { return data }
+        guard let data = try? await api.send("GET", "/projects/\(projectId)/images/\(image)").body else { return nil }
+        keepPicture(image, data)
+        return data
+    }
+    func keepPicture(_ image: String, _ data: Data) { if !removed { try? storage.save("image:\(image)", data) } }
+
     // Synchronizing.
 
     @ObservationIgnored private var running: Job<Void, Never>?
