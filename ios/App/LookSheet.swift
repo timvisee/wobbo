@@ -163,14 +163,18 @@ struct AppearanceSettings: View {
     @State private var choosing: [String: String] = [:]
     @State private var pasting = false
     @State private var pasted = ""
+    @State private var copied = 0
+    @State private var isCopied = false
+    @Environment(\.verticalSizeClass) private var room
     /** What the system or someone asks for, as this page can be dark in light mode. */
     @Environment(\.isNight) private var dark
 
     private var look: Appearance { space.state.settings.look }
 
     var body: some View {
-        let look = look, accent = space.state.accent
+        let look = look, accent = space.state.accent, isPinned = room != .compact
         PageForm {
+            if !isPinned { Section { LookPreview(look: withChosen, dark: dark, accent: accent).listRowInsets(EdgeInsets()) } }
             Section {
                 Picker("Theme", selection: $mode) {
                     Text("Automatic").tag("system")
@@ -225,13 +229,25 @@ struct AppearanceSettings: View {
                 Toggle("Show the looks of projects", isOn: Binding(get: { space.state.settings.looks }, set: { space.updateSettings(["looks": .bool($0)]) }))
             }
             Section {
-                Button("Copy this look") { UIPasteboard.general.string = look.text }.disabled(look == Appearance())
-                Button("Paste a look") { pasting = true }
-                Button("Undo") { if let last = history.popLast() { store(last) } }.disabled(history.isEmpty)
-                Button("Everything back to normal") { save(Appearance()) }.disabled(look == Appearance())
-            } footer: { Footnote("Copy it as text to share it with someone else.") }
+                Button(isCopied ? "Copied" : "Copy this look", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
+                    UIPasteboard.general.string = withChosen.text
+                    copied += 1
+                }
+                .disabled(withChosen == Appearance()).sensoryFeedback(.success, trigger: copied)
+                Button("Paste a look", systemImage: "doc.on.clipboard") { pasting = true }
+                Button("Undo", systemImage: "arrow.uturn.backward") { if let last = history.popLast() { store(last) } }.disabled(history.isEmpty)
+                Button("Everything back to normal", systemImage: "arrow.counterclockwise") { save(Appearance()) }.disabled(look == Appearance())
+            } footer: { Footnote(withChosen == Appearance() ? "There’s nothing to copy until you change something here. The theme and the color at the top aren’t part of it." : "Copy it as text to share it with someone else.") }
         }
+        // Always in sight, as most choices are further down.
+        .safeAreaInset(edge: .top, spacing: 0) { if isPinned { LookPreview(look: withChosen, dark: dark, accent: accent).padding(.horizontal, 16).padding(.vertical, 8) } }
         .navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
+        .task(id: copied) {
+            guard copied > 0 else { return }
+            isCopied = true
+            try? await Job.sleep(for: .seconds(2))
+            if !Job.isCancelled { isCopied = false }
+        }
         .alert("Paste a look", isPresented: $pasting) {
             TextField("Text", text: $pasted)
             Button("Cancel", role: .cancel) {}
@@ -248,10 +264,16 @@ struct AppearanceSettings: View {
         .onDisappear(perform: saveChosen)
     }
 
-    private func saveChosen() {
-        guard !choosing.isEmpty else { return }
+    /** Also with what isn't saved yet. */
+    private var withChosen: Appearance {
         var next = look
         if dark { next.dark.merge(choosing) { $1 } } else { next.light.merge(choosing) { $1 } }
+        return next
+    }
+
+    private func saveChosen() {
+        guard !choosing.isEmpty else { return }
+        let next = withChosen
         choosing = [:]
         save(next)
     }
@@ -301,6 +323,54 @@ struct AppearanceSettings: View {
             }
             ColorPicker(title, selection: Binding(get: { Color(hex: shown) }, set: { choosing[key] = $0.hex }), supportsOpacity: false).labelsHidden()
         }
+    }
+}
+
+/** What the app looks like, with made-up tasks. */
+private struct LookPreview: View {
+    let look: Appearance
+    let dark: Bool
+    let accent: String
+
+    var body: some View {
+        let all = palettes(look, dark: dark, accent: accent)
+        let theme = Theme(page: Tones(palette: all.page), side: Tones(palette: all.side), tasks: all.tasks.map(Tones.init), look: look)
+        let page = theme.page, side = theme.side, shape = RoundedRectangle(cornerRadius: 12 * theme.round)
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 11) {
+                Label("Inbox", systemImage: "tray")
+                Label("Today", systemImage: "star").foregroundStyle(side.accent)
+                Label("Home", systemImage: "list.bullet")
+            }
+            .type(.caption).lineLimit(1).labelStyle(.titleAndIcon).foregroundStyle(side.text).padding(12)
+            .frame(width: 104, alignment: .leading).frame(maxHeight: .infinity, alignment: .top).background(side.background)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Today").type(.headline, .bold).foregroundStyle(page.text).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
+                task("Water the plants", "Every 3 days", 2, theme)
+                task("Book a table", "18:30", 1, theme)
+                task("Plan the garden", nil, 4, theme)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(page.background)
+        }
+        .frame(height: 178).clipShape(shape).overlay { shape.strokeBorder(page.line, lineWidth: 1) }
+        .environment(\.theme, theme).environment(\.tones, page)
+        .allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityLabel("Preview")
+    }
+
+    private func task(_ name: String, _ detail: String?, _ priority: Int, _ theme: Theme) -> some View {
+        let tones = theme.tasks ?? theme.page, shape = RoundedRectangle(cornerRadius: theme.hasCards ? 9 * theme.round : 0)
+        return HStack(spacing: 8) {
+            Image(systemName: "circle").fontWeight(priority < 4 ? .bold : .regular).foregroundStyle(tones.priority(priority))
+            Text(name).type(.subheadline).foregroundStyle(tones.text)
+            Spacer(minLength: 0)
+            if let detail { Text(detail).type(.caption).foregroundStyle(tones.today) }
+        }
+        .lineLimit(1).padding(.horizontal, theme.hasCards ? 9 : 12).padding(.vertical, theme.rowPadding)
+        .background(theme.hasCards && theme.tasks == nil ? tones.raised : theme.tasks == nil ? .clear : tones.background, in: shape)
+        .overlay(alignment: .bottom) {
+            if theme.hasCards { shape.strokeBorder(tones.line, lineWidth: 1) } else if theme.look.style == nil { tones.line.frame(height: 1).padding(.leading, 12) }
+        }
+        .padding(.horizontal, theme.hasCards ? 8 : 0).padding(.bottom, theme.hasCards ? 5 : 0)
     }
 }
 
