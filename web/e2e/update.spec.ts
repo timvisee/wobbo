@@ -52,11 +52,11 @@ test('a key can expire soon', async ({ app }) => {
   await app.open('/settings/api', 'Settings')
   await page.getByRole('button', { name: 'New key' }).click()
   await page.getByLabel('Name', { exact: true }).fill('Sync for now')
-  await page.getByLabel('Expires').selectOption('In 30 minutes')
+  await page.getByLabel('Expires').selectOption('In 15 minutes')
   await page.getByRole('button', { name: 'Create key' }).click()
   await expect(page.getByLabel('API key', { exact: true })).toBeVisible()
   const [key] = await app.api('GET', '/me/keys')
-  expect(Math.abs(key.expires_at - Date.now() - 30 * 60_000)).toBeLessThan(60_000)
+  expect(Math.abs(key.expires_at - Date.now() - 15 * 60_000)).toBeLessThan(60_000)
   // With the time, as only the day says little.
   await expect(page.getByText(/^Expires .*\d:\d\d/)).toBeVisible()
 })

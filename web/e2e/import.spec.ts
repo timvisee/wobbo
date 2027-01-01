@@ -270,7 +270,7 @@ test('imports from another Wobbo with a key', async ({ page, browser }) => {
     await other.page.goto((await link.getAttribute('href'))!)
     await expect(other.page.getByLabel('Name', { exact: true })).toHaveValue(`Import to ${new URL(here.url).host}`)
     await expect(other.page.getByRole('radio', { name: /^Read Can look/ })).toBeChecked()
-    await expect(other.page.getByLabel('Expires').locator('option:checked')).toHaveText('In an hour')
+    await expect(other.page.getByLabel('Expires').locator('option:checked')).toHaveText('In 15 minutes')
     await other.page.getByRole('button', { name: 'Create key' }).click()
     const key = await other.page.getByLabel('API key', { exact: true }).inputValue()
 

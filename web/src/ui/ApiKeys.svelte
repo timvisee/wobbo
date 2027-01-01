@@ -57,7 +57,7 @@
     name = syncing ? `Sync with ${other}` : `Import to ${other}`
     access = syncing ? 'write' : 'read'
     // An import only needs it for a moment.
-    lasts = syncing ? 0 : 1
+    lasts = syncing ? 0 : 0.25
     history.replaceState(history.state, '', location.pathname)
   }
   /** Only known right after creating it. */
@@ -156,7 +156,7 @@
       </fieldset>
       <label class="stack">Expires
         <select class="field" bind:value={lasts}>
-          <option value={0.5}>In 30 minutes</option><option value={1}>In an hour</option><option value={DAY}>In a day</option><option value={7 * DAY}>In 7 days</option><option value={30 * DAY}>In 30 days</option><option value={90 * DAY}>In 90 days</option><option value={365 * DAY}>In a year</option><option value={0}>Never</option>
+          <option value={0.25}>In 15 minutes</option><option value={DAY}>In a day</option><option value={7 * DAY}>In 7 days</option><option value={30 * DAY}>In 30 days</option><option value={90 * DAY}>In 90 days</option><option value={365 * DAY}>In a year</option><option value={0}>Never</option>
         </select>
       </label>
       <div class="row buttons"><button class="btn primary" disabled={creating}>Create key</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>
