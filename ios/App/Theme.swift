@@ -78,13 +78,13 @@ extension Color {
 
 /** Everything of an account, in the look that someone chose. */
 private struct Themed: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isNight) private var isNight
     @Environment(\.dynamicTypeSize) private var size
     let look: Appearance
     let accent: String
 
     func body(content: Content) -> some View {
-        let theme = Theme.of(look, dark: scheme == .dark, accent: accent)
+        let theme = Theme.of(look, dark: isNight, accent: accent)
         let steps = ["small": -1, "large": 1, "larger": 2, "largest": 3][look.size ?? ""] ?? 0
         let all = DynamicTypeSize.allCases, index = (all.firstIndex(of: size) ?? 3) + steps
         content.environment(\.theme, theme).environment(\.tones, theme.page).tint(theme.page.accent).dynamicTypeSize(all[min(all.count - 1, max(0, index))])
@@ -103,6 +103,45 @@ private struct Surface: ViewModifier {
             .environment(\.tones, tones)
             // A background can be dark in light mode, and then the system has to draw on it in white.
             .environment(\.colorScheme, tones.dark ? .dark : .light).toolbarColorScheme(tones.dark ? .dark : .light, for: .navigationBar)
+    }
+}
+
+/** Makes the window light or dark, as menus only look at that. A background can be dark in light mode. */
+struct WindowStyle: UIViewRepresentable {
+    let isDark: Bool
+    /** What the system itself asks for, which the window then no longer tells. */
+    @Binding var isSystemDark: Bool
+
+    final class Finder: UIView {
+        var isDark = false { didSet { apply() } }
+        var tell: ((Bool) -> Void)?
+        private weak var scene: UIWindowScene?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+            guard let scene = window?.windowScene, scene !== self.scene else { return }
+            self.scene = scene
+            scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (scene: UIWindowScene, _) in self?.tell?(scene.traitCollection.userInterfaceStyle == .dark) }
+            let now = scene.traitCollection.userInterfaceStyle == .dark
+            DispatchQueue.main.async { [weak self] in self?.tell?(now) }
+        }
+
+        private func apply() {
+            let style: UIUserInterfaceStyle = isDark ? .dark : .light
+            if let window, window.overrideUserInterfaceStyle != style { window.overrideUserInterfaceStyle = style }
+        }
+    }
+
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Finder, context: Context) {
+        view.tell = { if isSystemDark != $0 { isSystemDark = $0 } }
+        view.isDark = isDark
     }
 }
 

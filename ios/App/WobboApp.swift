@@ -6,7 +6,12 @@ struct WobboApp: App {
     @State private var model = AppModel()
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @AppStorage("theme") private var theme = "system"
+    @State private var isSystemDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
     @Environment(\.scenePhase) private var phase
+
+    private var isNight: Bool { theme == "dark" || (theme != "light" && isSystemDark) }
+    /** Of what is on screen. */
+    private var isDark: Bool { model.space.map { Theme.of($0.state.settings.look, dark: isNight, accent: $0.state.accent).page.dark } ?? isNight }
 
     var body: some Scene {
         WindowGroup {
@@ -17,7 +22,7 @@ struct WobboApp: App {
             .environment(model)
             .onOpenURL { model.open($0) }
             .onAppear { Shortcuts.shared.open = { model.target = $0 } }
-            .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
+            .environment(\.isNight, isNight).background(WindowStyle(isDark: isDark, isSystemDark: $isSystemDark).accessibilityHidden(true))
             .onChange(of: phase, initial: true) { _, phase in model.changed(phase) }
         }
         .backgroundTask(.appRefresh(Notifier.refreshId)) { await model.notifier.refresh() }

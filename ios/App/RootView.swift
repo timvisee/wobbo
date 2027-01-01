@@ -4,7 +4,6 @@ import WobboCore
 struct RootView: View {
     @Environment(Space.self) private var space
     @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var scheme
     @State private var adding: NewTask?
     @State private var selection = Selection()
     @State private var page: Tab
@@ -43,7 +42,7 @@ struct RootView: View {
             if model.target == target { model.target = nil }
         }
         .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add) { adding = $0 } }
-        .themed(space.state.settings.look, accent: space.state.accent).environment(\.isNight, scheme == .dark)
+        .themed(space.state.settings.look, accent: space.state.accent)
         .alert("Something wasn’t saved", isPresented: Binding(get: { !space.problems.isEmpty && adding == nil }, set: { _ in }), presenting: space.problems.first) { problem in
             if let content = problem.content {
                 Button("Copy what you wrote") {
