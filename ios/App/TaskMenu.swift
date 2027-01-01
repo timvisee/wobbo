@@ -114,7 +114,7 @@ struct TaskMenuItems: View {
         let state = space.state, place = state.project(task.projectId), view = state.options(.project, place)
         if task.recurrence != nil, !task.isDone { Button("Complete for good", systemImage: "checkmark.circle") { space.completeForever(task) } }
         if state.isShared(task.projectId) { Menu("Assign to", systemImage: "person") { PersonMenu(task: task, ask: ask) } }
-        if !task.isDone, state.settings.uses(.waiting) || state.isWaiting(task) { Button("Wait until", systemImage: "hourglass") { ask(.wait) } }
+        if !task.isDone, state.settings.uses(.waiting) || state.isWaiting(task) { Button { ask(.wait) } label: { Label("Wait until", image: waitIcon) } }
         Menu("Move to", systemImage: "arrow.right.square") { PlaceMenu { space.move(task, to: $0, section: $1) } }
         // Only where the order is their own.
         if !task.isDone, task.parentId != nil || (view.sort == .manual && [.section, .none].contains(view.group)) {
@@ -155,7 +155,7 @@ private struct SelectionBar: View {
             Menu("Move to", systemImage: "arrow.right.square") { PlaceMenu { project, section in finish { space.move(tasks, to: project, section: section) } } }.frame(width: 44)
             Menu("More", systemImage: "ellipsis") {
                 Button("Labels", systemImage: "tag") { sheet = .labels }
-                if state.settings.uses(.waiting) { Button("Wait until", systemImage: "hourglass") { sheet = .wait } }
+                if state.settings.uses(.waiting) { Button { sheet = .wait } label: { Label("Wait until", image: waitIcon) } }
                 if projects.count == 1, state.isShared(projects.first!) {
                     Menu("Assign to", systemImage: "person") {
                         Button("Nobody") { finish { space.update(tasks, done: "changed", ["assignee_id": nil]) } }

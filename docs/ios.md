@@ -70,6 +70,9 @@ profile swiftbuild-bwrap /home/you/.local/share/omarchy-apple-dev/swiftbuild/*/l
 
 That program is in your home folder, so anything that runs as you could replace it and use the exception too.
 
+The hourglass for waiting is our own symbol. x86Sim has its own version of Apple's tool for icons, which shows it as a dark
+block at one size, such as on the page of a task.
+
 ## Build it on a Mac
 
 Run `ios/generate.sh` and open `ios/Wobbo.xcodeproj`. In a debug build, set `WOBBO_SERVER` and `WOBBO_SESSION` in the

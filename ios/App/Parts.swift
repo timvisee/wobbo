@@ -148,7 +148,7 @@ struct TaskRow: View {
         var color: Color?
         @MainActor var view: some View {
             HStack(spacing: 3) {
-                if let icon { Image(systemName: icon).imageScale(.small) }
+                if let icon { Image(icon: icon).imageScale(.small) }
                 if !text.isEmpty { Text(text) }
             }
             .foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
@@ -162,7 +162,7 @@ struct TaskRow: View {
             let text = showDate || late ? state.describe(task.schedule) : formatTime(task.dueTime!, hour12: state.hour12)
             all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? tones.danger : date == state.today && showDate ? tones.today : nil))
         } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", icon: "repeat")) }
-        if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: "hourglass")) }
+        if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: waitIcon)) }
         let below = state.subtasks(of: task.id)
         if !below.isEmpty { all.append(Detail(text: "\(below.count(where: \.isDone))/\(below.count)", icon: "checklist")) }
         if task.commentCount > 0 { all.append(Detail(text: "\(task.commentCount)", icon: "bubble")) }
@@ -247,11 +247,11 @@ struct WaitingHint: View {
 
     var body: some View {
         if count > 0 {
-            Button("\(count) waiting", systemImage: "hourglass") {
+            Button {
                 var view = space.state.options(page, project)
                 view.waiting = true
                 space.changeView(page, view, project)
-            }
+            } label: { Label("\(count) waiting", image: waitIcon) }
             .type(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
         }
     }
@@ -294,6 +294,13 @@ struct PriorityMenu: View {
             Picker("Priority", selection: Binding(get: { value }, set: { pick($0) })) { ForEach(1...4, id: \.self) { Text(priorityNames[$0]) } }
         } label: { Label(showsValue && value < 4 ? priorityNames[value] : "Priority", systemImage: showsValue && value < 4 ? "flag.fill" : "flag") }
     }
+}
+
+/** An hourglass like on the website. Apple only has one that is filled, which stands out between the others. */
+let waitIcon = "hourglass.outline"
+extension Image {
+    /** One of Apple's, or our own. */
+    init(icon: String) { if icon == waitIcon { self.init(icon) } else { self.init(systemName: icon) } }
 }
 
 /** The color of a project, or that it's the inbox. */

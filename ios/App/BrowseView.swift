@@ -16,7 +16,7 @@ struct BrowseView: View {
             Section {
                 if let inbox = state.activeProjects.first(where: \.isInbox) { item("Inbox", "tray", .project(inbox.id), state.count(of: inbox.id)) }
                 if projects.contains(where: { state.isShared($0.id) }) { item("Assigned to me", "person", .assigned, state.open.count { $0.assigneeId == state.me }) }
-                item("Waiting", "hourglass", .waiting, state.waitingTasks.count)
+                item("Waiting", waitIcon, .waiting, state.waitingTasks.count)
                 item("Completed", "checkmark.circle", .completed)
                 if state.settings.uses(.statistics) { item("Statistics", "chart.bar", .statistics) }
                 item("Activity", "clock", .activity(nil))
@@ -67,7 +67,7 @@ struct BrowseView: View {
     }
 
     private func item(_ title: String, _ icon: String, _ route: Route, _ count: Int = 0) -> some View {
-        NavigationLink(value: route) { Label(title, systemImage: icon).badge(count) }
+        NavigationLink(value: route) { Label { Text(title) } icon: { Image(icon: icon) }.badge(count) }
     }
 }
 
@@ -130,7 +130,7 @@ struct SearchView: View {
     private func row(_ place: Place) -> some View {
         Button(action: place.run) {
             HStack(spacing: 12) {
-                Group { if let project = place.project { ProjectMark(project: project) } else { Image(systemName: place.icon).foregroundStyle(.secondary) } }.frame(width: 26)
+                Group { if let project = place.project { ProjectMark(project: project) } else { Image(icon: place.icon).foregroundStyle(.secondary) } }.frame(width: 26)
                 Text(place.name)
                 Spacer()
                 Text(place.hint).type(.footnote).foregroundStyle(.secondary)
@@ -146,7 +146,7 @@ struct SearchView: View {
         if let inbox = state.data.inbox { all.append(page("Inbox", "tray", .project(inbox.id))) }
         if state.settings.uses(.plan) { all.append(page("Plan my day", "sun.max", .plan)) }
         all.append(page("Assigned to me", "person", .assigned))
-        if state.settings.uses(.waiting) || !state.waitingTasks.isEmpty { all.append(page("Waiting", "hourglass", .waiting)) }
+        if state.settings.uses(.waiting) || !state.waitingTasks.isEmpty { all.append(page("Waiting", waitIcon, .waiting)) }
         all.append(page("Completed", "checkmark.circle", .completed))
         if state.settings.uses(.statistics) { all.append(page("Statistics", "chart.bar", .statistics)) }
         all += [page("Activity", "clock", .activity(nil)), page("Trash", "trash", .trash, "deleted"), page("Settings", "gearshape", .settings), page("Notifications", "bell", .notices, group: "More")]

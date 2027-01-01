@@ -224,7 +224,7 @@ struct MatchChips: View {
                 ForEach(matches) { match in
                     Button { ignore(match) } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: icon(match.kind))
+                            Image(icon: icon(match.kind))
                             Text(match.text)
                             Image(systemName: "xmark").imageScale(.small).opacity(0.6)
                         }
@@ -239,7 +239,7 @@ struct MatchChips: View {
 
     private func icon(_ kind: QuickMatch.Kind) -> String {
         switch kind {
-        case .wait: "hourglass"
+        case .wait: waitIcon
         case .repeat: "repeat"
         case .date: "calendar"
         case .time: "clock"

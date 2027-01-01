@@ -225,7 +225,7 @@ private struct TaskPage: View {
         }
         let wait = state.describeWait(until: task.waitUntil, for: task.waitsFor)
         if !task.isDone, !wait.isEmpty {
-            Button { edit(.wait) } label: { row("Waiting") { Image(systemName: "hourglass") } content: { Text("Waiting \(wait)") } }
+            Button { edit(.wait) } label: { row("Waiting") { Image(icon: waitIcon) } content: { Text("Waiting \(wait)") } }
         }
     }
 
