@@ -2184,9 +2184,11 @@ impl App {
         let again = sync.reload.0 && sync.cursor.is_some();
         let wait = if again { 0 } else { wait };
         let done = sqlx::query(
-            // Earlier when there is something to send.
-            "UPDATE account_syncs SET cursor = $1, quiet = $2, synced_at = $4, next_at = COALESCE(
-                    (SELECT MIN(q.at) FROM sync_queue q WHERE q.sync_id = $5 AND q.at < $3), $3),
+            // Earlier when there is something to send, or when someone asked for it since this
+            // one started.
+            "UPDATE account_syncs SET cursor = $1, quiet = $2, synced_at = $4, next_at = CASE
+                    WHEN next_at <> $7 AND next_at < $3 THEN next_at ELSE COALESCE(
+                    (SELECT MIN(q.at) FROM sync_queue q WHERE q.sync_id = $5 AND q.at < $3), $3) END,
                 busy_until = 0, failures = 0, problem = NULL,
                 reload = 0
              WHERE id = $5 AND version = $6",
@@ -2197,6 +2199,7 @@ impl App {
         .bind(now())
         .bind(&sync.id)
         .bind(sync.version)
+        .bind(sync.next_at)
         .execute(&mut *conn)
         .await?;
         if done.rows_affected() > 0 {

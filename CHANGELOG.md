@@ -177,6 +177,7 @@ access to your account.
 - Making a new secret for a webhook closed the form without saving other changes.
 - Changes to a template that got too large were lost along with its project.
 - Canceling an import or the setup of syncing really stops it.
+- *Sync now* did nothing when another sync was just finishing.
 - Typing the last day of a repeating task briefly saved a day in the year 2.
 - Creating a label that you have already no longer resets its color.
 - Keys are for the open task after changing its name, rather than for the page behind it. On *Plan my day* that gave it

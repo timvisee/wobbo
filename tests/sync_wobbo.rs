@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
@@ -18,6 +20,7 @@ use axum::{
 };
 use common::{Client, Server, app_with, id, token};
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use wobbo::App;
 
 struct Place {
@@ -562,6 +565,60 @@ async fn keeps_who_has_to_do_it() {
     let link = json!({ "id": robert_id, "user_id": null });
     bob.err("PUT", "/me/sync/people", link.clone(), 404).await;
     anna.ok("PUT", "/me/sync/people", link).await;
+}
+
+/// The same server, over a slow connection.
+async fn slowly(url: &str) -> String {
+    let to = url.strip_prefix("http://").unwrap().to_owned();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = listener.accept().await {
+            let to = to.clone();
+            tokio::spawn(async move {
+                let to = tokio::net::TcpStream::connect(to).await.unwrap();
+                let ((mut asks, mut hears), (mut tells, mut gets)) =
+                    (from.split(), to.into_split());
+                let answers = async {
+                    let mut part = vec![0; 64 * 1024];
+                    while let Ok(size @ 1..) = tells.read(&mut part).await {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        hears.write_all(&part[..size]).await.unwrap();
+                    }
+                };
+                let _ = tokio::join!(tokio::io::copy(&mut asks, &mut gets), answers);
+            });
+        }
+    });
+    format!("http://{address}")
+}
+
+/// Asking for it while one is almost done counts too.
+#[tokio::test]
+async fn syncs_again_when_asked_during_a_sync() {
+    let (home, work) = (place().await, place().await);
+    let mut anna = home.server.register("anna", None).await;
+    let mut other = work.server.register("other", None).await;
+    let garden = other.project("Garden").await;
+    let token = key(&mut other, "write", Value::Null).await;
+    let mut settings = all(&work, &token, &[&garden], json!({}));
+    settings["address"] = slowly(&work.url).await.into();
+    anna.ok("PUT", "/me/sync", settings).await;
+    settle(&home.app).await;
+
+    let now = json!({ "action": "now" });
+    anna.ok("PATCH", "/me/sync", now.clone()).await;
+    let before = sync_of(&mut anna).await["synced_at"].clone();
+    let ask = async {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        anna.ok("PATCH", "/me/sync", now).await;
+    };
+    let (synced, ()) = tokio::join!(home.app.sync_now(), ask);
+    synced.unwrap();
+    let status = sync_of(&mut anna).await;
+    assert_ne!(status["synced_at"], before);
+    let next = status["next_at"].as_i64().unwrap();
+    assert!(next <= wobbo::db::now(), "it was forgotten");
 }
 
 #[tokio::test]
