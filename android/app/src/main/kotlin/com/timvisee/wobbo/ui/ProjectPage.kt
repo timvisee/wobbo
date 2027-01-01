@@ -188,13 +188,16 @@ private fun ProjectContent(project: Project, look: Look?) {
     if (project.isBoard) return Board(project, columns, view, actions, header, bare, nothing, completed, all.size - tasks.size)
 
     var folded by remember { mutableStateOf(ui.prefs.getStringSet("folded ${project.id}", emptySet()).orEmpty().toSet()) }
+    /** Those that were unfolded, for when they start out folded. */
+    var opened by remember { mutableStateOf(ui.prefs.getStringSet("opened ${project.id}", emptySet()).orEmpty().toSet()) }
+    fun isFolded(key: String) = key in folded || (state.settings.foldSections && key !in opened)
     fun fold(key: String) {
-        folded = if (key in folded) folded - key else folded + key
-        ui.prefs.edit().putStringSet("folded ${project.id}", folded).apply()
+        if (isFolded(key)) { folded -= key; opened += key } else { folded += key; opened -= key }
+        ui.prefs.edit().putStringSet("folded ${project.id}", folded).putStringSet("opened ${project.id}", opened).apply()
     }
     val list = rememberLazyListState()
     val groups = columns.map { column ->
-        val isFolded = column.section != null && column.key in folded
+        val isFolded = column.section != null && isFolded(column.key)
         Group(
             "column:${column.key}", if (isFolded) emptyList() else column.tasks, hideDate = column.key == "today",
             header = column.title?.let { title -> {

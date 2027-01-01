@@ -11,8 +11,10 @@
     open?: boolean
     /** Where to open, instead of at the button. */
     at?: { x: number; y: number }
+    /** Without a button, for what opens in another way. */
+    hidden?: boolean
   }
-  let { class: className = 'icon-btn', label, button, children, open = $bindable(false), at = $bindable() }: Props = $props()
+  let { class: className = 'icon-btn', label, button, children, open = $bindable(false), at = $bindable(), hidden = false }: Props = $props()
 
   let anchor: HTMLButtonElement
   /** Whether it was open when a press started, which already closes it. */
@@ -121,7 +123,7 @@
   }
 </script>
 
-<button type="button" class={className} bind:this={anchor} onpointerdown={() => (wasOpen = open)} onclick={toggle} aria-label={label} title={label} aria-expanded={open}>
+<button type="button" class={hidden ? 'visually-hidden' : className} tabindex={hidden ? -1 : undefined} aria-hidden={hidden || undefined} bind:this={anchor} onpointerdown={() => (wasOpen = open)} onclick={toggle} aria-label={label} title={label} aria-expanded={open}>
   {@render button()}
 </button>
 {#if open}

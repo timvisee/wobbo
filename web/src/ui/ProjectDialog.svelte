@@ -26,9 +26,9 @@
     input.name = input.name.trim()
     if (!input.name) return
     if (project) updateProject(project, { ...input })
-    const id = project?.id ?? addProject({ ...input })
+    const id = project ? undefined : addProject({ ...input })
     onclose()
-    go(`/project/${id}`)
+    if (id) go(`/project/${id}`)
   }
 </script>
 

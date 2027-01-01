@@ -5,11 +5,12 @@
   import { tick } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
-  import { route } from '../lib/router.svelte'
+  import { go, route } from '../lib/router.svelte'
   import { dropPlace, realClicks } from '../lib/dragging'
-  import { reorderProjects } from '../lib/actions'
-  import { settings, uses } from '../lib/settings.svelte'
-  import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, openTasks, store, waitingTasks } from '../lib/store.svelte'
+  import { confirmDeleteLabel, confirmDeleteProject, confirmLeaveProject, reorderProjects, saveLabel, updateProject } from '../lib/actions'
+  import { usualMode } from '../lib/appearance.svelte'
+  import { settings, updateSettings, uses } from '../lib/settings.svelte'
+  import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, openTasks, remembered, store, waitingTasks } from '../lib/store.svelte'
   import { request, setDragging } from '../lib/sync.svelte'
   import { forPage } from '../lib/view.svelte'
   import { chooseTheme, theme, labelColor } from '../lib/theme.svelte'
@@ -22,12 +23,17 @@
   import Popover from './Popover.svelte'
   import Notices from './Notices.svelte'
   import LabelDialog from './LabelDialog.svelte'
+  import Lazy from './Lazy.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
+
+  const ShareDialog = () => import('./ShareDialog.svelte')
+  const LookDialog = () => import('./LookDialog.svelte')
 
   let { onadd, onsearch, onhelp, onhide, onleave }: { onadd: () => void; onsearch: () => void; onhelp: () => void; onhide: () => void; /** Something else opens. */ onleave: () => void } = $props()
 
   let creating = $state(false)
-  let showArchived = $state(false)
+  const shownLists = { archived: remembered<'yes' | 'no'>('show-archived', 'no'), unused: remembered<'yes' | 'no'>('show-unused', 'no') }
+  const showArchived = $derived(shownLists.archived.value === 'yes')
 
   const open = $derived(availableTasks())
   const mine = $derived(open.filter((task) => task.assignee_id === store.user?.id).length)
@@ -93,11 +99,37 @@
   const usedLabels = $derived(new Set(openTasks().flatMap((task) => task.labels)))
   const isUnused = (label: string) => !usedLabels.has(label) && route.path !== labelPath(label)
   const unusedLabels = $derived(labels.filter(isUnused))
-  let showUnused = $state(false)
+  const showUnused = $derived(shownLists.unused.value === 'yes')
   let creatingLabel = $state(false)
   /** For links to the page that is open. */
   const here = (active: boolean) => ({ class: active ? 'active' : undefined, 'aria-current': active ? ('page' as const) : undefined })
   const labelPath = (label: string) => `/label/${encodeURIComponent(label)}`
+
+  // The menu of a project or label. Everything in it can be done on its page too.
+  let menu = $state.raw<{ at: { x: number; y: number }; project?: Project; label?: string }>()
+  let dialog = $state.raw<{ kind: 'edit' | 'share' | 'look' | 'label'; project?: Project; label?: string }>()
+  const openMenu = (about: { project?: Project; label?: string }) => (event: MouseEvent) => {
+    // Holding a link on a touch screen is for dragging it, or for what the browser does with it.
+    if (!matchMedia('(hover: hover)').matches) return
+    event.preventDefault()
+    const link = event.currentTarget as HTMLElement
+    const { left, bottom } = link.getBoundingClientRect()
+    // With the keyboard there is no place to open it at.
+    const at = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: left + 24, y: bottom }
+    const show = () => (menu = { at, ...about })
+    // Some systems do this while the button is still down. Releasing it would close the menu again in Firefox.
+    if (event.buttons & 2) addEventListener('mouseup', () => setTimeout(show), { once: true })
+    else show()
+  }
+
+  /** Stays on the page of a label under its new name. */
+  let renaming = ''
+  const renamed = (name: string) => {
+    if (name !== renaming && route.path === labelPath(renaming)) go(labelPath(name), true)
+  }
+  async function removeLabel(label: string) {
+    if ((await confirmDeleteLabel(label)) && route.path === labelPath(label)) go('/today')
+  }
 
   const logout = () => {
     // For the sign in page.
@@ -107,7 +139,7 @@
 </script>
 
 {#snippet projectLink(project: Project)}
-  <a href="/project/{project.id}" {...here(route.path === `/project/${project.id}`)} draggable="false" data-drop={project.archived ? undefined : dropPlace(project.id)}>
+  <a href="/project/{project.id}" {...here(route.path === `/project/${project.id}`)} draggable="false" data-drop={project.archived ? undefined : dropPlace(project.id)} oncontextmenu={openMenu({ project })}>
     <ProjectMark {project} />
     <span class="grow truncate">{project.name}</span>
     {#if isShared(project.id)}<span class="muted"><Icon name="users" size={14} /></span>{/if}
@@ -116,7 +148,7 @@
 {/snippet}
 
 {#snippet labelLink(label: string)}
-  <a href={labelPath(label)} {...here(route.path === labelPath(label))}>
+  <a href={labelPath(label)} {...here(route.path === labelPath(label))} oncontextmenu={openMenu({ label })}>
     <span class="label" style:color={labelColor(label)}><Icon name="label" size={16} /></span><span class="truncate">{label}</span>
   </a>
 {/snippet}
@@ -137,6 +169,7 @@
           {#each [['system', 'Automatic theme'], ['light', 'Light theme'], ['dark', 'Dark theme']] as const as [value, name]}
             <button type="button" aria-pressed={theme.value === value} onclick={() => chooseTheme(value)}>{name}{#if theme.value === value}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>
           {/each}
+          {#if usualMode() === 'light'}<button type="button" aria-pressed={settings().dark_sidebar} onclick={() => updateSettings({ dark_sidebar: !settings().dark_sidebar })}>Dark sidebar{#if settings().dark_sidebar}<span class="end"><Icon name="check" size={16} /></span>{/if}</button>{/if}
           <hr />
           <button type="button" onclick={logout}><Icon name="logout" size={16} />Sign out</button>
         </div>
@@ -176,7 +209,7 @@
   </div>
   {#if !own.length}<button type="button" class="hint" onclick={() => (creating = true)}>Create your first project</button>{/if}
   {#if archived.length}
-    <button type="button" class="hint" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</button>
+    <button type="button" class="hint" aria-expanded={showArchived} onclick={() => (shownLists.archived.value = showArchived ? 'no' : 'yes')}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</button>
     {#if showArchived}{#each archived as project (project.id)}{@render projectLink(project)}{/each}{/if}
   {/if}
 
@@ -187,13 +220,51 @@
     </div>
     {#each labels as label (label)}{#if !isUnused(label)}{@render labelLink(label)}{/if}{/each}
     {#if unusedLabels.length}
-      <button type="button" class="hint" aria-expanded={showUnused} title="Labels without open tasks" onclick={() => (showUnused = !showUnused)}>{showUnused ? 'Hide' : 'Show'} unused ({unusedLabels.length})</button>
+      <button type="button" class="hint" aria-expanded={showUnused} title="Labels without open tasks" onclick={() => (shownLists.unused.value = showUnused ? 'no' : 'yes')}>{showUnused ? 'Hide' : 'Show'} unused ({unusedLabels.length})</button>
       {#if showUnused}{#each unusedLabels as label (label)}{@render labelLink(label)}{/each}{/if}
     {/if}
   {/if}
 </nav>
-{#if creatingLabel}<LabelDialog onclose={() => (creatingLabel = false)} onsaved={() => (showUnused = true)} />{/if}
+{#if creatingLabel}<LabelDialog onclose={() => (creatingLabel = false)} onsaved={() => (shownLists.unused.value = 'yes')} />{/if}
 {#if creating}<ProjectDialog onclose={() => (creating = false)} />{/if}
+
+{#if menu}
+  {#key menu}
+    <Popover hidden open at={menu.at} label={menu.project?.name ?? menu.label}>
+      {#snippet button()}{/snippet}
+      {#snippet children(close)}
+        {const { project, label } = $derived(menu!)}
+        <div class="menu">
+          {#if project}
+            {const owner = $derived(project.owner_id === store.user?.id)}
+            {#if owner}<button type="button" onclick={() => { close(); dialog = { kind: 'edit', project } }}><Icon name="edit" size={16} />Rename or edit…</button>{/if}
+            <button type="button" onclick={() => { close(); updateProject(project, { favorite: !project.favorite }) }}><Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
+            <button type="button" onclick={() => { close(); dialog = { kind: 'share', project } }}><Icon name="users" size={16} />{owner ? 'Share…' : 'People…'}</button>
+            {#if owner}
+              <button type="button" onclick={() => { close(); dialog = { kind: 'look', project } }}><Icon name="palette" size={16} />Look…</button>
+              <button type="button" onclick={() => { close(); updateProject(project, { archived: !project.archived }) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
+              <hr />
+              <button type="button" class="danger" onclick={() => { close(); void confirmDeleteProject(project) }}><Icon name="trash" size={16} />Delete</button>
+            {:else}
+              <hr />
+              <button type="button" class="danger" onclick={() => { close(); void confirmLeaveProject(project) }}><Icon name="logout" size={16} />Leave</button>
+            {/if}
+          {:else if label}
+            {const saved = $derived(labelSettings(label))}
+            <button type="button" onclick={() => { close(); renaming = label; dialog = { kind: 'label', label } }}><Icon name="edit" size={16} />Rename or edit…</button>
+            <button type="button" onclick={() => { close(); saveLabel({ name: label, color: saved?.color ?? 'gray', favorite: !saved?.favorite }, label) }}><Icon name="star" size={16} fill={saved?.favorite} />{saved?.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
+            <hr />
+            <button type="button" class="danger" onclick={() => { close(); void removeLabel(label) }}><Icon name="trash" size={16} />Delete</button>
+          {/if}
+        </div>
+      {/snippet}
+    </Popover>
+  {/key}
+{/if}
+{#if dialog?.kind === 'edit'}<ProjectDialog project={dialog.project} onclose={() => (dialog = undefined)} />
+{:else if dialog?.kind === 'label'}<LabelDialog name={dialog.label} onclose={() => (dialog = undefined)} onsaved={renamed} />
+{:else if dialog?.kind === 'share'}<Lazy load={ShareDialog} dialog project={dialog.project!} onclose={() => (dialog = undefined)} />
+{:else if dialog?.kind === 'look'}<Lazy load={LookDialog} dialog project={dialog.project!} onclose={() => (dialog = undefined)} />{/if}
 
 <style>
   /* Holding one is for dragging it. */

@@ -303,3 +303,24 @@ test('messages stay clear of buttons', async ({ phone }) => {
     expect(box.y + box.height).toBeLessThanOrEqual(await top(message))
   }).toPass()
 })
+
+test('swiping plans the day', async ({ phone }) => {
+  const { page } = phone
+  const last = await day(phone, -1)
+  for (const name of ['Sweep', 'Mop']) await phone.addTask(name, { due_date: last })
+  await phone.open('/plan', /Good|Still/)
+  const card = page.getByRole('article')
+  const swipe = async (x: number) => {
+    await expect(card).toHaveCount(1)
+    const box = (await card.boundingBox())!
+    const name = (await card.textContent())!.includes('Sweep') ? 'Sweep' : 'Mop'
+    await phone.swipe({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, { x })
+    return name
+  }
+  // Not far enough.
+  await swipe(30)
+  await expect(card).toHaveAttribute('aria-label', 'Task 1 of 2')
+  await phone.savedTask(await swipe(170)).toMatchObject({ due_date: await day(phone, 0) })
+  await expect(page.getByLabel('Task 2 of 2')).toBeVisible()
+  await phone.savedTask(await swipe(-170)).toMatchObject({ due_date: await day(phone, 1) })
+})

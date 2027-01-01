@@ -22,7 +22,7 @@ export interface Swipe {
 }
 
 /** Swipe to the side. Up and down is left to the browser, which scrolls. */
-export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => void, ondone: (right: boolean) => void) {
+export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => void, ondone: (right: boolean) => void, { mouse = false, about = 'swiped' }: { /** With a mouse too. */ mouse?: boolean; /** How to remember that someone knows this. */ about?: string } = {}) {
   return (element: HTMLElement) => {
     let start: { id: number; x: number; y: number; at: number; width: number } | undefined
     let swipe: Swipe | null = null
@@ -37,7 +37,9 @@ export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => 
     const down = (event: PointerEvent) => {
       // A second finger is for something else.
       if (start) return stop()
-      if (event.pointerType !== 'touch' || !allowed() || event.clientX < EDGE || event.clientX > innerWidth - EDGE) return
+      const byMouse = event.pointerType === 'mouse'
+      if ((byMouse && (!mouse || event.button)) || !allowed()) return
+      if (!byMouse && (event.clientX < EDGE || event.clientX > innerWidth - EDGE)) return
       if (performance.now() - scrolledAt < 120) return
       // With a menu open, this only closes that.
       if (document.querySelector('[popover=auto]:popover-open')) return
@@ -52,7 +54,7 @@ export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => 
       if (!swipe) {
         if (Math.max(Math.abs(x), y) < 12) return
         // A thumb that scrolls goes a bit to the side too.
-        if (Math.abs(x) < y * 2 || event.timeStamp - start.at > HOLD_MS) return stop()
+        if (Math.abs(x) < y * 2 || (event.pointerType !== 'mouse' && event.timeStamp - start.at > HOLD_MS)) return stop()
       }
       // Gone up or down after all.
       if (y > 70) return stop()
@@ -66,7 +68,7 @@ export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => 
       if (last) ended = event.timeStamp
       stop()
       if (!last?.armed) return
-      keep('swiped', 'yes')
+      keep(about, 'yes')
       ondone(last.x > 0)
     }
     /** Letting go is not a tap. */
@@ -188,6 +190,28 @@ export function followKeyboard() {
   view.addEventListener('scroll', update)
 }
 
+/** The color of a sky at the top of the page, if there is one. */
+let sky: string | undefined
+/** For a drawing with a sky, as long as that is at the top. */
+export const skyAtTop = (color: string) => (element: Element) => {
+  const set = (next: string | undefined) => {
+    sky = next
+    colorStatusBar()
+  }
+  const observer = new IntersectionObserver((entries) => set(entries.at(-1)!.isIntersecting ? color : undefined), { rootMargin: '0px 0px -98% 0px' })
+  observer.observe(element)
+  return () => {
+    observer.disconnect()
+    set(undefined)
+  }
+}
+
+/**
+ * Firefox on Android colors the bars of an installed app by its manifest only, and
+ * from the next start on. iOS may use it while the app starts. Others follow the page.
+ */
+const byManifest = /Android.*Firefox|iPhone|iPad/.test(navigator.userAgent)
+
 /** The bar with the time gets the color of the page below it. */
 export function colorStatusBar() {
   const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]')
@@ -203,5 +227,13 @@ export function colorStatusBar() {
   const main = document.querySelector('.app > main')
   let [r, g, b, a] = color(main ?? document.documentElement)
   if (a < 255) [r, g, b] = color(document.documentElement)
-  meta.content = `#${[r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('')}`
+  const dark = r * 0.3 + g * 0.59 + b * 0.11 < 128
+  meta.content = sky ?? `#${[r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('')}`
+  // There was one for each theme, for until this runs.
+  meta.removeAttribute('media')
+  for (const other of document.querySelectorAll('meta[name=theme-color]')) if (other !== meta) other.remove()
+
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel=manifest]')
+  const href = dark ? '/manifest-dark.webmanifest' : '/manifest.webmanifest'
+  if (byManifest && manifest && manifest.getAttribute('href') !== href) manifest.setAttribute('href', href)
 }

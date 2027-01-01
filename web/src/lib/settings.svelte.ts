@@ -34,6 +34,12 @@ export interface Settings extends FeatureSettings {
   plan_hint: boolean
   /** Show the looks of projects. */
   looks: boolean
+  /** Which subtasks are shown until someone folds or unfolds them: those in projects, all or none. */
+  subtasks: 'projects' | 'shown' | 'folded'
+  /** Whether sections start out folded. */
+  fold_sections: boolean
+  /** A dark sidebar next to a light page. */
+  dark_sidebar: boolean
   /** Where projects show completed tasks, if they do: in their section or below everything. */
   completed_in: 'section' | 'below'
   /** Whether the help to get started was closed. */
@@ -57,7 +63,7 @@ export interface Settings extends FeatureSettings {
   views?: Record<string, Partial<View>>
 }
 
-const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, completed_in: 'section', notify_due: true, notify_before: 0, notify_overview: false, notify_overview_at: '08:00', notify_assigned: false, notify_comments: false }
+const DEFAULTS: Settings = { accent: 'green', home: 'today', week_start: 0, time_format: 'auto', goal: 5, plan_hint: true, looks: true, subtasks: 'projects', fold_sections: false, dark_sidebar: false, completed_in: 'section', notify_due: true, notify_before: 0, notify_overview: false, notify_overview_at: '08:00', notify_assigned: false, notify_comments: false }
 
 /** The user's own, or else what is usual on this server. */
 export const settings = (): Settings => ({ ...DEFAULTS, accent: usual().accent, ...store.user?.settings })
@@ -86,7 +92,7 @@ export function applySettings() {
   // Until then the page looks like the last time, see public/look.js.
   if (!store.ready) return
   followTheme(usual().theme)
-  const { accent, time_format } = settings()
-  applyLook(accent)
+  const { accent, time_format, dark_sidebar } = settings()
+  applyLook(accent, dark_sidebar)
   formatting.hour12 = time_format === 'auto' ? undefined : time_format === '12'
 }

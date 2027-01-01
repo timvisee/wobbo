@@ -22,6 +22,8 @@
   import Icon from '../ui/Icon.svelte'
   import AccountSync from '../ui/AccountSync.svelte'
   import Import from '../ui/Import.svelte'
+  import { usualMode } from '../lib/appearance.svelte'
+  import { foldedSections, foldedTasks } from '../lib/folding.svelte'
   import AppearanceSettings from '../ui/AppearanceSettings.svelte'
   import Labels from '../ui/Labels.svelte'
   import Notifications from '../ui/Notifications.svelte'
@@ -277,6 +279,12 @@
           {/each}
         </div>
       </div>
+      {#if usualMode() === 'light'}
+        <label class="setting">
+          <span><strong>Dark sidebar</strong><span class="muted small">While the rest is light. A sidebar color of your own under Advanced goes before this.</span></span>
+          <input type="checkbox" checked={current.dark_sidebar} onchange={(event) => updateSettings({ dark_sidebar: event.currentTarget.checked })} />
+        </label>
+      {/if}
       <div class="setting">
         <div><strong id="accent">Color</strong><p class="muted small">{ownAccent ? 'Your own accent under Advanced goes before this one' : 'On all of your devices'}</p></div>
         <AccentPicker labelledby="accent" value={current.accent} onchange={(accent) => updateSettings({ accent })} />
@@ -289,6 +297,18 @@
         <span><strong>Completed tasks in projects</strong><span class="muted small">Where to show them, once turned on under <em>View</em></span></span>
         <select class="field" value={current.completed_in} onchange={(event) => updateSettings({ completed_in: event.currentTarget.value as Settings['completed_in'] })}>
           <option value="section">In their section</option><option value="below">Below everything</option>
+        </select>
+      </label>
+      <label class="setting">
+        <span><strong>Subtasks in lists</strong><span class="muted small">Until you fold or unfold them yourself, which this device remembers</span></span>
+        <select class="field" value={current.subtasks} onchange={(event) => { foldedTasks.forget(); updateSettings({ subtasks: event.currentTarget.value as Settings['subtasks'] }) }}>
+          <option value="projects">Shown in projects</option><option value="shown">Always shown</option><option value="folded">Folded</option>
+        </select>
+      </label>
+      <label class="setting">
+        <span><strong>Sections in lists</strong><span class="muted small">Also until you fold or unfold them yourself</span></span>
+        <select class="field" value={current.fold_sections ? 'folded' : 'shown'} onchange={(event) => { foldedSections.forget(); updateSettings({ fold_sections: event.currentTarget.value === 'folded' }) }}>
+          <option value="shown">Shown</option><option value="folded">Folded</option>
         </select>
       </label>
       <AppearanceSettings />

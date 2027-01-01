@@ -22,8 +22,8 @@ export interface View {
 /** Without changes by the user. The first options are the usual ones. */
 export const PAGES = {
   project: { view: { sort: 'manual', group: 'section', waiting: false, completed: false, others: true }, sorts: ['manual', 'date', 'priority', 'name', 'added'], groups: ['section', 'none', 'date', 'priority', 'person', 'label'] },
-  today: { view: { sort: 'date', group: 'date', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: ['date', 'none', 'priority', 'project', 'label'] },
-  upcoming: { view: { sort: 'date', group: 'date', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: [] },
+  today: { view: { sort: 'date', group: 'date', waiting: false, completed: false, others: false }, sorts: ['date', 'priority', 'name', 'added'], groups: ['date', 'none', 'priority', 'project', 'label'] },
+  upcoming: { view: { sort: 'date', group: 'date', waiting: false, completed: false, others: false }, sorts: ['date', 'priority', 'name', 'added'], groups: [] },
   assigned: { view: { sort: 'date', group: 'none', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
   waiting: { view: { sort: 'wait', group: 'none', waiting: true, completed: false, others: true }, sorts: ['wait', 'date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project', 'label'] },
   label: { view: { sort: 'date', group: 'none', waiting: false, completed: false, others: true }, sorts: ['date', 'priority', 'name', 'added'], groups: ['none', 'date', 'priority', 'project'] },

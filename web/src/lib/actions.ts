@@ -2,7 +2,7 @@
 // the server is going to do. The state is loaded again after, so a prediction
 // only has to be right enough until then.
 
-import { askFirst, quoted } from './question.svelte'
+import { askFirst, quoted, type Question } from './question.svelte'
 import { toRestore } from './reopened'
 import { SvelteSet } from 'svelte/reactivity'
 import { markFresh } from './fresh.svelte'
@@ -14,7 +14,7 @@ import { formatWait, movedAlong } from './waiting'
 import { withHidden } from './order'
 import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
 import { HOLD_SECONDS, change, changeAll, deleteLater, type Step } from './sync.svelte'
-import { go } from './router.svelte'
+import { go, route } from './router.svelte'
 import { dismissUndo, toast } from './toasts.svelte'
 import type { Label, Project, Section, Task } from './types'
 
@@ -468,6 +468,20 @@ export function deleteProjectWithUndo({ id, name }: Project) {
   let undoing = false
   toast(`“${name}” deleted`, { undo: () => { undoing = true; void undo() }, ongone: () => undoing || deletion.send(), seconds: 10, most: HOLD_SECONDS - 5 })
 }
+
+/** Asks first. Stays on the page when it's gone already, or when they went to another one. */
+async function askAndLeave({ id }: Project, question: Question, run: (project: Project) => void) {
+  const { path } = route
+  if (!(await askFirst(question))) return
+  const project = store.projects.find((project) => project.id === id)
+  if (!project) return
+  run(project)
+  if (route.path === path && path === `/project/${id}`) go('/today')
+}
+export const confirmDeleteProject = (project: Project) =>
+  askAndLeave(project, { title: `Delete ${quoted(project.name)}?`, text: `Everything in it is deleted too${isShared(project.id) ? ', for everyone in it' : ''}. You can only undo this right after.`, button: 'Delete project', danger: true }, deleteProjectWithUndo)
+export const confirmLeaveProject = (project: Project) =>
+  askAndLeave(project, { title: `Leave ${quoted(project.name)}?`, text: 'You need a new invite to get back in.', button: 'Leave project', danger: true }, (project) => removeMember(project, store.user!.id))
 
 export function reorderProjects(projects: Project[]) {
   const ids = projects.map(({ id }) => id)

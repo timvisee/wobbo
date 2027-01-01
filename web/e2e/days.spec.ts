@@ -96,6 +96,10 @@ test('leaves tasks of others alone, and can leave them out', async ({ app, brows
   await app.addTask('His', { project_id, due_date: last, assignee_id: user.id })
   await app.addTask('His today', { project_id, due_date: today, assignee_id: user.id })
   const count = page.locator('aside').getByRole('link', { name: /^Today/ })
+  // They are left out, and the page says so.
+  await expect(count).toContainText('2')
+  await expect(app.row('His')).toHaveCount(0)
+  await page.getByRole('button', { name: '2 for others' }).click()
   await expect(count).toContainText('4')
 
   // Only what is yours moves, and what is left says that it isn't.
@@ -114,13 +118,15 @@ test('leaves tasks of others alone, and can leave them out', async ({ app, brows
   await expect(app.row('His')).toHaveCount(0)
   await expect(app.row('Anyone')).toBeVisible()
   await expect(count).toContainText('2')
-  await app.saved((state) => state.user.settings.views).toEqual({ today: { others: false } })
+  await app.saved((state) => state.user.settings.views).toEqual({ today: {} })
   await page.getByLabel('Complete Mine').click()
   await page.getByLabel('Complete Anyone').click()
   await expect(page.getByText('You’re done for today')).toBeVisible()
 
   // Each page has its own choice.
   await app.open('/upcoming', 'Upcoming')
+  await expect(app.row('Mine')).toHaveCount(0)
+  await page.getByRole('button', { name: '2 for others' }).click()
   await expect(app.row('His')).toHaveCount(2)
   const strip = page.getByRole('group', { name: 'Go to day' }).getByRole('button')
   await expect(strip.first()).toHaveAttribute('title', '1 task')

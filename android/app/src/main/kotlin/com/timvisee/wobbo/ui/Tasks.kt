@@ -239,7 +239,7 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
                 Details(task, showProject, hideDate, card)
             }
             if (unfolded != null && children.isNotEmpty()) Row(
-                Modifier.align(Alignment.CenterVertically).clip(shapes.small).clickable(role = Role.Button) { ui.unfolded[task.id] = !unfolded }.semantics { contentDescription = "Subtasks, ${children.count { it.isDone }} of ${children.size} done" }.padding(8.dp),
+                Modifier.align(Alignment.CenterVertically).clip(shapes.small).clickable(role = Role.Button) { ui.unfold(task.id, !unfolded) }.semantics { contentDescription = "Subtasks, ${children.count { it.isDone }} of ${children.size} done" }.padding(8.dp),
                 Arrangement.spacedBy(3.dp), Alignment.CenterVertically,
             ) {
                 Small("${children.count { it.isDone }}/${children.size}")
@@ -334,7 +334,7 @@ private fun rowsOf(groups: List<Group>, state: State, ui: Ui, showWaiting: Boole
             tasks.forEachIndexed { i, task ->
                 val children = state.subtasksOf(task.id)
                 // Lists that mix projects are about what to do next, so keep those short.
-                val unfolded = if (children.isEmpty()) null else ui.unfolded[task.id] ?: !group.showProject
+                val unfolded = if (children.isEmpty()) null else ui.unfolded[task.id] ?: when (state.settings.subtasks) { "shown" -> true; "folded" -> false; else -> !group.showProject }
                 val key = "$path/${task.id}/"
                 add(Row.Item(group, task, level, unfolded, i == tasks.lastIndex && level == 0, key))
                 if (unfolded != true || level > MAX_LEVELS) return@forEachIndexed

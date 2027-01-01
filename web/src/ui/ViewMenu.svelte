@@ -16,12 +16,12 @@
   const { sorts, groups } = $derived(PAGES[page] as { sorts: Sort[]; groups: Group[] })
   const changed = $derived(Object.keys(changesOf(page, view)).length > 0)
   /** Not a question when there is nobody else. */
-  const others = $derived((page === 'today' || page === 'upcoming') && (!view.others || store.projects.some(({ id }) => isShared(id))))
+  const others = $derived((page === 'today' || page === 'upcoming') && (view.others || store.projects.some(({ id }) => isShared(id))))
   const summary = $derived(
     [
       view.sort !== PAGES[page].view.sort && `sorted by ${SORTS[view.sort].toLowerCase()}`,
       view.group !== PAGES[page].view.group && (view.group === 'none' ? 'not grouped' : `grouped by ${GROUPS[view.group].toLowerCase()}`),
-      page !== 'waiting' && view.waiting && 'with waiting tasks', view.completed && 'with completed tasks', !view.others && 'without tasks of others',
+      page !== 'waiting' && view.waiting && 'with waiting tasks', view.completed && 'with completed tasks', view.others !== PAGES[page].view.others && 'with tasks of others',
     ].filter(Boolean).join(', '),
   )
 </script>

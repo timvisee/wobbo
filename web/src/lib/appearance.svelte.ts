@@ -17,10 +17,10 @@ export const currentMode = (): Mode => preview.mode ?? usualMode()
 
 export const savedLook = () => cleanLook((store.user?.settings as { look?: unknown } | undefined)?.look)
 
-export function applyLook(accent: string) {
+export function applyLook(accent: string, darkSidebar: boolean) {
   const root = document.documentElement
   const look = preview.look ?? savedLook()
-  const { style, data } = applied(look, currentMode(), accent)
+  const { style, data } = applied(look, currentMode(), accent, darkSidebar)
   if (preview.mode) data.scheme ??= preview.mode
   for (const name of [...root.style]) if (!(name in style)) root.style.removeProperty(name)
   for (const [name, value] of Object.entries(style)) root.style.setProperty(name, value)
@@ -29,6 +29,6 @@ export function applyLook(accent: string) {
 
   // For public/look.js, which applies this before the page shows the next time.
   if (preview.look || preview.mode) return
-  const both = JSON.stringify({ light: applied(look, 'light', accent), dark: applied(look, 'dark', accent) })
+  const both = JSON.stringify({ light: applied(look, 'light', accent, darkSidebar), dark: applied(look, 'dark', accent) })
   if (localStorage.getItem('look') !== both) keep('look', both)
 }

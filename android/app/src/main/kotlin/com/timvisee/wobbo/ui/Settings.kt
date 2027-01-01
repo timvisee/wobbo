@@ -147,6 +147,8 @@ private fun GeneralSettings() = FormPage("General") {
     }
     Part("Projects", Symbol.List) {
         Toggle("Show the look of projects", "Their backgrounds, headers and emoji. Turn it off for a calmer view, just for you.", settings.looks) { ui.actions.updateSettings("looks" to it) }
+        Select("Subtasks in lists", listOf("projects" to "Shown in projects", "shown" to "Always shown", "folded" to "Folded"), settings.subtasks, about = "Until you fold or unfold them yourself, which this device remembers") { ui.forgetFolding(false); ui.actions.updateSettings("subtasks" to it) }
+        Select("Sections in lists", listOf(false to "Shown", true to "Folded"), settings.foldSections, about = "Also until you fold or unfold them yourself") { ui.forgetFolding(true); ui.actions.updateSettings("fold_sections" to it) }
         Select("Completed tasks in projects", listOf("section" to "In their section", "below" to "Below everything"), settings.completedIn, about = "Where to show them, once turned on under View") { ui.actions.updateSettings("completed_in" to it) }
     }
     // Not every home screen can do this, and then it's in its own list of widgets.

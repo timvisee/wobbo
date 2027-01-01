@@ -12,6 +12,7 @@
   import { isShared, membersOf, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
   import { connection, load } from '../lib/sync.svelte'
   import { color, labelColor, PRIORITY_NAMES, priorityColor } from '../lib/theme.svelte'
+  import { swipes, type Swipe } from '../lib/touch'
   import { announce } from '../lib/toasts.svelte'
   import type { Schedule } from '../lib/types'
   import AddTask from '../ui/AddTask.svelte'
@@ -100,8 +101,15 @@
   })
 
   let back = $state(false)
-  const act = (run: () => void, backwards = false) => {
+  /** Swiping to the right is for today, and to the left for tomorrow. */
+  let swipe = $state.raw<Swipe | null>(null)
+  /** How far the card was when it was let go. It goes on from there. */
+  let thrown = 0
+  let last = 0
+  let knows = $state(!!localStorage.getItem('plan-swiped'))
+  const act = (run: () => void, backwards = false, from = 0) => {
     back = backwards
+    thrown = from
     run()
     void tick().then(() => {
       if (!task) announce('Your day')
@@ -131,7 +139,14 @@
 
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   /** Cards leave to the left and come from the pile, or the other way around. */
-  const leave = (_: Element) => ({ duration: still ? 0 : 240, easing: cubicOut, css: (t: number, u: number) => (back ? `opacity: ${t}; transform: translateY(${u * 14}px) scale(${1 - u * 0.04})` : `opacity: ${t}; transform: translateX(${u * -110}px) rotate(${u * -3}deg)`) })
+  const leave = (element: Element) => {
+    const from = thrown
+    if (!from) return leaveByButton()
+    const far = Math.sign(from) * (element.clientWidth * 1.2)
+    return { duration: still ? 0 : 240, easing: cubicOut, css: (t: number, u: number) => `opacity: ${Math.min(1, t * 1.6)}; transform: ${tilted(from + (far - from) * u)}` }
+  }
+  const tilted = (x: number) => `translate(${x}px, ${Math.abs(x) * 0.05}px) rotate(${x * 0.035}deg)`
+  const leaveByButton = () => ({ duration: still ? 0 : 240, easing: cubicOut, css: (t: number, u: number) => (back ? `opacity: ${t}; transform: translateY(${u * 14}px) scale(${1 - u * 0.04})` : `opacity: ${t}; transform: translateX(${u * -110}px) rotate(${u * -3}deg)`) })
   const arrive = (_: Element) => ({ duration: still ? 0 : 320, easing: cubicOut, css: (t: number, u: number) => (back ? `opacity: ${t}; transform: translateX(${u * -110}px) rotate(${u * -3}deg)` : `opacity: ${t}; transform: translateY(${u * 14}px) scale(${1 - u * 0.04})`) })
 
   // The day that came out of it.
@@ -169,7 +184,12 @@
     {#if task && choices}
       <div class={['pile', { more: next > 0, many: next > 1 }]}>
         {#key task.id}
-          <article aria-label="Task {number} of {total}" in:arrive|global out:leave>
+          {const mine = untrack(() => task!.id)}
+          {const held = $derived(swipe && mine === task?.id ? swipe : null)}
+          <article aria-label="Task {number} of {total}" in:arrive|global out:leave class={{ held }} style:transform={held ? tilted(held.x) : undefined}
+            {@attach swipes(() => mine === task?.id, (next) => { if (next) last = next.x; swipe = next }, (right) => { knows = true; act(right ? choices.today.run : choices.tomorrow.run, false, last) }, { mouse: true, about: 'plan-swiped' })}>
+            <span class={['mark', 'today', { armed: held?.armed }]} style:opacity={held && held.x > 0 ? Math.min(1, held.x / 70) : 0} aria-hidden="true">Today</span>
+            <span class={['mark', 'tomorrow', { armed: held?.armed }]} style:opacity={held && held.x < 0 ? Math.min(1, -held.x / 70) : 0} aria-hidden="true">Tomorrow</span>
             <p class="top"><span class={['why', current!.reason]}>{why}</span><span class="muted count">{number} of {total}</span></p>
             <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{task.content}</button></h2>
             {#if task.description}<p class="description muted"><Linkify text={task.description} /></p>{/if}
@@ -212,6 +232,7 @@
         <span class="grow"></span>
         <button type="button" class="quiet" title="Leave the rest as it is" onclick={() => act(finishPlan)}>That’s enough<Icon name="right" size={16} /></button>
       </div>
+      {#if !knows}<p class="small muted tip touch">Or swipe the card: right for today, left for tomorrow</p>{/if}
       <p class="visually-hidden" aria-live="polite">{why}: {task.content}. {number} of {total}.</p>
     {:else}
       <section class="day" aria-label="Your day">
@@ -261,7 +282,12 @@
   .pile::before, .pile::after { content: ''; position: absolute; inset: 40% 14px -8px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg-raised); opacity: 0; transition: opacity 0.2s; }
   .pile::before { inset: 40% 28px -15px; }
   .more::after, .many::before { opacity: 1; }
-  article { grid-area: 1 / 1; z-index: 1; display: flex; flex-direction: column; min-height: 196px; padding: 20px 26px 22px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg-raised); box-shadow: var(--shadow); }
+  article { grid-area: 1 / 1; z-index: 1; display: flex; flex-direction: column; min-height: 196px; padding: 20px 26px 22px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg-raised); box-shadow: var(--shadow); position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; transition: transform 0.2s ease-out; }
+  article.held { transition: none; cursor: grabbing; }
+  .mark { position: absolute; top: -14px; z-index: 1; padding: 4px 13px; border-radius: 99px; background: var(--bg-hover); color: var(--text); font-weight: 700; pointer-events: none; }
+  .mark.today { left: 14px; }
+  .mark.tomorrow { right: 14px; }
+  .mark.armed { background: var(--accent); color: var(--on-accent); }
   .top { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; }
   .why { font-weight: 650; color: var(--accent); }
   .overdue { color: var(--soon); }
@@ -295,6 +321,7 @@
   .day { padding: 12px 18px 8px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); box-shadow: var(--shadow); }
   .nothing { display: grid; justify-items: center; gap: 2px; padding: 34px 0 26px; }
   .tip { text-align: center; }
+  @media (hover: hover) { .touch { display: none; } }
   @media (hover: none), (max-width: 760px) { kbd { display: none; } }
   @media (max-width: 760px) {
     .scene { height: 220px; }

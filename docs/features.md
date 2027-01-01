@@ -68,6 +68,9 @@ another page or load the page again, *Continue* brings back what you typed and c
   everyone in your shared projects. Renaming one to a label that you have already puts them together, which
   can't be undone.
   The sidebar lists those with open tasks, and the others under *Show unused*.
+- **Right-click** a project or label in the sidebar to rename, share, archive or delete it.
+- **Folding:** each device remembers which sections and subtasks you folded in lists. What is folded at first is under *Settings,
+  Appearance*.
 - **Undo** is in the message after completing, reopening, deleting and most other changes. For a project that you
   delete that's the only way to get it back, as those don't go to the trash.
 - **Trash** keeps deleted tasks for 30 days, unless the administrator chose otherwise.
@@ -134,7 +137,7 @@ an account there are [guest links](#guest-links).
   During the first week it suggests how to start, until there is something for today or you hide that.
   *Move to today* does that for everything overdue at once, and can be undone. It leaves tasks that are assigned to others alone, unless there are only those.
 - **Upcoming**: the days ahead, and below those what comes later. Long lists start short, with a button to show the rest.
-  Both list tasks of others in projects you share too. Turn off *Show tasks of others* under *View* to leave those out, also from the count in the sidebar. Tasks that nobody is assigned to stay.
+  Both leave out tasks that are assigned to others, also from the count in the sidebar, and say at the bottom how many. Click that, or turn on *Show tasks of others* under *View*, to list those too. Tasks that nobody is assigned to stay.
 - **Assigned to me**, **Waiting**, **Completed** and **Trash**
 - **Statistics**: completed tasks by day, week, month and project, with a daily goal
   and a streak.
@@ -144,7 +147,7 @@ an account there are [guest links](#guest-links).
 
 ## Plan my day
 
-Open it with the sun on Today, or press `g` then `p`. It shows what is overdue, what is due today and a few suggestions, one at a time: do it today, tomorrow, another day, or let it go. Repeating tasks can skip a turn instead. Dots show how full the day gets next to what you usually finish, once there are two weeks of history. You end with a list to put in order, and Today keeps that order for the day.
+Open it with the sun on Today, or press `g` then `p`. It shows what is overdue, what is due today and a few suggestions, one at a time: do it today, tomorrow, another day, or let it go. Repeating tasks can skip a turn instead. Dots show how full the day gets next to what you usually finish, once there are two weeks of history. On a touch screen or with a mouse you can also swipe the task: to the right for today, and to the left for tomorrow. You end with a list to put in order, and Today keeps that order for the day.
 
 Only your own tasks come up: those assigned to you, and unassigned ones in projects that you own. The suggestion on Today can be turned off in the settings.
 
@@ -421,6 +424,8 @@ roughly keep doing so, and you can still change that. The same goes for those th
 in a project you share.
 
 ## Your own look
+
+*Dark sidebar* in the settings makes the sidebar dark next to a light page.
 
 Below the theme and color in the settings, **Advanced** opens a dialog with more to choose, next to a preview: colors for the background, sidebar, tasks, text and accent, the font, text size, spacing, corners and how tasks in lists are set apart. The fonts come with the app, under the [Open Font License](../web/public/fonts-license.txt). Start from a ready-made look, or paste one that someone shared as text.
 Dark mode follows the colors for light mode until you choose its own, and the other way around. Everything else, such as lines and dialogs, follows from your colors. Text that would be hard to read is shown in a clearer shade.

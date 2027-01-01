@@ -24,8 +24,8 @@ enum class Page(val sorts: List<Sort>, val groups: List<GroupBy>, val usual: Vie
         listOf(Sort.Manual) + SORTS, listOf(GroupBy.Section, GroupBy.None, GroupBy.Date, GroupBy.Priority, GroupBy.Person, GroupBy.Label),
         View(Sort.Manual, GroupBy.Section),
     ),
-    Today(SORTS, listOf(GroupBy.Date, GroupBy.None, GroupBy.Priority, GroupBy.Project, GroupBy.Label), View(Sort.Date, GroupBy.Date)),
-    Upcoming(SORTS, emptyList(), View(Sort.Date, GroupBy.Date)),
+    Today(SORTS, listOf(GroupBy.Date, GroupBy.None, GroupBy.Priority, GroupBy.Project, GroupBy.Label), View(Sort.Date, GroupBy.Date, others = false)),
+    Upcoming(SORTS, emptyList(), View(Sort.Date, GroupBy.Date, others = false)),
     Assigned(SORTS, GROUPS, View(Sort.Date, GroupBy.None)),
     Waiting(listOf(Sort.Wait) + SORTS, GROUPS, View(Sort.Wait, GroupBy.None, waiting = true)),
     Label(SORTS, GROUPS - GroupBy.Label, View(Sort.Date, GroupBy.None));

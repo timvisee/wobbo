@@ -70,8 +70,8 @@ describe('views', () => {
 })
 
 test('tasks of others can be left out', () => {
-  expect(changesOf('today', complete('today', { others: false }))).toEqual({ others: false })
-  expect(changesOf('today', complete('today', { others: true }))).toEqual({})
+  expect(changesOf('today', complete('today', { others: true }))).toEqual({ others: true })
+  expect(changesOf('today', complete('today', { others: false }))).toEqual({})
   expect(isForOther({ assignee_id: 'ben' }, 'anna')).toBe(true)
   expect(isForOther({ assignee_id: 'anna' }, 'anna')).toBe(false)
   // It's for everyone.

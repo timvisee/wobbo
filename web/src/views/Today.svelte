@@ -20,7 +20,8 @@
   let { onadd }: { onadd: () => void } = $props()
 
   const view = $derived(viewOf('today'))
-  const all = $derived(forPage('today', openTasks()).filter((task) => (task.due_date && task.due_date <= store.today) || isGoodTime(task, store.today)))
+  const everyones = $derived(openTasks().filter((task) => (task.due_date && task.due_date <= store.today) || isGoodTime(task, store.today)))
+  const all = $derived(forPage('today', everyones))
   const shown = $derived(view.waiting ? all : all.filter((task) => !isWaiting(task)))
   const overdue = $derived(shown.filter((task) => isOverdue(task, store.today)).sort(COMPARE[view.sort]))
   // By date is the usual way, which includes the order that was planned.
@@ -63,7 +64,7 @@
     <h2 class="heading good">Good time for <span class="muted small">whenever it suits you</span></h2>
     <TaskList tasks={goodTime} showProject showWaiting={view.waiting} />
   {/if}
-  <WaitingHint page="today" count={all.length - shown.length} />
+  <WaitingHint page="today" count={all.length - shown.length} others={everyones.length - all.length} />
   {#if all.length || !isStarting() || hasBegun()}<DayDone finished={!shown.length} {next} />{/if}
   {#if isStarting()}<GettingStarted {onadd} />{/if}
 </div>

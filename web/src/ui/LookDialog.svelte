@@ -2,15 +2,17 @@
   // Choose how a project looks. The page behind shows it too, until this closes.
   import { onDestroy, untrack } from 'svelte'
   import { newId } from '../lib/actions'
-  import { EMOJI, HEADERS, findEmoji, tintOf, type Drawing, type Look } from '../lib/looks'
+  import { EMOJI, HEADERS, tintOf, type Drawing, type Look } from '../lib/looks'
   import { imageOf, loadImage, lookOf, preview, setLook, showImage, shrink } from '../lib/looks.svelte'
   import { isShared } from '../lib/store.svelte'
   import { COLORS, color } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
+  import EmojiPicker from './EmojiPicker.svelte'
   import HeaderArt from './HeaderArt.svelte'
   import Icon from './Icon.svelte'
   import LookHeader from './LookHeader.svelte'
   import Modal from './Modal.svelte'
+  import Popover from './Popover.svelte'
 
   let { project, onclose }: { project: Project; onclose: () => void } = $props()
 
@@ -28,6 +30,8 @@
   if (untrack(() => look.image)) void loadImage(untrack(() => project.id), untrack(() => look.image!))
 
   const shade = $derived(color(look.tint ?? project.color))
+  /** One that isn't in the short list. */
+  const other = $derived(look.emoji && !EMOJI.includes(look.emoji) ? look.emoji : undefined)
   const plain = $derived(!look.tint && !look.header && !look.emoji)
 
   async function pick(event: Event & { currentTarget: HTMLInputElement }) {
@@ -103,8 +107,11 @@
       <div class="emoji">
         <button type="button" aria-pressed={!look.emoji} aria-label="No emoji" title="No emoji" onclick={() => (look.emoji = null)}><span class="dot" style:background={color(project.color)}></span></button>
         {#each EMOJI as emoji (emoji)}<button type="button" aria-pressed={look.emoji === emoji} onclick={() => (look.emoji = emoji)}>{emoji}</button>{/each}
-        <input class="field" aria-label="Another emoji" placeholder="Other" autocomplete="off" value={look.emoji && !EMOJI.includes(look.emoji) ? look.emoji : ''}
-          oninput={(event) => { const found = findEmoji(event.currentTarget.value); if (found) look.emoji = found; event.currentTarget.value = found && !EMOJI.includes(found) ? found : '' }} />
+        {#if other}<button type="button" aria-pressed="true">{other}</button>{/if}
+        <Popover class="more" label="All emoji">
+          {#snippet button()}<Icon name="plus" size={15} />More{/snippet}
+          {#snippet children(close)}<EmojiPicker value={look.emoji} onpick={(emoji) => { look.emoji = emoji; close() }} />{/snippet}
+        </Popover>
       </div>
     </fieldset>
 
@@ -146,10 +153,11 @@
   .colors input:checked { outline: 2px solid var(--color); outline-offset: 2px; }
   .colors input:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
   .emoji { display: flex; flex-wrap: wrap; gap: 3px; }
-  .emoji button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; font-size: 19px; line-height: 1; }
-  .emoji button:hover { background: var(--bg-hover); }
-  .emoji [aria-pressed='true'] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
-  .emoji .field { width: 68px; height: 34px; padding: 4px 8px; text-align: center; }
+  .emoji > button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; font-size: 19px; line-height: 1; }
+  .emoji > button:hover { background: var(--bg-hover); }
+  .emoji > [aria-pressed='true'] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+  .emoji > :global(.more) { display: flex; align-items: center; gap: 5px; height: 34px; margin-left: 3px; padding: 0 12px 0 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+  .emoji > :global(.more:hover) { background: var(--bg-hover); }
   .reset { margin-left: auto; }
   @media (max-width: 420px) { .headers { grid-template-columns: repeat(4, 1fr); } }
 </style>

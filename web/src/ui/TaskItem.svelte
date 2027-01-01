@@ -1,11 +1,7 @@
-<script lang="ts" module>
-  /** Whether subtasks are shown, for tasks where the user chose. */
-  const unfolded = $state<Record<string, boolean>>({})
-</script>
-
 <script lang="ts">
   import { isPressed } from '../lib/pressed'
   import { resumeKeys } from '../lib/keys'
+  import { foldedTasks } from '../lib/folding.svelte'
   import { isFresh } from '../lib/fresh.svelte'
   import { onDestroy, tick, untrack } from 'svelte'
   import { completeTask, reopenTask, reorderTasks, updateTasks } from '../lib/actions'
@@ -13,6 +9,7 @@
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
   import { hasLink, summaryOf } from '../lib/prose'
   import { openTask } from '../lib/router.svelte'
+  import { settings } from '../lib/settings.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
   import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
@@ -59,7 +56,7 @@
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)
   const where = $derived(showProject ? project(task.project_id) : undefined)
   // Lists that mix projects are about what to do next, so keep those short.
-  const unfold = $derived(unfolded[task.id] ?? !showProject)
+  const unfold = $derived(!(foldedTasks.get(task.id) ?? (settings().subtasks === 'folded' || (settings().subtasks === 'projects' && showProject))))
   const progress = $derived(`${children.length - open.length}/${children.length}`)
   const due = $derived.by(() => {
     if (!task.due_date) return ''
@@ -302,7 +299,7 @@
     {/if}
     {#if !card && children.length}
       <button type="button" class={['fold', { unfold }]} aria-expanded={unfold} aria-label="Subtasks, {progress} done" title="Show or hide subtasks"
-        onclick={() => (unfolded[task.id] = !unfold)}>
+        onclick={() => foldedTasks.set(task.id, unfold)}>
         <Icon name="subtasks" size={13} />{progress}<Icon name="down" size={13} />
       </button>
     {/if}

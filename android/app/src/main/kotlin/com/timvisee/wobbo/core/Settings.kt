@@ -21,6 +21,9 @@ data class Settings(
     val timezone: String? = null,
     val planHint: Boolean = true,
     val looks: Boolean = true,
+    /** Which subtasks are shown until someone folds or unfolds them. */
+    val subtasks: String = "projects",
+    val foldSections: Boolean = false,
     val completedIn: String = "section",
     val notifyDue: Boolean = true,
     /** How many minutes before a task is due. */

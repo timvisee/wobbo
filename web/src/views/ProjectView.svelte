@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { askFirst, quoted, type Question } from '../lib/question.svelte'
+  import { askFirst, quoted } from '../lib/question.svelte'
   import { settings, uses } from '../lib/settings.svelte'
   import { CompletedTasks } from '../lib/completed.svelte'
   import { flushSync, tick, untrack } from 'svelte'
@@ -8,12 +8,13 @@
   import { imageOf, loadImage, lookOf } from '../lib/looks.svelte'
   import { isDrawing } from '../lib/looks'
   import { color } from '../lib/theme.svelte'
-  import { go, route } from '../lib/router.svelte'
+  import { go } from '../lib/router.svelte'
   import { isLost, toContent } from '../lib/focus'
-  import { addSection, deleteProjectWithUndo, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
+  import { addSection, confirmDeleteProject, confirmLeaveProject, deleteSection, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
   import { dropPlace, keepTint } from '../lib/dragging'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
-  import { isShared, isWaiting, membersOf, remembered, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
+  import { foldedSections } from '../lib/folding.svelte'
+  import { isWaiting, membersOf, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
@@ -51,11 +52,9 @@
     if ((sort === 'date' || sort === 'priority') && !project.view?.sort) changeView('project', { sort }, project)
   })
   let dialog = $state<'edit' | 'share' | 'look' | null>(null)
-  /** Sections that are folded, as shown in lists. */
-  // svelte-ignore state_referenced_locally
-  const folded = remembered<string>(`folded:${project.id}`, '')
-  const isFolded = (id: string) => !board && folded.value.includes(id)
-  const fold = (id: string) => (folded.value = isFolded(id) ? folded.value.replace(id, '') : folded.value + id)
+  /** Only in lists, as a board has room for all. */
+  const isFolded = (id: string) => !board && (foldedSections.get(id) ?? settings().fold_sections)
+  const fold = (id: string) => foldedSections.set(id, !isFolded(id))
   let addingSection = $state(false)
   /** The section that a new one goes in front of, instead of at the end. */
   let addingBefore = $state<string | null>(null)
@@ -128,17 +127,6 @@
   const update = (input: Partial<Project>) =>
     updateProject(project, input)
 
-  /** Asks first, and stays when it's gone already or someone went to another page. */
-  async function askAndGo(asked: Question, run: (project: Project) => void) {
-    const [current, { path }] = [project, route]
-    if (!(await askFirst(asked)) || !store.projects.some(({ id }) => id === current.id)) return
-    // Before leaving, as the project is no longer passed in after that.
-    run(current)
-    if (route.path === path) go('/today')
-  }
-  const remove = () => askAndGo({ title: `Delete ${quoted(project.name)}?`, text: `Everything in it is deleted too${isShared(project.id) ? ', for everyone in it' : ''}. You can only undo this right after.`, button: 'Delete project', danger: true }, deleteProjectWithUndo)
-  const leave = () => askAndGo({ title: `Leave ${quoted(project.name)}?`, text: 'You need a new invite to get back in.', button: 'Leave project', danger: true }, (project) => removeMember(project, store.user!.id))
-
   function saveSection(event: SubmitEvent, section: Section | null) {
     event.preventDefault()
     const input = (event.currentTarget as HTMLFormElement).elements.namedItem('name') as HTMLInputElement
@@ -148,6 +136,8 @@
       if (name && name !== section.name) renameSection(section, name)
     } else if (name) {
       const id = addSection(project, name)
+      // To see what goes in it.
+      if (settings().fold_sections) foldedSections.set(id, false)
       input.value = ''
       if (addingBefore) {
         const ids = sections.flatMap((other) => (other.id === id ? [] : other.id === addingBefore ? [id, other.id] : [other.id]))
@@ -330,9 +320,9 @@
             {#if owner}
               <button type="button" onclick={() => { close(); dialog = 'edit' }}><Icon name="edit" size={16} />Edit</button>
               <button type="button" onclick={() => { close(); update({ archived: !project.archived }) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
-              <button type="button" class="danger" onclick={() => { close(); remove() }}><Icon name="trash" size={16} />Delete</button>
+              <button type="button" class="danger" onclick={() => { close(); void confirmDeleteProject(project) }}><Icon name="trash" size={16} />Delete</button>
             {:else}
-              <button type="button" class="danger" onclick={() => { close(); leave() }}><Icon name="logout" size={16} />Leave</button>
+              <button type="button" class="danger" onclick={() => { close(); void confirmLeaveProject(project) }}><Icon name="logout" size={16} />Leave</button>
             {/if}
           {/if}
         </div>

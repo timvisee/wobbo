@@ -32,6 +32,8 @@
 </script>
 
 <script lang="ts">
+  import { skyAtTop } from '../lib/touch'
+
   /** `high` is how far the sun climbs, for when there is less sky to show. */
   let { hour, high = 190, season }: { hour: number; high?: number; season?: Season } = $props()
 
@@ -52,7 +54,7 @@
   const stars = [[140, 90, 2], [300, 210, 1.5], [420, 70, 2.5], [560, 160, 1.5], [690, 60, 2], [830, 190, 2], [960, 90, 1.5], [1090, 230, 2.5], [1210, 70, 2], [1330, 170, 1.5], [1470, 100, 2.5], [1540, 260, 1.5], [220, 330, 1.5], [1010, 330, 1.5], [620, 300, 1.5]]
 </script>
 
-<svg viewBox="0 0 1600 900" preserveAspectRatio="xMinYMax slice" aria-hidden="true">
+<svg viewBox="0 0 1600 900" preserveAspectRatio="xMinYMax slice" aria-hidden="true" {@attach skyAtTop(sky[0])}>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color={sky[0]} /><stop offset="0.45" stop-color={sky[1]} /><stop offset="0.8" stop-color={sky[2]} />

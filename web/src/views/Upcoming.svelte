@@ -20,7 +20,8 @@
   let adding = $state<string>()
   const days = $derived(Array.from({ length: count }, (_, i) => addDays(store.today, i)))
   const view = $derived(viewOf('upcoming'))
-  const all = $derived(forPage('upcoming', openTasks()).filter((task) => task.due_date))
+  const everyones = $derived(openTasks().filter((task) => task.due_date))
+  const all = $derived(forPage('upcoming', everyones))
   const dated = $derived(sorted(view.waiting ? all : all.filter((task) => !isWaiting(task)), COMPARE[view.sort]))
   /** Flexible tasks move along with today until they're done. */
   const dayOf = (task: Task) => (isFlexible(task) && task.due_date! < store.today ? store.today : task.due_date!)
@@ -114,7 +115,7 @@
       <FewTasks tasks={later} showProject showWaiting={view.waiting} ondrop={() => {}} />
     </section>
   {/if}
-  <div><WaitingHint page="upcoming" count={all.length - dated.length} /></div>
+  <div><WaitingHint page="upcoming" count={all.length - dated.length} others={everyones.length - all.length} /></div>
 </div>
 
 <style>

@@ -9,12 +9,20 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Syncing a project that you share with someone at the other app now gives you one project together, instead of one each.
   If you already have it twice, you can [merge them](docs/features.md#projects-that-you-share-there).
 
+- Rename, share, archive or delete a project or label by right-clicking it in the sidebar.
+- *Plan my day*: swipe a task to the right for today, or to the left for tomorrow.
+- A dark sidebar next to a light page, under *Settings, Appearance*.
+- Pick any emoji for a project, with a search.
+
 ### Better
 
+- *Today* and *Upcoming* leave out tasks that are assigned to others, and say how many. Show them under *View*.
+- Folded sections and subtasks stay that way after reloading, and you can choose what is folded at first.
 - While syncing, people with the same email address are linked by themselves, so tasks are for the right person.
 
 ### Fixed
 
+- No more white bars around the installed app in the dark theme, in Firefox on Android and on iPhones.
 - Android: the confetti after refreshing is no longer cut off at the top.
 
 ## 0.1.1 (2027-01-01)

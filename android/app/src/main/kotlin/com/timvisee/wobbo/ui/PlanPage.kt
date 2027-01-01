@@ -5,6 +5,9 @@ package com.timvisee.wobbo.ui
 
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -15,6 +18,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,13 +31,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.State
+import kotlin.math.abs
+import kotlin.math.sign
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 private class Decision(val id: String, val reason: Reason, /** What it was before, to go back. */ val before: Task, val completed: (() -> Unit)?, val today: Boolean)
@@ -159,8 +172,12 @@ fun PlanPage() {
     val latest = connection.loaded || !connection.online
     LaunchedEffect(current == null, latest, progress.number) { planning.finishWhenDone(latest) }
     var backwards by remember { mutableStateOf(false) }
+    /** A card was swiped away, and slides off by itself. */
+    var thrown by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    fun act(back: Boolean = false, run: () -> Unit) {
+    fun act(back: Boolean = false, swiped: Boolean = false, run: () -> Unit) {
+        // Nothing else while one is on its way.
+        if (thrown && !swiped) return
         backwards = back
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         run()
@@ -192,15 +209,21 @@ fun PlanPage() {
                 Text(format(today, "EEEEdMMMM"), Modifier.padding(start = beside).padding(start = 20.dp, end = 20.dp, bottom = hills), ink)
             }
         }
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(sides(), 14.dp, sides(), 30.dp)) {
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(sides(), 22.dp, sides(), 30.dp)) {
             if (current != null) item("card") {
                 AnimatedContent(
                     current, Modifier.padding(horizontal = 18.dp), contentKey = { it.task.id },
                     transitionSpec = {
                         if (backwards) (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith fadeOut()
-                        else (slideInVertically { it / 12 } + scaleIn(initialScale = 0.96f) + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                        else (slideInVertically { it / 12 } + scaleIn(initialScale = 0.96f) + fadeIn()) togetherWith (if (thrown) ExitTransition.None else slideOutHorizontally { -it / 3 } + fadeOut())
                     }, label = "card",
-                ) { PlanCard(it, "${progress.number} of ${progress.total}") }
+                ) { item ->
+                    Swiped(item.task.id == current.task.id && !thrown, onThrow = { thrown = true }, onDone = { right ->
+                        act(swiped = true) { planning.choose(item, jsonOf("due_date" to if (right) today else addDays(today, 1))) }
+                    }) { PlanCard(item, "${progress.number} of ${progress.total}") }
+                }
+                // For the next card.
+                LaunchedEffect(current.task.id) { thrown = false }
             }
             if (current != null) item("choices") { Choices(current, planning) { act(run = it) } }
             if (current != null) item("quiet") {
@@ -238,6 +261,47 @@ fun PlanPage() {
                     Small(fullness.text, color = if (fullness.over) tones.soon else tones.muted)
                 }
             }
+        }
+    }
+}
+
+/** To the right is for today, and to the left for tomorrow. */
+@Composable
+private fun Swiped(enabled: Boolean, onThrow: () -> Unit, onDone: (right: Boolean) -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val shift = remember { Animatable(0f) }
+    var width by remember { mutableIntStateOf(1) }
+    val reach = with(LocalDensity.current) { 84.dp.toPx() }
+    val armed by remember(reach) { derivedStateOf { abs(shift.value) > reach } }
+    LaunchedEffect(armed) { if (armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
+    Box(
+        Modifier.onSizeChanged { width = it.width }.graphicsLayer {
+            translationX = shift.value
+            rotationZ = shift.value / width * 9
+            alpha = (1.5f - abs(shift.value) / width).coerceIn(0f, 1f)
+        }.draggable(
+            rememberDraggableState { by -> scope.launch { shift.snapTo(shift.value + by) } }, Orientation.Horizontal, enabled,
+            onDragStopped = {
+                val x = shift.value
+                if (abs(x) > reach) {
+                    onThrow()
+                    shift.animateTo(sign(x) * width * 1.5f, tween(180))
+                    onDone(x > 0)
+                } else shift.animateTo(0f)
+            },
+        ),
+    ) {
+        content()
+        @Composable
+        fun Mark(text: String, side: Alignment, direction: Int) = Text(
+            text, Modifier.align(side).offset(y = (-9).dp).padding(horizontal = 14.dp).graphicsLayer { alpha = (shift.value * direction / reach).coerceIn(0f, 1f) }.clip(shapes.large)
+                .background(if (armed) tones.accent else tones.hover).padding(14.dp, 5.dp), if (armed) tones.onAccent else tones.text, style = type.titleSmall,
+        )
+        // Said by the buttons below already.
+        Box(Modifier.matchParentSize().clearAndSetSemantics {}) {
+            Mark("Today", Alignment.TopStart, 1)
+            Mark("Tomorrow", Alignment.TopEnd, -1)
         }
     }
 }

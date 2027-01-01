@@ -172,8 +172,13 @@ function main(look: Look, mode: Mode, accentName: string) {
 }
 
 /** Turns a look into CSS. Without anything chosen it leaves everything to app.css. */
-export function applied(look: Look, mode: Mode, accentName: string): Applied {
+export function applied(look: Look, mode: Mode, accentName: string, darkSidebar = false): Applied {
   const { colors, background, text, accentOn, accent } = main(look, mode, accentName)
+  // Unless they chose a color for it, or a dark background for everything.
+  if (darkSidebar && mode === 'light' && !colors.sidebar && modeOf(background) === 'light') {
+    const [, chroma, hue] = toLch(accent)
+    colors.sidebar = fromLch([0.27, Math.min(0.028, chroma / 3), hue])
+  }
   const style: Record<string, string> = {}
   const data: Record<string, string> = { accent: accentName }
   const set = (prefix: string, values: Record<string, string>) => {

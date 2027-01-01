@@ -186,8 +186,23 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     /** Those that are still there. */
     fun selected(state: State): List<Task> = selection.mapNotNull(state::task).filter { !it.isDone }
 
-    /** Whether subtasks are shown, for tasks where someone chose. */
-    val unfolded = mutableStateMapOf<String, Boolean>()
+    /** Whether subtasks are shown, for tasks where someone chose. This device remembers it. */
+    val unfolded = mutableStateMapOf<String, Boolean>().apply {
+        for (each in prefs.getStringSet("unfolded tasks", emptySet()).orEmpty()) put(each.drop(1), each[0] == '+')
+    }
+    fun unfold(id: String, shown: Boolean) {
+        unfolded[id] = shown
+        // Without those that are done or gone.
+        unfolded.keys.filter { state.task(it) == null }.forEach(unfolded::remove)
+        prefs.edit().putStringSet("unfolded tasks", unfolded.map { (id, shown) -> (if (shown) "+" else "-") + id }.toSet()).apply()
+    }
+    /** When something else becomes usual. */
+    fun forgetFolding(sections: Boolean) {
+        if (!sections) unfolded.clear()
+        prefs.edit().apply {
+            if (sections) prefs.all.keys.filter { it.startsWith("folded ") || it.startsWith("opened ") }.forEach(::remove) else remove("unfolded tasks")
+        }.apply()
+    }
 
     /** Tasks that were just added here, which light up for a moment. */
     val fresh = mutableStateMapOf<String, Unit>()

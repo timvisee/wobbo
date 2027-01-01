@@ -68,17 +68,22 @@ private fun Ui.viewSheet(page: Page, projectId: String?) = sheet("View") { close
 fun LayoutPicker(value: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) = Choices(listOf("list" to "List", "board" to "Board"), value, modifier, onPick)
 
 /** Mentions tasks that are left out, so that those are never a surprise. */
-fun LazyListScope.waitingHint(count: Int, page: Page, project: Project? = null) {
+fun LazyListScope.waitingHint(count: Int, page: Page, project: Project? = null, /** Left out for being assigned to someone else. */ others: Int = 0) {
     if (count > 0) item("waiting") { WaitingHint(count, page, project, Modifier.padding(horizontal = 14.dp)) }
+    if (others > 0) item("others") { Hint("$others for others", Symbol.Users, Modifier.padding(horizontal = 14.dp)) { actions.changeView(page, state.viewOf(page).copy(others = true)) } }
 }
 
 @Composable
 fun WaitingHint(count: Int, page: Page, project: Project? = null, modifier: Modifier = Modifier) {
+    Hint("$count waiting", Symbol.Wait, modifier) { actions.changeView(page, state.viewOf(page, project).copy(waiting = true), project) }
+}
+
+@Composable
+private fun Hint(text: String, icon: Symbol, modifier: Modifier, show: Ui.() -> Unit) {
     val ui = ui
-    val state = state
-    Row(modifier.clip(shapes.small).clickable(role = Role.Button) { ui.actions.changeView(page, state.viewOf(page, project).copy(waiting = true), project) }.padding(8.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
-        Icon(Symbol.Wait, tones.muted, 16.dp)
-        Small("$count waiting")
+    Row(modifier.clip(shapes.small).clickable(role = Role.Button) { ui.show() }.padding(8.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+        Icon(icon, tones.muted, 16.dp)
+        Small(text)
     }
 }
 
@@ -120,7 +125,10 @@ val State.toPlan: List<ToPlan> get() = toPlan(available, today, me, data.project
 /** What is on the page of today, and in the widget. */
 class TodayLists(state: State, view: View = state.viewOf(Page.Today)) {
     private val today = state.today
-    val all = state.forPage(Page.Today, state.open).filter { (it.dueDate != null && it.dueDate <= today) || isGoodTime(it, today) }
+    private val everyones = state.open.filter { (it.dueDate != null && it.dueDate <= today) || isGoodTime(it, today) }
+    val all = state.forPage(Page.Today, everyones)
+    /** How many are left out. */
+    val others = everyones.size - all.size
     val shown = if (view.waiting) all else all.filter { !state.isWaiting(it) }
     val overdue = shown.filter { isOverdue(it, today) }.sortedWith(comparatorOf(view.sort))
     // By date is the usual way, which includes the order that was planned.
@@ -163,7 +171,7 @@ fun TodayPage() {
             }
         }
         groups(shown)
-        waitingHint(lists.all.size - lists.shown.size, Page.Today)
+        waitingHint(lists.all.size - lists.shown.size, Page.Today, others = lists.others)
         if (lists.all.isNotEmpty() || !starting || ui.prefs.getBoolean("begun", false)) item("done") { DayDone(lists.shown.isEmpty(), lists.next) }
         if (starting) item("start") { GettingStarted() }
     }
@@ -299,6 +307,8 @@ fun UpcomingPage() {
     var count by rememberSaveable { mutableIntStateOf(14) }
     val days = List(count) { addDays(today, it) }
     val all = remember(state) { state.forPage(Page.Upcoming, state.open).filter { it.dueDate != null } }
+    /** How many are left out. */
+    val others = remember(state) { state.open.count { it.dueDate != null } } - all.size
     val dated = remember(all, view) { (if (view.waiting) all else all.filter { !state.isWaiting(it) }).sortedWith(comparatorOf(view.sort)) }
     // Flexible tasks move along with today until they're done.
     fun dayFor(task: Task) = if (task.isFlexible && task.dueDate!! < today) today else task.dueDate!!
@@ -349,7 +359,7 @@ fun UpcomingPage() {
         LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), 110.dp)) {
             groups(shown)
             item("more") { Button("Show two more weeks", Modifier.padding(20.dp)) { count += 14 } }
-            waitingHint(all.size - dated.size, Page.Upcoming)
+            waitingHint(all.size - dated.size, Page.Upcoming, others = others)
         }
     }
 }
