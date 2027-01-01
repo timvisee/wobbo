@@ -9,6 +9,8 @@ public struct Settings: Sendable {
     /** 0 for Monday up to 6 for Sunday. */
     public var weekStart: Int { fields["week_start"]?.number ?? 0 }
     public var timeFormat: String { fields["time_format"]?.text ?? "auto" }
+    /** What opens first. */
+    public var home: String { fields["home"]?.text ?? "today" }
     public var goal: Int { fields["goal"]?.number ?? 5 }
     public var timezone: String? { fields["timezone"]?.text }
     /** What someone chose for the app. */

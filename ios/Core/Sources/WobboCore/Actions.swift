@@ -69,7 +69,7 @@ extension Space {
         update(tasks, done: until.map { "hidden until \(inText($0, today: state.today))" } ?? "no longer waiting", until == nil ? ["wait_until": nil, "waits_for": nil] : ["wait_until": JSON(until)])
     }
 
-    private func restoreStep(_ tasks: [Task], _ waiters: [(id: String, other: String)]) -> Step {
+    private func restoreStep(_ tasks: [Task], _ waiters: [(id: String, other: String)] = []) -> Step {
         Step(method: "POST", path: "/tasks/\(tasks[0].id)/restore", name: tasks[0].content) { data in
             let sections = Set(data.sections.map(\.id))
             return tasks.reduce(data) { all, task in
@@ -81,6 +81,13 @@ extension Space {
                 return all
             }.waitingAgain(waiters)
         }
+    }
+
+    /** Restore from the trash, given a task followed by its subtasks. */
+    public func restore(_ tasks: [Task]) {
+        gone.subtract(tasks.map(\.id))
+        change([restoreStep(tasks)])
+        tell("Restored to \(state.project(tasks[0].projectId)?.name ?? "its project")")
     }
 
     public func delete(_ tasks: [Task]) {

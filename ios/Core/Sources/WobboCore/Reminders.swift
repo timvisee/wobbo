@@ -86,15 +86,39 @@ public struct Notice: Codable, Sendable, Equatable, Identifiable {
     public var projectId: String
     /** The name of the task or project. */
     public var name: String
+    public var actorId: String?
     public var actor: String?
     /** The start of a comment. */
     public var body: String
+    /** When something is due, for notices about that. */
+    var due: String?
+    public var at: Int64
     public var readAt: Int64?
 
-    enum CodingKeys: String, CodingKey { case id, kind, name, actor, body, taskId = "task_id", projectId = "project_id", readAt = "read_at" }
+    init(id: String, kind: String, taskId: String? = nil, projectId: String, name: String, actor: String? = nil, body: String, readAt: Int64? = nil) {
+        (self.id, self.kind, self.taskId, self.projectId, self.name, self.actor, self.body, self.readAt) = (id, kind, taskId, projectId, name, actor, body, readAt)
+        at = 0
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        kind = try fields.value(.kind, or: "")
+        taskId = try fields.decodeIfPresent(String.self, forKey: .taskId)
+        projectId = try fields.value(.projectId, or: "")
+        name = try fields.value(.name, or: "")
+        actorId = try fields.decodeIfPresent(String.self, forKey: .actorId)
+        actor = try fields.decodeIfPresent(String.self, forKey: .actor)
+        body = try fields.value(.body, or: "")
+        due = try fields.decodeIfPresent(String.self, forKey: .due)
+        at = try fields.value(.at, or: 0)
+        readAt = try fields.decodeIfPresent(Int64.self, forKey: .readAt)
+    }
+
+    enum CodingKeys: String, CodingKey { case id, kind, name, actor, body, due, at, actorId = "actor_id", taskId = "task_id", projectId = "project_id", readAt = "read_at" }
 
     /** Something stopped working, which can't be turned off. */
-    private var isProblem: Bool { ["sync", "sync_off", "problem"].contains(kind) }
+    public var isProblem: Bool { ["sync", "sync_off", "problem"].contains(kind) }
     fileprivate func isWanted(_ settings: Settings) -> Bool {
         if isProblem { return true }
         return kind == "comment" ? settings.notifyComments : kind != "due" && settings.notifyAssigned
@@ -114,15 +138,22 @@ public struct Notice: Codable, Sendable, Equatable, Identifiable {
         switch kind {
         case "assigned": return "\(who) assigned this to you"
         case "turn": return "It’s your turn"
-        case "comment": return "\(who): \(body)"
+        case "comment": return "\(who): \(plainOf(body))"
         case "joined": return "\(who) joined this project"
-        case "problem": return body.firstIndex(of: "\n").map { String(body[body.index(after: $0)...]) } ?? body
-        default: return body
+        case "problem": return body.firstIndex(of: "\n").map { String(body[body.index(after: $0)...]) } ?? ""
+        case "sync", "sync_off": return body
+        default: return "Due"
         }
     }
 }
 
-struct NoticePage: Codable { var items: [Notice] }
+extension Overview {
+    /** With when it was due. */
+    public func describe(_ notice: Notice) -> String {
+        guard notice.kind == "due", let parts = notice.due?.split(separator: "T").map(String.init), parts.count > 1 else { return notice.text }
+        return "Due \(parts[0] == today ? "" : "\(inText(parts[0], today: today)) ")at \(formatTime(parts[1], hour12: hour12))"
+    }
+}
 
 /** Those to tell about, the latest first. Their IDs start with the time. */
 func newNotices(_ items: [Notice], since seen: String, _ settings: Settings) -> [Notice] {
@@ -134,7 +165,7 @@ extension Space {
     public func newNotices(since seen: String?) async -> (notices: [Notice], seen: String)? {
         // Nothing to ask for most of the time.
         if let seen, state.data.unread.isEmpty { return ([], seen) }
-        guard let page: NoticePage = try? await api.get("/notices") else { return nil }
+        guard let page: FeedPage<Notice> = try? await api.get("/notices") else { return nil }
         let latest = page.items.first?.id ?? seen ?? ""
         return (seen.map { WobboCore.newNotices(page.items, since: $0, state.settings).reversed() } ?? [], latest)
     }
