@@ -195,6 +195,9 @@ enum Target: Equatable {
         case ("completed", 1): self = .route(.completed)
         case ("plan", 1): self = .route(.plan)
         case ("statistics", 1): self = .route(.statistics)
+        case ("notices", 1): self = .route(.notices)
+        case ("activity", 1): self = .route(.activity(nil))
+        case ("trash", 1): self = .route(.trash)
         case ("upcoming", 1): self = .upcoming
         default: self = .today
         }

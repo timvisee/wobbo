@@ -294,3 +294,39 @@ private final class FakeServer: Transport, @unchecked Sendable {
     #expect(linesIn("- [ ] Milk\n2. Bread\n\n• Eggs") == ["Milk", "Bread", "Eggs"])
     #expect(linesIn("A title\nhttps://example.com/x").isEmpty && linesIn("Just one").isEmpty)
 }
+
+@MainActor @Test func severalAtOnce() async {
+    var data = Snapshot()
+    data.user = User(id: "u")
+    data.projects = [Project(id: "p", name: "Home", color: "blue"), Project(id: "q", name: "Work", color: "blue")]
+    func task(_ id: String, _ set: (inout Task) -> Void = { _ in }) -> Task {
+        var task = Task(id: id, projectId: "p", content: id)
+        set(&task)
+        return task
+    }
+    let today = localDate()
+    data.tasks = [task("a") { $0.labels = ["x"] }, task("sub") { $0.parentId = "a" }, task("sub2") { ($0.parentId, $0.waitsFor) = ("a", "sub") }, task("b") { ($0.dueDate, $0.recurrence) = (today, "FREQ=DAILY") }, task("c") { $0.waitsFor = "b" }]
+    let device = Device()
+    device.server.setDown(true)
+    let space = device.open(data)
+    func all(_ ids: String...) -> [Task] { ids.compactMap { space.state.task($0) } }
+
+    #expect(space.canWait(all("b")[0], for: all("a")[0]) && !space.canWait(all("b")[0], for: all("c")[0]) && !space.canWait(all("a")[0], for: all("sub")[0]))
+    let undo = space.complete(all("a", "sub", "b"))
+    #expect(space.message?.text == "2 tasks completed, “c” is up next" && all("a", "sub", "sub2").allSatisfy(\.isDone) && all("b")[0].dueDate == addDays(today, 1))
+    undo?()
+    #expect(!all("a", "sub", "sub2").contains { $0.isDone } && all("b")[0].dueDate == today && all("c")[0].waitsFor == "b")
+
+    space.completeForever(all("b")[0])
+    #expect(all("b")[0].isDone && space.message?.text.hasPrefix("Completed for good") == true)
+    space.message?.undo?()
+    #expect(!all("b")[0].isDone && all("b")[0].recurrence == "FREQ=DAILY")
+
+    let copy = space.duplicate(all("a")[0]), below = space.state.subtasks(of: copy)
+    #expect(below.map(\.content) == ["sub", "sub2"] && below[1].waitsFor == below[0].id && space.state.task(copy)?.labels == ["x"])
+
+    space.changeLabels(all("a", "c"), add: ["y"], remove: ["x"])
+    #expect(all("a")[0].labels == ["y"] && all("c")[0].labels == ["y"])
+    space.move(all("a", "sub", "c"), to: "q", section: nil)
+    #expect(all("a", "sub", "c").allSatisfy { $0.projectId == "q" } && all("sub")[0].parentId == "a")
+}

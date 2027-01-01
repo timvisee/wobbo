@@ -94,6 +94,21 @@ extension Snapshot {
     public lazy var available = open.filter { !isWaiting($0) }
 
     public lazy var labels: [String] = Set(data.labels.map(\.name) + open.flatMap(\.labels)).sorted(by: isNaturallyBefore)
+    /** Tells people apart by color, as a place in `projectColors`. Everyone keeps the same one as long as it's free, starting with who came first. */
+    public func personColor(_ id: String) -> Int {
+        var used = Set<Int>()
+        /** The end of an ID is random, the start is a timestamp. */
+        func usual(_ id: String) -> Int { (Int(id.suffix(4), radix: 16) ?? 0) % 10 }
+        for person in Set(data.members.values.joined().map(\.id)).sorted() {
+            var color = usual(person)
+            if used.count == 10 { used = [] }
+            while used.contains(color) { color = (color + 1) % 10 }
+            if person == id { return color }
+            used.insert(color)
+        }
+        return usual(id)
+    }
+
     public func label(_ name: String) -> TaskLabel? { data.labels.first { $0.name == name } }
 
     private lazy var counts = Dictionary(grouping: available.filter { $0.parentId == nil }, by: \.projectId).mapValues(\.count)

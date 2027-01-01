@@ -95,3 +95,9 @@ private func html(_ parts: [Inline]) -> String {
     #expect(groups.map(\.ids.count) == [4, 1] && groups[0].isUnread)
     #expect(groupNotices(Array(all.suffix(3))) { _ in true }.map(\.ids.count) == [1, 1, 1])
 }
+
+@Test func devices() {
+    #expect(describeDevice("Wobbo/0.1.1 (Android 16; Pixel 9)").name == "Wobbo app on Pixel 9" && describeDevice("Wobbo/0.1.1 (iOS 27.2; iPhone)") == ("Wobbo app on iPhone", true))
+    #expect(describeDevice("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36") == ("Chrome on Linux", false))
+    #expect(describeDevice("curl/8.1").name == "curl" && describeDevice("").name == "Unknown device")
+}

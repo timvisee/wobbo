@@ -61,15 +61,25 @@ public struct User: Codable, Sendable, Equatable {
     public var email: String
     public var isAdmin: Bool
     public var createdAt: Int64
+    public var hasPassword: Bool
+    /** Whether the account is connected to single sign-on. */
+    public var hasSso: Bool
+    public var hasCalendar: Bool
+    /** Whether signing in with a password takes a code too. */
+    public var twoStep: Bool
     /** Only what was chosen, see `Settings`. */
     public var settings: Fields
 
-    enum CodingKeys: String, CodingKey { case id, name, email, settings, isAdmin = "is_admin", createdAt = "created_at" }
+    enum CodingKeys: String, CodingKey { case id, name, email, settings, isAdmin = "is_admin", createdAt = "created_at", hasPassword = "has_password", hasSso = "has_sso", hasCalendar = "has_calendar", twoStep = "two_step" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
         name = try fields.value(.name, or: "")
         email = try fields.value(.email, or: "")
+        hasPassword = try fields.value(.hasPassword, or: true)
+        hasSso = try fields.value(.hasSso, or: false)
+        hasCalendar = try fields.value(.hasCalendar, or: false)
+        twoStep = try fields.value(.twoStep, or: false)
         isAdmin = try fields.value(.isAdmin, or: false)
         createdAt = try fields.value(.createdAt, or: 0)
         settings = try fields.value(.settings, or: [:])
@@ -82,6 +92,8 @@ public struct User: Codable, Sendable, Equatable {
         self.settings = settings
         isAdmin = false
         createdAt = 0
+        hasPassword = true
+        (hasSso, hasCalendar, twoStep) = (false, false, false)
     }
 }
 

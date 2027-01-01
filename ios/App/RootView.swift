@@ -41,6 +41,7 @@ struct RootView: View {
             // Above the tab bar, on every page.
             .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote() }.padding(.bottom, 58) } }
             .tabItem { Label(title, systemImage: icon) }
+            .badge(tab == .browse ? space.state.data.unread.count : 0)
             .tag(tab)
     }
 }

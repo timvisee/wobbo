@@ -5,7 +5,7 @@ import WobboCore
 
 /** Where people can go. */
 enum Route: Hashable {
-    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics, templates, labels
+    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics, templates, labels, notices, activity(String?), trash
 }
 
 extension EnvironmentValues {
@@ -42,6 +42,9 @@ struct Pages<Content: View>: View {
                 case .statistics: StatisticsView()
                 case .templates: TemplatesView()
                 case .labels: LabelsView()
+                case .notices: NoticesView()
+                case .activity(let project): ActivityView(projectId: project)
+                case .trash: TrashView()
                 }
             }
         }

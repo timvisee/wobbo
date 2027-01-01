@@ -19,6 +19,8 @@ struct BrowseView: View {
                 item("Waiting", "hourglass", .waiting, state.waitingTasks.count)
                 item("Completed", "checkmark.circle", .completed)
                 if state.settings.uses(.statistics) { item("Statistics", "chart.bar", .statistics) }
+                item("Activity", "clock", .activity(nil))
+                item("Trash", "trash", .trash)
             }
             if !favorites.isEmpty { Section("Favorites") { ForEach(favorites) { row($0) } } }
             Section {
@@ -43,6 +45,12 @@ struct BrowseView: View {
             }
         }
         .adds(NewTask())
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                let unread = state.data.unread.count
+                Button(unread == 0 ? "Notifications" : "Notifications, \(unread) unread", systemImage: unread == 0 ? "bell" : "bell.badge.fill") { open(.notices) }
+            }
+        }
         .sheet(isPresented: $adding) { ProjectSheet { open(.project($0)) } }
         .sheet(item: $using) { UseTemplateSheet(use: $0) }
     }

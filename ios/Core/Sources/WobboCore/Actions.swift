@@ -25,12 +25,16 @@ extension Space {
 
     public func update(_ task: Task, _ input: Fields) { change([updateStep(task, input)]) }
 
-    /** What to set to take back an input. Leaves the rest alone, as others may change that meanwhile. */
-    private func before(_ task: Task, _ input: Fields) -> Fields {
-        let all: Fields = [
+    private func everything(of task: Task) -> Fields {
+        [
             "content": .string(task.content), "description": .string(task.description), "priority": JSON(task.priority), "project_id": .string(task.projectId), "section_id": JSON(task.sectionId),
             "parent_id": JSON(task.parentId), "assignee_id": JSON(task.assigneeId), "turns": JSON(task.turns), "labels": JSON(task.labels), "wait_until": JSON(task.waitUntil), "waits_for": JSON(task.waitsFor),
         ] + task.schedule.fields
+    }
+
+    /** What to set to take back an input. Leaves the rest alone, as others may change that meanwhile. */
+    private func before(_ task: Task, _ input: Fields) -> Fields {
+        let all = everything(of: task)
         var names = Set(input.keys)
         for together in [["due_date", "due_time", "recurrence"], ["wait_until", "waits_for"]] where !names.isDisjoint(with: together) { names.formUnion(together) }
         if input["project_id"] != nil || input["section_id"] != nil { names.formUnion(["project_id", "section_id", "parent_id", "assignee_id", "turns", "waits_for"]) }
@@ -55,9 +59,11 @@ extension Space {
         tell("\(amount(tasks)) \(done)") { [weak self] in self?.change(undo) }
     }
 
-    public func move(_ task: Task, to projectId: String, section sectionId: String?) {
-        guard task.parentId != nil || task.projectId != projectId || task.sectionId != sectionId, let place = state.section(sectionId)?.name ?? state.project(projectId)?.name else { return }
-        update([task], done: "moved to \(place)", ["project_id": .string(projectId), "section_id": JSON(sectionId)])
+    public func move(_ task: Task, to projectId: String, section sectionId: String?) { move([task], to: projectId, section: sectionId) }
+    public func move(_ tasks: [Task], to projectId: String, section sectionId: String?) {
+        let moving = tasks.filter { $0.parentId != nil || $0.projectId != projectId || $0.sectionId != sectionId }
+        guard !moving.isEmpty, let place = state.section(sectionId)?.name ?? state.project(projectId)?.name else { return }
+        update(moving, done: "moved to \(place)", ["project_id": .string(projectId), "section_id": JSON(sectionId)])
     }
 
     public func setSchedule(_ tasks: [Task], _ schedule: Schedule) {
@@ -67,6 +73,26 @@ extension Space {
     /** Hide tasks until a day. */
     public func wait(_ tasks: [Task], until: String?) {
         update(tasks, done: until.map { "hidden until \(inText($0, today: state.today))" } ?? "no longer waiting", until == nil ? ["wait_until": nil, "waits_for": nil] : ["wait_until": JSON(until)])
+    }
+
+    /** Hide a task until another one is done. */
+    public func wait(_ task: Task, for other: Task) { update([task], done: "waits for “\(other.content)”", ["waits_for": .string(other.id)]) }
+
+    /** Which tasks it can wait for, as they can't wait for each other. */
+    public func canWait(_ task: Task, for other: Task) -> Bool {
+        if other.isDone || other.id == task.id || other.projectId != task.projectId || (state.data.below(task.id) + state.data.above(task)).contains(where: { $0.id == other.id }) { return false }
+        // A subtask is left out for as long as what it is part of waits.
+        var next = [other], seen = Set<String>()
+        while let each = next.popLast() {
+            if each.id == task.id { return false }
+            if seen.insert(each.id).inserted { next += [state.task(each.waitsFor), state.task(each.parentId)].compactMap { $0 } }
+        }
+        return true
+    }
+
+    /** Change which labels several tasks have, without touching the others. */
+    public func changeLabels(_ tasks: [Task], add: [String], remove: [String]) {
+        change(tasks.compactMap { state.task($0.id) }.map { task in updateStep(task, ["labels": JSON(task.labels.filter { !remove.contains($0) } + add.filter { !task.labels.contains($0) })]) })
     }
 
     private func restoreStep(_ tasks: [Task], _ waiters: [(id: String, other: String)] = []) -> Step {
@@ -106,26 +132,62 @@ extension Space {
     }
 
     /** Gives a way to take it back. */
-    @discardableResult public func complete(_ task: Task) -> (() -> Void)? {
-        guard let task = state.task(task.id), !task.isDone else { return nil }
-        let data = state.data, today = state.today, at = now()
-        let below = data.below(task.id)
-        let waiters = data.waiters(of: Set(below.map(\.id)).union([task.id]))
-        let next = task.recurrence.flatMap { rule in task.dueDate.flatMap { nextOccurrence(rule: rule, due: $0, today: today) } }
-        let turn = nextTurn(task, members: data.membersOf(task.projectId))
-        change("POST", "/tasks/\(task.id)/complete", ["today": .string(today), "due_date": JSON(task.dueDate), "at": .int(at)], name: task.content) { $0.completing(task.id, today: today, at: at) }
+    @discardableResult public func complete(_ task: Task) -> (() -> Void)? { complete([task], told: nil) }
+    @discardableResult public func complete(_ tasks: [Task]) -> (() -> Void)? { complete(tasks, told: nil) }
 
-        let ready = waiters.compactMap { state.task($0.id) }.filter { ($0.waitUntil ?? "") <= today }
+    /** Complete a repeating task for good, instead of moving it to the next time. */
+    public func completeForever(_ task: Task) {
+        update(task, ["recurrence": nil])
+        complete([task], told: "Completed for good", undoing: updateStep(task, ["recurrence": JSON(task.recurrence)]))
+    }
+
+    @discardableResult func complete(_ tasks: [Task], told: String?, undoing: Step? = nil) -> (() -> Void)? {
+        let data = state.data, today = state.today, at = now()
+        let all = data.withoutSubtasks(tasks.compactMap { state.task($0.id) }.filter { !$0.isDone }).map { task in
+            let below = data.below(task.id)
+            return (
+                task: task, below: below, waiters: data.waiters(of: Set(below.map(\.id)).union([task.id])),
+                next: task.recurrence.flatMap { rule in task.dueDate.flatMap { nextOccurrence(rule: rule, due: $0, today: today) } }, turn: nextTurn(task, members: data.membersOf(task.projectId))
+            )
+        }
+        guard let first = all.first else { return nil }
+        change(all.map { done in
+            Step(method: "POST", path: "/tasks/\(done.task.id)/complete", body: ["today": .string(today), "due_date": JSON(done.task.dueDate), "at": .int(at)], name: done.task.content) { $0.completing(done.task.id, today: today, at: at) }
+        })
+
+        let ready = all.flatMap(\.waiters).compactMap { state.task($0.id) }.filter { !$0.isDone && ($0.waitUntil ?? "") <= today }
         let follows = ready.isEmpty ? "" : ready.count == 1 ? ", “\(ready[0].content)” is up next" : ", \(ready.count) more tasks are up next"
-        let text = next.map { "Done, \(task.isFlexible ? "again around" : "next up") \(turn.map { "\($0.name), " } ?? "")\(inText($0, today: today))" } ?? "Task completed"
+        var text = told ?? "\(amount(all.map(\.task))) completed"
+        if all.count == 1, let next = first.next { text = "Done, \(first.task.isFlexible ? "again around" : "next up") \(first.turn.map { "\($0.name), " } ?? "")\(inText(next, today: today))" }
         let undo = { [weak self] in
             guard let self else { return }
-            var done = task
-            done.completedAt = at
-            change([next == nil ? reopenStep(done) : undoOccurrence(task, below, waiters)])
+            change(all.map { done in
+                if done.next != nil { return undoOccurrence(done.task, done.below, done.waiters) }
+                var task = done.task
+                task.completedAt = at
+                return reopenStep(task)
+            } + [undoing].compactMap { $0 })
         }
         tell(text + follows, undo: undo)
         return undo
+    }
+
+    /** Copy a task with what is left of its subtasks. */
+    @discardableResult public func duplicate(_ task: Task) -> String {
+        let within = Set(state.data.below(task.id).map(\.id))
+        var copies: [String: String] = [:]
+        func copy(_ original: Task, _ parentId: String?) {
+            var input = everything(of: original)
+            input["parent_id"] = JSON(parentId)
+            // Copied subtasks wait for each other, as far as those are added before.
+            if let other = original.waitsFor, within.contains(other) { input["waits_for"] = JSON(copies[other]) }
+            let id = addTask(input)
+            copies[original.id] = id
+            for next in state.subtasks(of: original.id) where !next.isDone { copy(next, id) }
+        }
+        copy(task, task.parentId)
+        tell("Task copied")
+        return copies[task.id]!
     }
 
     /** Take back completing an occurrence of a recurring task. */

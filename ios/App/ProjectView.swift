@@ -252,6 +252,7 @@ private struct CompletedSection: View {
 
 private struct CompletedRow: View {
     @Environment(Space.self) private var space
+    @Environment(\.open) private var open
     let task: Task
     var showProject = true
 
@@ -262,6 +263,8 @@ private struct CompletedRow: View {
                 Text(task.content).foregroundStyle(.secondary)
                 if showProject, let project = space.state.project(task.projectId), !project.isInbox { Text(project.name).type(.caption).foregroundStyle(.tertiary) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            .onTapGesture { open(.task(task.id)) }.accessibilityAddTraits(.isButton)
         }
         .taskRow(isGrouped: false)
         .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) } }

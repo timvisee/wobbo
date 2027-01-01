@@ -11,6 +11,10 @@ public struct Settings: Sendable {
     public var timeFormat: String { fields["time_format"]?.text ?? "auto" }
     /** What opens first. */
     public var home: String { fields["home"]?.text ?? "today" }
+    /** Where completed tasks of a project are shown: in their `section` or `below` everything. */
+    public var completedIn: String { fields["completed_in"]?.text ?? "section" }
+    /** Whether someone is done with the first steps. */
+    public var started: Bool { fields["started"]?.flag ?? false }
     public var goal: Int { fields["goal"]?.number ?? 5 }
     public var timezone: String? { fields["timezone"]?.text }
     /** What someone chose for the app. */
