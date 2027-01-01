@@ -23,7 +23,9 @@ public struct Connection: Sendable, Equatable {
     public var blocked = false
     /** The server can be reached, but fails to save this change. */
     public var stuck: Change?
-    var attempts = 0
+    public internal(set) var attempts = 0
+    /** Changes don't fit on the device, so they are only kept while the app is open. */
+    public var full = false
     /** What people should know while the server is closed for maintenance. */
     public var closed: String?
 }
@@ -79,6 +81,10 @@ struct Step {
     @ObservationIgnored private let userAgent: String
     @ObservationIgnored private let transport: any Transport
     @ObservationIgnored private var queue: Queue
+    /** Changes that the server hears about later, as those can still be undone. After closing the app they are sent like any other. */
+    @ObservationIgnored private var held: Set<Int64> = []
+    /** The first one to send. */
+    private var next: Change? { queue.changes.first { !held.contains($0.id) } }
     /** Increases with every local change, to recognize outdated responses. */
     @ObservationIgnored private var revision = 0
     /** What the server called the state that is shown, unless it changed here since. */
@@ -140,17 +146,43 @@ struct Step {
         revision += 1
         tag = nil
         for step in steps { queue.changes.append(Change(id: queue.nextId(), method: step.method, path: step.path, body: step.body.map(JSON.object), name: step.name, at: at)) }
-        if !store() { tell("This device is full. Keep Wobbo open until your changes are sent", error: true) }
+        store()
         show(steps.reduce(state.data) { $1.apply($0) })
         connection.waiting = queue.changes.count
         saveSoon()
         Job { await synchronize() }
     }
 
-    /** Returns whether the changes are stored, and not only kept while the app is open. */
-    @discardableResult private func store() -> Bool {
-        guard !removed else { return true }
-        return (try? storage.save(queue)) != nil
+    /** Make a change, but only tell the server once it's too late to undo it. */
+    func changeLater(_ step: Step, done: String, restore: @escaping (Snapshot) -> Snapshot) {
+        change([step])
+        let id = queue.lastId
+        held.insert(id)
+        Job { [weak self] in
+            try? await Job.sleep(for: .seconds(8))
+            self?.release(id)
+        }
+        tell(done) { [weak self] in
+            guard let self else { return }
+            guard held.remove(id) != nil else { return tell("It’s too late to undo that", error: true) }
+            queue.changes.removeAll { $0.id == id }
+            store()
+            revision += 1
+            show(restore(state.data))
+            connection.waiting = queue.changes.count
+            saveSoon()
+            Job { await self.synchronize() }
+        }
+    }
+
+    private func release(_ id: Int64) { if held.remove(id) != nil { Job { await synchronize() } } }
+    /** Don't wait any longer with what can be undone. */
+    public func releaseChanges() { held = [] }
+
+    private func store() {
+        if removed { return }
+        let full = (try? storage.save(queue)) == nil
+        if connection.full != full { connection.full = full }
     }
 
     // Storing the state takes a while when there is a lot, so it is done once for
@@ -208,6 +240,7 @@ struct Step {
 
     /** Everything someone has access to, as JSON to keep. */
     public func export() async -> Data? {
+        releaseChanges()
         await synchronize()
         do { return try await api.send("GET", "/export", user: account.userId).body } catch let error as ApiError {
             tell(error.isUnreachable ? "This isn’t possible while offline" : error.message, error: true)
@@ -230,6 +263,7 @@ struct Step {
      */
     @discardableResult public func request(_ method: String, _ path: String, _ body: Fields? = nil, refused: ((String) -> Void)? = nil) async -> Fields? {
         // It may build on earlier changes.
+        releaseChanges()
         await synchronize()
         let before = connection
         do {
@@ -242,7 +276,8 @@ struct Step {
             if error.isUnreachable {
                 disconnected(error)
                 // It may have arrived, with only the answer getting lost.
-                tell(before.online && before.waiting == 0 ? "The connection was lost. Check whether this worked, as it may have." : "This isn’t possible while offline", error: true)
+                let text = before.online && before.waiting == 0 ? "The connection was lost. Check whether this worked, as it may have." : "This isn’t possible while offline"
+                if let refused { refused(text) } else { tell(text, error: true) }
             } else if let refused { refused(error.message) } else { tell(error.message, error: true) }
         } catch { tell("Something went wrong", error: true) }
         return nil
@@ -287,8 +322,8 @@ struct Step {
     }
 
     private func sendChanges() async {
-        if connection.stuck != nil, connection.stuck?.id != queue.changes.first?.id { connection.stuck = nil }
-        while let change = queue.changes.first, account.session != nil, !removed {
+        if connection.stuck != nil, connection.stuck?.id != next?.id { connection.stuck = nil }
+        while let change = next, account.session != nil, !removed {
             guard await send(change) else { return }
             connection.waiting = queue.changes.count
         }

@@ -14,7 +14,7 @@ struct WelcomeView: View {
     @State private var unsafe: String?
 
     var body: some View {
-        VStack(spacing: 18) {
+        GeometryReader { area in ScrollView { VStack(spacing: 18) {
             Spacer()
             Face().frame(width: 96, height: 96)
             Text(model.isAdding ? "Add an account" : model.ended == nil ? "Welcome to Wobbo" : "Sign in again").font(.title.bold())
@@ -39,7 +39,8 @@ struct WelcomeView: View {
             Spacer()
             Spacer()
         }
-        .padding(28).frame(maxWidth: 460).frame(maxWidth: .infinity)
+        .padding(28).frame(maxWidth: 460).frame(maxWidth: .infinity, minHeight: area.size.height)
+        }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively) }
         .background(alignment: .top) {
             let clock = localTime().split(separator: ":").compactMap { Double($0) }
             // Fades into the page, where the text is.

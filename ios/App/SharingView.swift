@@ -15,6 +15,8 @@ struct ShareSheet: View {
     @State private var removing: Member?
     @State private var invites: [Invite] = []
     @State private var inviting = false
+    /** The invite link to stop. */
+    @State private var revoking: Invite?
 
     var body: some View {
         let state = space.state
@@ -49,6 +51,10 @@ struct ShareSheet: View {
             }
         }
         .task { await reload() }
+        .alert("Revoke this invite link?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), presenting: revoking) { invite in
+            Button("Revoke", role: .destructive) { Job { if await space.request("DELETE", "/invites/\(invite.token)") != nil { await reload() } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Nobody can join with it anymore. Those who did already stay.") }
         .sheet(isPresented: $inviting) { InviteSheet(id: id) { Job { await reload() } } }
     }
 
@@ -85,7 +91,7 @@ struct ShareSheet: View {
                     LinkRow(link: "\(space.account.server)/invite/\(invite.token)")
                     Footnote("\(invite.maxUses == 1 ? "Works once" : "Used \(invite.uses) of \(invite.maxUses) times") · Expires \(moment(invite.expiresAt))")
                 }
-                .swipeActions { Button("Revoke", systemImage: "trash", role: .destructive) { Job { if await space.request("DELETE", "/invites/\(invite.token)") != nil { await reload() } } } }
+                .swipeActions { Button("Revoke", systemImage: "trash") { revoking = invite }.tint(.red) }
             }
             Button("Create an invite link", systemImage: "link") { inviting = true }.foregroundStyle(.tint)
         }

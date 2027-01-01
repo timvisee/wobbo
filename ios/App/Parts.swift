@@ -122,7 +122,7 @@ struct TaskRow: View {
             Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
             Button("Date", systemImage: "calendar") { sheet = .date }.tint(.orange)
         }
-        .modifier(Held(hasMenu: !isCard && selection?.isOn != true) {
+        .modifier(Held(hasMenu: !isCard && selection?.isOn != true, isSelecting: selection?.isOn == true) {
             if let selection { Button("Select", systemImage: "checkmark.circle.badge.plus") { withAnimation { selection.toggle(task.id) } } }
             Button("Today", systemImage: "star") { space.setSchedule([task], moved(to: state.today)) }
             Button("Tomorrow", systemImage: "sunrise") { space.setSchedule([task], moved(to: day(state.today, plus: 1))) }
@@ -181,8 +181,9 @@ struct TaskRow: View {
 
 private struct Held<Items: View>: ViewModifier {
     let hasMenu: Bool
+    let isSelecting: Bool
     @ViewBuilder let items: Items
-    @ViewBuilder func body(content: Content) -> some View { if hasMenu { content.contextMenu { items } } else { content } }
+    @ViewBuilder func body(content: Content) -> some View { if hasMenu { content.contextMenu { items } } else { content.accessibilityActions { if !isSelecting { items } } } }
 }
 
 /** Puts a circle in the middle of the first line next to it. By itself it ends up higher, as it's larger than the text. */
@@ -341,11 +342,27 @@ struct ProjectMark: View {
 
 // Dates are text, except for what the system shows.
 
-private let gregorian = Calendar(identifier: .gregorian)
+let gregorian = Calendar(identifier: .gregorian)
+extension Overview {
+    /** For choosing a day, with the first day of the week that they want. */
+    var calendar: Calendar {
+        var calendar = gregorian
+        // Where Sunday is the first.
+        calendar.firstWeekday = (settings.weekStart + 1) % 7 + 1
+        return calendar
+    }
+}
 func toDate(_ day: String, _ time: String? = nil) -> Date {
     let parts = (day.split(separator: "-") + (time ?? "12:00").split(separator: ":")).compactMap { Int($0) }
     guard parts.count == 5 else { return Date() }
     return gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4])) ?? Date()
 }
 func day(_ date: String, plus days: Int) -> String { localDate(gregorian.date(byAdding: .day, value: days, to: toDate(date))!) }
-func moment(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened) }
+func moment(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(inGregorian(.init(date: .abbreviated, time: .shortened))) }
+/** Days are in this calendar everywhere, whichever one the device has. */
+private func inGregorian(_ style: Date.FormatStyle) -> Date.FormatStyle {
+    var style = style
+    style.calendar = gregorian
+    return style
+}
+func show(_ day: String, _ style: Date.FormatStyle) -> String { toDate(day).formatted(inGregorian(style)) }

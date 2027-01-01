@@ -26,6 +26,8 @@ private let overviewDays = 7
 extension Task {
     /** When it's due, to recognize whether that was told. */
     public var dueAt: String? { dueDate.flatMap { date in dueTime.map { "\(date)T\($0)" } } }
+    /** Which time it is of one that repeats. */
+    public var occurrence: String? { dueAt ?? dueDate }
 }
 
 /** A day before is at the same time, also when the clocks change. */

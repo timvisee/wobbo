@@ -321,7 +321,7 @@ public struct Server: Codable, Sendable, Equatable {
     }
 }
 
-public struct Schedule: Sendable, Equatable {
+public struct Schedule: Codable, Sendable, Equatable {
     public var dueDate: String?
     public var dueTime: String?
     public var recurrence: String?

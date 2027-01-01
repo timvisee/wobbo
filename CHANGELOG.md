@@ -12,11 +12,17 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 - iOS: a task that waits for another one shows that at the top, and a tap opens the other task.
 - iOS: the menu of a project starts with what you use most.
+- iOS: a comment that you didn't send yet is kept, also when the app closes.
+- iOS: what you choose with the buttons for a new task wins over what you typed, and the next task starts without it.
+- iOS: undo deleting a project or reopening a task.
 
 ### Fixed
 
 - Planning your day: a card that you were swiping could disappear when something got in between, such as a screenshot.
 - iOS: menus are readable with a dark background in the light theme.
+- iOS: tapping a task twice in a widget could complete the next time of it too.
+- iOS: a time with digits such as ٥ could close the app.
+- iOS: leaving a name or description that you only looked at could take back what someone else changed.
 
 ## 0.1.2 (2027-01-01)
 

@@ -7,6 +7,8 @@ struct ReminderSettings: View {
     @Environment(\.scenePhase) private var phase
     @State private var on = false
     @State private var allowed = true
+    /** While iOS asks for permission, which looks like leaving the app. */
+    @State private var asking = false
     @State private var server: ServerNotifications.Status?
 
     var body: some View {
@@ -16,7 +18,11 @@ struct ReminderSettings: View {
             Section {
                 Toggle("Notifications on this iPhone", isOn: Binding(get: { on }, set: { value in
                     on = value
-                    Job { allowed = await model.notifier.setOn(space.account, value) }
+                    asking = true
+                    Job {
+                        allowed = await model.notifier.setOn(space.account, value)
+                        asking = false
+                    }
                 }))
                 if on, !allowed { Button("Allow them in the settings of iOS") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) } } }
             } footer: {
@@ -42,6 +48,7 @@ struct ReminderSettings: View {
         .navigationTitle("Reminders").navigationBarTitleDisplayMode(.inline)
         // Also after coming back from the settings of the system.
         .task(id: phase) {
+            if asking { return }
             on = model.notifier.isOn(space.account)
             allowed = await model.notifier.isAllowed()
         }

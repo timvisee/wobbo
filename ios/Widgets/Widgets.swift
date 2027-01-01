@@ -49,7 +49,7 @@ struct Shown: TimelineEntry {
         }
         return entry
     }
-    let midnight = Calendar.current.startOfDay(for: .now.addingTimeInterval(86400 + 7200))
+    let midnight = nextMidnight()
     return [shown(state, .now), shown(Overview(state.data, today: localDate(midnight)), midnight)]
 }
 
@@ -148,7 +148,7 @@ struct CompleteTask: AppIntent {
     @Parameter(title: "Due") var due: String?
 
     init() {}
-    init(account: String, task: Task) { (self.account, self.task, due) = (account, task.id, task.dueAt) }
+    init(account: String, task: Task) { (self.account, self.task, due) = (account, task.id, task.occurrence) }
 
     @MainActor func perform() async throws -> some IntentResult {
         guard let known = Vault.load().first(where: { $0.key == account }) else { return .result() }

@@ -50,7 +50,7 @@ extension Space {
         switch errand.what {
         case .add(let input): if state.task(errand.id) == nil { addTask(input, id: errand.id) }
         // It may have been done elsewhere, and then its next time is another one.
-        case .complete(let id, let due): if let task = state.task(id), !task.isDone, task.dueAt == due { complete(task) }
+        case .complete(let id, let due): if let task = state.task(id), !task.isDone, task.recurrence == nil || task.occurrence == due { complete(task) }
         }
     }
 }

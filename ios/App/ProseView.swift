@@ -105,6 +105,7 @@ struct TextSheet: View {
     let title: String
     /** Whose tasks can be mentioned first. */
     let task: Task?
+    private let before: String
     @State var text: String
     let save: (String) -> Void
     @FocusState private var typing: Bool
@@ -112,6 +113,7 @@ struct TextSheet: View {
     init(title: String, text: String, about task: Task? = nil, save: @escaping (String) -> Void) {
         self.title = title
         self.task = task
+        before = text
         _text = State(initialValue: text)
         self.save = save
     }
@@ -136,6 +138,16 @@ struct TextSheet: View {
                     }
                 }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).interactiveDismissDisabled(text != before)
     }
+}
+
+/** What was typed but not sent, to go on with later. */
+enum Drafts {
+    private static var store: UserDefaults { .standard }
+    @MainActor static func comment(_ space: Space, _ taskId: String) -> String { "draft \(space.account.key) comment \(taskId)" }
+    static func text(_ key: String) -> String { store.string(forKey: key) ?? "" }
+    static func keep(_ text: String, _ key: String) { store.set(text.trimmed.isEmpty ? nil : text, forKey: key) }
+    /** Of an account that is signed out. */
+    static func clear(_ account: String) { for key in store.dictionaryRepresentation().keys where key.hasPrefix("draft \(account) ") { store.removeObject(forKey: key) } }
 }

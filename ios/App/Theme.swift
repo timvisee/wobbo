@@ -160,7 +160,7 @@ private struct OwnFont: ViewModifier {
 struct Footnote: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).type(.footnote).foregroundStyle(.secondary) }
+    var body: some View { Text(text).type(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 }
 
 /** A list that fills the page. */

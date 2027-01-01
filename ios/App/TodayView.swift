@@ -125,7 +125,7 @@ struct UpcomingView: View {
                 } header: {
                     HStack(alignment: .firstTextBaseline) {
                         Text(title(date)).type(.headline).foregroundStyle(date == today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                        Text(toDate(date).formatted(.dateTime.day().month().locale(Locale(identifier: "en_GB")))).foregroundStyle(.secondary)
+                        Text(show(date, .dateTime.day().month().locale(Locale(identifier: "en_GB")))).foregroundStyle(.secondary)
                         Spacer()
                         Button("Add task on \(formatLongDate(date))", systemImage: "plus") { add(NewTask(dueDate: date)) }.labelStyle(.iconOnly)
                     }
@@ -147,7 +147,7 @@ struct UpcomingView: View {
 
     private func title(_ date: String) -> String {
         let text = formatDate(date, today: space.state.today)
-        return ["Today", "Tomorrow"].contains(text) ? text : toDate(date).formatted(.dateTime.weekday(.wide))
+        return ["Today", "Tomorrow"].contains(text) ? text : show(date, .dateTime.weekday(.wide))
     }
 }
 

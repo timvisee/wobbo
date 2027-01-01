@@ -60,18 +60,20 @@ struct LabelEditor: View {
             PageForm {
                 Section {
                     TextField("Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Toggle("Favorite", isOn: $favorite)
+                    // The other one keeps its own.
+                    if !joins { Toggle("Favorite", isOn: $favorite) }
                 } footer: {
-                    if exists { Footnote("You have a label with this name.") } else if joins { Footnote("There is a label with this name, so both become one. That can’t be undone.") }
+                    if exists { Footnote("You have a label with this name.") } else if joins { Footnote("You already have “\(clean)”. All tasks with “\(previous!)” get that label instead, also for others in projects you share. This can’t be undone.") }
+                    else if previous != nil, clean != previous { Footnote("Renames it on all tasks, also for others in projects you share.") }
                 }
-                ColorGrid(color: color) { color = $0 ?? color }
+                if !joins { ColorGrid(color: color) { color = $0 ?? color } }
                 if previous != nil { Button("Delete label", role: .destructive) { deleting = true }.foregroundStyle(tones.danger) }
             }
             .navigationTitle(previous == nil ? "New label" : "Edit label").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button(joins ? "Join" : "Save") {
                         space.saveLabel(clean, color: color, favorite: favorite, previous: previous)
                         dismiss()
                         changed(clean)
@@ -85,7 +87,7 @@ struct LabelEditor: View {
                     dismiss()
                     changed(nil)
                 }
-            } message: { Text("It’s taken off all of your tasks. The tasks stay.") }
+            } message: { Text("It’s taken off all tasks, also for others in projects you share. The tasks stay.") }
         }
         .presentationDetents([.medium, .large])
         .onAppear { if let previous, name.isEmpty { (name, color, favorite) = (previous, space.state.label(previous)?.color ?? "gray", space.state.label(previous)?.favorite ?? false) } }

@@ -61,11 +61,15 @@ private struct TaskPage: View {
     /** Words that were there before typing, or that someone said mean nothing. */
     @State private var ignored: [Span] = []
     @State private var about = ""
+    /** What both were when they were shown. Only what someone typed is saved, or it takes back what others did. */
+    @State private var shown = (name: "", about: "")
     /** Changing the description, instead of reading it. */
     @State private var writing = false
     @State private var comment = ""
     @State private var sheet: TaskSheet?
     @State private var editing: Comment?
+    /** The comment to delete. */
+    @State private var removing: Comment?
     @FocusState private var focus: Field?
 
     private enum Field { case name, about, comment }
@@ -146,10 +150,15 @@ private struct TaskPage: View {
         .safeAreaInset(edge: .bottom) { commentField }
         .sheets($sheet, for: [latest])
         .sheet(item: $editing) { comment in TextSheet(title: "Edit comment", text: comment.content, about: latest) { space.updateComment(latest, comment.id, $0) } }
+        .alert("Delete this comment?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { comment in
+            Button("Delete comment", role: .destructive) { space.deleteComment(latest, comment.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(plainOf($0.content).prefix(200)) }
         .onAppear(perform: show)
+        .onChange(of: comment) { Drafts.keep(comment, Drafts.comment(space, task.id)) }
         // Follow edits by others, but not while typing.
         .onChange(of: space.typed(task.content).text) { if focus != .name { showName() } }
-        .onChange(of: task.description) { if focus != .about { about = task.description } }
+        .onChange(of: task.description) { if focus != .about { showAbout() } }
         .onChange(of: focus) { before, _ in
             if before == .name {
                 renaming = false
@@ -168,14 +177,21 @@ private struct TaskPage: View {
     // What is typed is saved once someone goes on to something else.
 
     private func show() {
-        about = latest.description
+        showAbout()
+        if comment.isEmpty { comment = Drafts.text(Drafts.comment(space, task.id)) }
         showName()
     }
 
     private func showName() {
         let now = latest
         (name, refs) = space.typed(now.content)
+        shown.name = name
         ignored = recognized(name, state.context(projectId: now.projectId, subtask: now.parentId != nil, own: now, refs: refs))
+    }
+
+    private func showAbout() {
+        about = latest.description
+        shown.about = about
     }
 
     private func save() {
@@ -185,7 +201,8 @@ private struct TaskPage: View {
 
     private func saveName() {
         let now = latest
-        guard name != space.typed(now.content).text, state.task(task.id) != nil else { return }
+        guard state.task(task.id) != nil else { return }
+        if name == shown.name || name == space.typed(now.content).text { return showName() }
         let found = understood(name), content = fitting(found.content), kinds = Set(found.matches.map(\.kind))
         var input: Fields = [:]
         // Typing only details, over the name, keeps the name.
@@ -205,7 +222,9 @@ private struct TaskPage: View {
 
     private func saveAbout() {
         let text = about.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text != latest.description, state.task(task.id) != nil { space.update(latest, ["description": .string(text)]) }
+        guard state.task(task.id) != nil else { return }
+        if about != shown.about, text != latest.description { space.update(latest, ["description": .string(text)]) }
+        showAbout()
     }
 
     private func toggle() {
@@ -305,13 +324,16 @@ private struct TaskPage: View {
                     CommentRow(comment: comment)
                         .swipeActions {
                             if comment.userId == state.me {
-                                Button("Delete", systemImage: "trash", role: .destructive) { space.deleteComment(task, comment.id) }
+                                Button("Delete", systemImage: "trash") { removing = comment }.tint(.red)
                                 Button("Edit", systemImage: "pencil") { editing = comment }.tint(.orange)
                             }
                         }
                         .contextMenu {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.content }
-                            if comment.userId == state.me { Button("Edit", systemImage: "pencil") { editing = comment } }
+                            if comment.userId == state.me {
+                                Button("Edit", systemImage: "pencil") { editing = comment }
+                                Button("Delete", systemImage: "trash", role: .destructive) { removing = comment }
+                            }
                         }
                 }
             }
@@ -414,7 +436,8 @@ struct LabelSheet: View {
     @State private var chosen: [String] = []
     @State private var typed = ""
 
-    private var before: [String] { (tasks.first?.labels ?? []).filter { label in tasks.allSatisfy { $0.labels.contains(label) } } }
+    /** As others can change them while this is open. */
+    @State private var before: [String] = []
     /** The server takes no spaces in them. */
     private var new: String { typed.split(whereSeparator: \.isWhitespace).joined(separator: "-").replacingOccurrences(of: "@", with: "") }
 
@@ -436,12 +459,16 @@ struct LabelSheet: View {
                 }
             }
             .navigationTitle("Labels").navigationBarTitleDisplayMode(.inline)
-            .onAppear { chosen = before }
+            .onAppear {
+                before = (tasks.first?.labels ?? []).filter { label in tasks.allSatisfy { $0.labels.contains(label) } }
+                chosen = before
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        let before = before
+                        // One that was typed counts too.
+                        create()
                         if chosen != before { space.changeLabels(tasks, add: chosen.filter { !before.contains($0) }, remove: before.filter { !chosen.contains($0) }) }
                         dismiss()
                         done()

@@ -39,6 +39,19 @@ public struct FeedPage<Item: Codable & Sendable>: Codable, Sendable {
     public var nextCursor: String?
     enum CodingKeys: String, CodingKey { case items, nextCursor = "next_cursor" }
 }
+extension FeedPage where Item: Identifiable {
+    /** Put the latest page before what was loaded already. */
+    public func following(_ latest: FeedPage) -> FeedPage {
+        // Without overlap there would be a gap.
+        guard let last = latest.items.last, latest.nextCursor != nil, let index = items.firstIndex(where: { $0.id == last.id }), index + 1 < items.count else { return latest }
+        return FeedPage(items: latest.items + items[(index + 1)...], nextCursor: nextCursor)
+    }
+    /** With the next page after it. */
+    public func followed(by next: FeedPage) -> FeedPage {
+        let known = Set(items.map(\.id))
+        return FeedPage(items: items + next.items.filter { !known.contains($0.id) }, nextCursor: next.nextCursor)
+    }
+}
 
 private func listing(_ parts: [String]) -> String { parts.count < 2 ? parts.joined() : "\(parts.dropLast().joined(separator: ", ")) and \(parts.last!)" }
 

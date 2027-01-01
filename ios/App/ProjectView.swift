@@ -55,14 +55,12 @@ private struct ProjectPage: View {
         .sheet(isPresented: $showsArchived) { ArchivedSections(project: project) { open(.task($0)) } }
         .confirmationDialog("Leave “\(project.name)”?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Leave project", role: .destructive) {
-                space.removeMember(project, state.me)
-                dismiss()
+                leave { space.removeMember(project, state.me) }
             }
         } message: { Text("Someone has to add you again to get it back.") }
         .confirmationDialog("Delete “\(project.name)”?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete project", role: .destructive) {
-                space.delete(project)
-                dismiss()
+                leave { space.delete(project) }
             }
         } message: { Text("This deletes all of its tasks too, for everyone in it.") }
         .confirmationDialog("Delete “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { section in
@@ -159,6 +157,15 @@ private struct ProjectPage: View {
         }
         
         .overlay { if open.isEmpty, sections.isEmpty, state.archivedSections(of: project.id).isEmpty, !view.completed { Nothing(title: "Nothing here", mood: .calm, text: "Add a task to start with.") } }
+    }
+
+    /** Goes back first, or this page says that the project isn't here on its way out. */
+    private func leave(_ then: @escaping () -> Void) {
+        dismiss()
+        Job {
+            try? await Job.sleep(for: .milliseconds(450))
+            withAnimation { then() }
+        }
     }
 
     private var title: String { [space.state.look(of: project.id)?.emoji, project.name].compactMap { $0 }.joined(separator: " ") }
@@ -394,7 +401,7 @@ struct QueryView: View {
         .refreshable { await space.synchronize() }
         .navigationTitle(title)
         .toolbar { ToolbarItem(placement: .secondaryAction) { ViewMenu(page: page) } }
-        .adds(NewTask(label: page == .label ? String(title.dropFirst()) : nil))
+        .adds(NewTask(label: page == .label ? String(title.dropFirst()) : nil, assigneeId: page == .assigned ? state.me : nil))
     }
 }
 

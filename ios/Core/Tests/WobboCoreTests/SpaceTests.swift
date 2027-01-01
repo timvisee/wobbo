@@ -194,7 +194,7 @@ private final class FakeServer: Transport, @unchecked Sendable {
         try FileManager.default.removeItem(at: device.folder)
         try Data().write(to: device.folder)
         space.addTask(["content": "Bread"])
-        #expect(space.message?.text.contains("full") == true && names(space) == ["Bread", "Milk"])
+        #expect(space.connection.full && names(space) == ["Bread", "Milk"])
         server.setDown(false)
         await space.synchronize()
         #expect(server.changes.count == 1 && space.connection.waiting == 0)
@@ -345,4 +345,95 @@ private final class FakeServer: Transport, @unchecked Sendable {
     #expect(all("a")[0].labels == ["y"] && all("c")[0].labels == ["y"])
     space.move(all("a", "sub", "c"), to: "q", section: nil)
     #expect(all("a", "sub", "c").allSatisfy { $0.projectId == "q" } && all("sub")[0].parentId == "a")
+}
+
+extension SpaceTests {
+    @Test func deletedProjectsCanComeBack() async {
+        let device = Device(), space = device.open()
+        await space.synchronize()
+        let id = space.addProject(name: "Home", color: "blue")
+        let task = space.addTask(["content": "Paint", "project_id": .string(id)])
+        space.delete(space.state.project(id)!)
+        await space.synchronize()
+        // The server doesn't know yet, and neither does what comes back from there.
+        #expect(space.state.project(id) == nil && space.state.task(task) == nil)
+        #expect(!device.server.changes.contains { $0.what.hasPrefix("DELETE") })
+        space.message?.undo?()
+        await space.synchronize()
+        #expect(!device.server.changes.contains { $0.what.hasPrefix("DELETE") } && !space.hasChanges)
+
+        let other = space.addProject(name: "Work", color: "blue")
+        space.delete(space.state.project(other)!)
+        space.releaseChanges()
+        await space.synchronize()
+        #expect(device.server.changes.last?.what == "DELETE /projects/\(other)")
+        space.message?.undo?()
+        #expect(space.message?.isError == true)
+    }
+
+    @Test func changesGoOnPastADeletedProject() async {
+        let device = Device(), space = device.open()
+        await space.synchronize()
+        let id = space.addProject(name: "Home", color: "blue")
+        space.delete(space.state.project(id)!)
+        space.addTask(["content": "Bread"])
+        await space.synchronize()
+        #expect(device.server.changes.last?.what == "POST /tasks" && space.hasChanges)
+        // Closing the app is the end of undoing.
+        await space.settle()
+        let again = device.open()
+        await again.synchronize()
+        #expect(device.server.changes.last?.what == "DELETE /projects/\(id)" && !again.hasChanges)
+    }
+
+    @Test func reopeningCanBeUndone() async {
+        let device = Device(), space = device.open()
+        await space.synchronize()
+        let task = space.addTask(["content": "Paint"]), sub = space.addTask(["content": "Buy paint", "parent_id": .string(task)])
+        space.complete(space.state.task(task)!)
+        let at = space.state.task(task)!.completedAt
+        space.reopen(space.state.task(sub)!)
+        #expect(space.state.task(task)?.isDone == false && space.state.task(sub)?.isDone == false)
+        space.message?.undo?()
+        #expect(space.state.task(task)?.completedAt == at && space.state.task(sub)?.completedAt == at)
+        await space.synchronize()
+        // The parent takes the other one along.
+        #expect(device.server.changes.last?.what == "POST /tasks/\(task)/complete" && device.server.changes.last?.body["again"] == true)
+    }
+
+    @Test func widgetsCompleteARepeatingTaskOnce() async {
+        let device = Device(), space = device.open()
+        await space.synchronize()
+        let id = space.addTask(["content": "Plants", "due_date": .string(space.state.today), "recurrence": "FREQ=DAILY"])
+        let errand = Errand(.complete(id, due: space.state.task(id)!.occurrence))
+        space.perform(errand)
+        let next = space.state.task(id)?.dueDate
+        #expect(next != space.state.today)
+        space.perform(errand)
+        #expect(space.state.task(id)?.dueDate == next)
+    }
+
+    @Test func refusalsAlsoTellAboutTheConnection() async {
+        let device = Device(), space = device.open()
+        await space.synchronize()
+        device.server.setDown(true)
+        var told = ""
+        await space.request("POST", "/projects/inbox/members", [:]) { told = $0 }
+        #expect(!told.isEmpty && space.message == nil)
+    }
+
+    @Test func otherDigitsAreText() {
+        let space = Device().open(), context = space.state.context(projectId: nil)
+        for text in ["Call at ٥", "Call ٥:٣٠", "Pay on the ٣rd", "Trip ٢٠٢٧-٠١-٠٥", "Call at ۵ p۱"] { #expect(parse(text, context).content == text) }
+    }
+
+    @Test func laterPagesStay() {
+        struct Item: Codable, Sendable, Identifiable { let id: String }
+        func page(_ ids: String, _ next: String?) -> FeedPage<Item> { FeedPage(items: ids.map { Item(id: String($0)) }, nextCursor: next) }
+        func ids(_ page: FeedPage<Item>) -> String { page.items.map(\.id).joined() }
+        let both = page("dcb", "1").followed(by: page("ba", nil))
+        #expect(ids(both) == "dcba" && both.nextCursor == nil)
+        #expect(ids(both.following(page("edc", "2"))) == "edcba")
+        #expect(ids(both.following(page("zyx", "2"))) == "zyx")
+    }
 }

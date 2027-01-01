@@ -9,6 +9,7 @@ struct NewTask: Identifiable {
     var parentId: String?
     var dueDate: String?
     var label: String?
+    var assigneeId: String?
     /** The task to put it above. */
     var before: String?
     /** To start with. A list becomes a task for every line. */
@@ -18,6 +19,12 @@ struct NewTask: Identifiable {
 /** What was typed but not added, to go on with later. */
 private struct Draft: Codable {
     var text = "", about = "", pasted: [String] = []
+    var ignored: [Span]?
+    var schedule: Schedule?
+    var priority: Int?
+    /** The place that was chosen, and the page where it was started. */
+    var chosen: Place?, from: Place?
+    struct Place: Codable { var projectId: String?, sectionId: String?, dueDate: String?, label: String?, assigneeId: String? }
     var isEmpty: Bool { text.trimmed.isEmpty && about.trimmed.isEmpty && pasted.isEmpty }
 }
 
@@ -26,25 +33,40 @@ struct QuickAddSheet: View {
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     @Environment(\.add) private var add
-    let new: NewTask
+    /** Of the page where it is now. */
+    let page: NewTask
+    /** Of the page where it was started, for what was left. */
+    @State private var new: NewTask
     @State private var text = ""
     @State private var about = ""
     /** Words that someone said mean nothing. */
     @State private var ignored: [Span] = []
     /** Chosen instead of typed. */
     @State private var chosen: (projectId: String, sectionId: String?)?
+    /** What was typed about the place by then. What is chosen wins from that, until it's another one. */
+    @State private var over = ""
     /** As high as what is in it, to stay right above the keyboard. */
     @State private var height: CGFloat = 230
     @State private var schedule: Schedule?
     @State private var priority: Int?
     @State private var picking = false
+    /** Whether what is kept is from here, when it started with a text. */
+    @State private var isMine = false
     @State private var added = 0
+    /** The last one, and where it went. */
+    @State private var last: (id: String, place: String)?
     /** Until when the last one doesn’t show up. */
     @State private var hidden = ""
     /** A list, to become separate tasks. */
     @State private var pasted: [String] = []
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var phase
+    @Environment(\.open) private var open
+
+    init(new: NewTask) {
+        page = new
+        _new = State(initialValue: new)
+    }
 
     private var state: Overview { space.state }
     private var place: String? { chosen?.projectId ?? new.projectId }
@@ -53,7 +75,8 @@ struct QuickAddSheet: View {
 
     var body: some View {
         let parsed = parsed
-        VStack(alignment: .leading, spacing: 12) {
+        // It scrolls when there isn't enough room, such as with large text.
+        ScrollView { VStack(alignment: .leading, spacing: 12) {
             if !pasted.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("These are \(pasted.count) separate tasks").type(.headline)
@@ -82,14 +105,17 @@ struct QuickAddSheet: View {
                 HStack(spacing: 8) {
                     Button { picking = true } label: { Label(describe(parsed), systemImage: "calendar") }
                     if new.parentId == nil {
-                        PlacePill(projectId: parsed.projectId ?? place ?? state.data.inbox?.id, sectionId: section(parsed)) { chosen = ($0, $1) }
+                        PlacePill(projectId: project(parsed), sectionId: section(parsed)) {
+                            over = typedPlace(parsed)
+                            chosen = ($0, $1)
+                        }
                     }
-                    PriorityMenu(value: parsed.priority ?? priority ?? 4, showsValue: true) { priority = $0 }
+                    PriorityMenu(value: priority ?? parsed.priority ?? 4, showsValue: true) { priority = $0 }
                     // These end up in the text, where they can be taken out again.
                     if pasted.isEmpty {
-                        let labels = state.labels.filter { !parsed.labels.contains($0) }, people = state.members(of: parsed.projectId ?? place ?? state.data.inbox?.id ?? "")
+                        let labels = state.labels.filter { !parsed.labels.contains($0) }, people = state.members(of: project(parsed) ?? "")
                         if !labels.isEmpty { Menu("Label", systemImage: "tag") { ForEach(labels, id: \.self) { label in Button("@\(label)") { write("@\(label)") } } } }
-                        if people.count > 1 { Menu(people.first { $0.id == parsed.assigneeId }?.name ?? "Assign", systemImage: "person") { ForEach(people) { person in Button(person.name) { write("+\(person.name)") } } } }
+                        if people.count > 1 { Menu(people.first { $0.id == parsed.assigneeId ?? new.assigneeId }?.name ?? "Assign", systemImage: "person") { ForEach(people) { person in Button(person.name) { write("+\(person.name)") } } } }
                     }
                 }
                 .buttonStyle(.bordered).controlSize(.small)
@@ -97,7 +123,10 @@ struct QuickAddSheet: View {
             .scrollIndicators(.hidden)
             HStack(spacing: 14) {
                 Button(added > 0 && draft.isEmpty ? "Done" : "Cancel", action: cancel).accessibilityIdentifier("cancel-task")
-                if added > 0 { Label("\(added == 1 ? "Added" : "\(added) added")\(hidden.isEmpty ? "" : ", hidden \(hidden)")", systemImage: "checkmark").type(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                if added > 0 { 
+                    let text = Label("\(added == 1 ? "Added" : "\(added) added")\(last.map { $0.place } ?? "")\(hidden.isEmpty ? "" : ", hidden \(hidden)")", systemImage: "checkmark").type(.footnote).lineLimit(1)
+                    if let last { Button { show(last.id) } label: { text }.accessibilityHint("Opens the task") } else { text.foregroundStyle(.secondary) }
+                }
                 Spacer()
                 Button(pasted.isEmpty ? "Add" : "Add \(pasted.count) tasks", action: save).buttonStyle(.borderedProminent).foregroundStyle(isReady(parsed) ? tones.onAccent : tones.muted).disabled(!isReady(parsed)).accessibilityIdentifier("save-task")
             }
@@ -105,13 +134,15 @@ struct QuickAddSheet: View {
         // Less below it, as the system leaves room there too.
         .padding([.horizontal, .top], 20).padding(.bottom, 6).fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
         .surface(tones)
         .frame(maxHeight: .infinity, alignment: .top).background(tones.background)
         // Only one, as the system picks the highest when there's a keyboard.
         .presentationDetents([.height(height)]).presentationDragIndicator(.visible)
         .onAppear {
             let lines = linesIn(new.text)
-            if !lines.isEmpty { pasted = lines } else if !new.text.isEmpty { text = new.text } else if let data = UserDefaults.standard.data(forKey: draftKey), let draft = try? JSONDecoder().decode(Draft.self, from: data) { (text, about, pasted) = (draft.text, draft.about, draft.pasted) }
+            if !lines.isEmpty { pasted = lines } else if !new.text.isEmpty { text = new.text } else if let data = UserDefaults.standard.data(forKey: draftKey), let draft = try? JSONDecoder().decode(Draft.self, from: data) { restore(draft) }
             typing = true
         }
         .onDisappear(perform: keep).onChange(of: phase) { if phase != .active { keep() } }
@@ -119,11 +150,12 @@ struct QuickAddSheet: View {
         .sensoryFeedback(.success, trigger: added)
     }
 
-    /** What is typed counts for more than what was chosen. */
+    /** What was chosen counts for more than what is typed. */
     private func current(_ parsed: Parsed) -> Schedule {
+        if let schedule { return schedule }
         if parsed.dueDate != nil { return Schedule(dueDate: parsed.dueDate, dueTime: parsed.dueTime, recurrence: parsed.recurrence) }
         // One that waits isn’t for the day of the page it was added on.
-        return schedule ?? Schedule(dueDate: parsed.waitUntil == nil && parsed.waitsFor == nil ? new.dueDate : nil)
+        return Schedule(dueDate: parsed.waitUntil == nil && parsed.waitsFor == nil ? new.dueDate : nil)
     }
 
     private func describe(_ parsed: Parsed) -> String {
@@ -135,22 +167,50 @@ struct QuickAddSheet: View {
     private func write(_ word: String) { text = "\(text.trimmed) \(word) ".trimmingCharacters(in: .newlines) }
 
     private var draftKey: String { "draft \(space.account.key) \(new.parentId ?? "")" }
-    private var draft: Draft { Draft(text: text, about: about, pasted: pasted) }
-    private func keep() { keep(draft) }
+    private var draft: Draft {
+        Draft(
+            text: text, about: about, pasted: pasted, ignored: ignored, schedule: schedule, priority: priority, chosen: chosen.map { .init(projectId: $0.projectId, sectionId: $0.sectionId) },
+            from: .init(projectId: new.projectId, sectionId: new.sectionId, dueDate: new.dueDate, label: new.label, assigneeId: new.assigneeId)
+        )
+    }
+
+    /** With the day and places that still make sense. */
+    private func restore(_ draft: Draft) {
+        (text, about, pasted, ignored, schedule, priority) = (draft.text, draft.about, draft.pasted, draft.ignored ?? [], draft.schedule, draft.priority)
+        func exists(_ place: Draft.Place) -> Bool { state.project(place.projectId) != nil && (place.sectionId == nil || state.section(place.sectionId) != nil) }
+        // Someone pointed at the place for it.
+        guard page.before == nil, page.parentId == nil else { return }
+        if let place = draft.chosen, exists(place) { chosen = (place.projectId!, place.sectionId) }
+        if let from = draft.from {
+            (new.projectId, new.sectionId) = exists(from) ? (from.projectId, from.sectionId) : (nil, nil)
+            (new.dueDate, new.label, new.assigneeId) = (from.dueDate.map { max($0, state.today) }, from.label, from.assigneeId)
+        }
+    }
+
+    private func show(_ id: String) {
+        dismiss()
+        open(.task(id))
+    }
+    private func keep() {
+        // Not over what was left before, which this isn't about.
+        if !page.text.isEmpty, !isMine, draft.isEmpty || UserDefaults.standard.data(forKey: draftKey) != nil { return }
+        isMine = !draft.isEmpty
+        keep(draft)
+    }
     private func keep(_ draft: Draft) { UserDefaults.standard.set(draft.isEmpty ? nil : try? JSONEncoder().encode(draft), forKey: draftKey) }
 
     /** Unlike swiping it away, this doesn't keep what was typed. */
     private func cancel() {
         let draft = draft
         if !draft.isEmpty {
-            var again = new
+            var again = page
             again.text = ""
             space.tell("Task not added") {
                 keep(draft)
                 add(again)
             }
         }
-        (text, about, pasted) = ("", "", [])
+        clear()
         dismiss()
     }
 
@@ -169,26 +229,42 @@ struct QuickAddSheet: View {
         if let before = new.before { space.placeBefore(ids, before) }
         // Ready for the next one.
         added += ids.count
-        (text, about, ignored, pasted) = ("", "", [], [])
+        last = nil
+        if new.parentId == nil, ids.count == 1, let task = state.task(ids[0]) { last = (task.id, task.projectId == page.projectId ? "" : state.project(task.projectId).map { " to \($0.name)" } ?? "") }
+        clear()
         typing = true
     }
 
-    /** What is typed counts for more here too. The section this was opened from only fits its own project. */
+    private func clear() {
+        (text, about, ignored, pasted, schedule, priority, over) = ("", "", [], [], nil, nil, "")
+        // What was left belongs to another page.
+        if new.projectId != page.projectId || new.sectionId != page.sectionId || new.dueDate != page.dueDate || new.label != page.label || new.assigneeId != page.assigneeId { (new, chosen) = (page, nil) }
+    }
+
+    private func typedPlace(_ parsed: Parsed) -> String { parsed.matches.filter { $0.kind == .project || $0.kind == .section }.map(\.text).joined(separator: " ") }
+    private func isOver(_ parsed: Parsed) -> Bool { chosen != nil && typedPlace(parsed) == over }
+    private func project(_ parsed: Parsed) -> String? { (isOver(parsed) ? nil : parsed.projectId) ?? place ?? state.data.inbox?.id }
+
+    /** The section this was opened from only fits its own project. */
     private func section(_ parsed: Parsed) -> String? {
+        if isOver(parsed) { return chosen?.sectionId }
         if parsed.projectId != nil || parsed.sectionId != nil { return parsed.sectionId }
         return chosen.map(\.sectionId) ?? new.sectionId
     }
 
     private func input(_ parsed: Parsed) -> Fields {
-        var input = current(parsed).fields + parsed.fields
+        var input = parsed.fields + current(parsed).fields
         input["content"] = .string(fitting(parsed.content))
         if let parent = new.parentId { input["parent_id"] = .string(parent) }
+        if isOver(parsed) { (input["project_id"], input["section_id"]) = (nil, nil) }
         if input["project_id"] == nil, let place {
             input["project_id"] = .string(place)
             if input["section_id"] == nil { input["section_id"] = JSON(section(parsed)) }
         }
-        if input["priority"] == nil, let priority { input["priority"] = JSON(priority) }
+        if let priority { input["priority"] = JSON(priority) }
         if let label = new.label, !parsed.labels.contains(label) { input["labels"] = JSON(parsed.labels + [label]) }
+        // Everyone in the project can do it, others can't.
+        if let assignee = new.assigneeId, input["assignee_id"] == nil, state.person(project(parsed) ?? "", assignee) != nil { input["assignee_id"] = .string(assignee) }
         if !about.isEmpty { input["description"] = .string(about) }
         return input
     }
@@ -331,7 +407,7 @@ struct DateSheet: View {
                 }
                 Section {
                     DatePicker("Day", selection: Binding(get: { toDate(schedule.dueDate ?? today) }, set: { schedule.dueDate = localDate($0) }), displayedComponents: .date)
-                        .datePickerStyle(.graphical).environment(\.calendar, calendar)
+                        .datePickerStyle(.graphical)
                     Toggle("Time", isOn: Binding(get: { schedule.dueTime != nil }, set: { on in
                         schedule.dueTime = on ? "09:00" : nil
                         if on { schedule.dueDate = schedule.dueDate ?? today }
@@ -366,20 +442,13 @@ struct DateSheet: View {
         return usual + [schedule.recurrence].compactMap { $0 }.filter { !usual.contains($0) }
     }
 
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        // Where Sunday is the first.
-        calendar.firstWeekday = (space.state.settings.weekStart + 1) % 7 + 1
-        return calendar
-    }
-
     @ViewBuilder private func quick(_ title: String, _ icon: String, _ date: String?) -> some View {
         if let date {
             Button { finish(Schedule(dueDate: date, dueTime: schedule.dueTime, recurrence: schedule.recurrence)) } label: {
                 HStack {
                     Label(title, systemImage: icon)
                     Spacer()
-                    Text(toDate(date).formatted(.dateTime.weekday(.abbreviated).day())).foregroundStyle(.secondary)
+                    Text(show(date, .dateTime.weekday(.abbreviated).day())).foregroundStyle(.secondary)
                 }
             }
         }

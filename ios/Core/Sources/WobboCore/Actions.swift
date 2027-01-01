@@ -226,10 +226,26 @@ extension Space {
         }
     }
 
+    /** Complete a task again as it was, without moving on when it repeats. */
+    private func completeAgain(_ task: Task) -> Step {
+        let body: Fields = ["today": .string(state.today), "due_date": JSON(task.dueDate), "at": JSON(task.completedAt), "again": true]
+        return Step(method: "POST", path: "/tasks/\(task.id)/complete", body: body, name: task.content) { data in
+            let along = Set(data.below(task.id).map(\.id) + [task.id])
+            return data.mapTasks { if along.contains($0.id) { $0.completedAt = $0.completedAt ?? task.completedAt } }
+        }
+    }
+
     /** Its parents are reopened too. */
     public func reopen(_ task: Task) {
+        // Completing one also completes what is below it, so the highest is enough for those that were done together.
+        var chain = [task]
+        while chain.count < maxLevels * 2, let parent = state.task(chain.last!.parentId), parent.isDone { chain.append(parent) }
+        let again = chain.enumerated().filter { i, each in i + 1 == chain.count || chain[i + 1].completedAt != each.completedAt }.map(\.element)
         change([reopenStep(task)])
-        tell("Task reopened")
+        tell("Task reopened") { [weak self] in
+            guard let self else { return }
+            change(again.map(completeAgain))
+        }
     }
 
     /** Put tasks that are on screen in another order. */
@@ -270,7 +286,18 @@ extension Space {
         }
     }
 
-    public func delete(_ project: Project) { change("DELETE", "/projects/\(project.id)", name: project.name) { $0.withoutProject(project.id) } }
+    public func delete(_ project: Project) {
+        let before = state.data, place = before.projects.firstIndex { $0.id == project.id } ?? 0
+        let step = Step(method: "DELETE", path: "/projects/\(project.id)", name: project.name) { $0.withoutProject(project.id) }
+        changeLater(step, done: "“\(project.name)” deleted") { data in
+            guard !data.projects.contains(where: { $0.id == project.id }) else { return data }
+            var data = data
+            data.projects.insert(project, at: min(place, data.projects.count))
+            data.sections += before.sections.filter { $0.projectId == project.id }
+            data.tasks += before.tasks.filter { $0.projectId == project.id }
+            return data
+        }
+    }
 
     /** At the end, or in front of another. */
     public func addSection(to projectId: String, name: String, before other: String? = nil) {

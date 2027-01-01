@@ -98,7 +98,9 @@ import WobboCore
         let ids = Set(wanted.map(\.id))
         center.removePendingNotificationRequests(withIdentifiers: waiting.filter { !ids.contains($0) })
         for each in wanted where planned == nil || planned?.contains(each) == false {
-            let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: each.reminder.at)
+            var parts = gregorian.dateComponents([.year, .month, .day, .hour, .minute, .second], from: each.reminder.at)
+            // Or the system reads the year in the calendar of the device, which can be another one.
+            parts.calendar = gregorian
             try? await center.add(UNNotificationRequest(identifier: each.id, content: content(each.reminder, account: each.account, name: each.name), trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
         }
         planned = wanted

@@ -6,6 +6,8 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @State private var adding: NewTask?
     @State private var selection = Selection()
+    /** Telling about a problem. */
+    @State private var isTelling = false
     @State private var page: Tab
     /** What is open in each tab. */
     @State private var paths: [Tab: [Route]]
@@ -26,13 +28,20 @@ struct RootView: View {
             tab(.browse, "Browse", "list.bullet") { BrowseView() }
             tab(.search, "Search", "magnifyingglass") { SearchView() }
         }
-        .environment(\.add) { adding = $0 }.environment(selection)
+        .environment(\.add) { adding = $0 }.environment(selection).environment(\.calendar, space.state.calendar)
         .onChange(of: page) { selection.clear() }
         .onChange(of: model.target, initial: true) { _, target in
             guard let target, model.space === space else { return }
-            adding = target == .add ? NewTask() : nil
+            let wasAdding = adding != nil
+            adding = nil
+            // Anything else that is open would stay in front of it.
+            let others = !wasAdding && closeSheets()
             switch target {
-            case .add: break
+            case .add: Job {
+                // Not while the other one is still going away.
+                if others || wasAdding { try? await Job.sleep(for: .milliseconds(500)) }
+                adding = NewTask()
+            }
             case .upcoming: page = .upcoming
             case .search: page = .search
             case .today: (page, paths[.today]) = (.today, [])
@@ -41,9 +50,9 @@ struct RootView: View {
             // Something else can have been asked for in the meantime.
             if model.target == target { model.target = nil }
         }
-        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add) { adding = $0 } }
+        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add) { adding = $0 }.environment(\.open) { paths[page, default: []].append($0) } }
         .themed(space.state.settings.look, accent: space.state.accent)
-        .alert("Something wasn’t saved", isPresented: Binding(get: { !space.problems.isEmpty && adding == nil }, set: { _ in }), presenting: space.problems.first) { problem in
+        .alert("Something wasn’t saved", isPresented: $isTelling, presenting: space.problems.first) { problem in
             if let content = problem.content {
                 Button("Copy what you wrote") {
                     UIPasteboard.general.string = content
@@ -52,6 +61,20 @@ struct RootView: View {
             }
             Button("OK", role: .cancel) { space.dismiss(problem) }
         } message: { Text($0.text) }
+        // One after the other, as the next can't show up while the previous goes away.
+        .task(id: "\(space.problems.first?.id ?? 0) \(adding == nil)") {
+            guard !space.problems.isEmpty, adding == nil else { return }
+            try? await Job.sleep(for: .milliseconds(500))
+            if !Job.isCancelled { isTelling = true }
+        }
+    }
+
+    /** Returns whether there were any. */
+    private func closeSheets() -> Bool {
+        let roots = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+        let open = roots.filter { $0.presentedViewController != nil }
+        for root in open { root.dismiss(animated: true) }
+        return !open.isEmpty
     }
 
     private func tab(_ tab: Tab, _ title: String, _ icon: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -92,7 +115,9 @@ private struct MessageNote: View {
                 .id(message.id)
                 .task {
                     AccessibilityNotification.Announcement(message.text).post()
-                    try? await Job.sleep(for: .seconds(message.undo == nil ? 4 : 7))
+                    // Finding the button takes longer that way.
+                    let isSlow = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+                    try? await Job.sleep(for: .seconds(message.undo == nil ? 4 : isSlow ? 40 : 7))
                     if !Job.isCancelled { space.dismissMessage(message) }
                 }
             }
@@ -106,10 +131,12 @@ private struct ConnectionNote: View {
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @State private var shown: String?
+    @State private var skipping = false
 
     private var text: String? {
         let connection = space.connection
         let waiting = connection.waiting == 0 ? "" : connection.waiting == 1 ? ", 1 change waits" : ", \(connection.waiting) changes wait"
+        if connection.full { return "This iPhone is full. Keep Wobbo open until your changes are sent" }
         if let closed = connection.closed { return closed }
         if let stuck = connection.stuck { return "The server can’t save \(stuck.name.map { "“\($0)”" } ?? "a change"). Trying again" }
         if connection.blocked { return "Something asks to sign in before Wobbo can reach your server" }
@@ -121,13 +148,17 @@ private struct ConnectionNote: View {
             if let shown {
                 HStack {
                     Label(shown, systemImage: "wifi.slash").type(.caption).lineLimit(2)
-                    if space.connection.stuck != nil { Button("Skip") { Job { await space.skipStuck() } }.type(.caption, .bold) }
+                    if space.connection.stuck != nil, space.connection.attempts > 3 { Button("Skip") { skipping = true }.type(.caption, .bold) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(tones.text).background(tones.raised, in: .capsule).overlay { Capsule().strokeBorder(tones.line, lineWidth: 1) }.shadow(color: .black.opacity(0.1), radius: 6, y: 2).padding(.horizontal, 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy, value: shown)
+        .alert(space.connection.stuck?.name.map { "Skip the change to “\($0)”?" } ?? "Skip this change?", isPresented: $skipping) {
+            Button("Skip change", role: .destructive) { Job { await space.skipStuck() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("It’s lost then, so that the rest can be saved.") }
         .task(id: text) {
             if shown == nil, text != nil { try? await Job.sleep(for: .seconds(2)) }
             if !Job.isCancelled { shown = text }

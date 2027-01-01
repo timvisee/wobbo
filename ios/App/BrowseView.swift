@@ -92,7 +92,7 @@ struct BrowseView: View {
         .alert("Delete @\(deleting ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { name in
             Button("Delete label", role: .destructive) { space.deleteLabel(name) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("It’s taken off all of your tasks. The tasks stay.") }
+        } message: { _ in Text("It’s taken off all tasks, also for others in projects you share. The tasks stay.") }
     }
 
     private func row(_ label: String) -> some View {

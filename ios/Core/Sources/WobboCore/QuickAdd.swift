@@ -6,7 +6,7 @@
 import Foundation
 
 /** A piece of text, counted in UTF-16 like the other apps do. */
-public struct Span: Sendable, Equatable {
+public struct Span: Codable, Sendable, Equatable {
     public var start: Int
     public var end: Int
     public init(start: Int, end: Int) {
@@ -313,7 +313,8 @@ private final class Patterns: @unchecked Sendable {
         lock.withLock {
             if let known = all[pattern] { return known }
             // All of them are in this file, so a mistake shows up in every test.
-            let made = try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+            // Here it's any digit there is, such as Arabic ones, while only these can be read.
+            let made = try! NSRegularExpression(pattern: pattern.replacingOccurrences(of: "\\d", with: "[0-9]"), options: .caseInsensitive)
             all[pattern] = made
             return made
         }

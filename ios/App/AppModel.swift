@@ -39,7 +39,7 @@ final class AppModel {
         for account in accounts { spaces[account.key] = make(account) }
         if let first = accounts.first(where: { $0.key == Home.current }) ?? next { show(first.key) }
         monitor.pathUpdateHandler = { [weak self] path in
-            if path.status == .satisfied { Job { @MainActor in self?.space?.synchronizeSoon() } }
+            if path.status == .satisfied { Job { @MainActor in self?.signedIn.forEach { if $0 === self?.space || $0.hasChanges { $0.synchronizeSoon() } } } }
         }
         monitor.start(queue: .main)
     }
@@ -94,6 +94,7 @@ final class AppModel {
     func remove(_ key: String) async {
         guard let gone = spaces.removeValue(forKey: key) else { return }
         Vault.remove(key)
+        Drafts.clear(key)
         notifier.forget(gone.account, signedOut: true)
         accounts.removeAll { $0.key == key }
         if space === gone || ended?.key == key {
@@ -126,7 +127,8 @@ final class AppModel {
             for errand in storage.errands() where !space.isEmpty {
                 space.perform(errand)
                 if let message = space.message { space.dismissMessage(message) }
-                storage.finish(errand)
+                // It has to be somewhere when the app closes.
+                if !space.connection.full { storage.finish(errand) }
             }
         }
     }
@@ -168,7 +170,10 @@ final class AppModel {
             // Some more time to send what was just changed.
             Job {
                 await finishing {
-                    for space in signedIn where space.hasChanges { await space.synchronize() }
+                    for space in signedIn where space.hasChanges {
+                        space.releaseChanges()
+                        await space.synchronize()
+                    }
                     await notifier.plan()
                     for space in signedIn { await space.settle() }
                     WidgetCenter.shared.reloadAllTimelines()

@@ -8,27 +8,20 @@ private struct Feed<Item: Codable & Sendable & Identifiable, Content: View>: Vie
     @Environment(Space.self) private var space
     let path: String
     @ViewBuilder let content: ([Item]?, Bool, (() -> Void)?) -> Content
-    @State private var first: FeedPage<Item>?
+    @State private var loaded: FeedPage<Item>?
     @State private var missing = false
-    @State private var older: [Item] = []
-    /** Where the rest starts, once there is more than the first part. */
-    @State private var cursor: String??
     @State private var busy = false
 
     var body: some View {
-        let ids = Set(first?.items.map(\.id) ?? []), next = cursor ?? first?.nextCursor
-        content(first.map { $0.items + older.filter { !ids.contains($0.id) } }, missing, next == nil || busy || !space.connection.online ? nil : { more(next!) })
-            .loads(path, into: $first, missing: $missing)
+        let next = loaded?.nextCursor
+        content(loaded?.items, missing, next == nil || busy || !space.connection.online ? nil : { more(next!) })
+            .loads(path, into: Binding(get: { loaded }, set: { latest in loaded = latest.map { loaded?.following($0) ?? $0 } }), missing: $missing)
     }
 
     private func more(_ from: String) {
         busy = true
         Job {
-            if let page: FeedPage<Item> = await space.more(path, after: from) {
-                let known = Set(older.map(\.id))
-                older += page.items.filter { !known.contains($0.id) }
-                cursor = .some(page.nextCursor)
-            }
+            if let page: FeedPage<Item> = await space.more(path, after: from) { loaded = loaded?.followed(by: page) }
             busy = false
         }
     }
@@ -313,7 +306,10 @@ struct CompletedTaskPage: View {
                     Section { TaskActivity(id: id) }
                 }
                 .loads("/tasks/\(id)/comments", into: $comments)
-            } else if missing || loaded != nil { ContentUnavailableView("This task isn’t here", systemImage: "questionmark.circle", description: Text("It was deleted, or you have no access to it.")) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else if loaded != nil {
+                // It's there, but newer than what is known here.
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).task { await space.synchronize() }
+            } else if missing { ContentUnavailableView("This task isn’t here", systemImage: "questionmark.circle", description: Text("It was deleted, or you have no access to it.")) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(tones.background.ignoresSafeArea())
         .loads("/tasks/\(id)", into: $loaded, missing: $missing)
