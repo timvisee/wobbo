@@ -261,15 +261,16 @@ private fun ToastHost(ui: Ui, bar: Boolean) {
     AnimatedVisibility(toast != null, enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut()) {
         val shown = last ?: return@AnimatedVisibility
         val tones = tones
-        // Dark in both themes, like on the website. What is behind it can be the same in the dark, so that needs a border.
-        val background = if (shown.message.error) tones.danger else if (tones.dark) tones.hover else tones.text
-        val color = if (tones.dark && !shown.message.error) tones.text else tones.background
+        // In the colors that someone chose. What is behind it can be the same, so that needs a border.
+        val error = shown.message.error
+        val background = if (error) tones.danger else if (tones.dark) tones.hover else tones.raised
+        val color = if (error) tones.background else tones.text
         Row(
-            Modifier.padding(start = 14.dp, end = if (bar) 88.dp else 14.dp, bottom = 20.dp).fillMaxWidth().shadow(6.dp, shapes.medium).clip(shapes.medium).background(background).then(if (tones.dark) Modifier.border(1.dp, tones.line, shapes.medium) else Modifier).clickable(onClickLabel = "Dismiss") { ui.toast = null }.semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 6.dp),
+            Modifier.padding(start = 14.dp, end = if (bar) 88.dp else 14.dp, bottom = 20.dp).fillMaxWidth().shadow(6.dp, shapes.medium).clip(shapes.medium).background(background).then(if (error) Modifier else Modifier.border(1.dp, tones.line, shapes.medium)).clickable(onClickLabel = "Dismiss") { ui.toast = null }.semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(shown.message.text, Modifier.weight(1f).padding(vertical = 13.dp), color, style = type.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            if (shown.action != null) Text(shown.action, Modifier.clip(shapes.small).clickable(role = Role.Button) { shown.used = true; ui.toast = null; shown.run() }.padding(12.dp), color, style = type.labelLarge)
+            if (shown.action != null) Text(shown.action, Modifier.clip(shapes.small).clickable(role = Role.Button) { shown.used = true; ui.toast = null; shown.run() }.padding(12.dp), if (error) color else tones.accent, style = type.labelLarge)
         }
     }
 }
