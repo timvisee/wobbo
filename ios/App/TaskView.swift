@@ -48,7 +48,7 @@ private struct TaskPage: View {
                 let above = state.above(task)
                 if let parent = above.last { Button(above.map(\.name).joined(separator: " › "), systemImage: "arrow.turn.left.up") { open(.task(parent.id)) }.type(.footnote).lineLimit(1) }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    CheckButton(task: task, done: task.isDone, toggle: toggle)
+                    CheckButton(style: .title3, task: task, done: task.isDone, toggle: toggle)
                     if focus != .name, !renaming, hasMarks(task.content) {
                         // Tapping a link opens it, and there may be nothing else to tap.
                         TaskName(task.content).type(.title3, .semibold).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { renaming = true }

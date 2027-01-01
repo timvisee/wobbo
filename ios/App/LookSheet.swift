@@ -297,7 +297,16 @@ struct AppearanceSettings: View {
             } footer: { Footnote(withChosen == Appearance() ? "There’s nothing to copy until you change something here. The theme and the color at the top aren’t part of it." : "Copy it as text to share it with someone else.") }
         }
         // Always in sight, as most choices are further down.
-        .safeAreaInset(edge: .top, spacing: 0) { if isPinned { LookPreview(look: withChosen, dark: dark, accent: accent).padding(.horizontal, 16).padding(.vertical, 8) } }
+        .safeAreaInset(edge: .top, spacing: 0) { if isPinned {
+            // A bar of its own, that the settings go under.
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Preview").type(.footnote, .semibold).foregroundStyle(theme.page.muted).accessibilityHidden(true)
+                LookPreview(look: withChosen, dark: dark, accent: accent)
+            }
+            .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 14)
+            .background { theme.page.hover.shadow(color: .black.opacity(dark ? 0.5 : 0.16), radius: 7, y: 3).ignoresSafeArea(edges: .top) }
+            .overlay(alignment: .bottom) { theme.page.line.frame(height: 1) }
+        } }
         .navigationTitle("Appearance").navigationBarTitleDisplayMode(.inline)
         .task(id: copied) {
             guard copied > 0 else { return }
@@ -444,7 +453,7 @@ private struct LookPreview: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(page.background)
         }
-        .frame(height: 178).clipShape(shape).overlay { shape.strokeBorder(page.line, lineWidth: 1) }
+        .frame(height: 152).clipShape(shape).overlay { shape.strokeBorder(page.line, lineWidth: 1) }
         .environment(\.theme, theme).environment(\.tones, page)
         .allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityLabel("Preview")
     }

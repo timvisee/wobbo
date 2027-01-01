@@ -95,7 +95,7 @@ struct TaskRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             if let selection, selection.isOn {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.dotted").font(.title2).foregroundStyle(isSelected ? tones.accent : tones.muted).frame(minWidth: 32, minHeight: 32).accessibilityHidden(true)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.dotted").font(.title2).foregroundStyle(isSelected ? tones.accent : tones.muted).frame(minWidth: 32, minHeight: 32).besideText().accessibilityHidden(true)
             } else { CheckButton(task: task, done: task.isDone || completing, toggle: toggle) }
             Tappable(hasLinks: selection?.isOn != true && hasLinks(task.content)) { if let selection, selection.isOn { selection.toggle(task.id) } else { open(.task(task.id)) } } content: {
                 VStack(alignment: .leading, spacing: 3) {
@@ -185,8 +185,21 @@ private struct Held<Items: View>: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View { if hasMenu { content.contextMenu { items } } else { content } }
 }
 
+/** Puts a circle in the middle of the first line next to it. By itself it ends up higher, as it's larger than the text. */
+private struct BesideText: ViewModifier {
+    /** Half the height of a capital. */
+    @ScaledMetric private var middle: CGFloat
+    init(_ style: Font.TextStyle) { _middle = ScaledMetric(wrappedValue: style == .title3 ? 7 : 6, relativeTo: style) }
+    func body(content: Content) -> some View { content.alignmentGuide(.firstTextBaseline) { [middle] in $0[VerticalAlignment.center] + middle } }
+}
+extension View {
+    func besideText(_ style: Font.TextStyle = .body) -> some View { modifier(BesideText(style)) }
+}
+
 struct CheckButton: View {
     @Environment(\.tones) private var tones
+    /** Of the text next to it. */
+    var style = Font.TextStyle.body
     let task: Task
     let done: Bool
     let toggle: () -> Void
@@ -198,7 +211,7 @@ struct CheckButton: View {
                 .font(.title2.weight(task.priority < 4 ? .bold : .regular)).foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(tones.priority(task.priority)))
                 .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).sensoryFeedback(.success, trigger: done) { !$0 && $1 }
+        .buttonStyle(.plain).besideText(style).sensoryFeedback(.success, trigger: done) { !$0 && $1 }
         .accessibilityLabel("\(done ? "Reopen" : "Complete") \(task.name)")
     }
 }

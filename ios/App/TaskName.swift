@@ -3,6 +3,63 @@
 import SwiftUI
 import WobboCore
 
+/** Marks the part of a text that is another task, and whether that is done. */
+private enum PillKey: AttributedStringKey {
+    typealias Value = Bool
+    static let name = "pill"
+}
+
+@available(iOS 18, *)
+private struct PillMark: TextAttribute { let isDone: Bool }
+
+/** Draws rounded backgrounds behind other tasks, which text can't do by itself. */
+@available(iOS 18, *)
+private struct PillRenderer: TextRenderer {
+    let open: Color
+    let done: Color
+    let corner: CGFloat
+
+    var displayPadding: EdgeInsets { EdgeInsets(top: 3, leading: 3, bottom: 3, trailing: 3) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            // A name can have several parts, and go on in the next line.
+            var pill: (area: CGRect, isDone: Bool)?
+            func finish() {
+                if let pill { context.fill(Path(roundedRect: pill.area.insetBy(dx: 0, dy: -1), cornerRadius: min(corner, pill.area.height / 2), style: .continuous), with: .color(pill.isDone ? done : open)) }
+                pill = nil
+            }
+            for run in line {
+                guard let mark = run[PillMark.self] else { finish(); continue }
+                let area = run.typographicBounds.rect
+                pill = (pill?.area.union(area) ?? area, mark.isDone)
+            }
+            finish()
+            context.draw(line)
+        }
+    }
+}
+
+/** Text with marks, in which other tasks are pills. */
+struct MarkedText: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.tones) private var tones
+    @Environment(Space.self) private var space: Space?
+    let content: String
+    var isName = false
+
+    var body: some View {
+        let text = Marks(tones: tones, space: space, isName: isName).text(inlineOf(content)), parts = text.runs[PillKey.self]
+        if #available(iOS 18, *), parts.contains(where: { $0.0 != nil }) {
+            parts.reduce(Text(verbatim: "")) { all, part in
+                let piece = Text(AttributedString(text[part.1]))
+                return Text("\(all)\(part.0.map { piece.customAttribute(PillMark(isDone: $0)) } ?? piece)")
+            }
+            .textRenderer(PillRenderer(open: tones.accentSoft, done: tones.hover, corner: 7 * theme.round))
+        } else { Text(text) }
+    }
+}
+
 /** Turns what is understood of a text into what is shown. */
 @MainActor struct Marks {
     let tones: Tones
@@ -43,7 +100,7 @@ import WobboCore
         if task.isDone { name.strikethroughStyle = .single }
         var all = AttributedString("\u{202f}\(task.isDone ? "●" : "○")\u{a0}") + name + AttributedString("\u{202f}")
         all.foregroundColor = task.isDone ? tones.muted : Color(hex: mix(tones.palette.accent, tones.palette.text, 0.25))
-        all.backgroundColor = task.isDone ? tones.hover : tones.accentSoft
+        if #available(iOS 18, *) { all[PillKey.self] = task.isDone } else { all.backgroundColor = task.isDone ? tones.hover : tones.accentSoft }
         all.link = URL(string: url)
         return all
     }
@@ -56,12 +113,10 @@ import WobboCore
 }
 
 struct TaskName: View {
-    @Environment(\.tones) private var tones
-    @Environment(Space.self) private var space: Space?
     let content: String
     init(_ content: String) { self.content = content }
 
-    var body: some View { if hasMarks(content) { Text(Marks(tones: tones, space: space, isName: true).text(inlineOf(content))) } else { Text(content) } }
+    var body: some View { if hasMarks(content) { MarkedText(content: content, isName: true) } else { Text(content) } }
 }
 
 /** Opens something, while links in it still work on their own. */

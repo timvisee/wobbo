@@ -6,7 +6,6 @@ import WobboCore
 /** Text with links and Markdown. `onToggle` gets the line of a checkbox. */
 struct Prose: View {
     @Environment(\.tones) private var tones
-    @Environment(Space.self) private var space: Space?
     let text: String
     var onToggle: ((Int) -> Void)?
 
@@ -36,7 +35,7 @@ struct Prose: View {
         }
     }
 
-    private func marked(_ text: String) -> Text { Text(Marks(tones: tones, space: space).text(inlineOf(text))) }
+    private func marked(_ text: String) -> some View { MarkedText(content: text) }
 }
 
 /** Return starts the next item in a list, or ends the list on an empty one. */
