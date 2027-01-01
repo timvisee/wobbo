@@ -8,8 +8,8 @@ extension Space {
     // Tasks.
 
     /** Add a task. Returns its ID. */
-    @discardableResult public func addTask(_ input: Fields) -> String {
-        let at = now(), id = newId()
+    @discardableResult public func addTask(_ input: Fields, id: String = newId()) -> String {
+        let at = now()
         var body = input
         body["id"] = .string(id)
         // A parent decides the project.

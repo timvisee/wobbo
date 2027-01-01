@@ -199,4 +199,98 @@ private final class FakeServer: Transport, @unchecked Sendable {
         await space.synchronize()
         #expect(server.changes.map(\.what) == ["DELETE /tasks/milk", "POST /tasks/milk/restore"])
     }
+
+    /** What widgets do, next to an app that may be open. */
+    @Test func worksAside() async throws {
+        let space = device.open(), account = device.account, storage = device.storage
+        func look(_ patience: TimeInterval = 5) async -> [String]? { await lookIn(account, storage, userAgent: "test", patience: patience, transport: server)?.open.map(\.content).sorted() }
+        #expect(await look() == nil)
+        await space.synchronize()
+        await space.settle()
+        #expect(await look(0) == ["Milk"])
+
+        // Without a connection it's left for the app.
+        server.setDown(true)
+        let bread = Errand(.add(["content": "Bread"]))
+        try storage.leave(bread)
+        try storage.leave(Errand(.complete("milk", due: nil)))
+        #expect(await look() == ["Bread"])
+        #expect(storage.errands().count == 2 && server.changes.isEmpty)
+        for errand in storage.errands() {
+            space.perform(errand)
+            storage.finish(errand)
+        }
+        #expect(names(space).contains("Bread") && space.state.open.map(\.content) == ["Bread"])
+        space.perform(bread)
+        #expect(names(space).filter { $0 == "Bread" }.count == 1)
+
+        // Those of the app go first.
+        server.setDown(false)
+        try storage.leave(Errand(.add(["content": "Eggs"])))
+        let before = server.changes.count
+        #expect(await look()?.contains("Eggs") == true && storage.errands().count == 1)
+        await space.synchronize()
+        await space.settle()
+        #expect(server.changes.count >= before && !space.hasChanges)
+        #expect(await look()?.contains("Eggs") == true && storage.errands().isEmpty)
+        #expect(server.changes.filter { $0.body["content"]?.text == "Eggs" }.count == 1)
+        // Also when asked again without a connection.
+        #expect(await look(0)?.contains("Eggs") == true)
+
+        // The app tells what the server refuses.
+        server.refuse("POST /tasks", 400, "no")
+        try storage.leave(Errand(.add(["content": "Tea"])))
+        _ = await look()
+        #expect(storage.errands().count == 1)
+    }
+
+    @Test func signsInAgain() async throws {
+        let space = device.open()
+        await space.synchronize()
+        let data = space.state.data
+        server.setDown(true)
+        space.addTask(["content": "Bread"])
+        var account = device.account
+        account.session = "other"
+        space.signedIn(account, data)
+        #expect(names(space) == ["Bread", "Milk"])
+        server.setDown(false)
+        await space.synchronize()
+        #expect(server.changes.last?.cookie?.contains("other") == true && !space.hasChanges)
+    }
+}
+
+@MainActor @Test func pagesOfWidgets() {
+    func task(_ id: String, _ set: (inout Task) -> Void) -> Task {
+        var task = Task(id: id, projectId: "p", content: id)
+        set(&task)
+        return task
+    }
+    var data = Snapshot()
+    data.projects = [Project(id: "p", name: "Home", color: "blue")]
+    data.sections = [ProjectSection(id: "s", projectId: "p", name: "Kitchen")]
+    data.tasks = [task("late") { $0.dueDate = "2026-01-05" }, task("now") { $0.dueDate = "2026-01-07"; $0.sectionId = "s" }, task("next") { $0.dueDate = "2026-01-08"; $0.labels = ["a b"] }, task("some") { _ in }]
+    let state = Overview(data, today: "2026-01-07")
+    func groups(_ page: String) -> [String]? { contentOf(state, page: page)?.groups.map { "\($0.title): \($0.tasks.map(\.id).joined(separator: " "))" } }
+    #expect(groups("/today") == [": late now"])
+    #expect(groups("/upcoming") == ["Overdue: late", "Today: now", "Tomorrow: next"])
+    #expect(groups("/project/p") == [": late next some", "Kitchen: now"])
+    #expect(groups("/label/a%20b") == [": next"])
+    #expect(groups("/project/x") == nil && groups("/label/x") == nil)
+}
+
+@Test func links() throws {
+    let link = try #require(PageLink(URL(string: "com.timvisee.wobbo:/open?server=https%3A%2F%2Ftodo.example.com&page=%2Flabel%2Fa%2520b&user=anna")!))
+    #expect(link == PageLink(server: "https://todo.example.com", page: "/label/a%20b", user: "anna") && PageLink(link.url) == link)
+    #expect(PageLink(URL(string: "com.timvisee.wobbo:/open?server=javascript:x&page=/")!) == nil && PageLink(URL(string: "com.timvisee.wobbo:/other?server=https://a.nl")!) == nil)
+    func account(_ server: String, _ user: String) -> Account { Account(server: server, userId: user, name: "", email: "", session: nil) }
+    let all = [account("https://other.nl", "anna"), account("http://todo.example.com", "ben"), account("https://TODO.example.com:443", "anna")]
+    #expect(link.account(in: all, current: nil) == all[2])
+    #expect(PageLink(server: link.server, page: "/").account(in: all, current: nil) == all[1] && PageLink(server: link.server, page: "/").account(in: all, current: all[2].key) == all[2])
+    #expect(PageLink(server: link.server, page: "/", user: "carl").account(in: all, current: nil) == nil)
+}
+
+@Test func sharedLists() {
+    #expect(linesIn("- [ ] Milk\n2. Bread\n\n• Eggs") == ["Milk", "Bread", "Eggs"])
+    #expect(linesIn("A title\nhttps://example.com/x").isEmpty && linesIn("Just one").isEmpty)
 }

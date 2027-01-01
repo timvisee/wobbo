@@ -510,6 +510,18 @@ struct Step {
         connection.closed = nil
     }
 
+    /** They signed in again, maybe while the last session still worked. */
+    public func signedIn(_ account: Account, _ data: Snapshot) {
+        guard !removed else { return }
+        self.account = account
+        revision += 1
+        tag = nil
+        connection.stuck = nil
+        show(replay(data, queue.changes))
+        saveSoon()
+        synchronizeSoon()
+    }
+
     private func signedOut() {
         guard !removed, account.session != nil else { return }
         account.session = nil

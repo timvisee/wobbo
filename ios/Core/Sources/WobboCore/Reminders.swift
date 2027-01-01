@@ -20,7 +20,7 @@ public struct Reminder: Equatable, Sendable {
 }
 
 /** The system doesn't keep more than 64 for an app, and those that someone asked for again have to fit too. */
-let mostReminders = 56
+public let mostReminders = 56
 private let overviewDays = 7
 
 extension Task {
