@@ -109,7 +109,7 @@ private struct ProjectPage: View {
             Button("Add from a template", systemImage: "doc.on.doc") { using = TemplateUse(into: project.id) }
             Button("Save as template", systemImage: "square.and.arrow.down") { saving = true }
         }
-        if !project.isInbox {
+        if project.isInbox { StartPageButton(page: "inbox") } else {
             Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
             Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
             if project.ownerId != state.me { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }

@@ -59,9 +59,17 @@ struct TodayView: View {
             ToolbarItem(placement: .topBarLeading) { Text(formatLongDate(state.today)).type(.footnote).foregroundStyle(.secondary).fixedSize() }.plain()
             if state.settings.uses(.plan) { ToolbarItem(placement: .secondaryAction) { Button("Plan my day", systemImage: "sun.max") { open(.plan) } } }
             ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .today) }
+            ToolbarItem(placement: .secondaryAction) { StartPageButton(page: "today") }
         }
         .adds(NewTask(dueDate: state.today))
     }
+}
+
+/** Opens the app with this page from now on. */
+struct StartPageButton: View {
+    @Environment(Space.self) private var space
+    let page: String
+    var body: some View { if space.state.settings.home != page { Button("Use as start page", systemImage: "house") { space.updateSettings(["home": .string(page)]) } } }
 }
 
 extension ToolbarContent {
@@ -130,7 +138,10 @@ struct UpcomingView: View {
         }
         .refreshable { await space.synchronize() }
         .navigationTitle("Upcoming").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .upcoming) } }
+        .toolbar {
+            ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .upcoming) }
+            ToolbarItem(placement: .secondaryAction) { StartPageButton(page: "upcoming") }
+        }
         .adds(NewTask())
     }
 

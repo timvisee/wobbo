@@ -27,8 +27,8 @@ struct LookSheet: View {
     @State private var picked: PhotosPickerItem?
     @State private var picture: Data?
     @State private var problem = ""
-    @State private var other = ""
     @State private var browsing = false
+    @State private var findingEmoji = false
 
     /** A few, and the one that is chosen. */
     private var offered: [Header] { ((look.header.map { someHeaders.contains($0) ? [] : [$0] } ?? []) + someHeaders).compactMap { headers[$0] } }
@@ -68,26 +68,19 @@ struct LookSheet: View {
                 Section("Background") { ColorGrid(color: look.tint, hasNone: true) { look.tint = $0 } }
                 Section("Emoji") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 42))], spacing: 4) {
-                        ForEach([""] + lookEmoji, id: \.self) { emoji in
+                        ForEach([""] + lookEmoji + (look.emoji.map { lookEmoji.contains($0) ? [] : [$0] } ?? []), id: \.self) { emoji in
                             let isChosen = (look.emoji ?? "") == emoji
-                            Button {
-                                look.emoji = emoji.isEmpty ? nil : emoji
-                                other = ""
-                            } label: {
+                            Button { look.emoji = emoji.isEmpty ? nil : emoji } label: {
                                 Group { if emoji.isEmpty { Circle().fill(Color(rgb: projectColor(project.color))).frame(width: 11, height: 11) } else { Text(emoji).font(.title3) } }
                                     .frame(width: 42, height: 42).background(isChosen ? theme.page.accentSoft : .clear, in: .rect(cornerRadius: 10))
                             }
                             .buttonStyle(.plain).accessibilityLabel(emoji.isEmpty ? "No emoji" : emoji).accessibilityAddTraits(isChosen ? .isSelected : [])
                         }
-                    }
-                    TextField("Another emoji", text: $other).onChange(of: other) { _, text in
-                        // Only the last one, however long it is.
-                        let last = text.last.flatMap { $0.unicodeScalars.contains { $0.value > 0x2000 } ? String($0) : nil } ?? ""
-                        if last != text { other = last }
-                        if !last.isEmpty { look.emoji = last }
+                        Button { findingEmoji = true } label: { Image(systemName: "plus").foregroundStyle(theme.page.muted).frame(width: 42, height: 42).overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(theme.page.line, lineWidth: 1) } }
+                            .buttonStyle(.plain).accessibilityLabel("All emoji")
                     }
                 }
-                if !look.isPlain { Button("Back to plain") { (look.tint, look.header, look.emoji, other) = (nil, nil, nil, "") } }
+                if !look.isPlain { Button("Back to plain") { (look.tint, look.header, look.emoji) = (nil, nil, nil) } }
                 if space.state.isShared(project.id) { Section {} footer: { Footnote("Everyone in this project sees this.") } }
             }
             .navigationTitle("Look").navigationBarTitleDisplayMode(.inline)
@@ -97,10 +90,8 @@ struct LookSheet: View {
             }
         }
         .sheet(isPresented: $browsing) { HeaderPicker(chosen: look.header, color: projectColorHex(look.tint ?? project.color)) { look.header = $0 } }
-        .onAppear {
-            look = project.look ?? Look()
-            other = look.emoji.flatMap { lookEmoji.contains($0) ? nil : $0 } ?? ""
-        }
+        .sheet(isPresented: $findingEmoji) { EmojiPicker(chosen: look.emoji) { look.emoji = $0 } }
+        .onAppear { look = project.look ?? Look() }
         .onChange(of: picked) { _, item in
             guard let item else { return }
             Job {
@@ -132,6 +123,67 @@ struct LookSheet: View {
         if look.header == "image", look.image != nil { chosen.position = look.position ?? 50 } else { (chosen.image, chosen.position) = (nil, 0) }
         let next = look.isPlain ? nil : chosen
         if next != project.look { space.setLook(project, next, picture: look.header == "image" ? picture : nil) }
+        dismiss()
+    }
+}
+
+/** Reading them takes a moment, and so does finding out which ones this device can show. */
+@MainActor private var allEmoji: [EmojiGroup]?
+
+private func loadEmoji() -> [EmojiGroup] {
+    guard let url = Bundle.main.url(forResource: "emoji", withExtension: "txt"), let data = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+    let font = CTFontCreateWithName("AppleColorEmoji" as CFString, 20, nil)
+    return readEmoji(data) { emoji in
+        // One that is too new is shown with another font, or as the parts that it's made of.
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: emoji, attributes: [.font: font]))
+        guard CTLineGetGlyphCount(line) == 1, let run = (CTLineGetGlyphRuns(line) as? [CTRun])?.first else { return false }
+        let used = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName].map { CTFontCopyPostScriptName($0 as! CTFont) as String }
+        return used?.contains("AppleColorEmoji") == true
+    }
+}
+
+/** Any emoji, to look through or find by name. */
+private struct EmojiPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.tones) private var tones
+    let chosen: String?
+    let pick: (String) -> Void
+    @State private var text = ""
+    @State private var groups = allEmoji
+
+    var body: some View {
+        let isSearching = !text.trimmed.isEmpty, found = isSearching ? searchEmoji(groups ?? [], text) : []
+        let shown = isSearching ? (found.isEmpty ? [] : [EmojiGroup(name: "Found", emoji: found)]) : groups ?? []
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], alignment: .leading, spacing: 4) {
+                    ForEach(shown, id: \.name) { group in
+                        Section {
+                            ForEach(group.emoji, id: \.emoji) { each in
+                                Button { choose(each.emoji) } label: { Text(each.emoji).font(.title).frame(maxWidth: .infinity, minHeight: 46).background(each.emoji == chosen ? tones.accentSoft : .clear, in: .rect(cornerRadius: 10)).contentShape(Rectangle()) }
+                                    .buttonStyle(.plain).accessibilityLabel(each.name).accessibilityAddTraits(each.emoji == chosen ? .isSelected : [])
+                            }
+                        } header: { Heading(group.name).padding(.top, 6) }
+                    }
+                }
+                .padding(.horizontal)
+                if groups == nil { ProgressView().padding() } else if shown.isEmpty { Footnote("Nothing found. Try another word, or type an emoji with your keyboard.").padding() }
+            }
+            .surface(tones)
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find an emoji").autocorrectionDisabled()
+            .onSubmit(of: .search) { if let first = found.first { choose(first.emoji) } }
+            .navigationTitle("Emoji").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .task {
+            if groups != nil { return }
+            let all = await Job.detached(operation: loadEmoji).value
+            (allEmoji, groups) = (all, all)
+        }
+    }
+
+    private func choose(_ emoji: String) {
+        pick(emoji)
         dismiss()
     }
 }

@@ -19,8 +19,8 @@ You can sign in to several accounts, also on different servers, under **Browse, 
   and syncing with the server. It uses nothing of Apple, so it's tested on Linux too. Repeating tasks and quick add
   are tested with the same cases as the other apps, in `tests/recurrence.json` and `tests/quickadd.json`. `Space`
   keeps what the server has and what still has to be sent.
-- `ios/App` is the app itself, in SwiftUI. The headers of projects are those of the website, in `web/src/headers`, and the
-  fonts are those of the Android app.
+- `ios/App` is the app itself, in SwiftUI. The headers of projects are those of the website, in `web/src/headers`, and so are
+  the emoji, in `web/src/emoji`. The fonts are those of the Android app.
 - `ios/Widgets` and `ios/Share` are the widgets and what shows up when sharing. They run apart from the app, so they never
   touch its changes. What they can't send to the server is left for the app, see `Aside.swift` in the core.
 - `ios/Shared` is what those have in common with the app, such as where the accounts are kept.

@@ -149,8 +149,8 @@ struct MentionChips: View {
 
     var body: some View {
         if let word = mention(at: text) {
-            let found = space.state.suggestTasks(String(word.dropFirst()), projectId: projectId, except: own)
-            Chips(all: found.map { Suggestion(label: "&\($0.typedName)", insert: $0.id) }) { chosen in
+            let found = space.state.suggestTasks(String(word.dropFirst()), projectId: projectId, except: own).tasks
+            Chips(all: found.map { Suggestion(label: "&\($0.typedName)", insert: $0.id, place: space.state.place(of: $0, besides: projectId)) }) { chosen in
                 if let task = found.first(where: { $0.id == chosen.insert }) { text = "\(text.dropLast(word.count))\(space.link(to: task)) " }
             }
         }
@@ -165,14 +165,19 @@ struct Chips: View {
     var body: some View {
         if !all.isEmpty {
             ScrollView(.horizontal) {
-                HStack(spacing: 6) {
+                LazyHStack(spacing: 6) {
                     ForEach(Array(all.enumerated()), id: \.offset) { _, each in
-                        Button { pick(each) } label: { Text(each.label).lineLimit(1).frame(maxWidth: 260) }
+                        Button { pick(each) } label: {
+                            HStack(spacing: 6) {
+                                Text(each.label).lineLimit(1).frame(maxWidth: 260)
+                                if let place = each.place { Text(place).lineLimit(1).frame(maxWidth: 110).foregroundStyle(tones.muted) }
+                            }
+                        }
                             .type(.footnote).padding(.horizontal, 11).padding(.vertical, 7).background(tones.hover, in: .capsule).buttonStyle(.plain)
                     }
                 }
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

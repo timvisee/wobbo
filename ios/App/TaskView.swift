@@ -333,16 +333,22 @@ struct WaitSheet: View {
                 } footer: { Footnote("It stays out of your lists until then. You can find it under Waiting.") }
                 if query.isEmpty { DatePicker("Day", selection: $date, in: toDate(day(today, plus: 1))..., displayedComponents: .date).datePickerStyle(.graphical) }
                 if let single {
-                    let others = state.suggestWaits(query, projectId: single.projectId, for: single.id).filter { $0.id != single.waitsFor }
+                    let found = state.suggestWaits(query, projectId: single.projectId, for: single.id), others = found.tasks.filter { $0.id != single.waitsFor }
                     if !others.isEmpty {
-                        Section("Until this is done") {
+                        Section {
                             ForEach(others) { other in
                                 Button {
                                     space.wait(single, for: other)
                                     close()
-                                } label: { Label(other.name, systemImage: "checkmark.circle").foregroundStyle(tones.text) }
+                                } label: {
+                                    HStack {
+                                        Label(other.name, systemImage: "checkmark.circle").foregroundStyle(tones.text)
+                                        Spacer(minLength: 8)
+                                        if let place = state.place(of: other, besides: single.projectId) { Text(place).type(.footnote).foregroundStyle(tones.muted).lineLimit(1) }
+                                    }
+                                }
                             }
-                        }
+                        } header: { Text("Until this is done") } footer: { if found.more > 0 { Footnote("And \(found.more) more. Type to find them.") } }
                     }
                 }
             }

@@ -23,8 +23,9 @@ targets:
       # The same fonts as in the Android app.
       - { path: ../android/app/src/main/res/font, name: Fonts, buildPhase: resources }
       - { path: ../android/app/src/main/assets/fonts-license.txt, buildPhase: resources }
-      # The drawings of the website.
+      # The drawings of the website, and all emoji with their names.
       - { path: ../web/src/headers, name: Headers, buildPhase: resources }
+      - { path: ../web/src/emoji, name: Emoji, buildPhase: resources }
     dependencies:
       - package: WobboCore
       - target: WobboWidgets

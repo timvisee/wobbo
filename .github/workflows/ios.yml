@@ -5,9 +5,9 @@ on:
   push:
     # The second is where the app is made, until it's good enough for master.
     branches: [master, ios]
-    paths: ['ios/**', 'web/src/headers/**', tests/recurrence.json, tests/quickadd.json, tests/markdown.json, .github/workflows/ios.yml]
+    paths: ['ios/**', 'web/src/headers/**', 'web/src/emoji/**', tests/recurrence.json, tests/quickadd.json, tests/markdown.json, .github/workflows/ios.yml]
   pull_request:
-    paths: ['ios/**', 'web/src/headers/**', tests/recurrence.json, tests/quickadd.json, tests/markdown.json, .github/workflows/ios.yml]
+    paths: ['ios/**', 'web/src/headers/**', 'web/src/emoji/**', tests/recurrence.json, tests/quickadd.json, tests/markdown.json, .github/workflows/ios.yml]
   workflow_dispatch:
   # For a release.
   workflow_call:

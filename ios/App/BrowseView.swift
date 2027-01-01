@@ -7,20 +7,41 @@ struct BrowseView: View {
     @Environment(\.open) private var open
     @State private var adding = false
     @State private var using: TemplateUse?
+    @State private var opened: Opened?
+    @State private var emptying = false
+    /** The label to delete. */
+    @State private var deleting: String?
+    @Environment(\.add) private var add
     @Environment(AppModel.self) private var model
+
+    /** What a menu opened. */
+    private enum Opened: Identifiable {
+        case edit(Project), look(Project), people(Project), label(String)
+        var id: String {
+            switch self {
+            case .edit(let project): "edit \(project.id)"
+            case .look(let project): "look \(project.id)"
+            case .people(let project): "people \(project.id)"
+            case .label(let name): "label \(name)"
+            }
+        }
+    }
 
     var body: some View {
         let state = space.state, projects = state.activeProjects.filter { !$0.isInbox }, favorites = projects.filter(\.favorite)
         let archived = state.data.projects.filter(\.archived)
         PageForm {
             Section {
-                if let inbox = state.activeProjects.first(where: \.isInbox) { item("Inbox", "tray", .project(inbox.id), state.count(of: inbox.id)) }
+                if let inbox = state.activeProjects.first(where: \.isInbox) { item("Inbox", "tray", .project(inbox.id), state.count(of: inbox.id)).contextMenu {
+                    Button("Add task", systemImage: "plus") { add(NewTask(projectId: inbox.id)) }
+                    StartPageButton(page: "inbox")
+                } }
                 if projects.contains(where: { state.isShared($0.id) }) { item("Assigned to me", "person", .assigned, state.open.count { $0.assigneeId == state.me }) }
                 item("Waiting", waitIcon, .waiting, state.waitingTasks.count)
                 item("Completed", "checkmark.circle", .completed)
                 if state.settings.uses(.statistics) { item("Statistics", "chart.bar", .statistics) }
                 item("Activity", "clock", .activity(nil))
-                item("Trash", "trash", .trash)
+                item("Trash", "trash", .trash).contextMenu { Button("Empty trash", systemImage: "trash", role: .destructive) { emptying = true } }
             }
             if !favorites.isEmpty { Section("Favorites") { ForEach(favorites) { row($0) } } }
             Section {
@@ -28,7 +49,10 @@ struct BrowseView: View {
                 Button("Add project", systemImage: "plus") { adding = true }.foregroundStyle(.tint)
                 if state.settings.uses(.templates) { Button("Use a template", systemImage: "doc.on.doc") { using = TemplateUse() }.foregroundStyle(.tint) }
             } header: { Text("Projects") }
-            if !state.labels.isEmpty { Section("Labels") { ForEach(state.labels.sorted { (state.label($0)?.favorite ?? false) && !(state.label($1)?.favorite ?? false) }, id: \.self) { name in NavigationLink(value: Route.label(name)) { Label { Text("@\(name)") } icon: { LabelMark(name: name) } } } } }
+            if !state.labels.isEmpty {
+                let labels = state.labels.sorted { (state.label($0)?.favorite ?? false) && !(state.label($1)?.favorite ?? false) }
+                Section("Labels") { ForEach(labels, id: \.self) { row($0) } }
+            }
             if !archived.isEmpty { Section { DisclosureGroup("Archived") { ForEach(archived) { row($0) } } } }
         }
         .environment(\.tones, theme.side)
@@ -53,6 +77,44 @@ struct BrowseView: View {
         }
         .sheet(isPresented: $adding) { ProjectSheet { open(.project($0)) } }
         .sheet(item: $using) { UseTemplateSheet(use: $0) }
+        .sheet(item: $opened) { opened in
+            switch opened {
+            case .edit(let project): ProjectSheet(project: project)
+            case .look(let project): LookSheet(project: project)
+            case .people(let project): ShareSheet(id: project.id)
+            case .label(let name): LabelEditor(previous: name)
+            }
+        }
+        .alert("Empty the trash?", isPresented: $emptying) {
+            Button("Empty trash", role: .destructive) { Job { await space.request("DELETE", "/trash") } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Everything in it is deleted for good, also what others deleted in projects you share. This can’t be undone.") }
+        .alert("Delete @\(deleting ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { name in
+            Button("Delete label", role: .destructive) { space.deleteLabel(name) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("It’s taken off all of your tasks. The tasks stay.") }
+    }
+
+    private func row(_ label: String) -> some View {
+        NavigationLink(value: Route.label(label)) { Label { Text("@\(label)") } icon: { LabelMark(name: label) } }.contextMenu { labelMenu(label) }
+    }
+
+    @ViewBuilder private func labelMenu(_ name: String) -> some View {
+        let saved = space.state.label(name), isFavorite = saved?.favorite == true
+        Button("Add task", systemImage: "plus") { add(NewTask(label: name)) }
+        Button(isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: isFavorite ? "star.slash" : "star") { space.saveLabel(name, color: saved?.color ?? "gray", favorite: !isFavorite, previous: name) }
+        Button("Edit label", systemImage: "pencil") { opened = .label(name) }
+        Button("Delete label", systemImage: "trash", role: .destructive) { deleting = name }
+    }
+
+    @ViewBuilder private func projectMenu(_ project: Project) -> some View {
+        let state = space.state, isOwner = project.ownerId == state.me
+        if !project.archived { Button("Add task", systemImage: "plus") { add(NewTask(projectId: project.id)) } }
+        Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
+        Button("Edit project", systemImage: "pencil") { opened = .edit(project) }
+        if state.settings.looks, isOwner || project.membersEdit { Button("Look", systemImage: "paintpalette") { opened = .look(project) } }
+        Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { opened = .people(project) }
+        if isOwner { Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) } }
     }
 
     private func row(_ project: Project) -> some View {
@@ -64,6 +126,7 @@ struct BrowseView: View {
             }
             .badge(space.state.count(of: project.id))
         }
+        .contextMenu { projectMenu(project) }
     }
 
     private func item(_ title: String, _ icon: String, _ route: Route, _ count: Int = 0) -> some View {
