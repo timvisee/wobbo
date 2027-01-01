@@ -2,7 +2,14 @@
 
 What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/backups.md).
 
-## Unreleased
+## 0.1.1 (2027-01-01)
+
+Widgets for Android, Markdown in descriptions and comments, backups that you can restore from the web, and a lot of
+polish and fixes.
+
+Upgrading is recommended for everyone, as this also fixes a few security problems: API keys for some projects could move
+tasks to others through syncing, syncing could change comments of other people, and it went on after ending all other
+access to your account.
 
 ### New
 
