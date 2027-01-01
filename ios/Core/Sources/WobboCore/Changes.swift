@@ -111,6 +111,15 @@ extension Snapshot {
         return tasks.filter { task in !above(task).contains { ids.contains($0.id) } }
     }
 
+    func adding(_ project: Project) -> Snapshot {
+        guard let user else { return self }
+        var (result, project) = (self, project)
+        (project.ownerId, project.position) = (user.id, afterLast(projects.map(\.position)))
+        result.projects.append(project)
+        result.members[project.id] = [Member(id: user.id, name: user.name, email: user.email)]
+        return result
+    }
+
     func withoutProject(_ id: String) -> Snapshot {
         var result = self
         result.projects.removeAll { $0.id == id }

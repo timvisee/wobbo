@@ -177,16 +177,10 @@ extension Space {
 
     // Projects.
 
-    @discardableResult public func addProject(name: String, color: String) -> String {
-        let id = newId()
-        change("POST", "/projects", ["id": .string(id), "name": .string(name), "color": .string(color), "layout": "list"], name: name) { data in
-            guard let user = data.user else { return data }
-            var data = data
-            data.projects.append(Project(id: id, name: name, ownerId: user.id, color: color, position: afterLast(data.projects.map(\.position))))
-            data.members[id] = [Member(id: user.id, name: user.name, email: user.email)]
-            return data
-        }
-        return id
+    @discardableResult public func addProject(name: String, color: String, layout: String = "list") -> String {
+        let project = Project(id: newId(), name: name, ownerId: state.me, color: color, layout: layout)
+        change("POST", "/projects", ["id": .string(project.id), "name": .string(name), "color": .string(color), "layout": .string(layout)], name: name) { $0.adding(project) }
+        return project.id
     }
 
     public func update(_ project: Project, _ input: Fields) {

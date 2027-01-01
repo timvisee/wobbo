@@ -58,6 +58,15 @@ struct Step {
     /** Completed tasks that were deleted. Those are not part of the state, so lists leave these out. */
     public internal(set) var gone: Set<String> = []
 
+    /** By project, see `Origin`. */
+    public private(set) var origins: [String: Origin] = [:]
+    func setOrigin(_ projectId: String, _ origin: Origin?) {
+        origins[projectId] = origin
+        if !removed { try? storage.save("origins", JSONEncoder().encode(origins)) }
+        updateDrafts()
+    }
+    private func updateDrafts() { state = Overview(state.data, today: state.today, drafts: Set(origins.filter(\.value.editing).keys)) }
+
     /** The session ended. Changes that were not sent stay until the next one. */
     @ObservationIgnored public var onSignedOut: () -> Void = {}
     /** Something about the account itself is different. */
@@ -99,18 +108,20 @@ struct Step {
         let stored = data == nil ? storage.loadState() : nil
         // The app may have closed before it could store what the last ones changed.
         let start = data.map { replay($0, queue.changes) } ?? stored.map { stored in replay(stored.data, queue.changes.filter { $0.id > stored.lastChange }) }
-        state = Overview(start ?? Snapshot(), today: localDate())
+        let known = storage.load("origins").flatMap { try? JSONDecoder().decode([String: Origin].self, from: $0) } ?? [:]
+        origins = known
+        state = Overview(start ?? Snapshot(), today: localDate(), drafts: Set(known.filter(\.value.editing).keys))
         tag = queue.changes.isEmpty ? stored?.tag : nil
         connection.waiting = queue.changes.count
         if data != nil { saveSoon() }
     }
 
-    private func show(_ data: Snapshot) { state = Overview(data, today: state.today) }
+    private func show(_ data: Snapshot) { state = Overview(data, today: state.today, drafts: state.drafts) }
 
     /** Another day can start while the app is open. */
     public func updateToday() {
         let today = localDate()
-        if state.today != today { state = Overview(state.data, today: today) }
+        if state.today != today { state = Overview(state.data, today: today, drafts: state.drafts) }
     }
 
     public func tell(_ text: String, error: Bool = false, undo: (() -> Void)? = nil) { message = Message(text, error: error, undo: undo) }
@@ -176,11 +187,11 @@ struct Step {
     // Loading what isn't part of the state.
 
     /** Load something, or what it was last time. */
-    public func load<T: Decodable & Sendable>(_ path: String) async -> T? {
+    public func load<T: Decodable & Sendable>(_ path: String, keep: Bool = true) async -> T? {
         do {
             let answer = try await api.send("GET", path, user: account.userId)
             let result: T = try Api.decode(answer.body)
-            if account.session != nil, !removed { try? storage.save(path, answer.body) }
+            if keep, account.session != nil, !removed { try? storage.save(path, answer.body) }
             return result
         } catch let error as ApiError {
             if error.status == closedStatus { closed(error) } else if error.isUnreachable { disconnected(error) } else if error.status == 401 { synchronizeSoon() } else { tell(error.message, error: true) }
@@ -201,6 +212,30 @@ struct Step {
         return data
     }
     func keepPicture(_ image: String, _ data: Data) { if !removed { try? storage.save("image:\(image)", data) } }
+
+    /**
+     * Do something that needs a connection. Returns nothing after showing what went
+     * wrong, or with `refused` when the server says no.
+     */
+    @discardableResult public func request(_ method: String, _ path: String, _ body: Fields? = nil, refused: ((String) -> Void)? = nil) async -> Fields? {
+        // It may build on earlier changes.
+        await synchronize()
+        let before = connection
+        do {
+            if before.stuck != nil { throw ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", status: 500) }
+            if before.waiting > 0 { throw ApiError("") }
+            let answer = try await api.send(method, path, body.map(JSON.object), user: account.userId)
+            await synchronize()
+            return (try? JSONDecoder().decode(JSON.self, from: answer.body))?.fields ?? [:]
+        } catch let error as ApiError {
+            if error.isUnreachable {
+                disconnected(error)
+                // It may have arrived, with only the answer getting lost.
+                tell(before.online && before.waiting == 0 ? "The connection was lost. Check whether this worked, as it may have." : "This isn’t possible while offline", error: true)
+            } else if let refused { refused(error.message) } else { tell(error.message, error: true) }
+        } catch { tell("Something went wrong", error: true) }
+        return nil
+    }
 
     // Synchronizing.
 

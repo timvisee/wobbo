@@ -16,13 +16,14 @@ public struct Snapshot: Codable, Sendable {
     public var tasks: [Task]
     /** Only those with settings, tasks can name others. */
     public var labels: [TaskLabel]
+    public var templates: [Template]
     public var server: Server
     /** The task or project of each unread notification. */
     public var unread: [String]
     /** By task. The server sends these apart. */
     public var comments: [String: [Comment]]
 
-    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, server, unread, comments }
+    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, templates, server, unread, comments }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         user = try fields.decodeIfPresent(User.self, forKey: .user)
@@ -31,6 +32,7 @@ public struct Snapshot: Codable, Sendable {
         members = try fields.value(.members, or: [:])
         tasks = try fields.value(.tasks, or: [])
         labels = try fields.value(.labels, or: [])
+        templates = try fields.value(.templates, or: [])
         server = try fields.value(.server, or: Server())
         unread = try fields.value(.unread, or: [])
         comments = try fields.value(.comments, or: [:])
@@ -47,6 +49,7 @@ public struct Snapshot: Codable, Sendable {
         self.tasks = tasks
         self.labels = labels
         self.comments = comments
+        templates = []
         server = Server()
         unread = []
     }
@@ -114,10 +117,11 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
     public var archived: Bool
     public var position: Double
     public var favorite: Bool
+    /** `list` or `board`. */
     public var layout: String
+    public var isBoard: Bool { layout == "board" }
     /** What was changed about how it shows its tasks. */
     public var view: Fields?
-    /** Not used by the app yet, but kept. */
     public var look: Look?
 
     enum CodingKeys: String, CodingKey { case id, name, color, archived, position, favorite, layout, view, look, ownerId = "owner_id", isInbox = "is_inbox" }
@@ -186,6 +190,7 @@ public struct TaskLabel: Codable, Sendable, Equatable {
         color = try fields.value(.color, or: "gray")
         favorite = try fields.value(.favorite, or: false)
     }
+    init(name: String, color: String, favorite: Bool) { (self.name, self.color, self.favorite) = (name, color, favorite) }
 }
 
 public struct Comment: Codable, Sendable, Equatable, Identifiable {
@@ -221,8 +226,11 @@ public struct Server: Codable, Sendable, Equatable {
     public var accent: String
     public var announcement: String
     public var keepDeletedDays: Int
+    /** Whether it can send email. */
+    public var mail: Bool
+    public var guestLinks: Bool
 
-    enum CodingKeys: String, CodingKey { case name, version, accent, announcement, keepDeletedDays = "keep_deleted_days" }
+    enum CodingKeys: String, CodingKey { case name, version, accent, announcement, mail, keepDeletedDays = "keep_deleted_days", guestLinks = "guest_links" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         name = try fields.value(.name, or: "Wobbo")
@@ -230,6 +238,8 @@ public struct Server: Codable, Sendable, Equatable {
         accent = try fields.value(.accent, or: "green")
         announcement = try fields.value(.announcement, or: "")
         keepDeletedDays = try fields.value(.keepDeletedDays, or: 30)
+        mail = try fields.value(.mail, or: false)
+        guestLinks = try fields.value(.guestLinks, or: true)
     }
 
     init() {
@@ -237,6 +247,8 @@ public struct Server: Codable, Sendable, Equatable {
         accent = "green"
         announcement = ""
         keepDeletedDays = 30
+        mail = false
+        guestLinks = true
     }
 }
 

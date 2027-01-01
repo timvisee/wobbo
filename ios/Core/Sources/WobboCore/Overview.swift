@@ -34,8 +34,12 @@ extension Snapshot {
     public let data: Snapshot
     public let today: String
 
-    public init(_ data: Snapshot, today: String) {
+    /** Projects that are only there to change a template. */
+    let drafts: Set<String>
+
+    public init(_ data: Snapshot, today: String, drafts: Set<String> = []) {
         self.data = data
+        self.drafts = drafts
         self.today = today
     }
 
@@ -64,7 +68,7 @@ extension Snapshot {
 
     /** Open tasks outside of archived projects. */
     public lazy var open: [Task] = {
-        let archived = Set(data.projects.filter(\.archived).map(\.id))
+        let archived = Set(data.projects.filter(\.archived).map(\.id)).union(drafts)
         return data.tasks.filter { !$0.isDone && !archived.contains($0.projectId) }
     }()
 
@@ -100,8 +104,8 @@ extension Snapshot {
     /** How a project looks, for who wants to see that. */
     public func look(of projectId: String?) -> Look? { settings.looks ? project(projectId)?.look : nil }
     public func sorted(_ tasks: [Task], _ view: ViewOptions) -> [Task] { tasks.sorted(by: view.sort.isBefore) }
-    public func groups(_ tasks: [Task], _ view: ViewOptions, _ project: Project? = nil) -> [TaskGroup] {
-        groupTasks(tasks.sorted(by: view.sort.isBefore), by: view.group, today: today, people: project.map { members(of: $0.id) } ?? [], projects: activeProjects)
+    public func groups(_ tasks: [Task], _ view: ViewOptions, _ project: Project? = nil, all: Bool = false) -> [TaskGroup] {
+        groupTasks(tasks.sorted(by: view.sort.isBefore), by: view.group, today: today, people: project.map { members(of: $0.id) } ?? [], projects: activeProjects, all: all)
     }
 
     /** Tasks for a page that can leave out those of others. Without anyone assigned it's for everyone. */

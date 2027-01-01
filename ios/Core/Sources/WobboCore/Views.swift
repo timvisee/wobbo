@@ -86,11 +86,13 @@ public struct TaskGroup: Sendable, Identifiable {
     public let id: String
     public let title: String
     public let tasks: [Task]
+    /** What tasks in this group have in common, to move one there. */
+    public var input: Fields?
 }
 
-/** Split up tasks. Groups without any are left out. */
-func groupTasks(_ tasks: [Task], by: GroupBy, today: String, people: [Member], projects: [Project]) -> [TaskGroup] {
-    func group(_ id: String, _ title: String, _ includes: (Task) -> Bool) -> TaskGroup { TaskGroup(id: id, title: title, tasks: tasks.filter(includes)) }
+/** Split up tasks. Groups without any are left out, unless all that can be moved to are needed. */
+func groupTasks(_ tasks: [Task], by: GroupBy, today: String, people: [Member], projects: [Project], all needed: Bool = false) -> [TaskGroup] {
+    func group(_ id: String, _ title: String, _ input: Fields? = nil, _ includes: (Task) -> Bool) -> TaskGroup { TaskGroup(id: id, title: title, tasks: tasks.filter(includes), input: input) }
     var all: [TaskGroup]
     switch by {
     case .date:
@@ -98,21 +100,21 @@ func groupTasks(_ tasks: [Task], by: GroupBy, today: String, people: [Member], p
         all = [
             group("overdue", "Overdue") { isOverdue($0, today: today) },
             // Including flexible ones that could have been done before.
-            group("today", "Today") { task in task.dueDate.map { $0 <= today } == true && !isOverdue(task, today: today) },
-            group("tomorrow", "Tomorrow") { $0.dueDate == tomorrow },
+            group("today", "Today", ["due_date": .string(today)]) { task in task.dueDate.map { $0 <= today } == true && !isOverdue(task, today: today) },
+            group("tomorrow", "Tomorrow", ["due_date": .string(tomorrow)]) { $0.dueDate == tomorrow },
             group("week", "Next 7 days") { $0.dueDate.map { $0 > tomorrow && $0 <= week } == true },
             group("later", "Later") { $0.dueDate.map { $0 > week } == true },
-            group("none", "No date") { $0.dueDate == nil },
+            group("none", "No date", ["due_date": nil]) { $0.dueDate == nil },
         ]
-    case .priority: all = (1...4).map { priority in group("\(priority)", priority == 4 ? "No priority" : priorityNames[priority]) { $0.priority == priority } }
-    case .person: all = people.map { person in group(person.id, person.name) { $0.assigneeId == person.id } } + [group("none", "Nobody") { $0.assigneeId == nil }]
+    case .priority: all = (1...4).map { priority in group("\(priority)", priority == 4 ? "No priority" : priorityNames[priority], ["priority": JSON(priority)]) { $0.priority == priority } }
+    case .person: all = people.map { person in group(person.id, person.name, ["assignee_id": .string(person.id)]) { $0.assigneeId == person.id } } + [group("none", "Nobody", ["assignee_id": nil]) { $0.assigneeId == nil }]
     case .label:
         let names = Set(tasks.flatMap(\.labels)).sorted(by: isNaturallyBefore)
         all = names.map { name in group("@\(name)", "@\(name)") { $0.labels.contains(name) } } + [group("none", "No label") { $0.labels.isEmpty }]
     case .project: all = projects.map { project in group(project.id, project.name) { $0.projectId == project.id } }
     case .none, .section: return [TaskGroup(id: "all", title: "", tasks: tasks)]
     }
-    all.removeAll { $0.tasks.isEmpty }
+    all.removeAll { $0.tasks.isEmpty && !(needed && $0.input != nil) }
     return all
 }
 
