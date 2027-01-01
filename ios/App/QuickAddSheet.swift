@@ -372,13 +372,14 @@ struct PlacePill: View {
     let projectId: String?
     let sectionId: String?
     let pick: (String, String?) -> Void
+    @State private var picking = false
 
     var body: some View {
         let project = space.state.project(projectId)
-        Menu { PlaceMenu(projectId: projectId, sectionId: sectionId, pick: pick) } label: {
+        Button { picking = true } label: {
             Label([project?.name ?? "Project", space.state.section(sectionId)?.name].compactMap { $0 }.joined(separator: " / "), systemImage: project?.isInbox == false ? "list.bullet" : "tray")
         }
-        .accessibilityIdentifier("place")
+        .accessibilityIdentifier("place").sheet(isPresented: $picking) { PlaceSheet(projectId: projectId, sectionId: sectionId, pick: pick) }
     }
 }
 

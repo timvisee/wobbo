@@ -92,6 +92,7 @@ private struct BoardColumn: View {
                         card(task).overlay(alignment: .top) { if target == task.id, sorted { Capsule().fill(tones.accent).frame(height: 3).offset(y: -6) } }
                             .draggable(task.id) { Text(task.name).type(.body).padding(12).frame(width: 260, alignment: .leading).background(tones.raised).foregroundStyle(tones.text) }
                             .dropDestination(for: String.self) { ids, _ in drop(ids, before: task.id) } isTargeted: { aim(task.id, $0) }
+                            .environment(\.around, column.tasks.map(\.id))
                     }
                     DoneRows(tasks: column.done).padding(.horizontal, 10)
                     // Anywhere below goes to the end.

@@ -139,22 +139,19 @@ private struct ProjectPage: View {
             TemplateBanner(project: project)
             DoubleBanner(project: project)
             if view.group == .section {
-                let canMove = view.sort == .manual
-                TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
-                DoneRows(tasks: (done ?? []).filter { task in !sections.contains { $0.id == task.sectionId } })
-                ForEach(sections) { section in
-                    let inside = shown.filter { $0.sectionId == section.id }, isShown = folding.shows(section, state.settings)
-                    Section {
-                        if isShown {
-                            TaskRows(tasks: state.sorted(inside, view), showProject: false, canMove: canMove)
-                            DoneRows(tasks: (done ?? []).filter { $0.sectionId == section.id })
-                        }
-                    } header: { header(section, count: inside.count, isShown: isShown) }
-                }
+                let isSorted = view.sort == .manual, ids = Set(sections.map(\.id)), completed = done ?? []
+                let bySection = Dictionary(grouping: shown) { $0.sectionId.flatMap { ids.contains($0) ? $0 : nil } ?? "" }, doneBySection = Dictionary(grouping: completed) { $0.sectionId.flatMap { ids.contains($0) ? $0 : nil } ?? "" }
+                TaskGroups(groups: [TaskGroup(id: "", tasks: state.sorted(bySection[""] ?? [], view), done: doneBySection[""] ?? [], sorted: isSorted, input: ["section_id": nil])] + sections.map { section in
+                    let inside = bySection[section.id] ?? [], isShown = folding.shows(section, state.settings)
+                    return TaskGroup(
+                        id: section.id, header: AnyView(header(section, count: inside.count, isShown: isShown)), tasks: state.sorted(inside, view), isShown: isShown, done: doneBySection[section.id] ?? [], sorted: isSorted,
+                        input: ["section_id": .string(section.id)]
+                    )
+                }, showProject: false)
             } else {
-                ForEach(state.groups(shown, view, project)) { group in
-                    Section { TaskRows(tasks: group.tasks, showProject: false, canMove: view.group == .none && view.sort == .manual) } header: { if !group.title.isEmpty { Heading(group.title) } }
-                }
+                TaskGroups(groups: state.groups(shown, view, project).map { group in
+                    TaskGroup(id: group.id, header: group.title.isEmpty ? nil : AnyView(Heading(group.title)), tasks: group.tasks, sorted: view.group == .none && view.sort == .manual, input: view.group == .none ? [:] : group.input)
+                }, showProject: false)
             }
             WaitingHint(count: open.count - shown.count, page: .project, project: project)
             archivedLink.listRowSeparator(.hidden)
@@ -397,9 +394,7 @@ struct QueryView: View {
         let state = space.state, view = state.options(page), all = tasks(state)
         let shown = view.waiting ? all : all.filter { !state.isWaiting($0) }
         PageList {
-            ForEach(state.groups(shown, view)) { group in
-                Section { TaskRows(tasks: group.tasks, showProject: view.group != .project) } header: { if !group.title.isEmpty { Heading(group.title) } }
-            }
+            TaskGroups(groups: state.groups(shown, view).map { TaskGroup(id: $0.id, header: $0.title.isEmpty ? nil : AnyView(Heading($0.title)), tasks: $0.tasks) }, showProject: view.group != .project)
             WaitingHint(count: all.count - shown.count, page: page)
         }
         

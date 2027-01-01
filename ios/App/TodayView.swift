@@ -26,15 +26,14 @@ struct TodayView: View {
                 }
                 .buttonStyle(.plain).padding(13).background(tones.accentSoft, in: .rect(cornerRadius: 12 * theme.round)).listRowSeparator(.hidden)
             }
-            if view.group == .date {
-                if !lists.overdue.isEmpty { Section { TaskRows(tasks: lists.overdue) } header: { OverdueHeader(tasks: lists.overdue) } }
-                if !lists.now.isEmpty { Section { TaskRows(tasks: lists.now, showDate: false, canMove: view.sort == .date, onOrder: space.saveOrder) } header: { if !lists.overdue.isEmpty { Heading("Today") } } }
-            } else {
-                ForEach(state.groups(lists.overdue + lists.now, view)) { group in
-                    Section { TaskRows(tasks: group.tasks, showProject: view.group != .project, showDate: false) } header: { if !group.title.isEmpty { Heading(group.title) } }
-                }
-            }
-            if !lists.good.isEmpty { Section { TaskRows(tasks: lists.good) } header: { Heading("Good time for") } }
+            let byDate = view.group == .date
+            TaskGroups(groups: [
+                byDate && !lists.overdue.isEmpty ? TaskGroup(id: "overdue", header: AnyView(OverdueHeader(tasks: lists.overdue)), tasks: lists.overdue) : nil,
+                byDate && !lists.now.isEmpty ? TaskGroup(
+                    id: "now", header: lists.overdue.isEmpty ? nil : AnyView(Heading("Today")), tasks: lists.now, showDate: false, input: view.sort == .date ? ["due_date": .string(state.today)] : nil, onOrder: space.saveOrder
+                ) : nil,
+            ].compactMap { $0 } + (byDate ? [] : state.groups(lists.overdue + lists.now, view).map { TaskGroup(id: $0.id, header: $0.title.isEmpty ? nil : AnyView(Heading($0.title)), tasks: $0.tasks, showDate: false) })
+                + (lists.good.isEmpty ? [] : [TaskGroup(id: "good", header: AnyView(Heading("Good time for")), tasks: lists.good)]), showProject: view.group != .project)
             WaitingHint(count: lists.waiting, page: .today, others: lists.others)
             if !lists.isEmpty, done > 0 {
                 let goal = state.settings.goal
@@ -122,25 +121,16 @@ struct UpcomingView: View {
         let overdue = shown.filter { isOverdue($0, today: today) }
         let later = shown.filter { $0.dueDate! > days.last! }
         PageList {
-            if !overdue.isEmpty { Section { TaskRows(tasks: overdue) } header: { OverdueHeader(tasks: overdue) } }
-            ForEach(days, id: \.self) { date in
-                Section {
-                    TaskRows(tasks: byDay[date] ?? [], showDate: false)
-                } header: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(title(date)).type(.headline).foregroundStyle(date == today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                        Text(show(date, .dateTime.day().month().locale(Locale(identifier: "en_GB")))).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Add task on \(formatLongDate(date))", systemImage: "plus") { add(NewTask(dueDate: date)) }.labelStyle(.iconOnly)
-                    }
-                    .textCase(nil)
-                }
-            }
-            if !later.isEmpty { Section { TaskRows(tasks: later) } header: { Heading("Later") } }
+            TaskGroups(groups: [
+                overdue.isEmpty ? nil : TaskGroup(id: "overdue", header: AnyView(OverdueHeader(tasks: overdue)), tasks: overdue),
+            ].compactMap { $0 } + days.map { date in
+                TaskGroup(id: date, header: AnyView(header(date)), tasks: byDay[date] ?? [], showDate: false, most: 10, input: ["due_date": .string(date)])
+            } + (later.isEmpty ? [] : [TaskGroup(id: "later", header: AnyView(Heading("Later")), tasks: later, most: 10)]))
             Button("Show two more weeks") { count += 14 }
             WaitingHint(count: all.count - shown.count, page: .upcoming, others: everyones.count - all.count)
         }
         .refreshable { await space.synchronize() }
+        .safeAreaInset(edge: .top, spacing: 0) { DayStripX(days: Array(days.prefix(14)), counts: byDay.mapValues(\.count)) { date in withAnimation { list.scrollTo(TaskGroups.head(date), anchor: .top) } } } }
         .navigationTitle("Upcoming").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .upcoming) }
@@ -149,9 +139,50 @@ struct UpcomingView: View {
         .adds(NewTask())
     }
 
+    private func header(_ date: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title(date)).type(.headline).foregroundStyle(date == space.state.today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            Text(show(date, .dateTime.day().month().locale(Locale(identifier: "en_GB")))).type(.subheadline).foregroundStyle(.secondary)
+            Spacer()
+            Button("Add task on \(formatLongDate(date))", systemImage: "plus") { add(NewTask(dueDate: date)) }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.tint)
+        }
+    }
+
     private func title(_ date: String) -> String {
         let text = formatDate(date, today: space.state.today)
         return ["Today", "Tomorrow"].contains(text) ? text : show(date, .dateTime.weekday(.wide))
+    }
+}
+
+@MainActor private func shortDay(_ date: String) -> String { show(date, .dateTime.weekday(.abbreviated)) }
+
+/** The next two weeks and how busy they are, to go to one of those days. */
+private struct DayStrip: View {
+    @Environment(\.tones) private var tones
+    @Environment(Space.self) private var space
+    let days: [String]
+    let counts: [String: Int]
+    let show: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 3) {
+                ForEach(days, id: \.self) { date in
+                    let count = counts[date] ?? 0, isToday = date == space.state.today, isWeekend = gregorian.isDateInWeekend(toDate(date))
+                    Button { show(date) } label: {
+                        VStack(spacing: 2) {
+                            Text(shortDay(date)).type(.caption).foregroundStyle(tones.muted)
+                            Text("\(Int(date.suffix(2)) ?? 1)").type(.headline).foregroundStyle(isToday ? tones.accent : isWeekend ? tones.muted : tones.text)
+                            HStack(spacing: 2) { ForEach(0..<(count > 5 ? 3 : count > 2 ? 2 : min(count, 1)), id: \.self) { _ in Circle().fill(tones.muted).frame(width: 4, height: 4) } }.frame(height: 5)
+                        }
+                        .padding(.vertical, 6).frame(minWidth: 46).background(isToday ? tones.accentSoft : .clear, in: .rect(cornerRadius: 10)).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("\(formatLongDate(date)), \(count == 0 ? "nothing yet" : count == 1 ? "1 task" : "\(count) tasks")")
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 4)
+        }
+        .scrollIndicators(.hidden).background(tones.background).overlay(alignment: .bottom) { Rectangle().fill(tones.line).frame(height: 1) }
     }
 }
 

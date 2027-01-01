@@ -52,6 +52,7 @@ private struct TaskPage: View {
     @Environment(\.open) private var open
     @Environment(\.add) private var add
     @Environment(\.scenePhase) private var phase
+    @Environment(\.replace) private var replace
     let task: Task
     @State private var name = ""
     /** The tasks that the name has links to. Those are `&` and their name in the field. */
@@ -140,6 +141,13 @@ private struct TaskPage: View {
         .toolbar {
             if focus == .name || focus == .about { ToolbarItem(placement: .confirmationAction) { Button("Done") { focus = nil } } }
             else {
+                let previous = Trail.neighbor(of: task.id, -1, state), next = Trail.neighbor(of: task.id, 1, state)
+                if previous != nil || next != nil {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button("Previous task", systemImage: "chevron.up") { go(to: previous) }.disabled(previous == nil)
+                        Button("Next task", systemImage: "chevron.down") { go(to: next) }.disabled(next == nil)
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Task actions", systemImage: "ellipsis") {
                         Button("Go to project", systemImage: "list.bullet") { open(.project(task.projectId)) }
@@ -243,13 +251,17 @@ private struct TaskPage: View {
         }
     }
 
+    private func go(to other: String?) {
+        guard let other else { return }
+        Trail.go(from: task.id, to: other)
+        replace(.task(other))
+    }
+
     // Its details.
 
     @ViewBuilder private var properties: some View {
         let today = state.today
-        Menu {
-            PlaceMenu(projectId: task.projectId, sectionId: task.sectionId) { space.move(latest, to: $0, section: $1) }
-        } label: {
+        Button { edit(.place) } label: {
             row("Project") { ProjectMark(project: state.project(task.projectId)) } content: {
                 Text([state.project(task.projectId)?.name, state.section(task.sectionId)?.name].compactMap { $0 }.joined(separator: " / "))
             }

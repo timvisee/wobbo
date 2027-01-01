@@ -26,7 +26,7 @@ struct Pages<Content: View>: View {
         NavigationStack(path: $path) {
             content.selects().navigationDestination(for: Route.self) { route in
                 Group { switch route {
-                case .task(let id): TaskView(id: id)
+                case .task(let id): TaskView(id: id).id(id)
                 case .project(let id): ProjectView(id: id)
                 case .label(let name): LabelPage(name: name)
                 case .assigned: QueryView(page: .assigned, title: "Assigned to me") { state in state.open.filter { $0.assigneeId == state.me } }
@@ -61,6 +61,11 @@ struct Pages<Content: View>: View {
             return .handled
         })
         .environment(\.open) { route in if path.last != route { path.append(route) } }
+        .environment(\.replace) { route in
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { if path.isEmpty { path = [route] } else { path[path.count - 1] = route } }
+        }
     }
 }
 
@@ -72,6 +77,7 @@ extension Color {
 struct TaskRow: View {
     @Environment(Space.self) private var space
     @Environment(\.open) private var open
+    @Environment(\.around) private var around
     @Environment(\.theme) private var theme
     @Environment(\.tones) private var page
     let task: Task
@@ -97,7 +103,10 @@ struct TaskRow: View {
             if let selection, selection.isOn {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.dotted").font(.title2).foregroundStyle(isSelected ? tones.accent : tones.muted).frame(minWidth: 32, minHeight: 32).besideText().accessibilityHidden(true)
             } else { CheckButton(task: task, done: task.isDone || completing, toggle: toggle) }
-            Tappable(hasLinks: selection?.isOn != true && hasLinks(task.content)) { if let selection, selection.isOn { selection.toggle(task.id) } else { open(.task(task.id)) } } content: {
+            Tappable(hasLinks: selection?.isOn != true && hasLinks(task.content)) { if let selection, selection.isOn { selection.toggle(task.id) } else {
+                Trail.open(task.id, from: around)
+                open(.task(task.id))
+            } } content: {
                 VStack(alignment: .leading, spacing: 3) {
                     TaskName(task.content).strikethrough(task.isDone).foregroundStyle(task.isDone ? .secondary : .primary)
                     if !task.description.isEmpty, !task.isDone {
@@ -253,7 +262,7 @@ struct TaskRows: View {
                 task: row.task, showProject: showProject && row.level == 0, showDate: showDate || row.level > 0, isGrouped: isGrouped, level: row.level,
                 unfolded: Binding(get: { shows(row.task) }, set: { folding.set(row.task, $0) })
             )
-            .moveDisabled(row.level > 0)
+            .environment(\.around, rows.map(\.id)).moveDisabled(row.level > 0)
         }
             .onMove(perform: canMove ? { from, to in
                 // Those below a task come along with it.

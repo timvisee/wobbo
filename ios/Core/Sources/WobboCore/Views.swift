@@ -171,4 +171,4 @@ public func startsWords(_ text: String, _ words: [String]) -> Bool {
     return words.allSatisfy { plain.contains(" \($0)") }
 }
 
-func fold(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased() }
+public func fold(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased() }
