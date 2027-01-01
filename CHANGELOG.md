@@ -2,6 +2,12 @@
 
 What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/backups.md).
 
+## Unreleased
+
+### Fixed
+
+- Android: the confetti after refreshing is no longer cut off at the top.
+
 ## 0.1.1 (2027-01-01)
 
 Markdown in descriptions and comments, restoring backups from the web, widgets for Android, and a lot of polish.

@@ -505,7 +505,8 @@ fun PageFrame(
                 delay(400)
                 refreshed = false
             }
-        }, Modifier.weight(1f).clipToBounds(), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, refreshed, Modifier.align(Alignment.TopCenter)) }) { page() }
+        // The face slides out from under the bar, but its confetti flies over that.
+        }, Modifier.weight(1f).then(if (refreshing && refreshed) Modifier else Modifier.clipToBounds()), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, refreshed, Modifier.align(Alignment.TopCenter)) }) { page() }
     }
 }
 
