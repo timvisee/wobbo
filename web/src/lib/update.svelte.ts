@@ -34,7 +34,7 @@ async function newer(): Promise<string | undefined> {
   if (!current || !connection.online) return
   checkedAt = Date.now()
   // The service worker doesn't have this one, so it comes from the server.
-  const page = await fetch('/index.html', { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((response) => (response.ok ? response.text() : ''), () => '')
+  const page = await fetch('/index.html', { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((response) => (response.ok ? response.text() : '')).catch(() => '')
   const latest = page.match(SCRIPT)?.[1]
   if (!latest) return
   updates.available = latest !== current

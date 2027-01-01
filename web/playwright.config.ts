@@ -14,7 +14,9 @@ export default defineConfig({
   use: { actionTimeout: 6_000, viewport: { width: 1200, height: 800 }, locale: 'en-US', timezoneId: 'Europe/Amsterdam', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1200, height: 800 } } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1200, height: 800 } } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1200, height: 800 },
+      // Its own search opens with `/` otherwise, which moves the focus to what it finds.
+      launchOptions: { firefoxUserPrefs: { 'accessibility.typeaheadfind.manual': false } } } },
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1200, height: 800 } } },
   ],
 })

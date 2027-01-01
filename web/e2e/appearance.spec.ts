@@ -7,7 +7,7 @@ test.use({ serviceWorkers: 'block' })
 const css = (app: App, selector: string, property: string) => app.page.locator(selector).first().evaluate((element, property) => getComputedStyle(element).getPropertyValue(property), property)
 /** What dragging in the color picker of the browser does, and closing it. */
 async function choose(app: App, name: string, color: string, done = true) {
-  await app.page.getByLabel(`${name} color`).evaluate((input: HTMLInputElement, [color, done]) => {
+  await app.page.getByLabel(`${name} color`, { exact: true }).evaluate((input: HTMLInputElement, [color, done]) => {
     input.value = color as string
     input.dispatchEvent(new Event('input', { bubbles: true }))
     if (done) input.dispatchEvent(new Event('change', { bubbles: true }))
