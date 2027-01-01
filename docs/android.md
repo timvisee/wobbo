@@ -81,8 +81,8 @@ cd android
 ./gradlew testDebugUnitTest
 ```
 
-These install next to each other and next to a release, but only one of them can receive you back
-from the browser without asking which.
+These install next to each other and next to a release. The second is called *Wobbo Beta* and has a purple icon. With
+several of them, your phone asks which one to go back to after signing in with the browser.
 
 For a release on this computer, set `ANDROID_KEYSTORE` to the path of a keystore, `ANDROID_KEYSTORE_PASSWORD`, and
 `ANDROID_KEY_ALIAS` when it isn't `wobbo`. Then run `./gradlew assembleRelease`.

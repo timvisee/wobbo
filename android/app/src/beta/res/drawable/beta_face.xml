@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The usual face with its tongue out, to tell the beta apart. Icons in the colors of the phone have just the shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.68" android:scaleY="0.68">
+        <path android:fillColor="@color/beta_face" android:pathData="M172 142a34 34 0 1 0 0.1 0z" />
+        <path android:pathData="M282 176l34 34 68-76" android:strokeWidth="40" android:strokeColor="@color/beta_face" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M146 296h220" android:strokeWidth="40" android:strokeColor="@color/beta_face" android:strokeLineCap="round" />
+        <path android:fillColor="@color/beta_tongue" android:pathData="M226 336h108v42a54 54 0 0 1-108 0z" />
+    </group>
+</vector>
