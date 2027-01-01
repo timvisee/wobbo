@@ -123,6 +123,12 @@ jobs:
           path: wobbo-*.apk
           if-no-files-found: error
 
+  # Goes to TestFlight. Nothing waits for it, as the release is fine without it.
+  ios:
+    needs: test
+    uses: ./.github/workflows/ios.yml
+    secrets: inherit
+
   publish:
     needs: [build, android]
     runs-on: ubuntu-24.04

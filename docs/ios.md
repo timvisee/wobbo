@@ -77,8 +77,9 @@ environment to start signed in. The second is the value of the `session` cookie.
 
 ## Send it to TestFlight
 
-`.github/workflows/ios.yml` builds the app and opens it in the simulator for every change. Pushing to the branch `ios`, or
-starting it by hand once it's on `master`, also sends it to TestFlight. This has to be set up once:
+`.github/workflows/ios.yml` builds the app and opens it in the simulator for every change. Every
+[release](development.md#publish-a-version) also sends it to TestFlight, and so does pushing to the branch `ios` or starting
+the workflow by hand. This has to be set up once:
 
 1. Join the [Apple Developer Program](https://developer.apple.com/programs/enroll/).
 2. Under [Identifiers](https://developer.apple.com/account/resources/identifiers/list), register the app group

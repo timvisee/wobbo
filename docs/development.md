@@ -112,6 +112,8 @@ GitHub then runs all tests, and publishes:
 - An image for amd64 and arm64, as `timvisee/wobbo` on Docker Hub and `ghcr.io/timvisee/wobbo`. The page on Docker
   Hub gets the text of `README.md`.
 - A release with the program for Linux and the [Android app](android.md#sign-releases).
+- The [iOS app](ios.md#send-it-to-testflight), on TestFlight. Choose that build in App Store Connect to
+  [send it to the App Store](ios.md#the-page-in-the-app-store).
 
 Versions like `1.2.3-rc.1` don't become `latest`. When something fails halfway, **Re-run failed jobs** continues there.
 
@@ -119,7 +121,7 @@ This has to be set up once:
 
 - Create an access token on Docker Hub that can read, write and delete, as changing the page needs that, and add the secrets `DOCKERHUB_USERNAME` and
   `DOCKERHUB_TOKEN` on GitHub, under **Settings, Secrets and variables, Actions**.
-- Add the [key for the Android app](android.md#sign-releases).
+- Add the [key for the Android app](android.md#sign-releases), and [those for the iOS app](ios.md#send-it-to-testflight).
 - After the first release, make the image public on GitHub, in the settings of the package.
 
 See [How it works](how-it-works.md) for where to find things.

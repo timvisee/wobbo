@@ -9,6 +9,8 @@ on:
   pull_request:
     paths: ['ios/**', tests/recurrence.json, tests/quickadd.json, tests/markdown.json, .github/workflows/ios.yml]
   workflow_dispatch:
+  # For a release.
+  workflow_call:
 
 permissions:
   contents: read
@@ -58,7 +60,8 @@ jobs:
 
   testflight:
     needs: [core, app]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/ios')
+    # In a release, the event is the push of its tag.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/ios' || github.ref_type == 'tag'))
     runs-on: xcode-27
     defaults:
       run:
@@ -78,10 +81,12 @@ jobs:
           ./generate.sh
           # Apple only takes numbers, so 1.2.3-rc.1 becomes 1.2.3.
           version=$(sed -n 's/^version = "\([0-9.]*\).*"$/\1/p' ../Cargo.toml | head -n 1)
+          # In minutes, as it has to go up and releases count their runs separately.
+          build=$(($(date +%s) / 60))
           # Signed while exporting, as this would need a certificate for development.
           xcodebuild archive -project Wobbo.xcodeproj -scheme Wobbo -archivePath build/Wobbo.xcarchive \
             -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO \
-            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build"
           # Exporting keeps what an app may use, such as the group it shares with its widgets, but only
           # knows that from a signature. This one is for nobody, and gets replaced.
           app=build/Wobbo.xcarchive/Products/Applications/Wobbo.app
