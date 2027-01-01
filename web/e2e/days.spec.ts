@@ -120,6 +120,8 @@ test('leaves tasks of others alone, and can leave them out', async ({ app, brows
   await expect(count).toContainText('2')
   await app.saved((state) => state.user.settings.views).toEqual({ today: {} })
   await page.getByLabel('Complete Mine').click()
+  // The other one moves up once this is gone.
+  await expect(app.row('Mine')).toHaveCount(0)
   await page.getByLabel('Complete Anyone').click()
   await expect(page.getByText('You’re done for today')).toBeVisible()
 
