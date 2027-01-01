@@ -50,6 +50,12 @@
 
   let name = $state(untrack(() => store.user!.name))
   let email = $state(untrack(() => store.user!.email))
+  // It can change elsewhere, such as by opening the link to confirm it.
+  let known = untrack(() => store.user!.email)
+  $effect(() => {
+    if (user.email !== known && untrack(() => email) === known) email = user.email
+    known = user.email
+  })
   let emailPassword = $state('')
   let currentPassword = $state('')
   let password = $state('')
@@ -67,6 +73,8 @@
   /** What the server said about these, to show where it was typed. */
   let emailError = $state('')
   let passwordError = $state('')
+  /** The new address, which has to be confirmed first. */
+  let confirming = $state('')
 
   async function saveName(event: SubmitEvent) {
     event.preventDefault()
@@ -75,11 +83,12 @@
   async function saveEmail(event: SubmitEvent) {
     event.preventDefault()
     emailError = ''
-    if (await request('POST', '/me/email', { email, password: emailPassword }, (error) => (emailError = error.message))) {
-      emailPassword = ''
-      email = store.user!.email
-      toast('Email address saved')
-    }
+    const saved = await request<{ confirm: boolean }>('POST', '/me/email', { email, password: emailPassword }, (error) => (emailError = error.message))
+    if (!saved) return
+    emailPassword = ''
+    confirming = saved.confirm ? email : ''
+    email = store.user!.email
+    if (!saved.confirm) toast('Email address saved')
   }
   async function savePassword(event: SubmitEvent) {
     event.preventDefault()
@@ -172,6 +181,7 @@
             {#if email !== user.email}
               <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" aria-describedby={emailError ? 'email-error' : undefined} bind:value={emailPassword} /></label>
             {/if}
+            {#if confirming && confirming !== user.email}<p class="small" role="status">Open the link that we sent to <strong>{confirming}</strong> to use that address. Until then, nothing changes.</p>{/if}
             {#if emailError}<p id="email-error" class="error small" role="alert">{emailError}</p>{/if}
             <button class="btn primary" disabled={email === user.email}>Save email address</button>
           </form>

@@ -93,6 +93,16 @@ fn sqlite_file(url: &str) -> Option<PathBuf> {
     Some(options.get_filename().to_owned())
 }
 
+/// Whether an SQLite database is in use, or wasn't closed well. Then a file next to
+/// it has the latest changes.
+pub fn has_log(url: &str) -> bool {
+    sqlite_file(url).is_some_and(|file| {
+        let mut log = file.into_os_string();
+        log.push("-wal");
+        std::path::Path::new(&log).exists()
+    })
+}
+
 /// Whether a file is on a network drive. Those don't have the shared memory that
 /// write-ahead logging needs.
 #[cfg(target_os = "linux")]

@@ -286,3 +286,26 @@ async fn a_backup_lets_others_write() {
         std::fs::remove_file(file).ok();
     }
 }
+
+#[tokio::test]
+async fn copies_from_where_nothing_can_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("wobbo-read-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let url = format!("sqlite://{}/old.db?mode=rwc", dir.display());
+    let app = app_with(|config| config.database_url = url.clone()).await;
+    let server = Server(app.clone().router());
+    server.register("anna", None).await;
+    app.db.close().await;
+    let allow = |mode| {
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o500);
+    let (file, to) = temporary();
+    let copied = copy(&url, &to).await;
+    allow(0o700);
+    copied.unwrap();
+    assert_eq!(dump(&to).await.unwrap(), dump(&url).await.unwrap());
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_file(file).ok();
+}

@@ -35,17 +35,20 @@
 
   // Not there yet for someone who is signed in, and opens a link to reset the password.
   let loaded = $state<AuthInfo>()
-  const auth = $derived<AuthInfo>(store.auth ?? loaded ?? { needs_setup: false, open_signup: false, password_login: true, forgot_password: false, sso: null, sso_button: null, sso_auto: false, sso_logout: null, name: 'Wobbo', text: '', theme: 'system', accent: 'green', maintenance: null })
+  const auth = $derived<AuthInfo>(store.auth ?? loaded ?? { needs_setup: false, open_signup: false, verify_email: false, password_login: true, forgot_password: false, sso: null, sso_button: null, sso_auto: false, sso_logout: null, name: 'Wobbo', text: '', theme: 'system', accent: 'green', maintenance: null })
   const token = $derived(route.path.split('/')[2])
   const isInvite = $derived(route.path.startsWith('/invite/'))
   const isReset = $derived(route.path.startsWith('/reset/'))
+  /** A link that shows that an email address is someone's. */
+  const isConfirm = $derived(route.path.startsWith('/confirm/'))
 
   let invite = $state<{ inviter: string; project: string | null; allow_signup: boolean }>()
   /** Who a link to choose a new password is for. */
   let resetting = $state<{ name: string; email: string; two_step: boolean }>()
   /** Until we know what the link is for. */
   let revokeKeys = $state(false)
-  let opening = $state(untrack(() => isInvite || isReset))
+  let confirming = $state<{ name: string; email: string; new: boolean }>()
+  let opening = $state(untrack(() => isInvite || isReset || isConfirm))
   /** The link doesn't work anymore. Other trouble goes away by trying again. */
   let expired = $state(false)
   let retry = $state(false)
@@ -72,6 +75,7 @@
     try {
       if (!store.auth) loaded = await api<AuthInfo>('GET', '/auth')
       if (isReset) resetting = await api<typeof resetting>('GET', `/auth/reset/${token}`)
+      else if (isConfirm) confirming = await api<typeof confirming>('GET', `/auth/confirm/${token}`)
       else {
         invite = await api<typeof invite>('GET', `/invites/${token}`)
         creating = invite!.allow_signup
@@ -87,7 +91,7 @@
   const closed = $derived(!!auth.maintenance)
   // Again once maintenance is over.
   $effect(() => {
-    if (!isInvite && !isReset) return
+    if (!isInvite && !isReset && !isConfirm) return
     if (closed) opening = false
     else untrack(openLink)
   })
@@ -105,11 +109,13 @@
 
   const canCreate = $derived(auth.open_signup || !!invite?.allow_signup)
   const register = $derived(auth.needs_setup || (creating && canCreate))
+  /** They choose a password after opening a link in an email. */
+  const mailsLink = $derived(register && !auth.needs_setup && auth.verify_email)
 
   const asking = $derived((isReset ? expired : forgot) && !register)
   /** A link to choose a new password that works. */
   const choosing = $derived(isReset && !!resetting && !expired)
-  const hasForm = $derived(auth.password_login && !(asking && !auth.forgot_password) && (!isReset || choosing || asking) && !(isInvite && retry))
+  const hasForm = $derived(auth.password_login && !(asking && !auth.forgot_password) && (!isReset || choosing || asking) && !(isInvite && retry) && (!isConfirm || (!!confirming && !expired)))
   async function askForLink() {
     busy = true
     error = ''
@@ -137,7 +143,7 @@
       keep('signed-out', 'yes', sessionStorage)
       return auth.sso_logout
     }
-    if (auth.sso_auto && !signedOut && !error && !location.search.includes('sso_error') && !isInvite && !isReset) return ssoLink(location.pathname + location.search)
+    if (auth.sso_auto && !signedOut && !error && !location.search.includes('sso_error') && !isInvite && !isReset && !isConfirm) return ssoLink(location.pathname + location.search)
   })
   if (leaving) location.replace(leaving)
 
@@ -148,9 +154,12 @@
     busy = true
     error = ''
     try {
-      type Joined = { project_id: string | null; setup?: boolean }
+      type Joined = { project_id: string | null; setup?: boolean; confirm?: true; email?: string }
       let joined: Joined | undefined
-      if (choosing) {
+      if (isConfirm) {
+        joined = await api<Joined>('POST', '/auth/confirm', { token, password })
+        if (joined.email) toast(`Your email address is ${joined.email} now`)
+      } else if (choosing) {
         await api('POST', '/auth/reset', { token, password, code, revoke_keys: revokeKeys })
         toast('Your new password is saved')
       }
@@ -166,14 +175,24 @@
         // If this doesn't work, the page of the invite tells why.
         if (isInvite) joined = await api<Joined>('POST', `/invites/${token}/accept`).catch(() => undefined)
       }
+      if (joined?.confirm) {
+        sentTo = email
+        busy = false
+        return
+      }
       if (isApp) {
         // Continues there, whatever the way to sign in was.
       } else if (joined?.project_id) go(`/project/${joined.project_id}`, true)
       else if (joined?.setup) go('/setup', true)
       // Otherwise they continue at what they opened, such as a link to a task.
-      else if (register || choosing || (signedOut && !isInvite)) go('/', true)
+      else if (joined?.email && store.user) {
+        // The form there starts with the address as it is now.
+        await start()
+        go('/settings/account', true)
+      } else if (register || choosing || isConfirm || (signedOut && !isInvite)) go('/', true)
       await start()
-      if (!store.user) {
+      // A new address can be confirmed without being signed in.
+      if (!store.user && !joined?.email) {
         const { protocol, host } = location
         error = `Your browser didn’t keep you signed in.${protocol === 'http:' ? ` Open this server at its address that starts with https://, instead of http://${host}.` : ' Allow cookies for this page, and try again.'}`
       }
@@ -199,9 +218,9 @@
     </div>
   </div>
   <main>
-    <Mascot mood={auth.maintenance ? 'working' : (isReset || isInvite) && expired ? 'puzzled' : 'hello'} size={84} />
+    <Mascot mood={auth.maintenance ? 'working' : (isReset || isInvite || isConfirm) && expired ? 'puzzled' : 'hello'} size={84} />
     <h1>
-      {#if opening}Opening your {isReset ? 'link' : 'invite'}{:else if isReset && expired}This link no longer works{:else if isReset}Choose a new password{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else if askingCode}Enter your code{:else}Sign in to {serverName()}{/if}
+      {#if opening}Opening your {isInvite ? 'invite' : 'link'}{:else if (isReset || isConfirm) && expired}This link no longer works{:else if isReset}Choose a new password{:else if isConfirm}{confirming?.new ? 'Choose a password' : 'Confirm your email address'}{:else if sentTo && mailsLink}Check your email{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else if askingCode}Enter your code{:else}Sign in to {serverName()}{/if}
     </h1>
     {#if auth.needs_setup && !isReset}
       <p class="muted">This server is new, and has no accounts yet.</p>
@@ -217,7 +236,10 @@
     {:else if isReset && expired}
       <p class="muted">A link to choose a password works once, and not for long. {#if !auth.forgot_password}Ask for a new one from whoever sent it.{:else if !sentTo}Get a new one by email.{/if}</p>
     {/if}
-    {#if auth.text && !auth.needs_setup && !isReset}<p class="text"><Linkify text={auth.text} /></p>{/if}
+    {#if isConfirm && expired}<p class="muted">It works once, for a day. Create your account again to get a new one, or sign in if you have one already.</p>
+    {:else if confirming?.new}<p class="muted">Hi {confirming.name}! With this you sign in as <strong>{confirming.email}</strong>.</p>
+    {:else if confirming}<p class="muted">Use <strong>{confirming.email}</strong> for the account of {confirming.name}?</p>{/if}
+    {#if auth.text && !auth.needs_setup && !isReset && !isConfirm}<p class="text"><Linkify text={auth.text} /></p>{/if}
     {#if auth.maintenance}<p class="closed"><strong>Closed for maintenance.</strong> {auth.maintenance} Only administrators can sign in until then.</p>{/if}
     {#if waiting && !register && !isReset}<p class="muted">{waiting === 1 ? '1 change is' : `${waiting} changes are`} saved on this device, and will sync after signing in again.</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -228,6 +250,9 @@
       <Loading small text="One moment…" />
     {:else if opening}
       <Loading small />
+    {:else if mailsLink && sentTo}
+      <p role="status">Open the link that we sent to <strong>{sentTo}</strong> to choose a password. It works for a day.</p>
+      <p class="muted small">Nothing there? Look in the spam folder too. <button type="button" class="link" onclick={() => (sentTo = '')}>Try again</button></p>
     {:else if asking && sentTo}
       <p role="status">If there is an account for <strong>{sentTo}</strong>, a link to choose a new password is on its way. It works for an hour.</p>
     {:else if asking && !auth.forgot_password && !isReset}
@@ -239,6 +264,8 @@
         {#if askingCode && !register}
           <p class="muted">{backup ? 'Use one of the codes that you saved when you set this up. Each works once.' : 'Your authenticator app shows it.'}</p>
           {#key backup}<label class="stack">{backup ? 'Backup code' : 'Code'}<input class="field" name="code" required maxlength="20" inputmode={backup ? 'text' : 'numeric'} autocomplete="one-time-code" autocapitalize="off" spellcheck="false" bind:value={code} /></label>{/key}
+        {:else if isConfirm}
+          {#if confirming!.new}<input class="visually-hidden" type="text" autocomplete="username" value={confirming!.email} readonly tabindex="-1" aria-hidden="true" />{/if}
         {:else if choosing}
           <!-- So that password managers know which one to update. -->
           <input class="visually-hidden" type="text" autocomplete="username" value={resetting!.email} readonly tabindex="-1" aria-hidden="true" />
@@ -246,14 +273,14 @@
           {#if register}<label class="stack">Name<input class="field" required maxlength="100" autocomplete="name" bind:value={name} /></label>{/if}
           <label class="stack">Email<input class="field" type="email" required autocomplete="username" bind:value={email} /></label>
         {/if}
-        {#if register || choosing}
-          <NewPassword label={choosing ? 'New password' : 'Password'} personal={choosing ? [resetting!.name, resetting!.email] : [name, email]} bind:value={password} bind:this={newPassword} />
+        {#if (register && !mailsLink && !isConfirm) || choosing || (isConfirm && confirming!.new)}
+          <NewPassword label={choosing ? 'New password' : 'Password'} personal={choosing ? [resetting!.name, resetting!.email] : isConfirm ? [confirming!.name, confirming!.email] : [name, email]} bind:value={password} bind:this={newPassword} />
           {#if choosing && resetting!.two_step}<label class="stack">Code from your authenticator app, or a backup code<input class="field" name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" bind:value={code} /></label>{/if}
           {#if choosing}<label class="revoke small"><input type="checkbox" bind:checked={revokeKeys} />Someone else got in: also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links</label>{/if}
-        {:else if !asking && !askingCode}
+        {:else if !asking && !askingCode && !register && !isConfirm}
           <label class="stack">Password<input class="field" type="password" required autocomplete="current-password" bind:value={password} /></label>
         {/if}
-        <button class="btn primary" disabled={busy}>{choosing ? 'Save password' : auth.needs_setup ? 'Create administrator account' : register ? 'Create account' : asking ? 'Send link' : 'Sign in'}</button>
+        <button class="btn primary" disabled={busy}>{choosing ? 'Save password' : isConfirm ? (confirming!.new ? 'Create account' : 'Use this address') : mailsLink ? 'Send me a link' : auth.needs_setup ? 'Create administrator account' : register ? 'Create account' : asking ? 'Send link' : 'Sign in'}</button>
       </form>
     {/if}
     {#if askingCode && !register && hasForm}
@@ -261,21 +288,21 @@
       <button type="button" class="link small" onclick={() => { askingCode = backup = false; code = password = error = '' }}>Back to signing in</button>
       {#if backup}<p class="muted small">Lost those too? An administrator can turn this off for you.</p>{/if}
     {/if}
-    {#if auth.sso && !isReset && !leaving && !asking && !askingCode}
+    {#if auth.sso && !isReset && !isConfirm && !leaving && !asking && !askingCode}
       {#if auth.password_login}<p class="or muted small">or</p>{/if}
       <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(signedOut && !isInvite && !isApp ? '/' : location.pathname + location.search + location.hash)}>{auth.sso_button}</a>
     {/if}
-    {#if isReset && !opening && !choosing}
-      <a class={['link small', { btn: expired && !auth.forgot_password }]} href="/">{store.user ? 'Go to your tasks' : 'Go to the sign-in page'}</a>
+    {#if (isReset && !opening && !choosing) || (isConfirm && !opening && !(confirming && !expired))}
+      <a class={['link small', { btn: expired && (isConfirm || !auth.forgot_password) }]} href="/">{store.user ? 'Go to your tasks' : 'Go to the sign-in page'}</a>
     {/if}
-    {#if auth.password_login && !register && !isReset && !leaving && !opening && !askingCode}
+    {#if auth.password_login && !register && !isReset && !isConfirm && !leaving && !opening && !askingCode}
       <button type="button" class="link small" onclick={() => { forgot = !forgot; sentTo = ''; error = '' }}>{asking ? 'Back to signing in' : 'Forgot your password?'}</button>
     {/if}
-    {#if auth.password_login && !auth.needs_setup && canCreate && !isReset && !asking && !opening && !askingCode}
-      <button type="button" class="link small" onclick={() => { creating = !creating; error = '' }}>
+    {#if auth.password_login && !auth.needs_setup && canCreate && !isReset && !isConfirm && !asking && !opening && !askingCode}
+      <button type="button" class="link small" onclick={() => { creating = !creating; sentTo = error = '' }}>
         {register ? 'I already have an account' : 'Create an account'}
       </button>
-    {:else if !canCreate && !isInvite && !isReset && !asking && !auth.sso && !auth.maintenance && !auth.needs_setup}
+    {:else if !canCreate && !isInvite && !isReset && !isConfirm && !asking && !auth.sso && !auth.maintenance && !auth.needs_setup}
       <p class="new muted small">New here? You need an invite from the administrator.</p>
     {/if}
   </main>

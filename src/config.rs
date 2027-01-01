@@ -21,6 +21,7 @@ pub struct Config {
     /// Public base URL without trailing slash.
     pub public_url: String,
     pub open_signup: bool,
+    pub verify_email: bool,
     pub password_login: bool,
     /// How long people stay signed in.
     pub session_days: i64,
@@ -291,6 +292,7 @@ impl Config {
                 .trim_end_matches('/')
                 .to_owned(),
             open_signup: flag("OPEN_SIGNUP", false)?,
+            verify_email: flag("VERIFY_EMAIL", false)?,
             password_login: flag("PASSWORD_LOGIN", true)?,
             session_days,
             webhooks,

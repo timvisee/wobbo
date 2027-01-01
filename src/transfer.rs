@@ -73,9 +73,19 @@ pub async fn count(db: &Db) -> Result<(i64, i64)> {
 
 /// Open a database to copy from. An older one is upgraded in a copy.
 async fn open_source(from: &str) -> Result<(Db, Option<Temporary>)> {
-    let mut source = db::open(&with_mode(from, "ro", true))
+    let readable = with_mode(from, "ro", true);
+    let mut source = db::open(&readable)
         .await
         .context("can't open the database to copy from")?;
+    if from.starts_with("sqlite:")
+        && versions(&mut *source.acquire().await?).await.is_err()
+        && !db::has_log(from)
+    {
+        // SQLite wants to write next to it, which isn't possible everywhere. Nobody
+        // else uses it, or there would be a log.
+        source.close().await;
+        source = db::open(&format!("{readable}&immutable=1")).await?;
+    }
     let mut upgraded = None;
     if from.starts_with("sqlite:") && is_older(&source).await? {
         // Such as a backup from before an upgrade.

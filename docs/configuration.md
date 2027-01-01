@@ -19,6 +19,7 @@ The server doesn't start with a wrong value, and warns in the log about settings
 | `WOBBO_DATABASE_URL` | `sqlite://wobbo.db?mode=rwc` | Or `postgres://user:password@host/database`. Special characters in the password are percent-encoded, such as `%40` for `@`. |
 | `WOBBO_BACKUP_DIR` | `backups` | Where [backups](backups.md) go. The default is next to an SQLite database, or in the directory that the server runs in with PostgreSQL. |
 | `WOBBO_OPEN_SIGNUP` | `false` | Let anyone create an account. |
+| `WOBBO_VERIFY_EMAIL` | `false` | Let people [confirm their email address](email.md#confirm-email-addresses) for a new account, and when they change it. Does nothing without a mail server. |
 | `WOBBO_PASSWORD_LOGIN` | `true` | Allow signing in with a password. |
 | `WOBBO_SESSION_DAYS` | `90` | Days that people stay signed in. |
 | `WOBBO_WEBHOOKS` | `admins` | Who can send [webhooks](webhooks.md) to addresses on the network of the server: `admins`, `everyone`, or `public` for nobody. Use `off` to have no webhooks. The same goes for [notifications](features.md#reminders-and-calendar) through ntfy and browsers, so `off` turns those off too. Reminders by email keep working. |
@@ -32,6 +33,6 @@ The server doesn't start with a wrong value, and warns in the log about settings
 [`.env.example`](../.env.example) describes them all in more detail.
 
 Administrators can change some of these while the server runs, under
-*Administration, Settings*: open sign-up, how long people stay signed in, and webhooks. What they choose
+*Administration, Settings*: open sign-up, confirming email addresses, how long people stay signed in, and webhooks. What they choose
 there replaces the value from here. A shorter time to stay signed in also applies to devices that are signed in already. The name of the server, an announcement, a text for the sign-in page,
 default colors and limits can only be set there.

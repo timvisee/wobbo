@@ -699,6 +699,7 @@ mod tests {
             database_url: "sqlite::memory:".into(),
             public_url: "https://todo.example.com".into(),
             open_signup: false,
+            verify_email: false,
             password_login: false,
             session_days: 90,
             webhooks: crate::config::Webhooks::Admins,

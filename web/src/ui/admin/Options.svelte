@@ -73,6 +73,7 @@
   <section>
     <h2><Icon name="lock" />Access</h2>
     {@render toggle('open_signup', 'Open sign-up', 'Let anyone create an account. Otherwise people need an invite.')}
+    {@render toggle('verify_email', 'Confirm email addresses', `With a link in an email, for a new account and when people change their address. Accounts that exist already stay as they are.${store.server.mail ? '' : ' This does nothing until the configuration has a mail server.'}`)}
     {@render toggle('guest_links', 'Guest links', 'Let people share a project with a link that works without an account. Turning this off stops all existing links.')}
     {@render toggle('account_sync', 'Sync with other apps', 'Let people keep their projects in sync with an account at another app. Turning this off pauses it for everyone who uses it, and tells them.')}
     {@render choice('webhooks', 'Webhooks', 'Who can send changes to addresses on the network of this server. Public addresses are fine for everyone.', { off: 'Nobody, turn them off', public: 'Nobody, only public addresses', admins: 'Administrators', everyone: 'Everyone' })}

@@ -1,4 +1,5 @@
 pub mod config;
+mod confirm;
 pub mod db;
 
 mod account;
@@ -332,6 +333,8 @@ impl App {
             .route("/auth/app", post(app_sign_in::allow))
             .route("/auth/app/token", post(app_sign_in::exchange))
             .route("/auth/reset", post(auth::reset_password))
+            .route("/auth/confirm", post(confirm::finish))
+            .route("/auth/confirm/{token}", get(confirm::show))
             .route("/auth/reset/{token}", get(auth::show_reset))
             .route("/auth/forgot", post(auth::forgot_password))
             .route("/auth/sso", get(oidc::start))

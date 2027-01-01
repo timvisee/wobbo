@@ -3,6 +3,7 @@
 Email is optional. With an SMTP server in the configuration:
 
 - people who forgot their password can ask for a link on the sign-in page
+- you can let people [confirm their email address](#confirm-email-addresses)
 - invites can be mailed when you create them
 - everyone can choose to get their [reminders](features.md#reminders-and-calendar) by email, and an overview of the day, and to hear when someone assigns them a task or comments
 
@@ -89,6 +90,21 @@ others too, but all they can do is turn these emails off.
 
 One person gets at most 30 in an hour, and what comes after that is combined. This also works with `WOBBO_WEBHOOKS=off`, which only turns off
 notifications in browsers and through ntfy.
+
+## Confirm email addresses
+
+Turn this on with `WOBBO_VERIFY_EMAIL=true`, or under *Administration, Settings*. It works as soon as there is a mail
+server, and does nothing without one.
+
+- **New accounts:** people enter their name and address, and get a link to choose a password. There is no account
+  until they do that, so nobody can take the address of someone else. An invite stays valid until then.
+- **Another address:** it's used once they open the link that goes there. The old address gets an email about it.
+
+The links work once, for a day. Someone who tries to create an account with an address that has one already gets to see the
+same as others, and the email says so. An address gets at most four of these in an hour.
+
+It doesn't apply to the first account, as email may not work yet then. Accounts from before stay as they are, and
+[single sign-on](single-sign-on.md) uses the address that the provider gives.
 
 ## Forgotten passwords
 

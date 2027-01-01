@@ -84,6 +84,7 @@ Anyone who has one of these links can use it, without an account:
 | Wall display | Tasks with a date in the projects you chose, with names | Delete the display |
 | Calendar | All your tasks with a date | Remove the link, or create a new one |
 | Invite | A place in a project, or an account if an administrator made it | Revoke it |
+| Link to confirm an address | A new account with that address, or that address for an account. Works once, for a day. | Change your password, for a link to another address |
 | Password reset | The account. Works once, for a day when an administrator made it, or for an hour by email. | Choose a new password, or change your email address |
 
 They are long and random, so nobody guesses them. They do end up in the history of a

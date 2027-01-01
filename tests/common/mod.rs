@@ -46,6 +46,7 @@ pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
         database_url,
         public_url: "http://localhost".into(),
         open_signup: false,
+        verify_email: false,
         password_login: true,
         session_days: 90,
         webhooks: Webhooks::Admins,

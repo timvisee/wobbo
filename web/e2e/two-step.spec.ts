@@ -105,7 +105,7 @@ test('an administrator turns it off for someone who lost their phone', async ({ 
   await ben.signUp('Ben', 'ben@example.com', `/invite/${token}`).catch(() => {})
   await expect.poll(async () => (await ben.state()).user.name).toBe('Ben')
   const { secret } = await ben.api('POST', '/me/two-step', { password: PASSWORD })
-  await ben.api('PUT', '/me/two-step', { code: totp(secret, -1) })
+  await ben.api('PUT', '/me/two-step', { code: totp(secret) })
   const user = (await ben.state()).user.id
 
   // A link to choose a new password asks for a code as well.

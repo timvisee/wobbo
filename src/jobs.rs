@@ -358,6 +358,7 @@ impl App {
             ("DELETE FROM notices WHERE at < $1", now - notices::KEEP_MS),
             ("DELETE FROM sessions WHERE expires_at < $1", now),
             ("DELETE FROM password_resets WHERE expires_at < $1", now),
+            ("DELETE FROM email_confirmations WHERE expires_at < $1", now),
             ("DELETE FROM oidc_flows WHERE expires_at < $1", now),
             (
                 "DELETE FROM invites WHERE expires_at < $1 OR uses >= max_uses",

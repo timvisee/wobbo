@@ -17,6 +17,8 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
   task. Hold the icon of the app to add a task, search or go to today.
 - `wobbo restore` [puts back a backup](docs/backups.md#put-one-back), also while the server runs. It keeps a copy of
   what was there.
+- Let people [confirm their email address](docs/email.md#confirm-email-addresses) with a link, for a new account and when
+  they change it. Turn it on with `WOBBO_VERIFY_EMAIL` or in the settings for administrators.
 - Administrators see it when `WOBBO_SECRET_KEY` is missing on a server that needs it.
 
 ### Better

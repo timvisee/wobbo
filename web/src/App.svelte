@@ -341,7 +341,7 @@
     <Empty icon="offline" title={failed} text="Check your connection, or whether the server is running. This page continues by itself." />
     <button type="button" class="btn" onclick={() => location.reload()}>Try again</button>
   </main>
-{:else if store.ready && page === 'reset' && param}
+{:else if store.ready && (page === 'reset' || page === 'confirm') && param}
   <Welcome />
 {:else if store.ready && !store.user && store.auth}
   <Welcome />

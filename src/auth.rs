@@ -24,6 +24,7 @@ use tokio::sync::Semaphore;
 use crate::{
     App,
     audit::{self, Area},
+    confirm,
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
     invites, notices, oidc,
@@ -546,6 +547,8 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
         "open_signup": app.options().open_signup,
         "password_login": app.config.password_login,
         "forgot_password": app.config.password_login && app.mail.enabled(),
+        // Who creates an account chooses a password after that.
+        "verify_email": app.confirms_email(),
         "name": options.name,
         "text": options.sign_in_text,
         "theme": options.theme,
@@ -564,13 +567,15 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
 pub struct Register {
     email: String,
     name: String,
+    /// Chosen later when the address has to be confirmed.
+    #[serde(default)]
     password: String,
     invite: Option<String>,
 }
 
 /// Check whether someone can create an account. Returns whether it is the first
 /// one, and the invite if there is one.
-async fn may_register(
+pub async fn may_register(
     app: &App,
     conn: &mut Conn,
     token: Option<&str>,
@@ -605,6 +610,11 @@ pub async fn register(
         let key = format!("register {}", network(&ip));
         app.guests.check(key, MAX_SIGNUPS, 60 * 60 * 1000)?;
     }
+    // The first one sets up the server, which is when email may not work yet.
+    if !setup && app.confirms_email() {
+        confirm::start_account(&app, &ip, email, name, input.invite).await?;
+        return Ok(Json(json!({ "confirm": true })).into_response());
+    }
     let password_hash = app
         .passwords
         .hash(&input.password, &[&input.name, &email])
@@ -620,24 +630,40 @@ pub async fn register(
         oidc_subject: None,
         is_admin: setup,
     };
-    let id = create_user(&mut tx, user).await?;
-    if let Some(invite) = &invite {
-        invites::consume(&mut tx, invite, &id).await?;
-    }
+    let (id, result) = join(&mut tx, user, invite).await?;
     let cookie = start_session(&app, &mut tx, &headers, &id).await?;
+    tx.commit().await?;
+    if let Some(project) = &result.project_id {
+        app.notify_project(project).await?;
+    }
+    Ok(([(header::SET_COOKIE, cookie)], Json(result)).into_response())
+}
+
+/// What a new account came for, to show that first.
+#[derive(Serialize)]
+pub struct Joined {
+    pub project_id: Option<String>,
+    setup: bool,
+}
+
+/// Create an account, and use the invite for it. Returns its ID too.
+pub async fn join(
+    conn: &mut Conn,
+    user: NewUser,
+    invite: Option<invites::Invite>,
+) -> Result<(String, Joined)> {
+    let setup = user.is_admin;
+    let id = create_user(conn, user).await?;
+    if let Some(invite) = &invite {
+        invites::consume(conn, invite, &id).await?;
+    }
     let action = match &invite {
         Some(_) => "Created an account with an invite",
         None => "Created an account",
     };
-    audit::record(&mut tx, Area::Accounts, &id, action).await?;
-    tx.commit().await?;
-    // What they came for, to show that first.
-    let project = invite.and_then(|invite| invite.project_id);
-    if let Some(project) = &project {
-        app.notify_project(project).await?;
-    }
-    let result = Json(json!({ "project_id": project, "setup": setup }));
-    Ok(([(header::SET_COOKIE, cookie)], result).into_response())
+    audit::record(conn, Area::Accounts, &id, action).await?;
+    let project_id = invite.and_then(|invite| invite.project_id);
+    Ok((id, Joined { project_id, setup }))
 }
 
 #[derive(Deserialize)]
@@ -796,9 +822,10 @@ pub struct ChangeEmail {
 
 pub async fn change_email(
     State(app): State<App>,
+    ClientIp(ip): ClientIp,
     user: User,
     Json(input): Json<ChangeEmail>,
-) -> Result<StatusCode> {
+) -> Result<Json<Value>> {
     require_password_login(&app)?;
     let email = clean_email(&input.email)?;
     let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
@@ -812,32 +839,55 @@ pub async fn change_email(
     {
         return Err(Error::bad("Your current password is wrong"));
     }
-    let mut tx = app.write().await?;
+    let confirm = email != user.email && app.confirms_email();
+    if confirm {
+        require_free(&mut *app.db.acquire().await?, &user.id, &email).await?;
+        confirm::start_change(&app, &ip, &user, email).await?;
+    } else {
+        let mut tx = app.write().await?;
+        set_email(&mut tx, &user.id, &email).await?;
+        tx.commit().await?;
+        app.hub.notify([user.id]);
+    }
+    Ok(Json(json!({ "confirm": confirm })))
+}
+
+async fn require_free(conn: &mut Conn, user_id: &str, email: &str) -> Result<()> {
     let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = $1 AND id <> $2")
-        .bind(&email)
-        .bind(&user.id)
-        .fetch_one(&mut *tx)
+        .bind(email)
+        .bind(user_id)
+        .fetch_one(conn)
         .await?;
     if taken > 0 {
         return Err(Error::bad(
             "There is already an account with this email address",
         ));
     }
+    Ok(())
+}
+
+/// Change the address of someone, and return the one from before.
+pub async fn set_email(conn: &mut Conn, user_id: &str, email: &str) -> Result<String> {
+    require_free(conn, user_id, email).await?;
+    let before: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&mut *conn)
+        .await?;
     let action = format!("Changed their email address to {email}");
-    audit::record(&mut tx, Area::Accounts, &user.id, &action).await?;
+    audit::record(conn, Area::Accounts, user_id, &action).await?;
     sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
         .bind(email)
-        .bind(&user.id)
-        .execute(&mut *tx)
+        .bind(user_id)
+        .execute(&mut *conn)
         .await?;
-    // Those went to the old address, which may be of someone else by now.
-    sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
-        .bind(&user.id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    app.hub.notify([user.id]);
-    Ok(StatusCode::NO_CONTENT)
+    for sql in [
+        // Those went to the old address, which may be of someone else by now.
+        "DELETE FROM password_resets WHERE user_id = $1",
+        "DELETE FROM email_confirmations WHERE user_id = $1",
+    ] {
+        sqlx::query(sql).bind(user_id).execute(&mut *conn).await?;
+    }
+    Ok(before)
 }
 
 #[derive(Deserialize)]
@@ -947,6 +997,7 @@ pub async fn end_access(conn: &mut Conn, user_id: &str) -> Result<()> {
         "UPDATE users SET password_hash = NULL WHERE id = $1",
         "DELETE FROM sessions WHERE user_id = $1",
         "DELETE FROM password_resets WHERE user_id = $1",
+        "DELETE FROM email_confirmations WHERE user_id = $1",
         "DELETE FROM two_step WHERE user_id = $1",
         "DELETE FROM oidc_flows WHERE link_user_id = $1",
     ] {
@@ -970,7 +1021,11 @@ async fn set_password(conn: &mut Conn, user_id: &str, hash: &str) -> Result<()> 
         .bind(user_id)
         .execute(&mut *conn)
         .await?;
-    // Connecting to single sign-on was started with the old one.
+    // These were started with the old one.
+    sqlx::query("DELETE FROM email_confirmations WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query("DELETE FROM oidc_flows WHERE link_user_id = $1")
         .bind(user_id)
         .execute(conn)

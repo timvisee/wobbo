@@ -19,6 +19,7 @@ export interface Options {
   maintenance: boolean
   maintenance_message: string
   open_signup: boolean
+  verify_email: boolean
   guest_links: boolean
   account_sync: boolean
   session_days: number

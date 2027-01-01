@@ -38,6 +38,9 @@ pub struct Options {
     pub maintenance: bool,
     pub maintenance_message: String,
     pub open_signup: bool,
+    /// Whether people have to open a link in an email, for a new account or address.
+    /// Does nothing without a mail server.
+    pub verify_email: bool,
     /// Whether links for people without an account work.
     pub guest_links: bool,
     /// Whether people can keep in sync with an account at another app.
@@ -80,6 +83,7 @@ impl Options {
             maintenance: false,
             maintenance_message: String::new(),
             open_signup: config.open_signup,
+            verify_email: config.verify_email,
             guest_links: true,
             account_sync: true,
             session_days: config.session_days,

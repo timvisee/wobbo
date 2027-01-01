@@ -33,7 +33,7 @@
   async function refresh() {
     if (refreshing) return
     refreshing = true
-    const there = await fetch(location.href, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((response) => response.ok && response.headers.has('x-wobbo'), () => false)
+    const there = await fetch(location.href, { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then(async (response) => response.ok && (await response.text()).includes('/assets/')).catch(() => false)
     if (there) location.reload()
     else refreshing = false
   }

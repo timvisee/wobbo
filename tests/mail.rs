@@ -697,3 +697,138 @@ async fn overviews_offer_to_plan_the_day() {
     let email = overview(&mut anna, 4, json!({ "feature_plan": false })).await;
     assert!(!email.contains("/plan"), "{email}");
 }
+
+#[tokio::test]
+async fn addresses_are_confirmed() {
+    let (smtp, inbox) = mail_server(Kind::Plain).await;
+    let app = app_with(|config| {
+        config.smtp = Some(smtp);
+        config.verify_email = true;
+        config.open_signup = true;
+    })
+    .await;
+    let server = Server(app.clone().router());
+    // The first account doesn't wait for email, which may not be set up well yet.
+    let mut anna = server.register("anna", None).await;
+    let home = anna.project("Home").await;
+    let path = format!("/projects/{home}/invites");
+    let invite = anna
+        .ok("POST", &path, json!({ "allow_signup": true }))
+        .await;
+    assert!(inbox.lock().unwrap().is_empty());
+
+    let mut ben = server.client();
+    assert_eq!(ben.ok("GET", "/auth", NONE).await["verify_email"], true);
+    let input = json!({ "email": "ben@example.com", "name": "Ben", "password": "known to others", "invite": token(&invite) });
+    let answer = ben.ok("POST", "/auth/register", input).await;
+    assert_eq!(answer, json!({ "confirm": true }));
+    assert_eq!(ben.cookie, "");
+    let email = arrived(&inbox, 1).await;
+    assert!(email.contains("RCPT TO:<ben@example.com>"));
+    let first = link(&email, "confirm");
+    let shown = ben.ok("GET", &format!("/auth/confirm/{first}"), NONE).await;
+    assert_eq!(
+        shown,
+        json!({ "email": "ben@example.com", "name": "Ben", "new": true })
+    );
+    // There is no account yet, and a password is needed for it.
+    let login = |email: &str, password: &str| json!({ "email": email, "password": password });
+    let early = login("ben@example.com", "known to others");
+    ben.err("POST", "/auth/login", early.clone(), 401).await;
+    ben.err("POST", "/auth/confirm", json!({ "token": first }), 400)
+        .await;
+    let body = json!({ "token": first, "password": "only Ben knows" });
+    let joined = ben.ok("POST", "/auth/confirm", body.clone()).await;
+    assert_eq!(joined["project_id"], json!(home));
+    assert_eq!(ben.state().await["user"]["is_admin"], false);
+    ben.err("POST", "/auth/confirm", body, 400).await;
+    server.client().err("POST", "/auth/login", early, 401).await;
+
+    // Doesn't tell that there is an account, other than to who has the address.
+    let again = json!({ "email": "ben@example.com", "name": "Eve", "password": "x" });
+    let answer = server.client().ok("POST", "/auth/register", again).await;
+    assert_eq!(answer, json!({ "confirm": true }));
+    let email = arrived(&inbox, 2).await;
+    assert!(email.contains("already") && !email.contains("/confirm/"));
+
+    // A new address only counts once it's confirmed, and only the last one.
+    let change = |email: &str| json!({ "email": email, "password": "only Ben knows" });
+    let taken = change("anna@example.com");
+    ben.err("POST", "/me/email", taken, 400).await;
+    for (i, name) in ["typo", "benjamin"].iter().enumerate() {
+        let to = change(&format!("{name}@example.com"));
+        let answer = ben.ok("POST", "/me/email", to).await;
+        assert_eq!(answer, json!({ "confirm": true }));
+        arrived(&inbox, 3 + i).await;
+    }
+    assert_eq!(ben.state().await["user"]["email"], "ben@example.com");
+    let typo = link(&arrived(&inbox, 3).await, "confirm");
+    let mut elsewhere = server.client();
+    elsewhere
+        .err("POST", "/auth/confirm", json!({ "token": typo }), 400)
+        .await;
+    let email = arrived(&inbox, 4).await;
+    assert!(email.contains("RCPT TO:<benjamin@example.com>"));
+    let body = json!({ "token": link(&email, "confirm") });
+    let answer = elsewhere.ok("POST", "/auth/confirm", body).await;
+    assert_eq!(answer, json!({ "email": "benjamin@example.com" }));
+    // That doesn't sign anyone in.
+    assert_eq!(elsewhere.cookie, "");
+    assert_eq!(ben.state().await["user"]["email"], "benjamin@example.com");
+    let email = arrived(&inbox, 5).await;
+    assert!(email.contains("RCPT TO:<ben@example.com>") && email.contains("changed"));
+
+    // Another password stops what was started with the old one.
+    ben.ok("POST", "/me/email", change("late@example.com"))
+        .await;
+    let late = link(&arrived(&inbox, 6).await, "confirm");
+    let password = json!({ "current": "only Ben knows", "password": "a new password" });
+    ben.ok("POST", "/me/password", password).await;
+    ben.err("POST", "/auth/confirm", json!({ "token": late }), 400)
+        .await;
+    // An expired link doesn't work either.
+    let new = json!({ "email": "cas@example.com", "name": "Cas" });
+    let mut cas = server.client();
+    cas.ok("POST", "/auth/register", new).await;
+    let link = link(&arrived(&inbox, 7).await, "confirm");
+    sqlx::query("UPDATE email_confirmations SET expires_at = 1")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    cas.err("GET", &format!("/auth/confirm/{link}"), NONE, 400)
+        .await;
+}
+
+#[tokio::test]
+async fn addresses_are_not_confirmed_without_email() {
+    let server = server_with(|config| {
+        config.verify_email = true;
+        config.open_signup = true;
+    })
+    .await;
+    let mut anna = server.register("anna", None).await;
+    assert_eq!(anna.ok("GET", "/auth", NONE).await["verify_email"], false);
+    server.register("ben", None).await;
+    let new = json!({ "email": "new@example.com", "password": "correct horse" });
+    let answer = anna.ok("POST", "/me/email", new).await;
+    assert_eq!(answer, json!({ "confirm": false }));
+    assert_eq!(anna.state().await["user"]["email"], "new@example.com");
+}
+
+/// An address that doesn't exist is told right away.
+#[tokio::test]
+async fn says_when_a_link_could_not_be_sent() {
+    let (smtp, _) = mail_server(Kind::Refuses).await;
+    let server = server_with(|config| {
+        config.smtp = Some(smtp);
+        config.verify_email = true;
+        config.open_signup = true;
+    })
+    .await;
+    server.register("anna", None).await;
+    let new = json!({ "email": "cas@example.com", "name": "Cas" });
+    server
+        .client()
+        .err("POST", "/auth/register", new, 502)
+        .await;
+}

@@ -96,6 +96,8 @@ export interface Comment {
 export interface AuthInfo {
   needs_setup: boolean
   open_signup: boolean
+  /** Whether new accounts start with a link in an email. */
+  verify_email: boolean
   password_login: boolean
   /** Whether people can get a link by email. */
   forgot_password: boolean

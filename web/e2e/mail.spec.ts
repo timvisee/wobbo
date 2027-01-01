@@ -74,3 +74,56 @@ test('sends reminders by email to who wants that', async ({ browser }) => {
   await server.stop()
   mail.stop()
 })
+
+test('confirms addresses with a link', async ({ browser }) => {
+  const mail = await mailServer()
+  const server = await startServer({ WOBBO_VERIFY_EMAIL: 'true', WOBBO_OPEN_SIGNUP: 'true', WOBBO_SMTP_HOST: '127.0.0.1', WOBBO_SMTP_PORT: mail.port, WOBBO_SMTP_SECURITY: 'none', WOBBO_SMTP_FROM: 'Tasks <todo@example.com>' })
+  const linkIn = async (count: number) => {
+    await expect.poll(() => mail.inbox.length).toBe(count)
+    return mail.inbox[count - 1].match(/http:\/\/localhost:\d+\/confirm\/[0-9a-f]+/)![0]
+  }
+  const anna = await newPerson(browser, server.url)
+  await anna.signUp()
+  expect(mail.inbox).toHaveLength(0)
+
+  const ben = await newPerson(browser, server.url)
+  const { page } = ben
+  await page.goto(server.url)
+  await page.getByRole('button', { name: 'Create an account' }).click()
+  await expect(page.getByLabel('Password')).toHaveCount(0)
+  await page.getByLabel('Name').fill('Ben')
+  await page.getByLabel('Email').fill('ben@example.com')
+  await page.getByRole('button', { name: 'Send me a link' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/confirm-sent.png' })
+  const link = await linkIn(1)
+  await page.goto(link)
+  await expect(page.getByText('Hi Ben!')).toBeVisible()
+  await page.screenshot({ path: 'test-results/confirm-new.png' })
+  await page.getByLabel('Password').fill('a better horse')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByLabel('Password')).toHaveCount(0)
+  await expect.poll(async () => (await ben.state()).user.email).toBe('ben@example.com')
+  await page.goto(link)
+  await expect(page.getByRole('heading', { name: 'This link no longer works' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/confirm-gone.png' })
+  await page.getByRole('link', { name: 'Go to your tasks' }).click()
+
+  // Another address.
+  await page.goto(server.url + '/settings/account')
+  await page.getByLabel('Email address').fill('benjamin@example.com')
+  await page.getByLabel('Your password, to confirm').fill('a better horse')
+  await page.getByRole('button', { name: 'Save email address' }).click()
+  await expect(page.getByText('Open the link that we sent to benjamin@example.com')).toBeVisible()
+  await expect(page.getByLabel('Email address')).toHaveValue('ben@example.com')
+  await page.goto(await linkIn(2))
+  await expect(page.getByText('Use benjamin@example.com for the account of Ben?')).toBeVisible()
+  await page.getByRole('button', { name: 'Use this address' }).click()
+  await expect(page.getByText('Your email address is benjamin@example.com now')).toBeVisible()
+  await expect(page.getByLabel('Email address')).toHaveValue('benjamin@example.com')
+
+  await anna.page.goto(server.url + '/admin/settings')
+  await expect(anna.page.getByRole('checkbox', { name: 'Confirm email addresses' })).toBeChecked()
+  await server.stop()
+  mail.stop()
+})
