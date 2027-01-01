@@ -28,15 +28,11 @@ private struct TaskPage: View {
     /** Changing the description, instead of reading it. */
     @State private var writing = false
     @State private var comment = ""
-    @State private var sheet: Sheet?
+    @State private var sheet: TaskSheet?
     @State private var editing: Comment?
     @FocusState private var focus: Field?
 
     private enum Field { case name, about, comment }
-    private enum Sheet: String, Identifiable {
-        case date, wait, labels, turns, template
-        var id: String { rawValue }
-    }
     private var state: Overview { space.state }
     /** What it is by now, as saving happens at any moment. */
     private var latest: Task { state.task(task.id) ?? task }
@@ -96,27 +92,14 @@ private struct TaskPage: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Task actions", systemImage: "ellipsis") {
                         Button("Go to project", systemImage: "list.bullet") { open(.project(task.projectId)) }
-                        if state.settings.uses(.waiting) || state.isWaiting(task) { Button("Hide until a day", systemImage: "hourglass") { sheet = .wait } }
-                        if state.settings.uses(.templates) { Button("Save as template", systemImage: "square.and.arrow.down") { edit(.template) } }
-                        Button("Delete", systemImage: "trash", role: .destructive) {
-                            space.delete([task])
-                            dismiss()
-                        }
+                        TaskMenuItems(task: latest, ask: edit) { dismiss() }
                     }
                 }
             }
         }
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) { commentField }
-        .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .date: DateSheet(schedule: latest.schedule) { space.setSchedule([latest], $0) }
-            case .wait: WaitSheet(tasks: [latest])
-            case .labels: LabelSheet(tasks: [latest])
-            case .turns: TurnsSheet(task: latest)
-            case .template: if let project = state.project(task.projectId) { SaveTemplateSheet(project: project, task: latest) }
-            }
-        }
+        .sheets($sheet, for: [latest])
         .sheet(item: $editing) { comment in TextSheet(title: "Edit comment", text: comment.content) { space.updateComment(latest, comment.id, $0) } }
         .onAppear(perform: show)
         // Follow edits by others, but not while typing.
@@ -201,15 +184,7 @@ private struct TaskPage: View {
     @ViewBuilder private var properties: some View {
         let today = state.today
         Menu {
-            ForEach(state.activeProjects) { project in
-                let sections = state.sections(of: project.id)
-                if sections.isEmpty { Button(project.name) { space.move(latest, to: project.id, section: nil) } } else {
-                    Menu(project.name) {
-                        Button("No section") { space.move(latest, to: project.id, section: nil) }
-                        ForEach(sections) { section in Button(section.name) { space.move(latest, to: project.id, section: section.id) } }
-                    }
-                }
-            }
+            PlaceMenu { space.move(latest, to: $0, section: $1) }
         } label: {
             row("Project") { ProjectMark(project: state.project(task.projectId)) } content: {
                 Text([state.project(task.projectId)?.name, state.section(task.sectionId)?.name].compactMap { $0 }.joined(separator: " / "))
@@ -239,10 +214,7 @@ private struct TaskPage: View {
         if state.isShared(task.projectId) {
             let person = state.person(task.projectId, task.assigneeId), next = nextTurn(task, members: state.members(of: task.projectId))
             Menu {
-                Button("Nobody") { space.update(latest, ["assignee_id": nil]) }
-                ForEach(state.members(of: task.projectId)) { member in Button(member.name) { space.update(latest, ["assignee_id": .string(member.id)]) } }
-                if next != nil { Button(task.assigneeId == state.me ? "Skip my turn" : "Skip this turn", systemImage: "arrow.right") { space.skipTurn(latest) } }
-                if next != nil || state.settings.uses(.chores) { Button("Take turns", systemImage: "arrow.triangle.2.circlepath") { edit(.turns) } }
+                PersonMenu(task: latest, ask: edit)
             } label: {
                 row(next == nil ? "Assignee" : "Turn") { Image(systemName: "person") } content: {
                     Text(person?.name ?? "Assign").foregroundStyle(person == nil ? tones.muted : tones.text)
@@ -257,7 +229,7 @@ private struct TaskPage: View {
     }
 
     /** What was typed in the name counts for what opens. */
-    private func edit(_ which: Sheet) {
+    private func edit(_ which: TaskSheet) {
         save()
         focus = nil
         sheet = which

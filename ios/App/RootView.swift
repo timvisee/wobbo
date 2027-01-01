@@ -6,6 +6,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     @State private var adding: NewTask?
+    @State private var selection = Selection()
     @State private var page = Tab.today
 
     enum Tab { case today, upcoming, browse, search }
@@ -17,7 +18,8 @@ struct RootView: View {
             tab(.browse, "Browse", "list.bullet") { BrowseView() }
             tab(.search, "Search", "magnifyingglass") { SearchView() }
         }
-        .environment(\.add) { adding = $0 }
+        .environment(\.add) { adding = $0 }.environment(selection)
+        .onChange(of: page) { selection.clear() }
         .onChange(of: model.target, initial: true) { _, target in
             guard let target, model.space === space else { return }
             adding = target == .add ? NewTask() : nil

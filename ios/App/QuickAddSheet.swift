@@ -9,6 +9,8 @@ struct NewTask: Identifiable {
     var parentId: String?
     var dueDate: String?
     var label: String?
+    /** The task to put it above. */
+    var before: String?
 }
 
 struct QuickAddSheet: View {

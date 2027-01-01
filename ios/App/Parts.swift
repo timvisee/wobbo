@@ -19,6 +19,7 @@ extension EnvironmentValues {
 struct Pages<Content: View>: View {
     @Environment(Space.self) private var space
     @Environment(AppModel.self) private var model
+    @Environment(Selection.self) private var selection: Selection?
     @State private var path: [Route] = []
     /** Whether what a notification is about opens here. */
     var isMain = false
@@ -26,8 +27,8 @@ struct Pages<Content: View>: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            content.navigationDestination(for: Route.self) { route in
-                switch route {
+            content.selects().navigationDestination(for: Route.self) { route in
+                Group { switch route {
                 case .task(let id): TaskView(id: id)
                 case .project(let id): ProjectView(id: id)
                 case .label(let name): QueryView(page: .label, title: "@\(name)") { $0.open.filter { $0.labels.contains(name) } }
@@ -45,7 +46,8 @@ struct Pages<Content: View>: View {
                 case .notices: NoticesView()
                 case .activity(let project): ActivityView(projectId: project)
                 case .trash: TrashView()
-                }
+                } }
+                .selects()
             }
         }
         .onChange(of: model.target, initial: true) { _, target in
@@ -58,6 +60,7 @@ struct Pages<Content: View>: View {
             }
             model.target = nil
         }
+        .onChange(of: path) { selection?.clear() }
         .environment(\.open) { route in if path.last != route { path.append(route) } }
     }
 }
@@ -78,7 +81,12 @@ struct TaskRow: View {
     var isGrouped = false
     /** On a board, where holding it is for moving. */
     var isCard = false
-    @State private var scheduling = false
+    /** How deep it is within tasks that are unfolded. */
+    var level = 0
+    /** Whether its subtasks are shown below it. */
+    var unfolded: Binding<Bool>?
+    @Environment(Selection.self) private var selection: Selection?
+    @State private var sheet: TaskSheet?
     /** Shown as done before it goes away. */
     @State private var completing = false
 
@@ -87,33 +95,47 @@ struct TaskRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            CheckButton(task: task, done: task.isDone || completing, toggle: toggle)
-            Button { open(.task(task.id)) } label: {
+            if let selection, selection.isOn {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.dotted").font(.title2).foregroundStyle(isSelected ? tones.accent : tones.muted).frame(minWidth: 32, minHeight: 32).accessibilityHidden(true)
+            } else { CheckButton(task: task, done: task.isDone || completing, toggle: toggle) }
+            Button { if let selection, selection.isOn { selection.toggle(task.id) } else { open(.task(task.id)) } } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(task.content).strikethrough(task.isDone).foregroundStyle(task.isDone ? .secondary : .primary)
                     if !details.isEmpty { HStack(spacing: 8) { ForEach(details, id: \.text) { $0.view } }.type(.caption).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityHint("Opens the task")
+            .buttonStyle(.plain).accessibilityHint(selection?.isOn == true ? "Selects the task" : "Opens the task").accessibilityAddTraits(isSelected ? .isSelected : [])
+            if let unfolded, !state.subtasks(of: task.id).isEmpty {
+                Button { withAnimation(.snappy) { unfolded.wrappedValue.toggle() } } label: {
+                    Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(tones.muted).rotationEffect(.degrees(unfolded.wrappedValue ? 90 : 0)).frame(width: 30, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel(unfolded.wrappedValue ? "Hide subtasks" : "Show subtasks")
+            }
         }
+        .padding(.leading, CGFloat(level) * 26)
+        .sensoryFeedback(.selection, trigger: isSelected)
         .taskRow(isGrouped: isGrouped)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if !task.isDone { Button("Complete", systemImage: "checkmark", action: toggle).tint(.green) }
         }
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
-            Button("Date", systemImage: "calendar") { scheduling = true }.tint(.orange)
+            Button("Date", systemImage: "calendar") { sheet = .date }.tint(.orange)
         }
-        .modifier(Held(hasMenu: !isCard) {
+        .modifier(Held(hasMenu: !isCard && selection?.isOn != true) {
+            if let selection { Button("Select", systemImage: "checkmark.circle.badge.plus") { withAnimation { selection.toggle(task.id) } } }
             Button("Today", systemImage: "star") { space.setSchedule([task], moved(to: state.today)) }
             Button("Tomorrow", systemImage: "sunrise") { space.setSchedule([task], moved(to: day(state.today, plus: 1))) }
-            Button("Pick a date", systemImage: "calendar") { scheduling = true }
+            Button("Pick a date", systemImage: "calendar") { sheet = .date }
             PriorityMenu(value: task.priority) { space.update(task, ["priority": JSON($0)]) }
-            Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
+            Button("Labels", systemImage: "tag") { sheet = .labels }
+            TaskMenuItems(task: task) { sheet = $0 }
         })
-        .sheet(isPresented: $scheduling) { DateSheet(schedule: task.schedule) { space.setSchedule([task], $0) } }
+        .sheets($sheet, for: [task])
     }
+
+    private var isSelected: Bool { selection?.ids.contains(task.id) == true }
 
     private func moved(to date: String) -> Schedule { Schedule(dueDate: date, dueTime: task.dueTime, recurrence: task.recurrence) }
 
@@ -193,11 +215,32 @@ struct TaskRows: View {
     var onOrder: (([String]) -> Void)?
     var isGrouped = false
 
+    /** Tasks of which the subtasks are shown. */
+    @State private var unfolded = Set<String>()
+
+    private struct Row: Identifiable {
+        let task: Task
+        let level: Int
+        var id: String { task.id }
+    }
+    private func rows(_ tasks: [Task], _ level: Int = 0) -> [Row] {
+        tasks.flatMap { task in [Row(task: task, level: level)] + (unfolded.contains(task.id) ? rows(space.state.subtasks(of: task.id), level + 1) : []) }
+    }
+
     var body: some View {
-        ForEach(tasks) { TaskRow(task: $0, showProject: showProject, showDate: showDate, isGrouped: isGrouped) }
+        let rows = rows(tasks), top = Set(tasks.map(\.id))
+        ForEach(rows) { row in
+            TaskRow(
+                task: row.task, showProject: showProject && row.level == 0, showDate: showDate || row.level > 0, isGrouped: isGrouped, level: row.level,
+                unfolded: Binding(get: { unfolded.contains(row.id) }, set: { if $0 { unfolded.insert(row.id) } else { unfolded.remove(row.id) } })
+            )
+            .moveDisabled(row.level > 0)
+        }
             .onMove(perform: canMove ? { from, to in
-                var ids = tasks.map(\.id)
+                // Those below a task come along with it.
+                var ids = rows.map(\.id)
                 ids.move(fromOffsets: from, toOffset: to)
+                ids = ids.filter(top.contains)
                 if let onOrder { onOrder(ids) } else { space.reorder(ids) }
             } : nil)
     }

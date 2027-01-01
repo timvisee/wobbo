@@ -19,6 +19,28 @@ extension Space {
         return id
     }
 
+    /** Add a list. */
+    @discardableResult public func addTasks(_ inputs: [Fields]) -> [String] {
+        let at = now(), ids = inputs.map { _ in newId() }
+        change(zip(inputs, ids).map { input, id in
+            let place = state.task(input["parent_id"]?.text)?.projectId ?? input["project_id"]?.text ?? state.data.inbox?.id
+            let body = input + ["id": .string(id), "project_id": JSON(place), "at": .int(at)]
+            return Step(method: "POST", path: "/tasks", body: body, name: input["content"]?.text) { $0.adding([body], at: at) }
+        })
+        return ids
+    }
+
+    /** Move tasks that were just added above another one, those that are in the same place. */
+    public func placeBefore(_ added: [String], _ other: String) {
+        guard let next = state.task(other) else { return }
+        let ids = added.filter { id in state.task(id).map { $0.projectId == next.projectId && $0.sectionId == next.sectionId && $0.parentId == next.parentId } ?? false }
+        if ids.isEmpty { return }
+        // Without groups, sections are mixed.
+        let mixed = next.parentId == nil && state.project(next.projectId).map { state.options(.project, $0).group == .none } ?? false
+        let list = state.data.tasks.filter { !ids.contains($0.id) && !$0.isDone && $0.projectId == next.projectId && (mixed || $0.sectionId == next.sectionId) && $0.parentId == next.parentId }
+        reorder(state.sorted(list, ViewOptions(sort: .manual, group: .none)).flatMap { $0.id == other ? ids + [other] : [$0.id] })
+    }
+
     private func updateStep(_ task: Task, _ input: Fields) -> Step {
         Step(method: "PATCH", path: "/tasks/\(task.id)", body: input, name: task.content) { $0.changing(task.id, input) }
     }

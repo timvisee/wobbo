@@ -325,6 +325,11 @@ private final class FakeServer: Transport, @unchecked Sendable {
     let copy = space.duplicate(all("a")[0]), below = space.state.subtasks(of: copy)
     #expect(below.map(\.content) == ["sub", "sub2"] && below[1].waitsFor == below[0].id && space.state.task(copy)?.labels == ["x"])
 
+    let added = space.addTasks([["content": "x", "project_id": "p"], ["content": "y", "project_id": "p"]])
+    space.placeBefore(added, "c")
+    let order = space.state.sorted(space.state.open.filter { $0.parentId == nil && $0.projectId == "p" }, ViewOptions(sort: .manual, group: .none)).map(\.content)
+    #expect(Array(order.drop { $0 != "x" }.prefix(3)) == ["x", "y", "c"])
+
     space.changeLabels(all("a", "c"), add: ["y"], remove: ["x"])
     #expect(all("a")[0].labels == ["y"] && all("c")[0].labels == ["y"])
     space.move(all("a", "sub", "c"), to: "q", section: nil)
