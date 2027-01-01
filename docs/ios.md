@@ -4,7 +4,10 @@ The app for iPhones needs iOS 17. It isn't finished yet. You can add, plan, edit
 projects, labels and search. It works offline, like the [Android app](android.md): changes are kept on the device and sent
 once the server can be reached.
 
-Not there yet: reminders and other notifications, widgets, sharing to the app, planning your day, templates, statistics,
+Turn on reminders under **Browse, Settings, Reminders**. Those for tasks come from the iPhone itself, also offline. Comments
+and assigned tasks are only looked for when iOS lets the app run in the background, which can take hours.
+
+Not there yet: widgets, sharing to the app, planning your day, templates, statistics,
 the board, looks, several accounts, and managing labels and members.
 
 ## Where things are

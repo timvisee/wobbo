@@ -161,9 +161,11 @@ extension Space {
 
     // Comments.
 
-    public func addComment(_ task: Task, _ content: String) {
+    public func addComment(_ task: Task, _ content: String) { addComment(taskId: task.id, content) }
+    /** It may be about a task that isn't here yet. */
+    public func addComment(taskId: String, _ content: String) {
         let comment = Comment(id: newId(), userId: state.me, userName: state.user?.name, content: content, createdAt: now())
-        change("POST", "/tasks/\(task.id)/comments", ["id": .string(comment.id), "at": .int(comment.createdAt), "content": .string(content)], name: content) { $0.changingComments(task.id, by: 1) { $0.append(comment) } }
+        change("POST", "/tasks/\(taskId)/comments", ["id": .string(comment.id), "at": .int(comment.createdAt), "content": .string(content)], name: content) { $0.changingComments(taskId, by: 1) { $0.append(comment) } }
     }
 
     public func deleteComment(_ task: Task, _ id: String) {

@@ -66,7 +66,7 @@ struct Day: Equatable, Comparable {
     static func < (a: Day, b: Day) -> Bool { a.number < b.number }
 }
 
-private func gregorian(_ zone: TimeZone) -> Calendar {
+func gregorian(_ zone: TimeZone) -> Calendar {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = zone
     return calendar

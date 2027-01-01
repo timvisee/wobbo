@@ -3,6 +3,7 @@ import WobboCore
 
 struct RootView: View {
     @Environment(Space.self) private var space
+    @Environment(AppModel.self) private var model
     @State private var adding: NewTask?
     @State private var page = Tab.today
 
@@ -17,6 +18,11 @@ struct RootView: View {
         }
         .tint(.accent(space.state.accent))
         .environment(\.add) { adding = $0 }
+        .onChange(of: model.target, initial: true) { _, target in
+            guard target != nil else { return }
+            adding = nil
+            page = .today
+        }
         .sheet(item: $adding) { QuickAddSheet(new: $0).environment(space).tint(.accent(space.state.accent)) }
         .alert("Something wasn’t saved", isPresented: Binding(get: { !space.problems.isEmpty && adding == nil }, set: { _ in }), presenting: space.problems.first) { problem in
             if let content = problem.content {
@@ -30,7 +36,7 @@ struct RootView: View {
     }
 
     private func tab(_ tab: Tab, _ title: String, _ icon: String, @ViewBuilder _ content: () -> some View) -> some View {
-        Pages(content: content)
+        Pages(isMain: tab == .today, content: content)
             // Above the tab bar, on every page.
             .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote() }.padding(.bottom, 58) } }
             .tabItem { Label(title, systemImage: icon) }

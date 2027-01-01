@@ -5,7 +5,7 @@ import WobboCore
 
 /** Where people can go. */
 enum Route: Hashable {
-    case task(String), project(String), label(String), assigned, waiting, completed, settings
+    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders
 }
 
 extension EnvironmentValues {
@@ -17,7 +17,10 @@ extension EnvironmentValues {
 
 /** A tab with its own pages. */
 struct Pages<Content: View>: View {
+    @Environment(AppModel.self) private var model
     @State private var path: [Route] = []
+    /** Whether what a notification is about opens here. */
+    var isMain = false
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -31,8 +34,18 @@ struct Pages<Content: View>: View {
                 case .waiting: QueryView(page: .waiting, title: "Waiting") { $0.waitingTasks }
                 case .completed: CompletedView()
                 case .settings: SettingsView()
+                case .reminders: ReminderSettings()
                 }
             }
+        }
+        .onChange(of: model.target, initial: true) { _, target in
+            guard isMain, let target else { return }
+            switch target {
+            case .task(let id): path = [.task(id)]
+            case .project(let id): path = [.project(id)]
+            case .today: path = []
+            }
+            model.target = nil
         }
         .environment(\.open) { route in if path.last != route { path.append(route) } }
     }

@@ -11,6 +11,13 @@ public struct Settings: Sendable {
     public var timeFormat: String { fields["time_format"]?.text ?? "auto" }
     public var goal: Int { fields["goal"]?.number ?? 5 }
     public var timezone: String? { fields["timezone"]?.text }
+    public var notifyDue: Bool { fields["notify_due"]?.flag ?? true }
+    /** In minutes. */
+    public var notifyBefore: Int { fields["notify_before"]?.number ?? 0 }
+    public var notifyOverview: Bool { fields["notify_overview"]?.flag ?? false }
+    public var notifyOverviewAt: String { fields["notify_overview_at"]?.text ?? "08:00" }
+    public var notifyAssigned: Bool { fields["notify_assigned"]?.flag ?? false }
+    public var notifyComments: Bool { fields["notify_comments"]?.flag ?? false }
     /** The order that someone chose for a day. */
     public func planned(on day: String) -> [String]? {
         guard let plan = fields["planned"]?.fields, plan["date"]?.text == day else { return nil }

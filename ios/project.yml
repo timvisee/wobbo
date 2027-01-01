@@ -38,6 +38,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # People run their own server, also at home without HTTPS. The app warns about that.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.timvisee.wobbo.sync]
         NSLocalNetworkUsageDescription: Wobbo needs this to reach a server in your own network.
 schemes:
   Wobbo:

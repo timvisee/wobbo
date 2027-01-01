@@ -83,6 +83,7 @@ struct SettingsView: View {
                 LabeledContent("Email", value: space.account.email)
                 LabeledContent("Server", value: space.account.server)
             }
+            Section { NavigationLink("Reminders", value: Route.reminders) }
             Section("Dates") {
                 Picker("Time", selection: setting("time_format", state.settings.timeFormat)) {
                     Text("Like this device").tag("auto")

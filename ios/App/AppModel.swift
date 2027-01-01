@@ -15,9 +15,13 @@ final class AppModel {
     private(set) var ended: Account?
     /** Changes of theirs that were not sent. */
     private(set) var unsent = 0
+    /** What a notification or link asks for. */
+    var target: Target?
+    @ObservationIgnored let notifier = Notifier()
     @ObservationIgnored private let monitor = NWPathMonitor()
 
     init() {
+        notifier.start(self)
         #if DEBUG
         // To start signed in, such as for pictures.
         let given = ProcessInfo.processInfo.environment
@@ -40,6 +44,7 @@ final class AppModel {
         let folder = URL.applicationSupportDirectory.appending(path: "accounts/\(account.key)")
         let space = Space(account, storage: Storage(folder: folder), userAgent: Device.userAgent, data: data)
         space.onAccount = { try? Vault.save($0) }
+        space.onState = { [weak self] in self?.notifier.planSoon() }
         space.onSignedOut = { [weak self, weak space] in
             guard let self, let space else { return }
             try? Vault.save(space.account)
@@ -49,6 +54,7 @@ final class AppModel {
     }
 
     private func leave(_ space: Space) {
+        notifier.forget(space.account, signedOut: false)
         ended = space.account
         unsent = space.connection.waiting
         self.space = nil
@@ -66,31 +72,35 @@ final class AppModel {
     func signOut() async {
         guard let space else { return }
         Vault.clear()
+        notifier.forget(space.account, signedOut: true)
         self.space = nil
         await space.signOut()
     }
 
     func changed(_ phase: ScenePhase) {
         guard let space else { return }
-        if phase == .active { space.listen() }
+        if phase == .active {
+            space.listen()
+            space.shareTimezone()
+            notifier.planSoon()
+        }
         if phase == .background {
             space.rest()
+            Notifier.scheduleRefresh()
             // Some more time to send what was just changed.
-            let app = UIApplication.shared
-            var id = UIBackgroundTaskIdentifier.invalid
-            func finish() {
-                if id != .invalid { app.endBackgroundTask(id) }
-                id = .invalid
-            }
-            id = app.beginBackgroundTask { finish() }
             Job {
-                if space.hasChanges { await space.synchronize() }
-                await space.settle()
-                finish()
+                await finishing {
+                    if space.hasChanges { await space.synchronize() }
+                    await notifier.plan()
+                    await space.settle()
+                }
             }
         }
     }
 }
+
+/** Where to go in the app. */
+enum Target: Equatable { case task(String), project(String), today }
 
 enum Device {
     /** What the server shows in the list of devices, see `web/src/lib/device.ts`. */

@@ -14,5 +14,6 @@ struct WobboApp: App {
             .environment(model)
             .onChange(of: phase, initial: true) { _, phase in model.changed(phase) }
         }
+        .backgroundTask(.appRefresh(Notifier.refreshId)) { await model.notifier.refresh() }
     }
 }

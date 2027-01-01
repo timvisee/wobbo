@@ -51,7 +51,7 @@ struct Step {
 
 @MainActor @Observable public final class Space {
     public private(set) var account: Account
-    public private(set) var state: Overview
+    public private(set) var state: Overview { didSet { onState() } }
     public private(set) var connection = Connection()
     public private(set) var problems: [Problem]
     public private(set) var message: Message?
@@ -62,6 +62,9 @@ struct Step {
     @ObservationIgnored public var onSignedOut: () -> Void = {}
     /** Something about the account itself is different. */
     @ObservationIgnored public var onAccount: (Account) -> Void = { _ in }
+
+    /** The tasks or anything else may be different. */
+    @ObservationIgnored public var onState: () -> Void = {}
 
     @ObservationIgnored private let storage: Storage
     @ObservationIgnored private let userAgent: String
