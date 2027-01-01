@@ -24,23 +24,36 @@ const SHADES = ['near', 'mid', 'far', 'pop', 'glow', 'paper']
 
 const SCENES = {
   hills: ['Hills', 'home countryside nature landscape sun', (d) => {
-    d.sun(905, 62, 30).cloud('paper', 470, 74, 0.9, 0.7).cloud('paper', 1180, 60, 1.1, 0.7).cloud('paper', 180, 58, 0.8, 0.7)
-    d.land('far', [122, 96, 118, 88, 116, 92, 120, 104]).land('mid', [156, 132, 144, 126, 150, 134, 152])
-    row(d, [['house', 704, { y: 146, size: 0.68 }], ...[590, 620, 790, 1010, 1040, 300, 330, 1330].map((x, i) => ['tree', x, { y: 152 + (i % 3) * 3, size: 0.55 + (i % 3) * 0.13 }])])
-    d.land('near', [182, 168, 178, 166, 176, 168, 180])
+    const mid = [158, 138, 158, 130, 156, 136, 156]
+    d.sun(960, 60, 28).cloud('paper', 560, 62, 0.9, 0.7).cloud('paper', 1220, 56, 1.1, 0.7).cloud('paper', 200, 58, 0.8, 0.7)
+    d.land('far', [122, 98, 120, 92, 122, 94, 120, 104])
+    for (const [x, size] of [[240, 0.95], [282, 0.72], [655, 0.72], [692, 0.95], [905, 0.9], [1290, 0.75], [1330, 1], [1372, 0.8]]) d.at(x, d.height(mid, x) + 3, things.tree, { size })
+    d.at(800, 134, things.house, { size: 0.76 }).land('mid', mid)
+    // From the door to the foot of the hill, wider where it's closer.
+    d.path('far', 'M797 130C800 144 776 150 782 164C786 176 806 182 812 200H842C838 180 806 174 804 163C802 151 812 144 804 130Z', 0.9)
+    d.land('near', [178, 186, 172, 190, 172, 186, 176])
   }],
   mountains: ['Mountains', 'alps hiking climbing adventure goals', (d) => {
-    d.sun(640, 62, 24).cloud('paper', 1010, 58, 0.9, 0.7).cloud('paper', 360, 52, 0.8, 0.7)
-    for (const [x, size] of [[120, 1], [420, 1.15], [760, 0.95], [1060, 1.15], [1390, 1.05]]) d.at(x, 176, (d) => d.path('far', 'M0-120L96 0H-96z').path('paper', 'M0-120L24-90L10-96L0-82L-10-96L-24-90z'), { size })
-    for (const [x, size] of [[250, 0.95], [590, 0.85], [890, 1.22], [1230, 0.9], [1540, 1]]) d.at(x, 190, things.mountain, { size })
-    d.land('near', [176, 184, 172, 182, 170, 182, 174])
-    for (let x = 20; x < 1600; x += 58) d.at(x + d.between(-16, 16), 186, things.tree, { size: d.between(0.4, 0.75) })
+    const near = [176, 184, 172, 182, 170, 182, 174]
+    d.sun(640, 56, 24).cloud('paper', 975, 40, 0.75, 0.7).cloud('paper', 270, 50, 0.8, 0.7)
+    // Down to the very bottom, behind the land.
+    for (const [x, size] of [[120, 1.2], [420, 1.35], [760, 1.15], [1060, 1.35], [1390, 1.25]]) d.at(x, 200, (d) => d.path('far', 'M0-120L96 0H-96z').path('paper', 'M0-120L24-90L10-96L0-82L-10-96L-24-90z'), { size })
+    for (const [x, size] of [[250, 1.02], [590, 0.93], [890, 1.3], [1230, 0.98], [1540, 1.08]]) d.at(x, 200, things.mountain, { size })
+    for (let x = 20; x < 1600; x += 58) { const at = x + d.between(-16, 16); d.at(at, d.height(near, at) + 2, things.tree, { size: d.between(0.4, 0.75) }) }
+    d.land('near', near)
   }],
   forest: ['Forest', 'woods trees nature walk camping', (d) => {
-    d.sun(830, 74, 30)
-    for (const [shade, y, step, size] of [['far', 160, 46, 1.5], ['mid', 176, 54, 1.45], ['near', 196, 66, 1.3]])
-      for (let x = -10; x < 1620; x += step) if (shade !== 'near' || Math.abs(x - 815) > 120) d.at(x + d.between(-9, 9), y + 6, (d) => d.path(shade, 'M0-76L15-48H8L21-22H12L27 6H-27L-12-22H-21L-8-48H-15Z'), { size: size * d.between(0.78, 1.12) })
-    d.land('near', [176, 180, 174, 180, 176, 180, 174])
+    const near = [184, 188, 183, 188, 184, 188, 183]
+    d.sun(830, 66, 30)
+    d.land('mid', [172, 168, 173, 168, 173, 168, 172])
+    for (const [shade, y, step, size] of [['far', 166, 46, 1.5], ['mid', 188, 54, 1.45], ['near', 0, 74, 1.2]])
+      for (let x = -10; x < 1620; x += step) if (shade !== 'near' || Math.abs(x - 815) > 120) {
+        const at = x + d.between(-9, 9)
+        // Those in front stand on a stem.
+        d.at(at, shade === 'near' ? d.height(near, Math.max(0, Math.min(1599, at))) - 14 : y, (d) => d.path(shade, 'M0-76L15-48H8L21-22H12L27 0H-27L-12-22H-21L-8-48H-15Z'), { size: size * d.between(0.78, 1.12) })
+        if (shade === 'near') d.rect(shade, at - 4, d.height(near, Math.max(0, Math.min(1599, at))) - 15, 8, 20)
+      }
+    d.land('near', near)
   }],
   waves: ['Waves', 'sea ocean water boat sailing holiday summer', (d) => {
     d.sun(690, 92, 34).cloud('paper', 1080, 60, 1, 0.75).cloud('paper', 360, 66, 0.9, 0.75)
@@ -196,8 +209,8 @@ const THEMES = {
   }],
   bikes: ['Cycling', 'bike bicycle ride commute', (d) => {
     d.sun(900, 56, 24).cloud('paper', 660, 62, 0.9, 0.7).cloud('paper', 1260, 56, 1, 0.7).cloud('paper', 240, 56, 1, 0.7); hills(d)
-    for (const x of [90, 600, 680, 1010, 1100, 1500]) d.at(x, 184, things.round(x % 20 ? 'mid' : 'near'), { size: 1.1 })
-    ground(d); row(d, [['bike', 820, { size: 1.15 }], ['bike', 340], ['bike', 1300], ['bike', 480, { size: 0.9 }]])
+    for (const x of [90, 640, 710, 1010, 1100, 1500]) d.at(x, 184, things.round(x % 20 ? 'mid' : 'near'), { size: 1.1 })
+    ground(d); row(d, [['bike', 820, { size: 1.1 }], ['bike', 320, { size: 1.1 }], ['bike', 490, { size: 1.1 }], ['bike', 1300, { size: 1.1 }]])
   }],
   party: ['Party', 'birthday celebration cake balloons', (d) => {
     for (let i = 0; i < 60; i++) d.at((i * 137.5) % 1600, (i * 61.8) % 150, (d) => d.rect(SHADES[i % 6], -4, -7, 8, 14, 2), { turn: i * 47 })
@@ -215,11 +228,11 @@ const THEMES = {
   kids: ['Toys', 'kids children baby play', (d) => {
     for (const [i, r] of [150, 126, 102].entries()) d.ring(['pop', 'glow', 'mid'][i], 800, 190, r, 20, 0.5)
     d.cloud('paper', 380, 66, 1, 0.75).cloud('paper', 1180, 60, 1.1, 0.75).cloud('paper', 90, 70, 0.9, 0.75).cloud('paper', 1500, 72, 0.9, 0.75)
-    ground(d); row(d, [['bear', 800, { size: 1.1 }], ['blocks', 690], ['rocket', 905, { y: 176, size: 0.9 }], ['car', 1030, { size: 0.75 }], ['ball', 1120], ['bear', 1220], ['blocks', 1330], ['rocket', 1440, { y: 176 }], ['ball', 580, { size: 0.9 }], ['car', 470, { size: 0.85 }], ['rocket', 360, { y: 176 }], ['bear', 260], ['blocks', 130]])
+    ground(d); row(d, [['bear', 800, { size: 1.1 }], ['blocks', 690], ['rocket', 905, { y: 174, size: 0.9 }], ['car', 1030, { size: 0.75 }], ['ball', 1120], ['bear', 1220], ['blocks', 1330], ['rocket', 1440, { y: 174 }], ['ball', 580, { size: 0.9 }], ['car', 470, { size: 0.85 }], ['rocket', 360, { y: 174 }], ['bear', 260], ['blocks', 130]])
   }],
   games: ['Games', 'play dice board video gaming', (d) => {
     for (let x = 0; x < 1600; x += 40) for (let y = 0; y < 200; y += 40) if ((x + y) % 80) d.rect('far', x, y, 40, 40, 0, 0.35)
-    ground(d); row(d, [['controller', 800, { size: 1.2 }], ['dice', 905], [things.pawn('pop'), 690, { size: 1.15 }], [things.pawn('near'), 640], ['dice', 962, { size: 0.75, turn: 10 }], [things.pawn('glow'), 1040, { size: 1.15 }], ['controller', 1170], ['dice', 1290], [things.pawn('near'), 1360], [things.pawn('pop'), 1410, { size: 1.15 }], ['dice', 1500], ['dice', 560], ['controller', 430], [things.pawn('glow'), 320, { size: 1.15 }], [things.pawn('mid'), 270], ['dice', 190], ['controller', 70]])
+    ground(d); row(d, [['controller', 800, { size: 1.2 }], [things.dice(5), 900], [things.pawn('pop'), 690, { size: 1.15 }], [things.pawn('near'), 640], [things.dice(3), 955], [things.pawn('glow'), 1040, { size: 1.15 }], ['controller', 1170], [things.dice(6), 1290], [things.pawn('near'), 1360], [things.pawn('pop'), 1410, { size: 1.15 }], [things.dice(1), 1500], [things.dice(4), 560], ['controller', 430], [things.pawn('glow'), 320, { size: 1.15 }], [things.pawn('mid'), 270], [things.dice(2), 190], ['controller', 70]])
   }],
   art: ['Art', 'painting drawing creative design craft hobby', (d) => {
     for (const [shade, x, y, r] of [['pop', 560, 60, 40], ['glow', 1020, 70, 46], ['mid', 230, 70, 44], ['pop', 1340, 60, 42], ['glow', 400, 110, 24], ['mid', 1160, 40, 22]]) d.path(shade, `M${x - r} ${y}c0-${r} ${r * 0.8}-${r * 1.2} ${r * 1.2}-${r * 0.7}s${r * 1.1} ${r * 0.2} ${r * 0.8} ${r}s-${r * 0.5} ${r * 1.1}-${r * 1.1} ${r * 0.7}s-${r * 0.9}-${r * 0.3}-${r * 0.9}-${r}z`, 0.4)
@@ -240,7 +253,7 @@ const THEMES = {
   money: ['Money', 'finance savings budget bills taxes', (d) => {
     d.path('far', 'M0 200V140H60V120H150V132H240V100H330V112H430V84H520V96H620V66H720V78H820V50H920V62H1020V36H1130V52H1230V28H1330V44H1440V20H1600V200Z', 0.6)
     d.line('mid', 'M0 122L150 104L240 116L430 72L620 54L820 36L1020 26L1230 20L1600 8', 4, 0.6)
-    ground(d); row(d, [['piggy', 800, { size: 1.3 }], ['coins', 900], ['calendar', 690], ['clipboard', 1030], ['coins', 1120], ['piggy', 1270], ['calendar', 1390], ['coins', 1470], ['coins', 560], ['clipboard', 480], ['piggy', 360], ['coins', 220], ['calendar', 130]])
+    ground(d); row(d, [['piggy', 800, { size: 1.3 }], ['coins', 904], ['calendar', 676], ['clipboard', 1030], ['coins', 1120], ['piggy', 1270], ['calendar', 1390], ['coins', 1470], ['coins', 560], ['clipboard', 480], ['piggy', 360], ['coins', 220], ['calendar', 130]])
   }],
   planning: ['Calendar', 'schedule dates agenda planning event', (d) => {
     for (let x = 0, i = 0; x < 1600; x += 64) for (let y = 4; y < 200; y += 50, i++) { const kind = (i * 7) % 11; d.rect(kind === 0 ? 'pop' : kind === 3 ? 'glow' : 'paper', x + 3, y + 3, 58, 44, 6, kind === 0 || kind === 3 ? 0.9 : 0.6); d.rect(kind === 0 ? 'paper' : 'mid', x + 10, y + 10, 11, 8, 2, 0.8); if (kind % 3 === 1) d.rect('mid', x + 10, y + 27, 42, 6, 3, 0.7); if (kind % 4 === 2) d.rect('pop', x + 10, y + 36, 28, 6, 3, 0.8) }

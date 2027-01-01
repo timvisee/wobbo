@@ -79,6 +79,17 @@ export class Drawing {
   sun = (x, y, r, shade = 'glow') => this.dot(shade, x, y, r * 2.3, 0.16).dot(shade, x, y, r * 1.6, 0.3).dot(shade, x, y, r)
   star = (shade, x, y, r, opacity = 1) => this.path(shade, `M${x} ${y - r}Q${x + r * 0.14} ${y - r * 0.14} ${x + r} ${y}Q${x + r * 0.14} ${y + r * 0.14} ${x} ${y + r}Q${x - r * 0.14} ${y + r * 0.14} ${x - r} ${y}Q${x - r * 0.14} ${y - r * 0.14} ${x} ${y - r}Z`, opacity)
   cloud = (shade, x, y, size = 1, opacity = 1) => this.at(x, y, (d) => d.path(shade, 'M-46 0a17 17 0 0 1 4-33a25 25 0 0 1 47-9a19 19 0 0 1 31 12a15 15 0 0 1 8 30z', opacity), { size })
+  /** How high that land is somewhere, to put things on it. */
+  height(heights, x) {
+    const step = 1600 / (heights.length - 1), i = Math.max(0, Math.min(heights.length - 2, Math.floor(x / step)))
+    let low = 0, high = 1
+    for (let n = 0; n < 20; n++) {
+      const t = (low + high) / 2
+      if (1.5 * t * (1 - t) + t ** 3 < x / step - i) low = t
+      else high = t
+    }
+    return heights[i] + (heights[i + 1] - heights[i]) * (3 * low ** 2 - 2 * low ** 3)
+  }
   /** Land from side to side, through points at equal distances. */
   land(shade, heights, opacity = 1) {
     const step = 1600 / (heights.length - 1)
