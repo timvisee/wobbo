@@ -205,6 +205,8 @@ data class Data(
     val doubles: List<SameProject> = emptyList(),
     /** Completed tasks that open ones have a link to. */
     val mentioned: List<Mentioned> = emptyList(),
+    /** Open tasks that others wait for, which this user can't see. */
+    val waitsElsewhere: List<String> = emptyList(),
     /** By task. */
     val comments: Map<String, List<Comment>> = emptyMap(),
 )

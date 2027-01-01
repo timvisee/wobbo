@@ -88,7 +88,7 @@ private fun Details(task: Task, showProject: Boolean, hideDate: Boolean, card: B
     val state = state
     val tones = tones
     val today = state.today
-    val until = if (!task.isDone && state.isWaiting(task)) formatWait(task.waitUntil, task.waitsFor, today) { id -> state.task(id)?.takeIf { !it.isDone }?.content } else ""
+    val until = if (!task.isDone && state.isWaiting(task)) state.waitText(task) else ""
     val held = if (task.isDone) 0 else state.waitingFor(task.id).size
     val ripe = if (task.isDone) null else ripeness(task.schedule, today)
     val due = task.dueDate?.let { if (!hideDate) formatSchedule(task.schedule, today) else task.dueTime?.let { formatTime(it) } }.orEmpty()

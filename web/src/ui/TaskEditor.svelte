@@ -150,11 +150,7 @@
     if (draft) storeUnfinished(store.user!.id, draft)
   }
 
-  /** It may go to another project than what was typed. */
-  const blocker = $derived.by(() => {
-    const task = findTask(parsed.waits_for ?? null)
-    return task?.project_id === location.project_id ? task : undefined
-  })
+  const blocker = $derived(findTask(parsed.waits_for ?? null))
 
   /** The task as it is now. */
   const input = () => ({

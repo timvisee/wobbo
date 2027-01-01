@@ -13,7 +13,7 @@
   import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, moveTasks, reopenTask, reorderTasks, setTurns, skipTurn, updateComment, updateTask, updateTasks, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule, type Ignored } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
-  import { ancestorsOf, isShared, isWaiting, membersOf, mentioned, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
+  import { ancestorsOf, blockerName, blockerOf, isShared, isWaiting, membersOf, mentioned, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { connection, loadComments, onSignedOut } from '../lib/sync.svelte'
   import { lookOf } from '../lib/looks.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
@@ -97,8 +97,8 @@
   const author = $derived(task.created_by ? person(task.project_id, task.created_by) : undefined)
   const above = $derived(ancestorsOf(task))
   const subtasks = $derived(subtasksOf(task.id))
-  const until = $derived(isWaiting(task) ? formatWait(task, store.today, (id) => { const other = findTask(id); return other && other.completed_at === null ? other.content : undefined }) : '')
-  const blocker = $derived(task.waits_for ? store.tasks.find(({ id, completed_at }) => id === task.waits_for && completed_at === null) : undefined)
+  const until = $derived(isWaiting(task) ? formatWait(task, store.today, blockerName) : '')
+  const blocker = $derived(blockerOf(task))
   const held = $derived(waitingFor(task.id))
   let choosingWait = $state(false)
 
@@ -352,9 +352,10 @@
             {#if blocker}
               <span class="small muted">Waiting for</span>
               <button type="button" title="Open this task" onclick={() => openTask(blocker.id)}><span class="circle" style:--color={priorityColor(blocker.priority)}></span><strong>{nameOf(blocker)}</strong><Icon name="right" size={16} /></button>
+            {:else if blocker === null}<span>Waiting for a task in another project <span class="small muted">that you don’t have access to</span></span>
             {/if}
-            {#if (task.wait_until ?? '') > store.today}<span>{blocker ? 'And until' : 'Waiting until'} <strong>{inText(task.wait_until!, store.today)}</strong></span>
-            {:else if !blocker}<span>Waiting along with the task that this is part of</span>{/if}
+            {#if (task.wait_until ?? '') > store.today}<span>{blocker !== undefined ? 'And until' : 'Waiting until'} <strong>{inText(task.wait_until!, store.today)}</strong></span>
+            {:else if blocker === undefined}<span>Waiting along with the task that this is part of</span>{/if}
           </div>
         </div>
       {/if}

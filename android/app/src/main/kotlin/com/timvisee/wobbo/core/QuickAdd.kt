@@ -373,6 +373,9 @@ private val OFTEN = Regex("^\\s*(?:daily|weekly|monthly|yearly|annually)\\b", Re
 /** When there is no name in front of it, where “weekly” can only be a repeat. */
 fun parseDate(text: String, context: Context) = parse(if (OFTEN.containsMatchIn(text)) "- $text" else text, context)
 
+/** Whether the name can start with this, without reading it. Markdown and links come first. */
+private fun Task.startsLike(letter: Char) = content.firstOrNull { !it.isWhitespace() }?.let { it.lowercaseChar() == letter || !it.isLetterOrDigit() } == true
+
 fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) {
     val today = context.today
     fun dates(before: String, accept: (String) -> Boolean = { true }) = DATES.map { (pattern, resolve) ->
@@ -385,12 +388,15 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
     if ('&' in text) {
         fun named(tasks: List<Task>) = tasks.map { it.typedName to it }.filter { it.first.isNotEmpty() }
         val known = named(context.refs)
-        val tasks = named(context.tasks()).sortedWith(compareBy({ -it.first.length }, { it.second.projectId != context.projectId }))
+        val tasks = context.tasks()
         for (at in text.indices) {
             if (text[at] != '&' || (at > 0 && !text[at - 1].isWhitespace())) continue
             val isNext = { (name, _): Pair<String, Task> -> text.startsWith(name, at + 1, ignoreCase = true) && ENDS.containsMatchIn(text.substring(at + 1 + name.length)) }
             val old = known.find(isNext)
-            val other = tasks.find(isNext)
+            // The longest one, if possible in this project. There can be many, so first by what they start with.
+            val first = text.getOrNull(at + 1)?.lowercaseChar()
+            val other = if (first == null) null else named(tasks.filter { it.startsLike(first) }).filter(isNext)
+                .minWithOrNull(compareBy({ -it.first.length }, { it.second.projectId != context.projectId }))
             val (name, task) = (if (old != null && (other == null || other.first.length <= old.first.length)) old else other) ?: continue
             val end = at + 1 + name.length
             val wait = if (task !== old?.second && context.waiting && context.canWait(task.id)) WAIT.find(text.substring(0, at)) else null
@@ -485,8 +491,8 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
         sectionId = named(Kind.Section, '/', context.sections.filter { it.projectId == where }) { listOf(it.name) }?.id
         assigneeId = named(Kind.Person, '+', context.people(where)) { listOf(it.name, it.name.substringBefore(' '), it.email) }?.id
     }
-    // Only for one in the same project. Otherwise it's just mentioned.
-    val awaited = mentions.findLast { it.match.kind == Kind.Wait && it.task.projectId == where }
+    // Only for the last one. Others are just mentioned.
+    val awaited = mentions.findLast { it.match.kind == Kind.Wait }
     val mentioned = mentions.filter { it !== awaited }
     for (mention in mentioned) matches[matches.indexOf(mention.match)] = Match(Kind.Task, mention.at, mention.match.end, text.substring(mention.at, mention.match.end))
     val link = context.link

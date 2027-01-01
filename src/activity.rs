@@ -397,6 +397,21 @@ impl Lookup {
     }
 }
 
+/// What a task that another one waits for is called. Empty when it's in another
+/// project, as not everyone may know about it.
+async fn other_name(conn: &mut Conn, id: &Option<String>, project_id: &str) -> Result<Value> {
+    let Some(id) = id else {
+        return Ok(Value::Null);
+    };
+    let name: Option<String> =
+        sqlx::query_scalar("SELECT content FROM tasks WHERE id = $1 AND project_id = $2")
+            .bind(id)
+            .bind(project_id)
+            .fetch_optional(conn)
+            .await?;
+    Ok(json!(name.unwrap_or_default()))
+}
+
 /// What changed about a task that stayed in its project.
 async fn differences(
     conn: &mut Conn,
@@ -430,13 +445,17 @@ async fn differences(
     for (name, sql, from, to) in [
         ("section", SECTION, &before.section_id, &after.section_id),
         ("parent", TASK, &before.parent_id, &after.parent_id),
-        ("waits_for", TASK, &before.waits_for, &after.waits_for),
     ] {
         if from != to {
             let from = lookup.name(conn, sql, from).await?;
             let to = lookup.name(conn, sql, to).await?;
             changes.insert(name.to_owned(), json!({ "from": from, "to": to }));
         }
+    }
+    if before.waits_for != after.waits_for {
+        let from = other_name(conn, &before.waits_for, &after.project_id).await?;
+        let to = other_name(conn, &after.waits_for, &after.project_id).await?;
+        changes.insert("waits_for".to_owned(), json!({ "from": from, "to": to }));
     }
     // These are too much to repeat here.
     if before.description != after.description {

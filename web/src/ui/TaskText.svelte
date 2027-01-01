@@ -7,7 +7,8 @@
   import { flushSync } from 'svelte'
   import { moveIgnored, type Ignored, type Match, type Parsed } from '../lib/quickadd'
   import { hasMarks, nameOf, styles } from '../lib/prose'
-  import { suggestTasks, suggestWaits } from '../lib/suggest'
+  import { search, suggestTasks, waitOptions } from '../lib/suggest'
+  import type { Task } from '../lib/types'
   import { addDays, format, weekday } from '../lib/dates'
   import { activeProjects, allLabels, membersOf, project, sectionsOf, store } from '../lib/store.svelte'
   import { announce } from '../lib/toasts.svelte'
@@ -84,6 +85,16 @@
     const start = caret - length, end = caret - (word.length - word.trimEnd().length)
     return [...parsed.matches, ...ignored].some((range) => range.end > start + 1 && range.start < end && range.end >= Math.min(end, start + 2))
   })
+  const suggested = (task: Task, before = ''): Suggestion => ({
+    key: task.id, label: nameOf(task), mark: '&', insert: `${before}&${nameOf(task)} `, hint: task.project_id === projectId ? undefined : project(task.project_id)?.name,
+  })
+  const isWaiting = $derived(!!wait)
+  const options = $derived(isWaiting ? waitOptions(projectId, refers!.self, refers!.parent) : [])
+  /** Other tasks. */
+  const found = $derived.by(() => {
+    if (!word || word === hidden || settled) return
+    return wait ? search(options, word.trim().replace(/^&/, ''), projectId) : word[0] === '&' ? suggestTasks(word.slice(1), projectId, refers!.self) : undefined
+  })
   const suggestions = $derived.by((): Suggestion[] => {
     if (!word || word === hidden) return []
     if (wait) {
@@ -93,12 +104,12 @@
       return [
         ...days.filter(({ label }) => fold(label).includes(fold(query))).map(({ label, date }) => ({ key: label, label, hint: format(date, { weekday: 'short', day: 'numeric', month: 'short' }), insert: ` ${label.toLowerCase()} ` })),
         ...(query || word.includes('&') ? [] : [{ key: 'pick', label: 'Pick a date…' }]),
-        ...suggestWaits(query, projectId, refers!.self, refers!.parent).map((task) => ({ key: task.id, label: nameOf(task), mark: '&', insert: ` &${nameOf(task)} ` })),
+        ...found!.tasks.map((task) => suggested(task, ' ')),
       ]
     }
     if (word[0] === '&') {
       if (settled) return []
-      return suggestTasks(word.slice(1), projectId, refers!.self).map((task) => ({ key: task.id, label: nameOf(task), mark: '&', insert: `&${nameOf(task)} `, hint: task.project_id === projectId ? undefined : project(task.project_id)?.name }))
+      return found!.tasks.map((task) => suggested(task))
     }
     const names = {
       '#': () => (subtask ? [] : activeProjects().map(({ name }) => name)),
@@ -296,6 +307,7 @@
           {#if suggestion.mark}<span class="muted">{suggestion.mark}</span>{/if}<span class="label">{suggestion.label}</span>{#if suggestion.hint}<span class="small muted hint">{suggestion.hint}</span>{/if}
         </button>
       {/each}
+      {#if found?.more}<p class="small muted more">And {found.more} more. Type to find them.</p>{/if}
     </div>
   {/if}
   {#if wait}<input class="picker" type="date" tabindex="-1" aria-hidden="true" min={addDays(store.today, 1)} bind:this={picker} onchange={onpick} />{/if}
@@ -325,6 +337,7 @@
   }
   .suggestions { position: fixed; inset: auto; margin: 0; max-width: min(340px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--text); word-spacing: normal; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 1.45; }
   .suggestions button { gap: 3px; }
+  .more { padding: 5px 9px; }
   .label { overflow: hidden; text-overflow: ellipsis; }
   .hint { margin-left: auto; padding-left: 14px; flex: none; }
   .picker { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }

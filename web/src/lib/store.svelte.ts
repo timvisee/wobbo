@@ -6,7 +6,7 @@ import { linkTo } from './references'
 import { keep } from './keep'
 import { isOn } from './features'
 import { localDate } from './dates'
-import { candidates } from './waiting'
+import { waitable } from './waiting'
 import type { Context } from './quickadd'
 import type { AuthInfo, Data, Schedule, Server, Task } from './types'
 
@@ -21,6 +21,7 @@ export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; toda
   projects: [],
   sections: [],
   mentioned: [],
+  waits_elsewhere: [],
   members: {},
   tasks: [],
   labels: [],
@@ -98,22 +99,35 @@ const open = $derived.by(() => {
 })
 export const openTasks = (): readonly Task[] => open
 
+/** Tasks that others wait for, by ID. There can be many tasks, and few that wait. */
+const blockers = $derived.by(() => {
+  const wanted = new Set(store.tasks.flatMap(({ waits_for }) => waits_for ?? []))
+  return new Map(wanted.size ? store.tasks.filter(({ id, completed_at }) => completed_at === null && wanted.has(id)).map((task) => [task.id, task]) : [])
+})
+/** The open task that one waits for. It's `null` when it can't be seen, as it's in a project of others. */
+export const blockerOf = ({ waits_for }: Pick<Task, 'waits_for'>): Task | null | undefined =>
+  waits_for ? (blockers.get(waits_for) ?? (store.waits_elsewhere?.includes(waits_for) ? null : undefined)) : undefined
+/** For `formatWait`. */
+export const blockerName = (id: string) => {
+  const other = blockerOf({ waits_for: id })
+  return other && other.content
+}
+/** With a reason of its own, so not because it's part of one. */
+const waits = (task: Task) => task.completed_at === null && ((task.wait_until ?? '') > store.today || blockerOf(task) !== undefined)
+
 // The same for all lists on screen.
 const waiting = $derived.by(() => {
   const found = new Set<string>()
   if (!store.tasks.some((task) => task.wait_until || task.waits_for)) return found
   const tasks = new Map(store.tasks.map((task) => [task.id, task]))
-  const waits = ({ wait_until, waits_for }: Task) =>
-    (wait_until ?? '') > store.today || (!!waits_for && tasks.get(waits_for)?.completed_at === null)
   for (const task of store.tasks) {
-    for (let at: Task | undefined = task; at; at = tasks.get(at.parent_id ?? '')) if (at.completed_at === null && waits(at)) found.add(task.id)
+    for (let at: Task | undefined = task; at; at = tasks.get(at.parent_id ?? '')) if (waits(at)) found.add(task.id)
   }
   return found
 })
 /** Whether a task, or one that it is part of, has to wait for a day or for another task. */
 export const isWaiting = ({ id }: Task) => waiting.has(id)
-/** With a reason of its own, so not because it's part of one. */
-export const waitingTasks = () => openTasks().filter((task) => isWaiting(task) && ((task.wait_until ?? '') > store.today || !!task.waits_for && store.tasks.some(({ id, completed_at }) => id === task.waits_for && completed_at === null)))
+export const waitingTasks = () => openTasks().filter(waits)
 const held = $derived.by(() => {
   const held: Record<string, Task[]> = {}
   for (const task of store.tasks) if (task.waits_for && task.completed_at === null) (held[task.waits_for] ??= []).push(task)
@@ -154,6 +168,15 @@ export const sorted = (tasks: readonly Task[], compare: (a: Task, b: Task) => nu
     .sort((a, b) => compare(a.sort, b.sort))
     .map(({ task }) => task)
 
+/** Whether a task can wait for another one. Only looked up once it's asked for. */
+function canWaitFor(self: Task) {
+  let can: ((other: Task) => boolean) | undefined
+  return (id: string) => {
+    const other = task(id)
+    return !!other && (can ??= waitable(store.tasks, self))(other)
+  }
+}
+
 /** What typed text can refer to, see `parse`. */
 export const parseContext = (projectId: string, subtask: boolean, self?: Task, refs?: Context['refs']): Context => ({
   today: store.today,
@@ -169,7 +192,7 @@ export const parseContext = (projectId: string, subtask: boolean, self?: Task, r
   },
   refs,
   link: linkTo,
-  canWait: (id) => !self || candidates(store.tasks, self).some((task) => task.id === id),
+  canWait: self && canWaitFor(self),
   projectId,
   waiting: isOn(store.user?.settings, 'waiting'),
   flexible: isOn(store.user?.settings, 'chores'),

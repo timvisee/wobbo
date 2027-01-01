@@ -2,6 +2,12 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
@@ -101,6 +107,33 @@ fun Ui.editProject(project: Project? = null) = sheet(if (project != null) "Edit 
     }
 }
 
+/** What can be done with a label, after holding it. */
+fun Ui.labelMenu(name: String) = sheet("@$name") { close ->
+    val saved = state.label(name)
+    Item("Add task", Symbol.Plus) { close(); addTask(Defaults(labels = listOf(name))) }
+    Item(if (saved?.favorite == true) "Remove from favorites" else "Add to favorites", Symbol.Star, fill = saved?.favorite == true) { close(); actions.saveLabel(Label(name, saved?.color ?: "gray", saved?.favorite != true), name) }
+    Item("Edit", Symbol.Edit) { close(); editLabel(name) }
+    Sep()
+    Item("Delete", Symbol.Trash, danger = true) { close(); askDeleteLabel(name) }
+}
+
+/** The pages that have something to choose after holding them. */
+val WITH_MENU = setOf("/inbox", "/today", "/upcoming", "/trash")
+
+/** The same as a right click on a page on the website. */
+fun Ui.pageMenu(path: String, title: String) = sheet(title) { close ->
+    if (path == "/trash") return@sheet Item("Empty trash", Symbol.Trash, danger = true) { close(); emptyTrash() }
+    Item("Add task${if (path == "/today") " for today" else if (path == "/upcoming") " for tomorrow" else ""}", Symbol.Plus) {
+        close()
+        addTask(if (path == "/inbox") Defaults(projectId = state.data.projects.find { it.isInbox }?.id) else Defaults(dueDate = if (path == "/today") state.today else addDays(state.today, 1)))
+    }
+    if (path == "/today" && state.uses(Feature.Plan)) Item("Plan my day", Symbol.Sun) { close(); open("/plan") }
+    if (state.settings.home != path.drop(1)) Item("Use as start page", Symbol.Home) { close(); actions.updateSettings("home" to path.drop(1)) }
+}
+
+fun Ui.emptyTrash(done: () -> Unit = {}) =
+    ask("Empty the trash?", "Everything in it is deleted for good, also what others deleted in projects you share. This can’t be undone.", "Empty trash") { ask("DELETE", "/trash") { done() } }
+
 fun Ui.editLabel(previous: String? = null) = sheet(if (previous != null) "Edit label" else "New label") { close ->
     val saved = remember { previous?.let(state::label) }
     var name by remember { mutableStateOf(previous.orEmpty()) }
@@ -198,13 +231,51 @@ private fun Ui.browseHeaders(color: Color, chosen: String?, onPick: (String) -> 
     }
 }
 
+/** Reading them takes a moment, and so does finding out which ones this phone can show. */
+private var allEmoji: List<EmojiGroup>? = null
+
+private fun readAllEmoji(context: android.content.Context): List<EmojiGroup> = allEmoji ?: run {
+    val paint = android.graphics.Paint()
+    readEmoji(context.assets.open("emoji.txt").use { it.readBytes() }.decodeToString(), paint::hasGlyph).also { allEmoji = it }
+}
+
+/** Any emoji, to look through or find by name. */
+fun Ui.pickEmoji(chosen: String?, onPick: (String) -> Unit) = sheet("Emoji", full = true) { close ->
+    var text by remember { mutableStateOf("") }
+    val groups by produceState(allEmoji) { value = withContext(Dispatchers.IO) { readAllEmoji(context) } }
+    val shown = remember(text, groups) {
+        val all = groups ?: return@remember null
+        if (text.isBlank()) all else listOf(EmojiGroup("Found", searchEmoji(all, text))).filter { it.emoji.isNotEmpty() }
+    }
+    fun pick(emoji: String) {
+        close()
+        onPick(emoji)
+    }
+    Column(Modifier.padding(sheetPadding)) {
+        Field(text, { text = it }, Modifier.padding(bottom = 8.dp), hint = "Find an emoji", sentences = false) { shown?.firstOrNull()?.emoji?.firstOrNull()?.let { pick(it.emoji) } }
+        if (shown == null) Loading()
+        else if (shown.isEmpty()) Small("Nothing found. Try another word, or type an emoji with your keyboard.", Modifier.padding(vertical = 14.dp))
+        // There are almost two thousand.
+        else LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.fillMaxWidth().height((LocalConfiguration.current.screenHeightDp * 0.62f).dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+            for (group in shown) {
+                item(group.name, { GridItemSpan(maxLineSpan) }) { Text(group.name, Modifier.padding(top = 12.dp, bottom = 5.dp).semantics { heading() }, style = type.titleSmall) }
+                items(group.emoji, { "${group.name} ${it.emoji}" }) { each ->
+                    Box(
+                        Modifier.height(46.dp).clip(shapes.medium).background(if (each.emoji == chosen) tones.accentSoft else androidx.compose.ui.graphics.Color.Transparent).selectable(each.emoji == chosen, role = Role.RadioButton) { pick(each.emoji) }.semantics { contentDescription = each.name },
+                        Alignment.Center,
+                    ) { Text(each.emoji, fontSize = 25.sp) }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { close ->
     val project = state.project(id) ?: return@sheet close()
     var look by remember { mutableStateOf(project.look ?: Look()) }
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var problem by remember { mutableStateOf("") }
-    var other by remember { mutableStateOf(look.emoji?.takeIf { it !in EMOJI }.orEmpty()) }
     val existing = picture(id, look.image.takeIf { bytes == null })
     val picture: ImageBitmap? = remember(bytes, existing) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } ?: existing }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -257,20 +328,15 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
         ColorPicker(look.tint, plain = true) { look = look.copy(tint = it) }
         Text("Emoji", style = type.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (emoji in listOf<String?>(null) + EMOJI) Box(
-                Modifier.size(42.dp).clip(shapes.medium).background(if (look.emoji == emoji) tones.accentSoft else tones.background).selectable(look.emoji == emoji, role = Role.RadioButton) { look = look.copy(emoji = emoji); other = "" }.semantics { contentDescription = emoji ?: "No emoji" },
+            for (emoji in listOf<String?>(null) + EMOJI + listOfNotNull(look.emoji?.takeIf { it !in EMOJI })) Box(
+                Modifier.size(42.dp).clip(shapes.medium).background(if (look.emoji == emoji) tones.accentSoft else tones.background).selectable(look.emoji == emoji, role = Role.RadioButton) { look = look.copy(emoji = emoji) }.semantics { contentDescription = emoji ?: "No emoji" },
                 Alignment.Center,
             ) { if (emoji == null) Dot(colorNamed(project.color), 11.dp) else Text(emoji, fontSize = 20.sp) }
+            Box(
+                Modifier.size(42.dp).clip(shapes.medium).border(1.dp, tones.line, shapes.medium).clickable(role = Role.Button) { pickEmoji(look.emoji) { look = look.copy(emoji = it) } }.semantics { contentDescription = "All emoji" },
+                Alignment.Center,
+            ) { Icon(Symbol.Plus, tones.muted, size = 18.dp) }
         }
-        Field(other, {
-            other = it
-            if (it.isNotEmpty()) look = look.copy(emoji = it)
-        }, hint = "Another emoji", sentences = false, clean = { text ->
-            // Only the last one, however long it is.
-            val iterator = java.text.BreakIterator.getCharacterInstance().apply { setText(text) }
-            val last = text.takeIf { it.isNotEmpty() }?.substring(iterator.preceding(iterator.last()).coerceAtLeast(0)).orEmpty()
-            last.takeIf { it.any { char -> char.code > 0x2000 } }.orEmpty()
-        })
         if (state.isShared(id)) Small("Everyone in this project sees this.")
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Button("Save", kind = Weight.Primary) {
@@ -283,7 +349,7 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
                     actions.setLook(project, next, added)
                 }
             }
-            if (!look.isPlain) Button("Back to plain", kind = Weight.Quiet) { look = look.copy(tint = null, header = null, emoji = null); other = "" }
+            if (!look.isPlain) Button("Back to plain", kind = Weight.Quiet) { look = look.copy(tint = null, header = null, emoji = null) }
         }
     }
 }

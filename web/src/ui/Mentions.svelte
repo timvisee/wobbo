@@ -16,7 +16,7 @@
   let typed = $state('')
   let hidden = $state('')
   let active = $state(0)
-  const found = $derived(field && typed && typed !== hidden ? suggestTasks(typed.slice(1), projectId, self) : [])
+  const found = $derived(field && typed && typed !== hidden ? suggestTasks(typed.slice(1), projectId, self).tasks : [])
 
   function look(event: Event) {
     const target = event.target as HTMLTextAreaElement

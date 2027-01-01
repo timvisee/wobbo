@@ -20,7 +20,7 @@ use crate::{
     error::{Error, Result},
     labels, look, notices, problems,
     sync::twice,
-    tasks, templates,
+    tasks, templates, waiting,
 };
 
 /// A project as seen by one of its members.
@@ -225,6 +225,8 @@ pub struct Everything {
     doubles: Vec<twice::Double>,
     /// Completed tasks that others have a link to.
     mentioned: Vec<tasks::Mentioned>,
+    /// Open tasks that others wait for, which this user can't see.
+    waits_elsewhere: Vec<String>,
 }
 
 /// Everything the client needs to render, apart from completed tasks and
@@ -255,6 +257,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
     .fetch_all(&mut *tx)
     .await?;
     let tasks = tasks::load_open(&mut tx, &user.id).await?;
+    let waits_elsewhere = waiting::elsewhere(&mut tx, &tasks).await?;
     let mentioned = tasks::mentioned(&mut tx, &user.id, &tasks).await?;
     let labels = labels::load(&mut tx, &user.id).await?;
     let templates = templates::load(&mut tx, &user.id).await?;
@@ -283,6 +286,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
         unread,
         doubles,
         mentioned,
+        waits_elsewhere,
     })
 }
 

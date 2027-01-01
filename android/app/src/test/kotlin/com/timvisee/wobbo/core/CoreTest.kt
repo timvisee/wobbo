@@ -141,9 +141,10 @@ class CoreTest {
     @Test
     fun waiting() {
         val name = { id: String -> if (id == "a") "Buy paint" else null }
-        assertEquals("until Friday", formatWait("2026-01-09", null, TODAY, name))
-        assertEquals("until tomorrow and until “Buy paint” is done", formatWait("2026-01-08", "a", TODAY, name))
-        assertEquals("", formatWait(TODAY, "gone", TODAY, name))
+        assertEquals("until Friday", formatWait("2026-01-09", null, TODAY, name = name))
+        assertEquals("until tomorrow and until “Buy paint” is done", formatWait("2026-01-08", "a", TODAY, name = name))
+        assertEquals("until a task in another project is done", formatWait(null, "hidden", TODAY, true) { null })
+        assertEquals("", formatWait(TODAY, "gone", TODAY, name = name))
         assertEquals("2028-04-01", movedAlong("2027-04-01", "2027-04-30", "2028-04-30"))
         assertNull(movedAlong("2027-05-01", "2027-04-30", "2027-05-30"))
         val tasks = listOf(
@@ -151,9 +152,9 @@ class CoreTest {
             task("free"), task("done") { copy(completedAt = 1) }, task("elsewhere") { copy(projectId = "q") },
         )
         fun ids(id: String) = waitCandidates(tasks, tasks.first { it.id == id }).joinToString(",") { it.id }
-        assertEquals("free", ids("child"))
-        assertEquals("free", ids("top"))
-        assertEquals("top,child,grandchild,after,later", ids("free"))
+        assertEquals("free,elsewhere", ids("child"))
+        assertEquals("free,elsewhere", ids("top"))
+        assertEquals("top,child,grandchild,after,later,elsewhere", ids("free"))
     }
 
     @Test
@@ -331,7 +332,7 @@ class CoreTest {
     fun `waits for another task`() {
         assertEquals(listOf("Paint the wall", "paint", ""), refs("Paint the wall wait until &Buy paint"))
         assertEquals(listOf("Paint", "more", ""), refs("Paint wait until &buy paint on friday"))
-        assertEquals(listOf("Paint wait until Call Sam", null, "far"), refs("Paint wait until &Call Sam"))
+        assertEquals(listOf("Paint", "far", ""), refs("Paint wait until &Call Sam"))
         assertEquals(listOf("Paint wait until Buy paint", null, "paint"), refs("Paint wait until &Buy paint", withTasks.copy(canWait = { false })))
         assertEquals(listOf("Paint wait until Buy paint", null, "paint"), refs("Paint wait until &Buy paint", withTasks.copy(waiting = false)))
     }

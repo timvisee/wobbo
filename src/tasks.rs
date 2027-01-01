@@ -44,7 +44,7 @@ pub struct Task {
     pub created_at: i64,
     /// Left out of lists before this day.
     pub wait_until: Option<String>,
-    /// Left out of lists until this task in the same project is done.
+    /// Left out of lists until this task is done, which can be in another project.
     pub waits_for: Option<String>,
     #[sqlx(skip)]
     pub labels: BTreeSet<String>,
@@ -801,15 +801,19 @@ impl TaskInput {
             parse_date(date)?;
         }
         let explicit_wait = self.waits_for.is_some();
+        let waited_for = task.waits_for.clone();
         if let Some(waits_for) = self.waits_for {
             task.waits_for = waits_for;
         }
         if let Some(other) = &task.waits_for {
-            // Being gone is as good as done.
-            let known = find(conn, user_id, other).await.is_ok();
+            // Being gone is as good as done. Someone else may have chosen one that
+            // this user can't see, which stays.
+            let known = task.waits_for == waited_for || find(conn, user_id, other).await.is_ok();
             let parent_id = task.parent_id.as_deref();
-            let problem =
-                waiting::problem(conn, &task.id, parent_id, &task.project_id, other).await?;
+            let problem = match known {
+                true => waiting::problem(conn, &task.id, parent_id, other).await?,
+                false => Some("There is no such task to wait for"),
+            };
             match problem {
                 Some(problem) if known && explicit_wait => return Err(Error::bad(problem)),
                 Some(_) => task.waits_for = None,
@@ -1209,7 +1213,7 @@ pub async fn restore(
         waits.extend(task.waits_for.take().map(|other| (task.id.clone(), other)));
         insert(&mut tx, &task).await?;
     }
-    waiting::wait_again(&mut tx, &project_id, &waits).await?;
+    waiting::wait_again(&mut tx, None, &waits).await?;
     wait_in_trash(&mut tx, &id, &waits).await?;
     if is_open {
         reopen_above(&mut tx, &top_id).await?;
@@ -1504,9 +1508,11 @@ pub async fn before_moving_on(conn: &mut Conn, task: &Task) -> Result<ReopenDeta
     })
 }
 
-/// Take a repeating task back to an earlier date, after it moved on.
+/// Take a repeating task back to an earlier date, after it moved on. With a user
+/// when the details are from outside.
 pub async fn go_back(
     conn: &mut Conn,
+    user_id: Option<&str>,
     task: &Task,
     due_date: &str,
     details: ReopenDetails,
@@ -1532,7 +1538,7 @@ pub async fn go_back(
         .bind(&task.id)
         .execute(&mut *conn)
         .await?;
-    waiting::wait_again(conn, &task.project_id, &details.released).await?;
+    waiting::wait_again(conn, user_id, &details.released).await?;
     // Moving on reopened its subtasks.
     finish_again(conn, &task.id, &details.done).await?;
     Ok(())
@@ -1596,7 +1602,7 @@ pub async fn reopen(
             .await?;
         if undone.rows_affected() > 0 && task.recurrence.is_some() {
             let body = body.map(|Json(body)| body).unwrap_or_default();
-            go_back(&mut tx, &task, due_date, body).await?;
+            go_back(&mut tx, Some(&user.id), &task, due_date, body).await?;
         }
         tx.commit().await?;
         app.notify_project(&task.project_id).await?;

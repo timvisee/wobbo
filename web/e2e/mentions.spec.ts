@@ -205,3 +205,77 @@ test('names have some Markdown, and other tasks that are done or gone', async ({
   await main.getByRole('link', { name: 'Buy paint' }).click()
   await expect(page).toHaveURL(new RegExp(paint.id))
 })
+
+test('waits for a task in another project, which not everyone can see', async ({ app, browser }) => {
+  const { page, dialog } = app
+  const shared = (await app.api<{ id: string }>('POST', '/projects', { name: 'Shared', color: 'teal', layout: 'list' })).id
+  const own = (await app.api<{ id: string }>('POST', '/projects', { name: 'Own', color: 'red', layout: 'list' })).id
+  await app.addTask('Buy near', { project_id: shared })
+  const secret = await app.addTask('Buy secret', { project_id: own })
+  await app.addTask('Paint', { project_id: shared })
+  const ben = await joinProject(app, browser, shared)
+  await app.open(`/project/${shared}`, 'Shared')
+  await page.locator('main').getByText('Paint', { exact: true }).click({ button: 'right' })
+  await page.getByRole('button', { name: 'Wait until…' }).click()
+  await page.getByLabel('Type a date or find a task').fill('buy')
+  const menu = page.locator('.panel:popover-open')
+  await expect(menu.locator('.options button')).toHaveText([/Buy near/, /Buy secret\s*Own/])
+  await page.screenshot({ path: 'test-results/wait-menu.png' })
+  await menu.getByRole('button', { name: /Buy secret/ }).click()
+  await app.savedTask('Paint').toMatchObject({ waits_for: secret.id })
+  await expect(page.locator('main').getByText('Paint', { exact: true })).toHaveCount(0)
+
+  // It's hidden for the other one too, without telling what it is.
+  await ben.open('/waiting', 'Waiting')
+  await ben.page.locator('main').getByText('Paint', { exact: true }).click()
+  await expect(ben.dialog.getByText('Waiting for a task in another project')).toBeVisible()
+  await expect(ben.page.getByText('Buy secret')).toHaveCount(0)
+  await ben.page.screenshot({ path: 'test-results/wait-elsewhere.png' })
+  await ben.page.keyboard.press('Escape')
+  await app.api('POST', `/tasks/${secret.id}/complete`, { today: '2027-01-01' })
+  // Without reloading.
+  await expect(ben.page.locator('main').getByText('Paint', { exact: true })).toHaveCount(0)
+  await ben.open(`/project/${shared}`, 'Shared')
+  await expect(ben.page.locator('main').getByText('Paint', { exact: true })).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('suggestions stay fast with many tasks', async ({ app }) => {
+  test.setTimeout(120_000)
+  const { page } = app
+  const projects = Array.from({ length: 10 }, (_, p) => ({
+    id: crypto.randomUUID(), inbox: false, name: `Project ${p}`, color: 'teal', layout: 'list', archived: false, sections: [],
+    tasks: Array.from({ length: 2000 }, (_, i) => ({ task: { content: `Task ${i} of ${p}` }, comments: [] })),
+  }))
+  for (const project of projects) await app.api('POST', '/import', { projects: [project] })
+  await app.open('/inbox', 'Inbox')
+  await page.keyboard.press('q')
+  const name = page.getByLabel('Task name').last()
+  await name.fill('Paint wait until')
+  await name.press('End')
+  const list = page.getByRole('listbox', { name: 'Suggestions' })
+  await name.press('Space')
+  await expect(list.getByText('And 19900 more.')).toBeVisible()
+  // How long the page is busy with each letter, compared to when there is nothing to suggest.
+  const type = (text: string) => name.evaluate(async (field: HTMLTextAreaElement, text) => {
+    const times: number[] = []
+    for (const letter of text) {
+      const start = performance.now()
+      field.setRangeText(letter, field.value.length, field.value.length, 'end')
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+      await new Promise(requestAnimationFrame)
+      await new Promise((resolve) => setTimeout(resolve))
+      times.push(Math.round(performance.now() - start))
+    }
+    return times.sort((a, b) => a - b)[Math.floor(times.length / 2)]
+  }, text)
+  const busy = await type('task 1999 of 9')
+  await expect(list.getByRole('option').first()).toHaveText(/Task 1999 of 9\s*Project 9/)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  // Getting this many tasks takes some browsers a while.
+  await expect.poll(async () => (await app.task('Paint'))?.waits_for, { timeout: 40_000 }).toEqual(expect.any(String))
+  const plain = await type('something else')
+  console.log(`ms for each letter: ${busy}, without suggestions: ${plain}`)
+  expect(busy).toBeLessThan(plain + 250)
+})

@@ -2,6 +2,8 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
@@ -190,7 +192,7 @@ private fun TabBar(ui: Ui) {
         for ((path, title, icon) in listOf(Triple("/today", "Today", Symbol.Today), Triple("/upcoming", "Upcoming", Symbol.Upcoming), Triple("/search", "Search", Symbol.Search), Triple("/browse", "Browse", Symbol.Menu))) {
             val chosen = ui.stack.lastOrNull { it in TABS } == path && (ui.page == path || path != "/today" || ui.stack.size == 1)
             val color = if (chosen) tones.accent else tones.muted
-            Column(Modifier.weight(1f).fillMaxHeight().selectable(chosen, role = Role.Tab) { ui.tab(path) }, Arrangement.Center, Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(role = Role.Tab, onLongClickLabel = if (path in WITH_MENU) "More" else null, onLongClick = if (path in WITH_MENU) ({ ui.pageMenu(path, title) }) else null) { ui.tab(path) }.semantics { selected = chosen }, Arrangement.Center, Alignment.CenterHorizontally) {
                 Box {
                     Icon(icon, color, 23.dp)
                     val dot = (path == "/browse" && state.data.unread.isNotEmpty())

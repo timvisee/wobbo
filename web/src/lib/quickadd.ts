@@ -374,15 +374,21 @@ export function parse(text: string, context: Context): Parsed {
   // First, as the name of a task can have anything in it.
   const mentions: { match: Match; at: number; task: Named & { project_id?: string } }[] = []
   if (context.tasks && text.includes('&')) {
-    const near = (task: { project_id: string }) => Number(task.project_id === context.projectId)
     const known = context.refs ?? []
-    const tasks = context.tasks().filter(({ name }) => name).sort((a, b) => b.name.length - a.name.length || near(b) - near(a))
+    const tasks = context.tasks()
     for (let at = text.indexOf('&'); at >= 0; at = text.indexOf('&', at + 1)) {
       if (at > 0 && !/\s/.test(text[at - 1])) continue
       const rest = text.slice(at + 1)
-      const isNext = ({ name }: Named) => rest.slice(0, name.length).toLowerCase() === name.toLowerCase() && ends.test(rest.slice(name.length))
+      const first = rest[0]?.toLowerCase()
+      const isNext = ({ name }: Named) => name[0]?.toLowerCase() === first && rest.slice(0, name.length).toLowerCase() === name.toLowerCase() && ends.test(rest.slice(name.length))
       const old = known.find(isNext)
-      const other = tasks.find(isNext)
+      // The longest one, if possible in this project. There can be many, so without sorting them.
+      let other: (typeof tasks)[number] | undefined
+      for (const task of tasks) {
+        if (!isNext(task)) continue
+        const longer = task.name.length - (other?.name.length ?? 0)
+        if (longer > 0 || (longer === 0 && task.project_id === context.projectId && other?.project_id !== context.projectId)) other = task
+      }
       const task = old && !(other && other.name.length > old.name.length) ? old : other
       if (!task) continue
       const end = at + 1 + task.name.length
@@ -499,8 +505,8 @@ export function parse(text: string, context: Context): Parsed {
     ])?.id
   }
 
-  // Only for one in the same project. Otherwise it's just mentioned.
-  const awaited = mentions.findLast(({ match, task }) => match.kind === 'wait' && task.project_id === projectId)
+  // Only for the last one. Others are just mentioned.
+  const awaited = mentions.findLast(({ match, task }) => match.kind === 'wait')
   parsed.waits_for = awaited?.task.id
   for (const mention of mentions) {
     const { match, at, task } = mention

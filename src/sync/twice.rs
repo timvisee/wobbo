@@ -551,6 +551,20 @@ impl<'a> Merging<'a> {
                 .execute(&mut *conn)
                 .await?;
         }
+        // Tasks in other projects wait for the one that stays.
+        for (id, other) in &self.same {
+            for (task, _) in crate::waiting::outside(conn, id).await? {
+                let sql = "UPDATE tasks SET waits_for = NULL WHERE id = $1 AND waits_for = $2";
+                let freed = sqlx::query(sql)
+                    .bind(&task)
+                    .bind(id)
+                    .execute(&mut *conn)
+                    .await?;
+                if let (Some(other), true) = (other, freed.rows_affected() > 0) {
+                    crate::waiting::wait_again(conn, None, &[(task, other.clone())]).await?;
+                }
+            }
+        }
         Ok(())
     }
 

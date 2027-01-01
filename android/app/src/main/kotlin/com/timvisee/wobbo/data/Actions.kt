@@ -59,7 +59,7 @@ fun Data.changing(id: String, input: JsonObject): Data {
     if (!moves) return mapTasks { if (it.id == id) after else it }
     if (input["parent_id"].text == null) after = after.copy(parentId = null)
     val along = descendantsOf(id).map { it.id }.toSet() + id
-    val moved = mapTasks {
+    return mapTasks {
         if (it.id !in along) it
         else (if (it.id == id) after else it).let { task ->
             task.copy(
@@ -68,9 +68,6 @@ fun Data.changing(id: String, input: JsonObject): Data {
             )
         }
     }
-    // Tasks can only wait for others in their project.
-    val projects = moved.tasks.associate { it.id to it.projectId }
-    return moved.mapTasks { if (it.waitsFor != null && projects[it.waitsFor].let { other -> other != null && other != it.projectId }) it.copy(waitsFor = null) else it }
 }
 
 fun Data.removing(id: String): Data {
@@ -184,18 +181,10 @@ class Actions(private val space: Space) {
         return JsonObject(names.associateWith { all[it] ?: JsonNull })
     }
 
-    /** Take back moves, also what other tasks lose when these go to another project. */
-    private fun undoMoves(tasks: List<Task>, input: (Task) -> JsonObject): List<Step> {
-        val below = tasks.flatMap { data.descendantsOf(it.id) }
-        val all = (tasks + below).map { it.id }.toSet()
-        return tasks.map { task ->
-            // It can't wait again for one that isn't back yet.
-            before(task, input(task)).let { updateStep(task, if (task.waitsFor in all) JsonObject(it - "waits_for") else it) }
-        } + below.filter { it.assigneeId != null || it.turns.isNotEmpty() || it.waitsFor != null }
-            .map { updateStep(it, jsonOf("assignee_id" to it.assigneeId, "turns" to it.turns, "waits_for" to it.waitsFor)) } +
-            tasks.filter { it.waitsFor in all }.map { updateStep(it, jsonOf("waits_for" to it.waitsFor)) } +
-            data.waitersOf(all).map { (id, other) -> updateStep(data.task(id)!!, jsonOf("waits_for" to other)) }
-    }
+    /** Take back moves, also for what is below these. */
+    private fun undoMoves(tasks: List<Task>, input: (Task) -> JsonObject): List<Step> =
+        tasks.map { updateStep(it, before(it, input(it))) } +
+            tasks.flatMap { data.descendantsOf(it.id) }.filter { it.assigneeId != null || it.turns.isNotEmpty() }.map { updateStep(it, jsonOf("assignee_id" to it.assigneeId, "turns" to it.turns)) }
 
     /** Change several tasks. Can be undone when it says what was [done]. */
     fun update(tasks: List<Task>, done: String? = null, input: (Task) -> JsonObject) {

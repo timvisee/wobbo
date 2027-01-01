@@ -1,12 +1,14 @@
-//! Tasks that wait until another one in the same project is done. Those that
-//! wait until a date need nothing from the server.
+//! Tasks that wait until another one is done, which can be in another project.
+//! Not everyone who sees a task has to see what it waits for. Those that wait
+//! until a date need nothing from the server.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::{
+    changes::Change,
     db::Conn,
     error::Result,
-    tasks::{self, parse_date},
+    tasks::{self, Task, parse_date},
 };
 
 /// How many tasks can follow each other. All of them are looked at for each task
@@ -18,15 +20,10 @@ pub async fn problem(
     conn: &mut Conn,
     id: &str,
     parent_id: Option<&str>,
-    project_id: &str,
     waits_for: &str,
 ) -> Result<Option<&'static str>> {
-    let other: Option<String> = sqlx::query_scalar("SELECT project_id FROM tasks WHERE id = $1")
-        .bind(waits_for)
-        .fetch_optional(&mut *conn)
-        .await?;
-    if other.as_deref() != Some(project_id) {
-        return Ok(Some("A task can only wait for one in the same project"));
+    if !crate::db::id_taken(conn, "tasks", waits_for).await? {
+        return Ok(Some("There is no such task to wait for"));
     }
     let is = |other: &String| other == id;
     if waits_for == id || tasks::ids_above(conn, waits_for).await?.iter().any(is) {
@@ -64,20 +61,16 @@ pub async fn problem(
 pub async fn after_move(conn: &mut Conn, id: &str) -> Result<()> {
     let tree = tasks::tree("$1");
     let sql = format!(
-        "SELECT id, parent_id, project_id, waits_for FROM tasks
+        "SELECT id, parent_id, waits_for FROM tasks
          WHERE waits_for IS NOT NULL AND (id IN {tree} OR waits_for IN {tree})"
     );
-    let waiting: Vec<(String, Option<String>, String, String)> =
-        sqlx::query_as(sqlx::AssertSqlSafe(sql))
-            .bind(id)
-            .fetch_all(&mut *conn)
-            .await?;
-    for (id, parent_id, project_id, waits_for) in waiting {
+    let waiting: Vec<(String, Option<String>, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+    for (id, parent_id, waits_for) in waiting {
         let parent_id = parent_id.as_deref();
-        if problem(conn, &id, parent_id, &project_id, &waits_for)
-            .await?
-            .is_some()
-        {
+        if problem(conn, &id, parent_id, &waits_for).await?.is_some() {
             sqlx::query("UPDATE tasks SET waits_for = NULL WHERE id = $1")
                 .bind(&id)
                 .execute(&mut *conn)
@@ -118,10 +111,10 @@ pub async fn outside(conn: &mut Conn, id: &str) -> Result<Vec<(String, String)>>
 }
 
 /// Make tasks wait for others again, as far as they still can and nobody chose
-/// something else since.
+/// something else since. With a user, only those that this user has access to.
 pub async fn wait_again(
     conn: &mut Conn,
-    project_id: &str,
+    user_id: Option<&str>,
     pairs: &[(String, String)],
 ) -> Result<()> {
     let mut seen = HashSet::new();
@@ -129,17 +122,21 @@ pub async fn wait_again(
         if !seen.insert(id) {
             continue;
         }
-        let task: Option<(Option<String>, String)> = sqlx::query_as(
-            "SELECT parent_id, project_id FROM tasks WHERE id = $1 AND waits_for IS NULL",
-        )
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await?;
-        let Some((parent_id, project)) = task.filter(|(_, project)| project == project_id) else {
+        if let Some(user_id) = user_id
+            && (tasks::find(conn, user_id, id).await.is_err()
+                || tasks::find(conn, user_id, waits_for).await.is_err())
+        {
+            continue;
+        }
+        let task: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT parent_id FROM tasks WHERE id = $1 AND waits_for IS NULL")
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?;
+        let Some((parent_id,)) = task else {
             continue;
         };
-        let parent_id = parent_id.as_deref();
-        if problem(conn, id, parent_id, &project, waits_for)
+        if problem(conn, id, parent_id.as_deref(), waits_for)
             .await?
             .is_none()
         {
@@ -184,4 +181,91 @@ pub async fn hidden(conn: &mut Conn, user_id: &str, today: &str) -> Result<HashS
     .fetch_all(conn)
     .await?;
     Ok(ids.into_iter().collect())
+}
+
+/// How many to ask for at once.
+const CHUNK: usize = 500;
+
+fn places(count: usize) -> String {
+    let places: Vec<String> = (1..=count).map(|n| format!("${n}")).collect();
+    places.join(", ")
+}
+
+/// The open tasks that these wait for, as far as they aren't among these. So
+/// those that the user has no access to.
+pub async fn elsewhere(conn: &mut Conn, tasks: &[Task]) -> Result<Vec<String>> {
+    let mut ids: BTreeSet<&str> = tasks
+        .iter()
+        .filter_map(|t| t.waits_for.as_deref())
+        .collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    for task in tasks {
+        ids.remove(task.id.as_str());
+    }
+    let ids: Vec<&str> = ids.into_iter().collect();
+    let mut found = vec![];
+    for ids in ids.chunks(CHUNK) {
+        let sql = format!(
+            "SELECT id FROM tasks WHERE completed_at IS NULL AND id IN ({}) ORDER BY id",
+            places(ids.len())
+        );
+        let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
+        for id in ids {
+            query = query.bind(*id);
+        }
+        found.extend(query.fetch_all(&mut *conn).await?);
+    }
+    Ok(found)
+}
+
+/// Who has to hear about these changes because of tasks in other projects, which
+/// wait for what changed or did until now.
+pub async fn affected(conn: &mut Conn, changes: &[Change]) -> Result<BTreeSet<String>> {
+    let mut projects = BTreeSet::new();
+    let mut touched = BTreeSet::new();
+    let mut ids = vec![];
+    for change in changes {
+        let (before, after) = (change.before.as_ref(), change.after.as_ref());
+        for task in [before, after].into_iter().flatten() {
+            touched.insert(task.project_id.clone());
+        }
+        let (Some(before), Some(after)) = (before, after) else {
+            continue;
+        };
+        if before.completed_at.is_some() != after.completed_at.is_some()
+            || before.project_id != after.project_id
+        {
+            ids.push(&change.id);
+        }
+        if before.waits_for != after.waits_for {
+            projects.insert(after.project_id.clone());
+        }
+    }
+    // Everyone in the project itself hears about it anyway.
+    if touched.len() < 2 {
+        projects.clear();
+    }
+    for ids in ids.chunks(CHUNK) {
+        let sql = format!(
+            "SELECT DISTINCT project_id FROM tasks WHERE waits_for IN ({})",
+            places(ids.len())
+        );
+        let mut query = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
+        for id in ids {
+            query = query.bind(*id);
+        }
+        let found: Vec<String> = query.fetch_all(&mut *conn).await?;
+        projects.extend(
+            found
+                .into_iter()
+                .filter(|id| touched.len() > 1 || !touched.contains(id)),
+        );
+    }
+    let mut users = BTreeSet::new();
+    for project in projects {
+        users.extend(crate::projects::member_ids(conn, &project).await?);
+    }
+    Ok(users)
 }

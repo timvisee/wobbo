@@ -300,8 +300,8 @@ test('waits for another task', () => {
   expect(refs('Paint the wall, hide till &buy paint tomorrow')).toEqual(['Paint the wall', 'paint', '', '2026-01-08'])
   // The longest name, which can have a date in it.
   expect(refs('Paint wait until &buy paint on friday')).toEqual(['Paint', 'more', '', undefined])
-  // Only in the same project, which can be typed after it.
-  expect(refs('Paint wait until &Call Sam')).toEqual(['Paint wait until Call Sam', undefined, 'far', undefined])
+  // Also in another project.
+  expect(refs('Paint wait until &Call Sam')).toEqual(['Paint', 'far', '', undefined])
   expect(refs('Paint wait until &Call Sam #Home')).toEqual(['Paint', 'far', '', undefined])
   expect(refs('Paint wait until &Buy paint', { canWait: () => false })).toEqual(['Paint wait until Buy paint', undefined, 'paint', undefined])
   expect(refs('Paint wait until &Buy paint', { waiting: false })).toEqual(['Paint wait until Buy paint', undefined, 'paint', undefined])

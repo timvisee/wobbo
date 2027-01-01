@@ -71,7 +71,7 @@ fun BrowsePage() {
         if (count > 0) Small("$count")
     }
     @Composable
-    fun LabelItem(name: String) = Item(name, Symbol.Label, color = labelColor(name)) { ui.open(labelPath(name)) }
+    fun LabelItem(name: String) = Item(name, Symbol.Label, color = labelColor(name), onLongClick = { ui.labelMenu(name) }) { ui.open(labelPath(name)) }
 
     var order by remember { mutableStateOf<List<Project>?>(null) }
     val list = rememberLazyListState()
@@ -108,13 +108,13 @@ fun BrowsePage() {
         item("pages") {
             Column {
                 fun count(n: Int) = if (n > 0) "$n" else null
-                Item("Inbox", Symbol.Inbox, end = count(state.data.projects.find { it.isInbox }?.let { state.countOf(it.id) } ?: 0)) { ui.open("/inbox") }
+                Item("Inbox", Symbol.Inbox, end = count(state.data.projects.find { it.isInbox }?.let { state.countOf(it.id) } ?: 0), onLongClick = { ui.pageMenu("/inbox", "Inbox") }) { ui.open("/inbox") }
                 if (mine > 0 || state.data.projects.any { state.isShared(it.id) }) Item("Assigned to me", Symbol.User, end = count(mine)) { ui.open("/assigned") }
                 if (waiting > 0) Item("Waiting", Symbol.Wait, end = count(waiting)) { ui.open("/waiting") }
                 Item("Completed", Symbol.Done) { ui.open("/completed") }
                 if (state.uses(Feature.Statistics)) Item("Statistics", Symbol.Chart) { ui.open("/statistics") }
                 Item("Activity", Symbol.Clock) { ui.open("/activity") }
-                Item("Trash", Symbol.Trash) { ui.open("/trash") }
+                Item("Trash", Symbol.Trash, onLongClick = { ui.pageMenu("/trash", "Trash") }) { ui.open("/trash") }
             }
         }
         if (favorites.isNotEmpty() || favoriteLabels.isNotEmpty()) item("favorites") {
@@ -392,7 +392,7 @@ fun TrashPage() {
     val days = plural(state.data.server.keepDeletedDays, "day")
     PageFrame("Trash", actions = {
         if (!trash.isNullOrEmpty()) TextLink("Empty trash", color = tones.danger) {
-            ui.ask("Empty the trash?", "Everything in it is deleted for good, also what others deleted in projects you share. This can’t be undone.", "Empty trash") { ui.ask("DELETE", "/trash") { removed = removed + trash.map { it.id } } }
+            ui.emptyTrash { removed = removed + trash.map { it.id } }
         }
     }) {
         if (!trash.isNullOrEmpty()) item("about") { Small("Deleted tasks are kept for $days, along with their subtasks and comments.", Modifier.padding(horizontal = 20.dp)) }

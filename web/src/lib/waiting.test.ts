@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Task } from './types'
 import { changesOf, complete, groupTasks, isForOther, type Group } from './views'
-import { candidates, formatWait, movedAlong } from './waiting'
+import { formatWait, movedAlong, waitable } from './waiting'
 
 const today = '2026-01-07' // A Wednesday.
 const task = (id: string, details: Partial<Task> = {}): Task => ({
@@ -10,11 +10,12 @@ const task = (id: string, details: Partial<Task> = {}): Task => ({
 })
 
 describe('waiting', () => {
-  const name = (id: string) => ({ a: 'Buy paint' })[id]
+  const name = (id: string) => ({ a: 'Buy paint', hidden: null })[id]
   test.each([
     [{ wait_until: '2026-01-09', waits_for: null }, 'until Friday'],
     [{ wait_until: null, waits_for: 'a' }, 'until “Buy paint” is done'],
     [{ wait_until: '2026-01-08', waits_for: 'a' }, 'until tomorrow and until “Buy paint” is done'],
+    [{ wait_until: null, waits_for: 'hidden' }, 'until a task in another project is done'],
     [{ wait_until: today, waits_for: 'gone' }, ''],
   ])('%o', (wait, text) => expect(formatWait(wait, today, name)).toBe(text))
 
@@ -31,10 +32,10 @@ describe('waiting', () => {
       task('top'), task('child', { parent_id: 'top' }), task('grandchild', { parent_id: 'child' }), task('after', { waits_for: 'child' }), task('later', { waits_for: 'after' }),
       task('free'), task('done', { completed_at: 1 }), task('elsewhere', { project_id: 'q' }),
     ]
-    const ids = (id: string) => candidates(tasks, tasks.find((task) => task.id === id)!).map((task) => task.id).join()
-    expect(ids('child')).toBe('free')
-    expect(ids('top')).toBe('free')
-    expect(ids('free')).toBe('top,child,grandchild,after,later')
+    const ids = (id: string) => tasks.filter(waitable(tasks, tasks.find((task) => task.id === id)!)).map((task) => task.id).join()
+    expect(ids('child')).toBe('free,elsewhere')
+    expect(ids('top')).toBe('free,elsewhere')
+    expect(ids('free')).toBe('top,child,grandchild,after,later,elsewhere')
   })
 })
 

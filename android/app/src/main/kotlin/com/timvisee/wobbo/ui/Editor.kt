@@ -2,6 +2,9 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import kotlinx.serialization.Serializable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -109,11 +112,12 @@ private val WAIT = Regex("""(?:^|\s)(?:wait|hide)\s+(?:until|till)(\s+&?[^&]{0,8
 private val TASK = Regex("""(?:^|\s)(&(?:[^\s&][^&\n]{0,80})?)$""")
 
 /** [insert] takes the place of what was typed of it. Without that, it asks for a day. */
-private class Suggestion(val label: String, val insert: String?)
+private class Suggestion(val label: String, val insert: String?, /** The project, if it's another one. */ val place: String? = null)
 
 /** Names of projects and such for the word at the cursor, and how much of the text that is. */
 private fun suggestionsFor(typed: Typed, parsed: Parsed, state: State, projectId: String, subtask: Boolean, self: String?, parent: String?): Pair<Int, List<Suggestion>> {
     val before = typed.text.take(typed.caret)
+    fun placeOf(task: Task) = if (task.projectId == projectId) null else state.project(task.projectId)?.name
     /** It means something already, or was there before. */
     fun settled(length: Int): Boolean {
         val start = before.length - length
@@ -126,10 +130,10 @@ private fun suggestionsFor(typed: Typed, parsed: Parsed, state: State, projectId
         if (settled(rest.length)) return 0 to emptyList()
         val query = rest.trim().removePrefix("&")
         val days = if ('&' in rest) emptyList() else listOf("Tomorrow", "Next week").filter { fold(query) in fold(it) }.map { Suggestion(it, " ${it.lowercase()} ") } + listOf(Suggestion("Pick a date…", null)).filter { query.isEmpty() }
-        return rest.length to days + state.suggestWaits(query, projectId, self, parent).map { Suggestion("&${it.typedName}", " &${it.typedName} ") }
+        return rest.length to days + state.suggestWaits(query, projectId, self, parent).tasks.map { Suggestion("&${it.typedName}", " &${it.typedName} ", placeOf(it)) }
     }
     val task = TASK.find(before)?.groupValues?.get(1)
-    if (task != null) return task.length to if (settled(task.length)) emptyList() else state.suggestTasks(task.drop(1), projectId, self).map { Suggestion("&${it.typedName}", "&${it.typedName} ") }
+    if (task != null) return task.length to if (settled(task.length)) emptyList() else state.suggestTasks(task.drop(1), projectId, self).tasks.map { Suggestion("&${it.typedName}", "&${it.typedName} ", placeOf(it)) }
     val (word, names) = namesFor(before, state, projectId, subtask)
     return word.length to names.map { Suggestion("${word[0]}$it", "${word[0]}$it ") }
 }
@@ -237,16 +241,16 @@ fun Suggestions(typed: Typed, parsed: Parsed, projectId: String, subtask: Boolea
         val before = typed.text.take(caret - length) + text
         typed.edit(before + typed.text.drop(caret), before.length)
     }
-    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(7.dp)) {
-        for (each in found) Pill(each.label, if (each.insert == null) Symbol.Calendar else null) {
+    LazyRow(modifier, rememberLazyListState(), PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        items(found) { each -> Pill(each.label, if (each.insert == null) Symbol.Calendar else null, place = each.place) {
             val caret = typed.caret
             if (each.insert != null) insert(each.insert) else ui.pickDay("Wait until", addDays(state.today, 1)) { insert(" $it ", caret) }
-        }
+        } }
     }
 }
 
 @Composable
-fun Pill(text: String, icon: Symbol? = null, chosen: Boolean = false, color: androidx.compose.ui.graphics.Color? = null, lead: (@Composable () -> Unit)? = null, about: String? = null, onClick: () -> Unit) {
+fun Pill(text: String, icon: Symbol? = null, chosen: Boolean = false, color: androidx.compose.ui.graphics.Color? = null, lead: (@Composable () -> Unit)? = null, about: String? = null, place: String? = null, onClick: () -> Unit) {
     val tones = tones
     Row(
         Modifier.heightIn(min = 36.dp).clip(CircleShape).background(if (chosen) tones.accentSoft else androidx.compose.ui.graphics.Color.Transparent).border(1.dp, if (chosen) tones.accentSoft else tones.line, CircleShape)
@@ -255,6 +259,7 @@ fun Pill(text: String, icon: Symbol? = null, chosen: Boolean = false, color: and
     ) {
         if (lead != null) lead() else if (icon != null) Icon(icon, color ?: if (chosen) tones.accent else tones.muted, 16.dp, color != null)
         Text(text, Modifier.widthIn(max = 210.dp), if (chosen) tones.text else tones.muted, style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (place != null) Small(place, Modifier.widthIn(max = 90.dp), maxLines = 1)
     }
 }
 
@@ -321,8 +326,7 @@ private class Entry(text: String, ignored: List<Span>, state: State, link: (Task
     private val takes = turnsOf(template, state.membersOf(projectId)).map { it.id }.takeIf { it.size == picked.turns.size }.orEmpty()
     val next = if (takes.isEmpty()) null else nextTurn(template, state.membersOf(projectId))
 
-    /** It may go to another project than what was typed. */
-    val waitsFor = parsed.waitsFor?.takeIf { state.task(it)?.projectId == projectId }
+    val waitsFor = parsed.waitsFor?.takeIf { state.task(it) != null }
 
     fun input(description: String, name: String = parsed.content): JsonObject {
         val content = fitting(name)
@@ -551,7 +555,7 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
         val state = state
         val caret = field.state.selection.end
         val typed = TASK.find(field.state.text.take(caret))?.groupValues?.get(1)
-        val found = remember(typed, state, mentions) { typed?.let { state.suggestTasks(it.drop(1), mentions.projectId, mentions.self) }.orEmpty() }
+        val found = remember(typed, state, mentions) { typed?.let { state.suggestTasks(it.drop(1), mentions.projectId, mentions.self).tasks }.orEmpty() }
         if (typed != null && found.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), Arrangement.spacedBy(7.dp)) {
             for (task in found) Pill("&${task.name}") {
                 field.state.edit {

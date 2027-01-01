@@ -156,7 +156,7 @@ private fun TaskContent(task: Task) {
     val comments = state.data.comments[task.id].orEmpty()
     val held = state.waitingFor(task.id)
     val waiting = !task.isDone && state.isWaiting(task)
-    val blocker = state.task(task.waitsFor)?.takeIf { !it.isDone }
+    val blocker = state.blockerOf(task)
     val list = rememberLazyListState()
     val groups = rememberGroups(list, if (subtasks.isEmpty()) emptyList() else listOf(Group("subtasks", subtasks, header = { GroupHeader("Subtasks", about = "${subtasks.count { it.isDone }}/${subtasks.size}") }, drop = { ids, _, _ -> ui.actions.reorder(ids) })), true)
 
@@ -277,8 +277,10 @@ private fun WaitNote(task: Task, blocker: Task?) {
                 Small("Waiting for")
                 Text(blocker.name, style = type.titleSmall)
             }
-            if ((task.waitUntil ?: "") > today) Text("${if (blocker != null) "And until" else "Waiting until"} ${inText(task.waitUntil!!, today)}")
-            else if (blocker == null) Text("Waiting along with the task that this is part of")
+            val elsewhere = state.waitsElsewhere(task)
+            if (elsewhere) Text("Waiting for a task in another project that you don’t have access to")
+            if ((task.waitUntil ?: "") > today) Text("${if (blocker != null || elsewhere) "And until" else "Waiting until"} ${inText(task.waitUntil!!, today)}")
+            else if (blocker == null && !elsewhere) Text("Waiting along with the task that this is part of")
         }
         if (blocker != null) Icon(Symbol.Right, tones.muted, 16.dp)
     }
@@ -339,8 +341,8 @@ private fun Properties(task: Task, before: () -> Unit) {
             if (task.labels.isEmpty()) Text("Add labels", color = tones.muted)
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) { for (label in task.labels) Text("@$label", color = labelColor(label)) }
         }
-        if (!task.isDone && (task.waitUntil ?: "") > today || (task.waitsFor != null && state.task(task.waitsFor)?.isDone == false)) {
-            val until = formatWait(task.waitUntil, task.waitsFor, today) { id -> state.task(id)?.takeIf { !it.isDone }?.content }
+        if (!task.isDone && (task.waitUntil ?: "") > today || (state.blockerOf(task) != null || state.waitsElsewhere(task))) {
+            val until = state.waitText(task)
             Property("Waiting", { open { task -> ui.pickWait(listOf(task)) } }, { Icon(Symbol.Wait, tones.muted) }) { Text(until.replaceFirstChar { it.uppercase() }) }
         }
     }

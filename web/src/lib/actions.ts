@@ -106,10 +106,6 @@ function applyInput(task: Task, input: TaskInput) {
       if (each.assignee_id && !person(each.project_id, each.assignee_id)) each.assignee_id = null
       each.turns = keepMembers(each.turns, each.project_id)
     }
-    for (const each of store.tasks) {
-      const other = each.waits_for && findTask(each.waits_for)
-      if (other && other.project_id !== each.project_id) each.waits_for = null
-    }
   }
 }
 
@@ -170,27 +166,12 @@ function before(task: Task, input: TaskInput): TaskInput {
   }
 }
 
-/** Take back the move of a task. It can't wait again for one that isn't back yet, `undoMove` does that later. */
-function moveBack(task: Task, input: TaskInput, moved: Set<string>): Step {
-  const { waits_for, ...rest } = before(task, input)
-  return updateStep({ ...task }, waits_for && moved.has(waits_for) ? rest : { ...rest, waits_for })
-}
-const withSubtasks = (tasks: Task[]) => new Set(tasks.flatMap(({ id }) => [id, ...descendantsOf(id).map((task) => task.id)]))
-
-/** Also what other tasks lose when these go to another project, for after they are back. */
-function undoMove(tasks: Task[]): Step[] {
-  const below = tasks.flatMap(({ id }) => descendantsOf(id))
-  const all = withSubtasks(tasks)
-  return [
-    ...below.flatMap((task) => {
-      const { assignee_id, turns = [], waits_for = null } = task
-      return assignee_id || turns.length || waits_for ? [updateStep({ ...task }, { assignee_id, turns: [...turns], waits_for })] : []
-    }),
-    // Tasks can only wait for each other within a project, so once more when all of them are back.
-    ...tasks.flatMap((task) => (task.waits_for && all.has(task.waits_for) ? [updateStep({ ...task }, { waits_for: task.waits_for })] : [])),
-    ...waitersOf(all).map(([id, waits_for]) => updateStep({ ...findTask(id)! }, { waits_for })),
-  ]
-}
+/** Also what is below these, for after they are back. */
+const undoMove = (tasks: Task[]): Step[] =>
+  tasks.flatMap(({ id }) => descendantsOf(id)).flatMap((task) => {
+    const { assignee_id, turns = [] } = task
+    return assignee_id || turns.length ? [updateStep({ ...task }, { assignee_id, turns: [...turns] })] : []
+  })
 
 /** Change several tasks. Can be undone when it says what was `done`. */
 export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, done?: string) {
@@ -198,9 +179,8 @@ export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, don
   // Moving a subtask by itself takes it out of its task.
   const moves = steps.some(({ input }) => input.project_id)
   const included = moves ? withoutSubtasks(tasks) : tasks
-  const all = withSubtasks(included)
   const undo = moves
-    ? [...steps.map(({ task, input }) => moveBack(task, input, all)), ...undoMove(included)]
+    ? [...steps.map(({ task, input }) => updateStep({ ...task }, before(task, input))), ...undoMove(included)]
     : steps.map(({ task, input }) => updateStep({ ...task }, before(task, input)))
   const chosen = new Set(included)
   changeAll(steps.filter(({ task }) => chosen.has(task)).map(({ task, input }) => updateStep(task, input)))
@@ -212,8 +192,7 @@ export function moveTasks(tasks: Task[], project_id: string, section_id: string 
   const moved = withoutSubtasks(tasks).filter((task) => task.parent_id || task.project_id !== project_id || task.section_id !== section_id)
   const place = section_id ? store.sections.find(({ id }) => id === section_id) : store.projects.find(({ id }) => id === project_id)
   if (!moved.length || !place) return
-  const all = withSubtasks(moved)
-  const undo = [...moved.map((task) => moveBack(task, { project_id }, all)), ...undoMove(moved)]
+  const undo = [...moved.map((task) => updateStep({ ...task }, before(task, { project_id }))), ...undoMove(moved)]
   changeAll(moved.map((task) => updateStep(task, { project_id, section_id })))
   toast(`${count(moved)} moved to ${place.name}`, { undo: () => changeAll(undo) })
 }

@@ -115,7 +115,7 @@
         {#each EMOJI as emoji (emoji)}<button type="button" aria-pressed={look.emoji === emoji} onclick={() => (look.emoji = emoji)}>{emoji}</button>{/each}
         {#if other}<button type="button" aria-pressed="true">{other}</button>{/if}
         <Popover class="more" label="All emoji">
-          {#snippet button()}<Icon name="plus" size={15} />More{/snippet}
+          {#snippet button()}<Icon name="plus" size={17} />{/snippet}
           {#snippet children(close)}<EmojiPicker value={look.emoji} onpick={(emoji) => { look.emoji = emoji; close() }} />{/snippet}
         </Popover>
       </div>
@@ -164,7 +164,7 @@
   .emoji > button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; font-size: 19px; line-height: 1; }
   .emoji > button:hover { background: var(--bg-hover); }
   .emoji > [aria-pressed='true'] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
-  .emoji > :global(.more) { display: flex; align-items: center; gap: 5px; height: 34px; margin-left: 3px; padding: 0 12px 0 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
+  .emoji > :global(.more) { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
   .emoji > :global(.more:hover) { background: var(--bg-hover); }
   .reset { margin-left: auto; }
   @media (max-width: 420px) { .headers { grid-template-columns: repeat(4, 1fr); } }

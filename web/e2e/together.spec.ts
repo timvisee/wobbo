@@ -51,7 +51,7 @@ test('moving to another project can be undone completely', async ({ app, browser
   await app.open(`/project/${project_id}`, 'Home')
   await app.row('Clean').first().click({ button: 'right' })
   await page.getByRole('button', { name: 'Move to…' }).click()
-  await page.getByRole('button', { name: 'Garden' }).click()
+  await page.getByRole('button', { name: 'Garden', exact: true }).click()
   await expect(page.getByText('Task moved to Garden')).toBeVisible()
   await expect.poll(async () => (await app.task('Windows'))?.assignee_id).toBeNull()
   await app.undo()

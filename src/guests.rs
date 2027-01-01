@@ -1083,7 +1083,14 @@ async fn reopen_task(
             return Ok(StatusCode::NO_CONTENT);
         };
         let due_date = input.due_date.as_deref().unwrap_or_default();
-        tasks::go_back(&mut tx, &task, due_date, serde_json::from_str(&before)?).await?;
+        tasks::go_back(
+            &mut tx,
+            None,
+            &task,
+            due_date,
+            serde_json::from_str(&before)?,
+        )
+        .await?;
         // Whoever did it, as there is one completion for each date.
         sqlx::query("DELETE FROM completions WHERE task_id = $1 AND due_date = $2")
             .bind(&id)

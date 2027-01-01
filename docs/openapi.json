@@ -1986,7 +1986,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats."
+            "description": "The app leaves the task out of lists until this other task is done. It can be in another project, if you have access to it. Cleared when that task is deleted, or completed while it repeats."
           },
           "url": {
             "type": "string",
@@ -2089,7 +2089,7 @@
           "waits_for": {
             "type": "string",
             "format": "uuid",
-            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats. Not for keys that can only add tasks."
+            "description": "The app leaves the task out of lists until this other task is done. It can be in another project, if you have access to it. Cleared when that task is deleted, or completed while it repeats. Not for keys that can only add tasks."
           }
         },
         "additionalProperties": false,
@@ -2212,7 +2212,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats."
+            "description": "The app leaves the task out of lists until this other task is done. It can be in another project, if you have access to it. Cleared when that task is deleted, or completed while it repeats."
           }
         },
         "additionalProperties": false,
@@ -2954,7 +2954,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The app leaves the task out of lists until this other task is done. It has to be in the same project. Cleared when that task is deleted, or completed while it repeats."
+            "description": "The app leaves the task out of lists until this other task is done. It can be in another project, if you have access to it. Cleared when that task is deleted, or completed while it repeats."
           },
           "url": {
             "type": "string",

@@ -3,7 +3,7 @@
 mod common;
 
 use axum::{body::Body, http::Request};
-use common::{Client, server, token};
+use common::{Client, Server, app_with, server, token};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -199,8 +199,9 @@ async fn completing_a_repeating_task_lets_go() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn only_within_a_project() {
-    let server = server().await;
+async fn for_tasks_that_someone_can_see() {
+    let app = app_with(|_| {}).await;
+    let server = Server(app.clone().router());
     let mut anna = server.register("anna", None).await;
     let project = anna.project("Home").await;
     let secret = anna.task(json!({ "content": "Secret" })).await;
@@ -210,9 +211,6 @@ async fn only_within_a_project() {
     let second = json!({ "content": "Second", "project_id": project, "waits_for": first });
     let second = anna.task(second).await;
     let path = format!("/tasks/{second}");
-    anna.err("PATCH", &path, json!({ "waits_for": secret }), 400)
-        .await;
-
     // Someone without access can't tell whether a task exists.
     let link = anna.ok("POST", "/invites", NONE).await;
     let mut ben = server.register("ben", Some(&token(&link))).await;
@@ -224,7 +222,7 @@ async fn only_within_a_project() {
         assert_eq!(waits(&mut ben, &second).await, NONE);
     }
 
-    // Moving one of them ends it, moving both within a task doesn't.
+    // Moving one of them to another project keeps it.
     wait(&mut anna, &second, &first).await;
     let inbox = anna.find(&secret).await.unwrap()["project_id"].clone();
     anna.ok(
@@ -233,7 +231,29 @@ async fn only_within_a_project() {
         json!({ "project_id": inbox }),
     )
     .await;
-    assert_eq!(waits(&mut anna, &second).await, NONE);
+    assert_eq!(waits(&mut anna, &second).await, first);
+    // Ben can't see it anymore, but hears that there is something to wait for.
+    assert_eq!(waits(&mut ben, &second).await, first);
+    assert_eq!(ben.state().await["waits_elsewhere"], json!([first]));
+    assert_eq!(anna.state().await["waits_elsewhere"], json!([]));
+    ben.ok("PATCH", &path, json!({ "priority": 1, "waits_for": first }))
+        .await;
+    assert_eq!(waits(&mut ben, &second).await, first);
+    wait(&mut anna, &second, &secret).await;
+    let activity = ben.ok("GET", &format!("{path}/activity"), NONE).await;
+    assert!(!activity.to_string().contains("Secret"), "{activity}");
+
+    let ben_id = common::id(&ben.state().await["user"]);
+    let mut changes = app.hub_changes();
+    let complete = format!("/tasks/{secret}/complete");
+    anna.ok("POST", &complete, json!({ "today": "2027-01-01" }))
+        .await;
+    let mut heard = false;
+    while let Ok(change) = changes.try_recv() {
+        heard |= change.includes(&ben_id);
+    }
+    assert!(heard);
+    assert_eq!(ben.state().await["waits_elsewhere"], json!([]));
     let parent = anna.task(json!({ "content": "Parent" })).await;
     let a = anna
         .task(json!({ "content": "A", "parent_id": parent }))

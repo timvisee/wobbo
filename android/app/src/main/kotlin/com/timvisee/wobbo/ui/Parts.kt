@@ -2,6 +2,8 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -190,12 +192,12 @@ fun RipenessBar(ripeness: Ripeness, modifier: Modifier = Modifier) {
 @Composable
 fun Item(
     text: String, icon: Symbol? = null, modifier: Modifier = Modifier, danger: Boolean = false, chosen: Boolean = false, end: String? = null, about: String? = null, color: Color? = null, fill: Boolean = false,
-    lead: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+    lead: (@Composable () -> Unit)? = null, /** For more to do with it. */ onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val tones = tones
     val ink = if (danger) tones.danger else tones.text
     Row(
-        modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button, onClick = onClick).then(if (chosen) Modifier.semantics { selected = true } else Modifier).padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().heightIn(min = 50.dp).combinedClickable(role = Role.Button, onLongClickLabel = if (onLongClick != null) "More" else null, onLongClick = onLongClick, onClick = onClick).then(if (chosen) Modifier.semantics { selected = true } else Modifier).padding(horizontal = 20.dp, vertical = 8.dp),
         Arrangement.spacedBy(15.dp), Alignment.CenterVertically,
     ) {
         if (lead != null) lead() else if (icon != null) Icon(icon, color ?: if (danger) ink else tones.muted, 21.dp, fill)
@@ -443,9 +445,10 @@ private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = t
                 append("\u2009")
                 val start = length
                 val ink = if (task.isDone) tones.muted else lerp(tones.accent, tones.text, 0.25f)
-                withLink(LinkAnnotation.Clickable((part as Inline.Link).url, TextLinkStyles(SpanStyle(ink, fontWeight = FontWeight.Medium))) { ui.openTask(id) }) {
-                    append(if (task.isDone) "●\u00a0" else "○\u00a0")
-                    withStyle(SpanStyle(textDecoration = if (task.isDone) TextDecoration.LineThrough else null)) { append(task.name) }
+                withLink(LinkAnnotation.Clickable((part as Inline.Link).url, TextLinkStyles(SpanStyle())) { ui.openTask(id) }) {
+                    // Only takes the space. Fonts have it too low or too small, so it's drawn.
+                    withStyle(SpanStyle(Color.Transparent)) { append(if (task.isDone) "●\u00a0" else "○\u00a0") }
+                    withStyle(SpanStyle(ink, fontWeight = FontWeight.Medium, textDecoration = if (task.isDone) TextDecoration.LineThrough else null)) { append(task.name) }
                 }
                 addStringAnnotation(PILL, if (task.isDone) "done" else "", start, length)
                 append("\u2009")
@@ -463,6 +466,11 @@ private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = t
                 for (pill in shown.getStringAnnotations(PILL, 0, shown.length)) {
                     val end = minOf(pill.end, at.getLineEnd(at.lineCount - 1, true))
                     if (pill.start < end) highlight(at, pill.start, end, if (pill.item == "done") tones.hover else tones.accent.copy(0.14f), 7.dp.toPx() * round, 3.dp.toPx())
+                    if (pill.start >= end) continue
+                    val place = at.getBoundingBox(pill.start)
+                    val size = at.layoutInput.style.fontSize.toPx()
+                    val middle = Offset(place.center.x, at.getLineBaseline(at.getLineForOffset(pill.start)) - size * 0.355f)
+                    if (pill.item == "done") drawCircle(tones.muted, size * 0.29f, middle) else drawCircle(lerp(tones.accent, tones.text, 0.25f), size * 0.25f, middle, style = Stroke(size * 0.1f))
                 }
             },
             color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it },

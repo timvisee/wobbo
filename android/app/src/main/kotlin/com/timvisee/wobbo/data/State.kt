@@ -57,7 +57,14 @@ class State(val data: Data, val today: String, /** Projects that are only there 
         data.tasks.filter { !it.isDone && it.projectId !in archived && !isPutAway(it) }
     }
 
-    private fun waits(task: Task) = !task.isDone && ((task.waitUntil ?: "") > today || task(task.waitsFor)?.isDone == false)
+    /** The open task that one waits for, if it can be seen. */
+    fun blockerOf(task: Task): Task? = task(task.waitsFor)?.takeIf { !it.isDone }
+    /** Whether it waits for a task in a project of others. */
+    fun waitsElsewhere(task: Task) = task.waitsFor != null && task.waitsFor in data.waitsElsewhere
+    /** Until when a task waits, in words. */
+    fun waitText(task: Task) = formatWait(task.waitUntil, task.waitsFor, today, waitsElsewhere(task)) { blockerOf(task)?.content }
+
+    private fun waits(task: Task) = !task.isDone && ((task.waitUntil ?: "") > today || blockerOf(task) != null || waitsElsewhere(task))
     private val waiting: Set<String> by lazy {
         if (data.tasks.none { it.waitUntil != null || it.waitsFor != null }) emptySet()
         else data.tasks.filter { task -> generateSequence(task) { task(it.parentId) }.take(MAX_LEVELS * 2).any(::waits) }.map { it.id }.toSet()
@@ -112,19 +119,50 @@ class State(val data: Data, val today: String, /** Projects that are only there 
         uses(Feature.Waiting), uses(Feature.Chores), ignored,
         { (open + data.tasks.filter { !it.isDone && it.projectId == projectId }).filter { it.id != self?.id }.distinctBy { it.id } },
         refs, link,
-        { id -> self == null || waitCandidates(data.tasks, self).any { it.id == id } },
+        if (self == null) ({ true }) else lazy { waitable(data.tasks, self) }.let { can -> { id -> task(id)?.let(can.value) == true } },
     )
 
-    /** Tasks to refer to, starting with those in the same project. */
-    fun suggestTasks(text: String, projectId: String, self: String? = null): List<Task> =
-        matching(open.filter { it.id != self }, text).sortedWith(compareBy<Task> { it.projectId != projectId }.then(byPosition)).take(20)
+    /** Tasks to refer to. */
+    fun suggestTasks(text: String, projectId: String, self: String? = null): Suggested = search(open.filter { it.id != self }, text, projectId)
+
+    /** What one waits for doesn't change while typing, and going through all tasks takes a while. */
+    private var waitOptions: Pair<List<String?>, List<Task>>? = null
 
     /** Tasks that one can wait for. A new one doesn't have an ID yet. */
-    fun suggestWaits(text: String, projectId: String, self: String? = null, parent: String? = null): List<Task> =
-        matching(waitCandidates(data.tasks, task(self) ?: Task(id = "", projectId = projectId, content = "", parentId = parent)), text).sortedWith(byPosition).take(20)
-
-    private fun matching(tasks: List<Task>, text: String): List<Task> {
-        val words = fold(text).split(' ').filter { it.isNotEmpty() }
-        return tasks.filter { task -> fold(task.name).let { name -> words.all { it in name } } }
+    fun suggestWaits(text: String, projectId: String, self: String? = null, parent: String? = null): Suggested {
+        val key = listOf(projectId, self, parent)
+        val options = waitOptions?.takeIf { it.first == key }?.second ?: run {
+            val can = waitable(data.tasks, task(self) ?: Task(id = "", projectId = projectId, content = "", parentId = parent))
+            // Those of an archived project only within that.
+            val shown = open.mapTo(HashSet()) { it.id }
+            data.tasks.filter { (it.id in shown || it.projectId == projectId) && can(it) }.also { waitOptions = key to it }
+        }
+        return search(options, text, projectId)
     }
+
+    /** First those in the same project, and then those that start with the text. */
+    private fun search(tasks: List<Task>, text: String, projectId: String): Suggested {
+        val whole = fold(text).trim()
+        val words = whole.split(' ').filter { it.isNotEmpty() }
+        val groups = List(4) { mutableListOf<Task>() }
+        for (task in tasks) {
+            val name = nameToFind(task.content)
+            if (words.all { it in name }) groups[(if (task.projectId == projectId) 0 else 2) + if (name.startsWith(whole)) 0 else 1] += task
+        }
+        val found = mutableListOf<Task>()
+        for (group in groups) if (found.size < MOST) found += group.sortedWith(byPosition).take(MOST - found.size)
+        return Suggested(found, groups.sumOf { it.size } - found.size)
+    }
+}
+
+class Suggested(val tasks: List<Task>, /** How many were left out. */ val more: Int)
+
+/** Nobody looks through more than this. */
+private const val MOST = 100
+
+/** Names to compare with, by the text that they are from. There can be tens of thousands, at every letter. */
+private val folded = java.util.concurrent.ConcurrentHashMap<String, String>()
+private fun nameToFind(content: String): String {
+    if (folded.size > 50_000) folded.clear()
+    return folded.getOrPut(content) { fold(plainOf(content)) }
 }

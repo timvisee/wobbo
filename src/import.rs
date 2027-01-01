@@ -798,7 +798,7 @@ pub async fn import(
             .into_iter()
             .filter_map(|(id, other)| Some((id, placed.get(other)?.as_ref()?.id.clone())))
             .collect();
-        waiting::wait_again(&mut tx, &project_id, &waits).await?;
+        waiting::wait_again(&mut tx, None, &waits).await?;
         if open > 0 {
             app.require_room(&mut tx, &project_id, 0).await?;
         }

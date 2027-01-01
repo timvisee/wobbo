@@ -187,12 +187,15 @@ Only your own tasks come up: those assigned to you, and unassigned ones in proje
 ## Waiting tasks and views
 
 Hide a task until it matters: choose **Wait until…** in its menu, or type
-`wait until monday` in its name. After `wait until` you can also pick a day or another task from a list. It can wait for a day, for another task in the
-same project, or both, and comes back by itself. Each page mentions how many
+`wait until monday` in its name. After `wait until` you can also pick a day or another task from a list. It can wait for a day,
+for any other task that you can see, or both, and comes back by itself. Each page mentions how many
 tasks are waiting, and search still finds them. **Waiting** in the sidebar lists
 all of them, and a task shows which others wait for it. A repeating task hides again
 for as long before its next date. Anything that waits for a repeating task
 comes back when that is completed once.
+
+In a shared project, a task can wait for one in a project that others don't have access to. It's hidden for them too.
+They only see that it waits for *a task in another project*, without its name, and can still stop it from waiting.
 
 **View**, at the top of a page, sorts and groups tasks and shows those that wait. In a project it can show
 completed tasks too. This is personal, and the same on all of your devices.
@@ -470,7 +473,7 @@ Choose *Install* or *Add to Home Screen* in the menu of your browser to use Wobb
 app. This needs HTTPS.
 
 - **Swipe** a task to the right to complete it, or to the left to pick a date.
-- **Hold** a task to drag it.
+- **Hold** a task to drag it. Hold a project, label or page under *Browse*, or *Today* or *Upcoming* at the bottom, for its menu.
 - **Pull down** a dialog or an open task to close it. The back button closes what is on top too.
 - **Share** a page or text from another app to Wobbo to add it as a task, and hold the icon of the app
   to add a task or search right away. Android has both, iPhones and iPads don't.

@@ -28,7 +28,7 @@ use crate::{
     notify, sync,
     tasks::{self, Task},
     turns::Turns,
-    webhooks,
+    waiting, webhooks,
 };
 
 /// Tables with the column that has the ID of the task, and what to notice.
@@ -240,6 +240,18 @@ impl Write {
             }
         };
         let mut nested = self.tx.begin().await?;
+        let affected = match waiting::affected(&mut nested, &changes).await {
+            Ok(users) => {
+                nested.commit().await?;
+                users
+            }
+            Err(error) => {
+                nested.rollback().await?;
+                tracing::error!("failed to find what waits for changes: {error:?}");
+                BTreeSet::new()
+            }
+        };
+        let mut nested = self.tx.begin().await?;
         match activity::record(&mut nested, &actor, &changes).await {
             Ok(()) => nested.commit().await?,
             Err(error) => {
@@ -283,6 +295,9 @@ impl Write {
             .execute(&mut *self.tx)
             .await?;
         self.tx.commit().await?;
+        if !affected.is_empty() {
+            self.app.hub.notify(affected);
+        }
         self.app.webhooks.wake();
         self.app.notifications.wake();
         self.app.wake_syncs();

@@ -8,6 +8,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 - Syncing a project that you share with someone at the other app now gives you one project together, instead of one each.
   If you already have it twice, you can [merge them](docs/features.md#projects-that-you-share-there).
+- Let a task [wait for any other task](docs/features.md#waiting-tasks-and-views), also in another project.
 - Type `&` to [mention another task](docs/features.md#mentioning-tasks), and pick a day or task after `wait until`.
 - **Bold**, *slanted* and ~~crossed out~~ text, `code` and links in the names of tasks.
 - Archive a section of a project, and bring it back later.
@@ -22,8 +23,10 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 ### Better
 
 - *Today* and *Upcoming* leave out tasks that are assigned to others, and say how many. Show them under *View*.
+- Android: hold a label or page under *Browse*, or *Today* or *Upcoming* at the bottom, for its menu.
 - Android: hold the title of a section on a board to move it.
 - Folded sections and subtasks stay that way after reloading, and you can choose what is folded at first.
+- The list of tasks to wait for shows many more of them.
 - While syncing, people with the same email address are linked by themselves, so tasks are for the right person.
 - The arrow keys go between the name and description of an open task.
 - API keys for importing expire after 15 minutes. This replaces the options for 30 minutes and an hour.

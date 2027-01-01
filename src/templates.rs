@@ -249,7 +249,7 @@ pub async fn use_template(
         }
         tasks::insert(&mut tx, &task).await?;
     }
-    waiting::wait_again(&mut tx, &project_id, &waits).await?;
+    waiting::wait_again(&mut tx, Some(&user.id), &waits).await?;
     tx.commit().await?;
     app.notify_project(&project_id).await?;
     Ok(StatusCode::NO_CONTENT)

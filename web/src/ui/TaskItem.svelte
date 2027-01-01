@@ -12,7 +12,7 @@
   import { openTask } from '../lib/router.svelte'
   import { settings } from '../lib/settings.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
-  import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
+  import { blockerName, isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { onSignedOut } from '../lib/sync.svelte'
   import { suggestSwiping, swipes, type Swipe } from '../lib/touch'
@@ -52,7 +52,7 @@
   const children = $derived(subtasksOf(task.id))
   const waiting = $derived(!done && isWaiting(task))
   const held = $derived(done ? 0 : waitingFor(task.id).length)
-  const until = $derived(waiting ? formatWait(task, store.today, (id) => { const other = findTask(id); return other && other.completed_at === null ? other.content : undefined }) : '')
+  const until = $derived(waiting ? formatWait(task, store.today, blockerName) : '')
   const open = $derived(children.filter((child) => child.completed_at === null))
   const remaining = $derived(showWaiting || waiting ? open : open.filter((child) => !isWaiting(child)))
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)

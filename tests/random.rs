@@ -259,7 +259,6 @@ async fn check(db: &AnyPool) {
         // Whatever has to happen before this task shows up again.
         if let Some(id) = &task.waits_for {
             let other = tasks[id.as_str()];
-            assert_eq!(other.project_id, task.project_id, "{name} waits elsewhere");
             let mut before = vec![other];
             let mut known = HashSet::new();
             while let Some(other) = before.pop() {

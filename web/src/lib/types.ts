@@ -166,6 +166,8 @@ export interface Data {
   sections: Section[]
   /** Completed tasks that open ones have a link to. Older servers don't tell. */
   mentioned?: { id: string; content: string }[]
+  /** Open tasks that others wait for, which this user can't see. */
+  waits_elsewhere?: string[]
   /** By project. */
   members: Record<string, Member[]>
   tasks: Task[]
