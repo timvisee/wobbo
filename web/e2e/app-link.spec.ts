@@ -74,7 +74,7 @@ test('offers the app once it is known, and by itself for who wants that', async 
   await page.reload()
   await expect(bar(phone)).toBeVisible()
   await page.goto(`${phone.url}/inbox?from=app`)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   expect(new URL(page.url()).search).toBe('')
   await expect(bar(phone)).toHaveCount(0)
   expect(await links(phone)).toHaveLength(3)

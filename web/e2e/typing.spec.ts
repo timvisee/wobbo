@@ -36,7 +36,7 @@ test('offers to continue with a task after loading the page again', async ({ app
   await page.keyboard.press('Enter')
   await app.savedTask('Survives this').not.toBeNull()
   await page.reload()
-  await expect(app.page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(app.page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   await expect(page.getByText('That task wasn’t added')).toHaveCount(0)
 })
 

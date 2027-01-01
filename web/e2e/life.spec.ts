@@ -6,8 +6,8 @@ test('goes on to the next day while a page stays open', async ({ app, browser })
   await app.addTask('For tomorrow', { due_date: await day(app, 1) })
   const other = await newPerson(browser, app.url)
   const { page } = other
-  const late = new Date()
-  late.setHours(23, 59, 20, 0)
+  // In the time zone of the browser, which can be another one than that of the tests.
+  const late = await app.page.evaluate(() => new Date().setHours(23, 59, 20, 0))
   await page.clock.install({ time: late })
   await page.goto(app.url)
   await other.signIn()
