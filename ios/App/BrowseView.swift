@@ -7,6 +7,7 @@ struct BrowseView: View {
     @Environment(\.open) private var open
     @State private var adding = false
     @State private var using: TemplateUse?
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         let state = space.state, projects = state.activeProjects.filter { !$0.isInbox }, favorites = projects.filter(\.favorite)
@@ -31,7 +32,16 @@ struct BrowseView: View {
         .environment(\.tones, theme.side)
         .refreshable { await space.synchronize() }
         .navigationTitle("Browse")
-        .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { open(.settings) } } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { open(.settings) } }
+            if model.accounts.count > 1 {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("Accounts", systemImage: "person.crop.circle") {
+                        Picker("Account", selection: Binding(get: { space.account.key }, set: { model.show($0) })) { ForEach(model.accounts, id: \.key) { Text("\($0.name), \(host($0))").tag($0.key) } }
+                    }
+                }
+            }
+        }
         .adds(NewTask())
         .sheet(isPresented: $adding) { ProjectSheet { open(.project($0)) } }
         .sheet(item: $using) { UseTemplateSheet(use: $0) }
@@ -52,6 +62,9 @@ struct BrowseView: View {
         NavigationLink(value: route) { Label(title, systemImage: icon).badge(count) }
     }
 }
+
+/** Short, to tell accounts apart. */
+func host(_ account: Account) -> String { account.server.components(separatedBy: "://").last ?? account.server }
 
 struct SearchView: View {
     @Environment(Space.self) private var space
@@ -84,10 +97,23 @@ struct SettingsView: View {
         let state = space.state
         func setting(_ name: String, _ value: String) -> Binding<String> { Binding(get: { value }, set: { space.updateSettings([name: .string($0)]) }) }
         return PageForm {
-            Section("Account") {
-                LabeledContent("Name", value: space.account.name)
-                LabeledContent("Email", value: space.account.email)
-                LabeledContent("Server", value: space.account.server)
+            Section(model.accounts.count > 1 ? "Accounts" : "Account") {
+                ForEach(model.accounts, id: \.key) { account in
+                    Button { model.show(account.key) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(account.name)
+                                Footnote("\(account.email) · \(host(account))")
+                                if account.session == nil { Text("Signed out").type(.footnote).foregroundStyle(tones.danger) }
+                            }
+                            Spacer()
+                            if model.accounts.count > 1, account.key == space.account.key { Image(systemName: "checkmark").foregroundStyle(tones.accent) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).allowsHitTesting(account.key != space.account.key).accessibilityAddTraits(account.key == space.account.key ? .isSelected : [])
+                }
+                Button("Add account", systemImage: "plus") { model.isAdding = true }.foregroundStyle(.tint)
             }
             Section {
                 NavigationLink("Appearance", value: Route.appearance)
@@ -107,11 +133,11 @@ struct SettingsView: View {
             Section {
                 Link("Open the website", destination: URL(string: space.account.server)!).foregroundStyle(.tint)
                 Button("Sign out", role: .destructive) { leaving = true }.foregroundStyle(tones.danger)
-            } footer: { Footnote("Other settings are on the website. Signing out removes everything from this device.") }
+            } footer: { Footnote("Other settings are on the website. Signing out removes everything of this account from this iPhone.") }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Sign out?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Job { await model.signOut() } }
+            Button("Sign out", role: .destructive) { Job { await model.remove(space.account.key) } }
         } message: {
             if space.hasChanges { Text(space.connection.waiting == 1 ? "1 change wasn’t sent yet, and will be lost." : "\(space.connection.waiting) changes weren’t sent yet, and will be lost.") }
         }

@@ -1,7 +1,6 @@
 # iOS app
 
-The app for iPhones needs iOS 17. It isn't finished yet. You can add, plan, edit and check off tasks, in Today, Upcoming,
-projects, labels and search. It works offline, like the [Android app](android.md): changes are kept on the device and sent
+The app for iPhones needs iOS 17, and does nearly everything that the Android app does. It works offline, like the [Android app](android.md): changes are kept on the device and sent
 once the server can be reached.
 
 Turn on reminders under **Browse, Settings, Reminders**. Those for tasks come from the iPhone itself, also offline. Comments
@@ -9,7 +8,10 @@ and assigned tasks are only looked for when iOS lets the app run in the backgrou
 
 The looks of the app and of projects are the same as on the website, and can be changed in the app too.
 
-Not there yet: widgets, sharing to the app, and several accounts.
+Hold the home screen or lock screen to add a widget: for today, for a list of your choice, or to add a task. Tasks can be
+checked off in the first two. Use **Share** in another app to make a task of a page or text.
+
+You can sign in to several accounts, also on different servers, under **Browse, Settings**.
 
 ## Where things are
 
@@ -18,6 +20,9 @@ Not there yet: widgets, sharing to the app, and several accounts.
   are tested with the same cases as the other apps, in `tests/recurrence.json` and `tests/quickadd.json`. `Space`
   keeps what the server has and what still has to be sent.
 - `ios/App` is the app itself, in SwiftUI.
+- `ios/Widgets` and `ios/Share` are the widgets and what shows up when sharing. They run apart from the app, so they never
+  touch its changes. What they can't send to the server is left for the app, see `Aside.swift` in the core.
+- `ios/Shared` is what those have in common with the app, such as where the accounts are kept.
 - `ios/project.yml` describes the Xcode project, which [XcodeGen](https://github.com/yonaskolb/XcodeGen) makes.
 
 Signing in works like in the [Android app](android.md#sign-in), with the same page on the server.
@@ -76,9 +81,10 @@ environment to start signed in. The second is the value of the `session` cookie.
 starting it by hand once it's on `master`, also sends it to TestFlight. This has to be set up once:
 
 1. Join the [Apple Developer Program](https://developer.apple.com/programs/enroll/).
-2. Register the identifier `com.timvisee.wobbo` under
-   [Identifiers](https://developer.apple.com/account/resources/identifiers/list), and then add the app in
-   [App Store Connect](https://appstoreconnect.apple.com/apps) with that identifier.
+2. Under [Identifiers](https://developer.apple.com/account/resources/identifiers/list), register the app group
+   `group.com.timvisee.wobbo` and the app IDs `com.timvisee.wobbo`, `com.timvisee.wobbo.widgets` and
+   `com.timvisee.wobbo.share`. Turn on **App Groups** for all three, and choose that group. Then add the app in
+   [App Store Connect](https://appstoreconnect.apple.com/apps) with the first.
 3. Create a team key in App Store Connect, under **Users and Access, Integrations**, with the role **Admin**. Signing
    without a certificate of your own needs that role.
 4. Add four secrets on GitHub, under **Settings, Secrets and variables, Actions**: `APPLE_API_KEY` with the contents of the

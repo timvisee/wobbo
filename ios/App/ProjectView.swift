@@ -50,7 +50,7 @@ private struct ProjectPage: View {
         .animation(.default, value: state.data.tasks)
         .refreshable { await space.synchronize() }
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(state.look(of: project.id)?.hasHeader == true ? .inline : .automatic)
+        .navigationBarTitleDisplayMode(project.isBoard || state.look(of: project.id)?.hasHeader == true ? .inline : .automatic)
         .toolbar {
             ToolbarItemGroup(placement: .secondaryAction) {
                 ViewMenu(page: .project, project: project)

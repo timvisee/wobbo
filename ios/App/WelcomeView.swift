@@ -8,6 +8,7 @@ struct WelcomeView: View {
     @Environment(\.webAuthenticationSession) private var browser
     @AppStorage("server") private var typed = ""
     @State private var busy = false
+    @State private var removing = false
     @State private var error: String?
     /** A server without HTTPS, to ask about first. */
     @State private var unsafe: String?
@@ -16,8 +17,8 @@ struct WelcomeView: View {
         VStack(spacing: 18) {
             Spacer()
             Face().frame(width: 96, height: 96)
-            Text(model.ended == nil ? "Welcome to Wobbo" : "Sign in again").font(.title.bold())
-            Text(model.ended == nil ? "Enter the address of your server. You sign in there with your browser." : "Your session ended.\(model.unsent > 0 ? " Changes that weren’t sent yet are still on this device." : "")").foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(model.isAdding ? "Add an account" : model.ended == nil ? "Welcome to Wobbo" : "Sign in again").font(.title.bold())
+            Text(model.ended == nil || model.isAdding ? "Enter the address of your server. You sign in there with your browser." : "The session of \(model.ended!.email) ended.\(model.unsent > 0 ? " Changes that weren’t sent yet are still on this device." : "")").foregroundStyle(.secondary).multilineTextAlignment(.center)
             TextField("todo.example.com", text: $typed)
                 .textFieldStyle(.roundedBorder)
                 .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -28,10 +29,18 @@ struct WelcomeView: View {
                 Group { if busy { ProgressView() } else { Text("Sign in") } }.frame(maxWidth: .infinity, minHeight: 28)
             }
             .buttonStyle(.borderedProminent).disabled(busy || typed.isEmpty).accessibilityIdentifier("sign-in")
+            if model.isAdding { Button("Cancel") { model.isAdding = false } } else if let ended = model.ended {
+                ForEach(model.accounts.filter { $0.session != nil }, id: \.key) { other in Button("Open \(other.email)") { model.show(other.key) } }
+                Button("Remove this account", role: .destructive) { removing = true }
+                    .confirmationDialog("Remove \(ended.email) from this iPhone?", isPresented: $removing, titleVisibility: .visible) {
+                        Button("Remove account", role: .destructive) { Job { await model.remove(ended.key) } }
+                    } message: { if model.unsent > 0 { Text("Changes that weren’t sent yet will be lost.") } }
+            }
             Spacer()
             Spacer()
         }
         .padding(28).frame(maxWidth: 460)
+        .onChange(of: model.ended, initial: true) { _, ended in if let ended, !model.isAdding { typed = ended.server } }
         .confirmationDialog("This server doesn’t use HTTPS", isPresented: Binding(get: { unsafe != nil }, set: { if !$0 { unsafe = nil } }), titleVisibility: .visible, presenting: unsafe) { address in
             Button("Continue anyway") { run { try await signIn(address) } }
         } message: { _ in

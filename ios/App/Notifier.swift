@@ -4,17 +4,23 @@
 import BackgroundTasks
 import SwiftUI
 import UserNotifications
+import WidgetKit
 import WobboCore
 
 @MainActor final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let refreshId = "com.timvisee.wobbo.sync"
     private let center = UNUserNotificationCenter.current()
     private let store = UserDefaults.standard
-    /** The account that is open. */
-    private var space: Space? { model?.space }
     private weak var model: AppModel?
     /** What is planned now, as nearly all changes make no difference for it. */
-    private var planned: [Reminder]?
+    private var planned: [Planned]?
+    private struct Planned: Equatable {
+        let account: String
+        /** Only when there are others. */
+        let name: String
+        let reminder: Reminder
+        var id: String { "\(account) \(reminder.id)" }
+    }
     private var planning: Job<Void, Never>?
     private var soon: Job<Void, Never>?
 
@@ -43,8 +49,11 @@ import WobboCore
     func forget(_ account: Account, signedOut: Bool) {
         soon?.cancel()
         planned = nil
-        center.removeAllPendingNotificationRequests()
-        center.removeAllDeliveredNotifications()
+        Job {
+            func isTheirs(_ request: UNNotificationRequest) -> Bool { request.content.userInfo["account"] as? String == account.key }
+            center.removePendingNotificationRequests(withIdentifiers: await center.pendingNotificationRequests().filter(isTheirs).map(\.identifier))
+            center.removeDeliveredNotifications(withIdentifiers: await center.deliveredNotifications().map(\.request).filter(isTheirs).map(\.identifier))
+        }
         for name in ["planned", "seen"] + (signedOut ? ["remind"] : []) { store.removeObject(forKey: "\(name) \(account.key)") }
     }
 
@@ -70,44 +79,51 @@ import WobboCore
     }
 
     private func planNow() async {
-        guard let space, !space.isEmpty else { return }
-        let key = "planned \(space.account.key)", state = space.state, now = Date()
-        let wanted: [Reminder]
-        if isOn(space.account) {
+        guard let model else { return }
+        let now = Date(), spaces = model.signedIn.filter { !$0.isEmpty }
+        var wanted: [Planned] = []
+        for space in spaces where isOn(space.account) {
+            let account = space.account, key = "planned \(account.key)"
             // Those of which the moment passed were told by the system.
             let told = (store.dictionary(forKey: key) as? [String: Double] ?? [:]).filter { $0.value <= now.timeIntervalSince1970 && $0.value > now.timeIntervalSince1970 - 30 * 86400 }
-            wanted = reminders(state, after: now, told: Set(told.keys))
-            store.set(told.merging(wanted.map { ($0.id, $0.at.timeIntervalSince1970) }) { $1 }, forKey: key)
-        } else { wanted = [] }
-        await tidy(state)
+            let theirs = reminders(space.state, after: now, told: Set(told.keys))
+            store.set(told.merging(theirs.map { ($0.id, $0.at.timeIntervalSince1970) }) { $1 }, forKey: key)
+            wanted += theirs.map { Planned(account: account.key, name: spaces.count > 1 ? account.email : "", reminder: $0) }
+        }
+        // There is only room for so many from one app.
+        wanted = Array(wanted.sorted { ($0.reminder.at, $0.id) < ($1.reminder.at, $1.id) }.prefix(mostReminders))
+        for space in spaces { await tidy(space) }
         guard wanted != planned else { return }
         let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { !$0.hasPrefix("later ") }
         let ids = Set(wanted.map(\.id))
         center.removePendingNotificationRequests(withIdentifiers: waiting.filter { !ids.contains($0) })
-        for reminder in wanted where planned == nil || planned?.contains(reminder) == false {
-            let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: reminder.at)
-            try? await center.add(UNNotificationRequest(identifier: reminder.id, content: content(reminder), trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+        for each in wanted where planned == nil || planned?.contains(each) == false {
+            let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: each.reminder.at)
+            try? await center.add(UNNotificationRequest(identifier: each.id, content: content(each.reminder, account: each.account, name: each.name), trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
         }
         planned = wanted
     }
 
-    private func content(_ reminder: Reminder) -> UNNotificationContent {
+    private func content(_ reminder: Reminder, account: String, name: String) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = reminder.title
+        content.subtitle = name
         content.body = reminder.body
+        content.userInfo = ["account": account]
         content.sound = .default
         if let task = reminder.taskId {
             content.categoryIdentifier = "due"
             content.threadIdentifier = "due"
-            content.userInfo = ["task": task, "due": reminder.due ?? ""]
+            content.userInfo = ["account": account, "task": task, "due": reminder.due ?? ""]
         }
         return content
     }
 
     /** What was done in the app or by someone else needs no attention anymore. */
-    private func tidy(_ state: Overview) async {
+    private func tidy(_ space: Space) async {
+        let state = space.state, account = space.account.key
         func isOver(_ content: UNNotificationContent) -> Bool {
-            guard content.categoryIdentifier == "due", let id = content.userInfo["task"] as? String else { return false }
+            guard content.categoryIdentifier == "due", content.userInfo["account"] as? String == account, let id = content.userInfo["task"] as? String else { return false }
             guard let task = state.task(id), !task.isDone else { return true }
             // A repeating one moves on to its next time.
             return task.dueAt != content.userInfo["due"] as? String
@@ -127,12 +143,11 @@ import WobboCore
 
     func refresh() async {
         Self.scheduleRefresh()
-        guard let space else { return }
-        space.updateToday()
-        await space.synchronize()
-        if isOn(space.account) { await lookForNotices(space) }
+        guard let model else { return }
+        await model.synchronizeAll()
+        for space in model.signedIn where isOn(space.account) { await lookForNotices(space) }
         await plan()
-        await space.settle()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func lookForNotices(_ space: Space) async {
@@ -146,8 +161,8 @@ import WobboCore
             content.sound = .default
             content.threadIdentifier = "others"
             if notice.kind == "comment" { content.categoryIdentifier = "comment" }
-            content.userInfo = ["task": notice.taskId ?? "", "project": notice.projectId]
-            try? await center.add(UNNotificationRequest(identifier: "notice \(notice.id)", content: content, trigger: nil))
+            content.userInfo = ["account": space.account.key, "task": notice.taskId ?? "", "project": notice.projectId]
+            try? await center.add(UNNotificationRequest(identifier: "notice \(space.account.key) \(notice.id)", content: content, trigger: nil))
         }
     }
 
@@ -157,18 +172,19 @@ import WobboCore
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let request = response.notification.request, info = request.content.userInfo
-        await act(response.actionIdentifier, text: (response as? UNTextInputNotificationResponse)?.userText, task: info["task"] as? String ?? "", due: info["due"] as? String, project: info["project"] as? String ?? "",
-                  request: request.identifier, title: request.content.title, body: request.content.body)
+        await act(response.actionIdentifier, account: info["account"] as? String ?? "", text: (response as? UNTextInputNotificationResponse)?.userText, task: info["task"] as? String ?? "", due: info["due"] as? String, project: info["project"] as? String ?? "",
+                  request: request.identifier, title: request.content.title, name: request.content.subtitle, body: request.content.body)
     }
 
-    private func act(_ action: String, text: String?, task id: String, due: String?, project: String, request: String, title: String, body: String) async {
-        guard let space else { return }
+    private func act(_ action: String, account: String, text: String?, task id: String, due: String?, project: String, request: String, title: String, name: String, body: String) async {
+        guard let space = model?.space(of: account) else { return }
         switch action {
         case UNNotificationDefaultActionIdentifier:
-            model?.target = !id.isEmpty ? .task(id) : !project.isEmpty ? .project(project) : .today
+            model?.show(account)
+            model?.target = !id.isEmpty ? .route(.task(id)) : !project.isEmpty ? .route(.project(project)) : .today
         case "later":
-            let again = content(Reminder(id: request, at: Date(), title: title, body: body, taskId: id, due: due))
-            try? await center.add(UNNotificationRequest(identifier: "later \(id)", content: again, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)))
+            let again = content(Reminder(id: request, at: Date(), title: title, body: body, taskId: id, due: due), account: account, name: name)
+            try? await center.add(UNNotificationRequest(identifier: "later \(account) \(id)", content: again, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3600, repeats: false)))
         case "done":
             space.updateToday()
             // It may have been done elsewhere, and then its next time is another one.

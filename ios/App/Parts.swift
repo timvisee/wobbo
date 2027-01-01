@@ -17,6 +17,7 @@ extension EnvironmentValues {
 
 /** A tab with its own pages. */
 struct Pages<Content: View>: View {
+    @Environment(Space.self) private var space
     @Environment(AppModel.self) private var model
     @State private var path: [Route] = []
     /** Whether what a notification is about opens here. */
@@ -45,11 +46,12 @@ struct Pages<Content: View>: View {
             }
         }
         .onChange(of: model.target, initial: true) { _, target in
-            guard isMain, let target else { return }
+            // Those of the account before are still there for a moment.
+            guard isMain, let target, model.space === space else { return }
             switch target {
-            case .task(let id): path = [.task(id)]
-            case .project(let id): path = [.project(id)]
+            case .route(let route): path = [route]
             case .today: path = []
+            case .upcoming, .add: break
             }
             model.target = nil
         }

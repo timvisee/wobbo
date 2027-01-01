@@ -19,9 +19,9 @@ struct RootView: View {
         }
         .environment(\.add) { adding = $0 }
         .onChange(of: model.target, initial: true) { _, target in
-            guard target != nil else { return }
-            adding = nil
-            page = .today
+            guard let target, model.space === space else { return }
+            adding = target == .add ? NewTask() : nil
+            if target != .add { page = target == .upcoming ? .upcoming : .today }
         }
         .sheet(item: $adding) { QuickAddSheet(new: $0) }
         .themed(space.state.settings.look, accent: space.state.accent).environment(\.isNight, scheme == .dark)

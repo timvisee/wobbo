@@ -19,17 +19,24 @@ targets:
     platform: iOS
     sources:
       - App
+      - Shared
       # The same fonts as in the Android app.
       - { path: ../android/app/src/main/res/font, name: Fonts, buildPhase: resources }
       - { path: ../android/app/src/main/assets/fonts-license.txt, buildPhase: resources }
     dependencies:
       - package: WobboCore
+      - target: WobboWidgets
+      - target: WobboShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.timvisee.wobbo
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
+    entitlements: &entitlements
+      path: Generated/Wobbo.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.timvisee.wobbo]
     info:
       path: Generated/Info.plist
       properties:
@@ -37,6 +44,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # For “Open in the app” on the website.
+        CFBundleURLTypes: [{ CFBundleURLName: com.timvisee.wobbo, CFBundleURLSchemes: [com.timvisee.wobbo] }]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # Only what the system has, such as HTTPS.
         ITSAppUsesNonExemptEncryption: false
@@ -46,6 +55,52 @@ targets:
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.timvisee.wobbo.sync]
         NSLocalNetworkUsageDescription: Wobbo needs this to reach a server in your own network.
+  WobboWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    dependencies:
+      - package: WobboCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timvisee.wobbo.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+    entitlements:
+      <<: *entitlements
+      path: Generated/Widgets.entitlements
+    info:
+      path: Generated/Widgets.plist
+      properties:
+        CFBundleDisplayName: Wobbo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+  WobboShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share, Shared]
+    dependencies:
+      - package: WobboCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timvisee.wobbo.share
+        TARGETED_DEVICE_FAMILY: "1"
+    entitlements:
+      <<: *entitlements
+      path: Generated/Share.entitlements
+    info:
+      path: Generated/Share.plist
+      properties:
+        CFBundleDisplayName: Wobbo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: { NSExtensionActivationSupportsText: true, NSExtensionActivationSupportsWebURLWithMaxCount: 1 }
 schemes:
   Wobbo:
     build:

@@ -83,6 +83,12 @@ jobs:
           xcodebuild archive -project Wobbo.xcodeproj -scheme Wobbo -archivePath build/Wobbo.xcarchive \
             -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO \
             MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          # Exporting keeps what an app may use, such as the group it shares with its widgets, but only
+          # knows that from a signature. This one is for nobody, and gets replaced.
+          app=build/Wobbo.xcarchive/Products/Applications/Wobbo.app
+          codesign --force --sign - --entitlements Generated/Widgets.entitlements "$app/PlugIns/WobboWidgets.appex"
+          codesign --force --sign - --entitlements Generated/Share.entitlements "$app/PlugIns/WobboShare.appex"
+          codesign --force --sign - --entitlements Generated/Wobbo.entitlements "$app"
           options=build/options.plist
           plutil -create xml1 "$options"
           plutil -insert method -string app-store-connect "$options"

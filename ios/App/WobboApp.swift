@@ -12,7 +12,9 @@ struct WobboApp: App {
             Group {
                 if let space = model.space { RootView().environment(space).id(space.account.key) } else { WelcomeView() }
             }
+            .sheet(isPresented: Binding(get: { model.isAdding }, set: { model.isAdding = $0 })) { WelcomeView() }
             .environment(model)
+            .onOpenURL { model.open($0) }
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .onChange(of: phase, initial: true) { _, phase in model.changed(phase) }
         }
