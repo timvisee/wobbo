@@ -271,7 +271,7 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
         }
     });
     tokio::spawn({
-        let app = app.clone();
+        let (app, shutdown) = (app.clone(), shutdown.clone());
         async move {
             // They can also be changed from the command line.
             let mut often = tokio::time::interval(Duration::from_secs(3));
@@ -279,8 +279,13 @@ async fn serve(app: App, stop: CancellationToken) -> Result<()> {
             // This is also what notices that the database is gone. Say so once.
             let mut works = true;
             loop {
-                often.tick().await;
+                tokio::select! {
+                    _ = often.tick() => {}
+                    _ = shutdown.cancelled() => return,
+                }
                 match app.refresh_options().await {
+                    // The database is closed then.
+                    _ if shutdown.is_cancelled() => return,
                     Err(error) if works => {
                         works = false;
                         tracing::error!("can't use the database, trying again: {error:?}");

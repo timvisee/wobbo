@@ -55,6 +55,7 @@ test('tells other services what happens', async ({ app, service }) => {
 
   await page.getByLabel('Home Assistant is on').uncheck()
   await expect(page.getByLabel('Home Assistant is on')).not.toBeChecked()
+  await expect.poll(async () => (await app.api('GET', '/me/webhooks')).webhooks.map((webhook: { enabled: boolean }) => webhook.enabled)).toEqual([false])
   await app.addTask('Silent')
   await page.getByRole('button', { name: 'Edit Home Assistant' }).click()
   await expect(page.getByLabel('Task changed')).not.toBeChecked()
