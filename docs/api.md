@@ -45,7 +45,7 @@ under `/api` are for the web interface, and can change at any time. The exceptio
 | `GET /sections` | List sections of a project |
 | `POST /sections` | Add a section |
 | `GET /sections/{id}` | Show a section |
-| `PATCH /sections/{id}` | Rename a section |
+| `PATCH /sections/{id}` | Rename or archive a section |
 | `DELETE /sections/{id}` | Delete a section, its tasks go to the trash |
 | `GET /labels` | List labels |
 | `PATCH /labels/{name}` | Change a label, everywhere |

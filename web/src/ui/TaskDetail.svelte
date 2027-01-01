@@ -5,6 +5,8 @@
   import { ago as daysAgo, describeRipeness, nextTurn, ripeness } from '../lib/chores'
   import { describeRule, formatMoment, formatSchedule, inText, localDate } from '../lib/dates'
   import { neighborsOf, onTaskOpened, onTasksClosed } from '../lib/neighbors'
+  import { onFirstLine } from '../lib/caret'
+  import { taskUrl, withLinks } from '../lib/references'
   import { hasLink, onListEnter, styles, toggleBox } from '../lib/prose'
   import { askFirst, quoted } from '../lib/question.svelte'
   import { go, openTask, route } from '../lib/router.svelte'
@@ -26,6 +28,7 @@
   import DatePicker from './DatePicker.svelte'
   import AppBar from './AppBar.svelte'
   import Icon from './Icon.svelte'
+  import Mentions from './Mentions.svelte'
   import LabelMenu from './LabelMenu.svelte'
   import Linkify from './Linkify.svelte'
   import Modal, { dialogs } from './Modal.svelte'
@@ -54,7 +57,7 @@
     return latest
   })
 
-  const context = $derived(parseContext(task.project_id, !!task.parent_id))
+  const context = $derived(parseContext(task.project_id, !!task.parent_id, task))
   // Only what is typed from now on has a meaning, not what was there already.
   // Clicking such a word to edit the name shouldn't change that either.
   let content = $state(untrack(() => task.content))
@@ -103,7 +106,7 @@
     if (focused !== 'content') return
     focused = null
     if (content === original) return showContent(task.content)
-    const { content: next, matches, priority, labels, project_id, section_id, assignee_id, wait_until } = parsed
+    const { content: next, matches, priority, labels, project_id, section_id, assignee_id, wait_until, waits_for, refs } = parsed
     const input: TaskInput = {}
     // Typing only details, over the name, keeps the name.
     if (next && next !== task.content) input.content = next
@@ -113,7 +116,14 @@
     if (project_id && project_id !== task.project_id) Object.assign(input, { project_id, section_id: section_id ?? null })
     else if (section_id) input.section_id = section_id
     if (assignee_id) input.assignee_id = assignee_id
-    if (wait_until) updateTasks([task], () => ({ ...input, wait_until }), `hidden until ${inText(wait_until, store.today)}`)
+    if (refs.length) {
+      const next = withLinks(task.description, refs)
+      if (next !== task.description) input.description = next
+    }
+    if (wait_until || waits_for) {
+      const until = formatWait({ wait_until: wait_until ?? null, waits_for: waits_for ?? null }, store.today, (id) => findTask(id)?.content)
+      updateTasks([task], () => ({ ...input, ...(wait_until && { wait_until }), ...(waits_for && { waits_for }) }), `hidden ${until}`)
+    }
     else if (Object.keys(input).length) updateTask(task, input)
     showContent(next || task.content)
   }
@@ -137,6 +147,13 @@
     if (description === original) description = task.description
     else if (description.trim() !== task.description) updateTask(task, { description: description.trim() })
   }
+  let name = $state<TaskText>()
+  /** To the start of the description, which is only a field once it has the focus. */
+  async function toDescription() {
+    detail.querySelector<HTMLElement>('.description')?.focus()
+    await tick()
+    detail.querySelector<HTMLTextAreaElement>('textarea.description')?.setSelectionRange(0, 0)
+  }
   const moveToEnd = (element: HTMLTextAreaElement) => {
     element.focus()
     element.setSelectionRange(element.value.length, element.value.length)
@@ -145,7 +162,7 @@
   const assign = (assignee_id: string | null) => updateTask(task, { assignee_id })
 
   async function copyLink() {
-    toast((await copy(`${location.origin}/today?task=${task.id}`)) ? 'Link copied' : 'Your browser refused to copy the link')
+    toast((await copy(taskUrl(task.id))) ? 'Link copied' : 'Your browser refused to copy the link')
   }
   function duplicate() {
     const copy = duplicateTask(task)
@@ -320,7 +337,7 @@
       <div class="title">
         <button type="button" class={['check', { done: task.completed_at, waiting: isWaiting(task) }]} style:--color={priorityColor(task.priority)}
           aria-label={task.completed_at ? 'Reopen task' : 'Complete task'} onclick={complete}><Icon name="check" size={15} /></button>
-        <TaskText bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} links
+        <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} links refers={{ self: task.id, waiting: uses('waiting') && !task.completed_at }} onleave={toDescription}
           onfocus={() => edit('content')} onblur={saveContent} onsubmit={leaveField} />
       </div>
       {#if isWaiting(task)}
@@ -338,10 +355,10 @@
       {/if}
       <div class="indent about">
         {#if focused === 'description' || !description}
-          <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description} {@attach styles}
+          <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" data-mentions bind:value={description} {@attach styles}
             {@attach (element) => { if (untrack(() => focused) === 'description') moveToEnd(element) }}
             onfocus={() => edit('description')} onblur={saveDescription}
-            onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) leaveField(); else if (!event.shiftKey) onListEnter(event) }}></textarea>
+            onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) leaveField(); else if (event.key === 'ArrowUp' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && onFirstLine(event.currentTarget)) { event.preventDefault(); name?.focusEnd() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
         {:else}
           <!-- Shown as text so that links work, turns into an editor on click. -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
@@ -371,7 +388,7 @@
             <div class="grow">
               <strong>{user_name ?? 'Former user'}</strong> <time class="small muted" datetime={new Date(created_at).toISOString()} title={formatMoment(created_at)}>{ago(created_at, Date.now(), store.today)}</time>
               {#if editing?.id === id}
-                <textarea class="field" rows="1" maxlength="20000" aria-label="Edit comment" bind:value={editing.text} {@attach styles} {@attach moveToEnd}
+                <textarea class="field" rows="1" maxlength="20000" aria-label="Edit comment" data-mentions bind:value={editing.text} {@attach styles} {@attach moveToEnd}
                   onkeydown={(event) => {
                     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = { id, text: '' }; void stopEditing() }
                     else if (sends(event)) { event.preventDefault(); void stopEditing() } else onListEnter(event)
@@ -387,7 +404,7 @@
           </div>
         {/each}
         <form class="new-comment" onsubmit={sendComment}>
-          <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" bind:this={field} bind:value={comment} {@attach styles}
+          <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" data-mentions bind:this={field} bind:value={comment} {@attach styles}
             onkeydown={(event) => {
               if (sends(event)) { event.preventDefault(); sendComment() } else onListEnter(event)
             }}></textarea>
@@ -396,6 +413,7 @@
         <TaskActivity id={task.id} />
       </div>
     </div>
+    <Mentions projectId={task.project_id} self={task.id} />
 
     <aside>
       {#snippet named(name: string)}<span class="visually-hidden">{name}: </span>{/snippet}

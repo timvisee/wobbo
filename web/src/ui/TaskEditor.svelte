@@ -40,20 +40,25 @@
   // Add a task. Details can be typed as text or picked with the buttons.
   import { onDestroy, tick, untrack } from 'svelte'
   import { nextTurn, repeating, turnsOf, type Repeat } from '../lib/chores'
-  import { describeRule, formatSchedule, inText } from '../lib/dates'
+  import { formatWait } from '../lib/waiting'
+  import { describeRule, formatSchedule } from '../lib/dates'
+  import { onFirstLine } from '../lib/caret'
   import { onListEnter, styles } from '../lib/prose'
+  import { withLinks } from '../lib/references'
   import { parse } from '../lib/quickadd'
   import { addTask, addTasks } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
-  import { inbox, isShared, membersOf, parseContext, person, project, store } from '../lib/store.svelte'
+  import { inbox, isShared, membersOf, parseContext, person, project, store, task as findTask } from '../lib/store.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
+  import { uses } from '../lib/settings.svelte'
   import type { Task } from '../lib/types'
   import { dropUnfinished, storeUnfinished } from '../lib/unfinished'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
   import LabelMenu from './LabelMenu.svelte'
+  import Mentions from './Mentions.svelte'
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
@@ -102,7 +107,7 @@
   const when = $derived<Schedule>(
     picked.schedule ?? {
       // Not today, as on that page, when it waits until later.
-      due_date: parsed.due_date ?? (parsed.wait_until ? null : day) ?? null,
+      due_date: parsed.due_date ?? (parsed.wait_until || parsed.waits_for ? null : day) ?? null,
       due_time: parsed.due_time ?? null,
       recurrence: parsed.recurrence ?? null,
     },
@@ -145,14 +150,21 @@
     if (draft) storeUnfinished(store.user!.id, draft)
   }
 
+  /** It may go to another project than what was typed. */
+  const blocker = $derived.by(() => {
+    const task = findTask(parsed.waits_for ?? null)
+    return task?.project_id === location.project_id ? task : undefined
+  })
+
   /** The task as it is now. */
   const input = () => ({
       content: parsed.content,
-      description,
+      description: withLinks(description, parsed.refs),
       ...when,
       priority,
       labels,
       wait_until: parsed.wait_until ?? null,
+      waits_for: blocker?.id ?? null,
       assignee_id: assignee?.id ?? null,
       ...(turns.length && { turns }),
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
@@ -178,7 +190,8 @@
     if (!defaults.parent_id) {
       // Say where it went when that isn't obvious.
       const place = task.project_id === defaults.project_id ? 'Task added' : `Added to ${where?.name}`
-      const message = task.wait_until ? `${place}, hidden until ${inText(task.wait_until, store.today)}` : place
+      const until = formatWait(task, store.today, (id) => findTask(id)?.content)
+      const message = until ? `${place}, hidden ${until}` : place
       toast(message, { icon: 'plus', action: { label: 'Open', run: () => { if (!text.trim()) onclose(); openTask(task.id) } } })
     } else announce('Subtask added')
     reset()
@@ -244,7 +257,7 @@
 <form class={['editor', { plain }]} bind:this={form} onkeydown={escape} onmousedown={keepFocus} {@attach (element) => { if (!plain) element.scrollIntoView({ block: 'nearest' }) }} onsubmit={(event) => { event.preventDefault(); submit() }}>
   <div class="body">
     <div class="name">
-      <TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id}
+      <TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id} refers={{ parent: defaults.parent_id, waiting: uses('waiting') }}
         placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} autofocus onsubmit={() => submit()} onleave={() => about.focus()} {onpaste} />
     </div>
     {#if separate}
@@ -253,8 +266,9 @@
         <button type="button" class="link" onclick={() => { pasted = []; field.focus() }}>Keep as one</button>
       </p>
     {/if}
-    <textarea class="description" rows="1" bind:this={about} maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description" {@attach styles}
-      onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } else if (event.key === 'ArrowUp' && !event.shiftKey && !about.selectionEnd) { event.preventDefault(); field.focus() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
+    <textarea class="description" rows="1" bind:this={about} maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description" data-mentions {@attach styles}
+      onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } else if (event.key === 'ArrowUp' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && onFirstLine(about)) { event.preventDefault(); field.focusEnd() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
+    <Mentions projectId={location.project_id} />
     <div class="pills">
       <Popover class="pill {when.due_date ? 'set' : ''}">
         {#snippet button()}

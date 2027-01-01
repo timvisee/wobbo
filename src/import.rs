@@ -74,6 +74,9 @@ struct ImportProject {
     favorite: bool,
     view: Option<serde_json::Map<String, Value>>,
     sections: Vec<String>,
+    /// Positions of those that are archived, for a new project.
+    #[serde(default)]
+    archived_sections: Vec<usize>,
     /// Subtasks come after their parent.
     tasks: Vec<ImportTask>,
 }
@@ -459,6 +462,12 @@ pub async fn import(
         if before.is_none() {
             for (id, name) in sections.iter_mut().zip(&project.sections) {
                 *id = Some(section(&mut tx, &project_id, name, reuse).await?);
+            }
+            for index in project.archived_sections.iter().filter(|_| !reuse) {
+                sqlx::query("UPDATE sections SET archived = 1 WHERE id = $1")
+                    .bind(sections.get(*index).cloned().flatten())
+                    .execute(&mut *tx)
+                    .await?;
             }
         }
         let section_names = project.sections.clone();

@@ -379,7 +379,7 @@ class Actions(private val space: Space) {
     }
 
     fun update(project: Project, input: JsonObject) = space.change("PATCH", "/projects/${project.id}", input, project.name) { data ->
-        data.copy(projects = data.projects.map { if (it.id == project.id) it.with(input) else it })
+        data.copy(projects = data.projects.map { if (it.id == project.id) it.changed(input) else it })
     }
 
     fun delete(project: Project) = space.change("DELETE", "/projects/${project.id}") { it.withoutProject(project.id) }
@@ -430,7 +430,7 @@ class Actions(private val space: Space) {
     fun addSection(projectId: String, name: String) {
         val id = newId()
         space.change("POST", "/projects/$projectId/sections", jsonOf("id" to id, "name" to name), name) { data ->
-            data.copy(sections = data.sections + Section(id, projectId, name, data.sectionsOf(projectId).last { it.position }))
+            data.copy(sections = data.sections + Section(id, projectId, name, data.allSectionsOf(projectId).last { it.position }))
         }
     }
 
@@ -439,7 +439,11 @@ class Actions(private val space: Space) {
     }
 
     fun reorderSections(projectId: String, ids: List<String>) = space.change("POST", "/projects/$projectId/sections/reorder", jsonOf("ids" to ids)) { data ->
-        data.copy(sections = data.sections.map { if (it.projectId == projectId) it.copy(position = ids.indexOf(it.id).toDouble()) else it })
+        data.copy(sections = data.sections.map { if (it.projectId == projectId && it.id in ids) it.copy(position = ids.indexOf(it.id).toDouble()) else it })
+    }
+
+    fun archiveSection(section: Section, archived: Boolean) = space.change("PATCH", "/sections/${section.id}", jsonOf("archived" to archived), section.name) { data ->
+        data.copy(sections = data.sections.map { if (it.id == section.id) it.copy(archived = archived) else it })
     }
 
     fun deleteSection(section: Section) = space.change("DELETE", "/sections/${section.id}") { data ->
@@ -538,7 +542,7 @@ class Actions(private val space: Space) {
             "project_id" to target, "sections" to added.map { jsonOf("id" to it.id, "name" to it.name) }, "tasks" to inputs.map { JsonObject(it - "project_id") + jsonOf("at" to at) },
         )
         space.change("POST", "/templates/use", body, name ?: template.tasks.firstOrNull()?.content) { data ->
-            val start = data.sectionsOf(target).last { it.position }
+            val start = data.allSectionsOf(target).last { it.position }
             (if (project != null) data.addingProject(project) else data)
                 .let { it.copy(sections = it.sections + added.mapIndexed { i, section -> section.copy(position = start + i) }) }.adding(inputs, at)
         }

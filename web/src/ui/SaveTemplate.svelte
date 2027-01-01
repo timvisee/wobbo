@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { daysBetween, formatDate } from '../lib/dates'
-  import { byPosition, descendantsOf, project as findProject, sectionsOf, store } from '../lib/store.svelte'
+  import { byPosition, descendantsOf, isPutAway, project as findProject, sectionsOf, store } from '../lib/store.svelte'
   import { findTemplate, originOf, saveTemplate } from '../lib/template-actions.svelte'
   import { describe, describeDay, longDate, snapshot, suggestDay } from '../lib/templates'
   import type { Project, Task } from '../lib/types'
@@ -29,7 +29,7 @@
   const completed = $derived(tasks.filter((item) => !isOpen(item)).length)
   // Such as a packing list where everything was checked off.
   const withCompleted = $derived(include ?? completed === tasks.length)
-  const chosen = $derived(tasks.filter((item) => withCompleted || isOpen(item)))
+  const chosen = $derived(tasks.filter((item) => (withCompleted || isOpen(item)) && (!!task || !isPutAway(item))))
   const kind = task ? 'task' : (original?.data.kind ?? 'project')
   const day = $derived(picked || suggestDay(chosen, kind))
   const data = $derived(snapshot({ kind, color: project.color, layout: project.layout, look: project.look, sections: task ? [] : sectionsOf(project.id), tasks: chosen }, day ?? store.today))

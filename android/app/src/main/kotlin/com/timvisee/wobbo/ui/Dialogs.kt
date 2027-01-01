@@ -57,10 +57,24 @@ fun Ui.editProject(project: Project? = null) = sheet(if (project != null) "Edit 
     var name by remember { mutableStateOf(project?.name.orEmpty()) }
     var color by remember { mutableStateOf(project?.color ?: COLORS.keys.drop(1).random()) }
     var layout by remember { mutableStateOf(project?.layout ?: "list") }
+    val owner = project == null || project.ownerId == state.me
+    val together = project != null && !project.isInbox && state.membersOf(project.id).size > 1
+    /** Whether they can change it for everyone. */
+    val allowed = owner || project.membersEdit
+    var onlyMe by remember { mutableStateOf(together && (!allowed || project.ownName != null || project.ownColor != null)) }
+    var others by remember { mutableStateOf(project?.membersEdit == true) }
     fun save() {
         val typed = name.trim()
         if (typed.isEmpty()) return
-        if (project != null) actions.update(project, jsonOf("name" to typed, "color" to color, "layout" to layout))
+        if (project != null) {
+            val named =
+                if (onlyMe) jsonOf("own_name" to typed.takeIf { it != project.nameForAll }, "own_color" to color.takeIf { it != project.colorForAll })
+                else jsonOf("name" to typed, "color" to color)
+            // Or they wouldn't see what they just changed.
+            val plain = if (!onlyMe && (project.ownName != null || project.ownColor != null)) jsonOf("own_name" to null, "own_color" to null) else emptyMap()
+            val open = if (owner && together) jsonOf("members_edit" to others) else emptyMap()
+            actions.update(project, JsonObject(jsonOf("layout" to layout) + named + plain + open))
+        }
         val id = project?.id ?: actions.addProject(typed, color, layout)
         close()
         openProject(id)
@@ -68,6 +82,19 @@ fun Ui.editProject(project: Project? = null) = sheet(if (project != null) "Edit 
     Column(formPadding, Arrangement.spacedBy(14.dp)) {
         Field(name, { name = it }, label = "Name", max = 120, focus = project == null, onDone = ::save)
         ColorPicker(color) { color = it ?: "gray" }
+        if (together) {
+            if (allowed) Select("Name and color", listOf(false to "For everyone", true to "Only for me"), onlyMe) {
+                onlyMe = it
+                name = if (it) project.name else project.nameForAll
+                color = if (it) project.color else project.colorForAll
+            }
+            if (onlyMe) {
+                val different = name.trim() != project.nameForAll || color != project.colorForAll
+                Small("Only you see this name and color." + if (different) " Others see “${project.nameForAll}”." else "")
+                if (different) TextLink("Use the same") { name = project.nameForAll; color = project.colorForAll }
+            }
+            if (owner) Toggle("Others can change the name, color and look", checked = others) { others = it }
+        }
         LayoutPicker(layout) { layout = it }
         Button(if (project != null) "Save" else "Create project", Modifier.fillMaxWidth(), Weight.Primary, enabled = name.isNotBlank(), onClick = ::save)
         if (project == null && state.uses(Feature.Templates)) TextLink("Use a template…") { close(); useTemplate() }
@@ -587,7 +614,7 @@ fun Ui.saveTemplate(project: Project? = null, task: Task? = null) = sheet("Save 
     val completed = tasks.count { !isOpen(it) }
     // Such as a packing list where everything was checked off.
     val withCompleted = include ?: (completed == tasks.size && completed > 0)
-    val chosen = tasks.filter { withCompleted || isOpen(it) }
+    val chosen = tasks.filter { (withCompleted || isOpen(it)) && (task != null || !state.isPutAway(it)) }
     val day = picked ?: suggestDay(chosen, task != null)
     val data = snapshot(within, if (task != null) emptyList() else state.data.sectionsOf(within.id), chosen, day ?: state.today).let {
         if (task != null) it.copy(kind = "task") else it.copy(kind = original?.data?.kind ?: "project")

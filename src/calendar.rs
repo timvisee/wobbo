@@ -1,7 +1,7 @@
 //! Read-only calendar feed (iCalendar, RFC 5545) of tasks with a date. Calendar
 //! apps can't sign in, so the address contains a secret.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
@@ -63,7 +63,7 @@ pub async fn feed(State(app): State<App>, Path(file): Path<String>) -> Result<im
             .await?
             .ok_or_else(Error::not_found)?;
     let projects: HashMap<String, String> = sqlx::query_as(
-        "SELECT p.id, p.name FROM projects p
+        "SELECT p.id, COALESCE(m.own_name, p.name) FROM projects p
          JOIN project_members m ON m.project_id = p.id AND m.user_id = $1 WHERE p.archived = 0",
     )
     .bind(&user_id)
@@ -71,7 +71,17 @@ pub async fn feed(State(app): State<App>, Path(file): Path<String>) -> Result<im
     .await?
     .into_iter()
     .collect();
-    let tasks = tasks::load_open(&mut tx, &user_id).await?;
+    let archived: HashSet<String> = sqlx::query_scalar(
+        "SELECT s.id FROM sections s JOIN project_members m ON m.project_id = s.project_id
+         WHERE m.user_id = $1 AND s.archived = 1",
+    )
+    .bind(&user_id)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
+    let mut tasks = tasks::load_open(&mut tx, &user_id).await?;
+    tasks.retain(|task| !(task.section_id.as_ref()).is_some_and(|id| archived.contains(id)));
     tx.commit().await?;
 
     let mut calendar = Calendar::default();

@@ -25,9 +25,13 @@ data class Context(
     val waiting: Boolean = true,
     val flexible: Boolean = true,
     val ignored: List<Span> = emptyList(),
+    /** What can be referred to with `&`. Only asked for when there is one in the text. */
+    val tasks: () -> List<Task> = { emptyList() },
+    /** Whether it can wait for another task in its project, without going in circles. */
+    val canWait: (String) -> Boolean = { true },
 )
 
-enum class Kind { Wait, Repeat, Date, Time, Priority, Project, Section, Label, Person }
+enum class Kind { Wait, Repeat, Date, Time, Priority, Project, Section, Label, Person, Task }
 
 data class Match(val kind: Kind, val start: Int, val end: Int, val text: String)
 
@@ -43,6 +47,9 @@ data class Parsed(
     val assigneeId: String? = null,
     val labels: List<String> = emptyList(),
     val matches: List<Match> = emptyList(),
+    val waitsFor: String? = null,
+    /** Other tasks that it only mentions. Their names stay part of the text. */
+    val refs: List<Task> = emptyList(),
 )
 
 private const val DAY = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?"
@@ -275,6 +282,7 @@ private val ENDS_WITH_MARK = Regex("$PUNCTUATION\\z")
 private val LOOSE_MARKS = Regex("[,;:]+\\z")
 private val ENDS = Regex("^$PUNCTUATION*(?:\\s|\\z)")
 private val SPACES = Regex("\\s+")
+private val WAIT = Regex("(?<!\\S)(?:wait|hide)\\s+(?:until|till)\\s+\\z", RegexOption.IGNORE_CASE)
 private val LATE = Regex("(?:to(night)|(night)s?|evenings?|afternoons?)\\z", RegexOption.IGNORE_CASE)
 private val BARE_HOUR = Regex("^at\\s+\\d{1,2}(?:\\s?o'?clock)?\\z", RegexOption.IGNORE_CASE)
 private val ROUGH = Regex("^(?:once\\s+)?$ROUGHLY|^(?:once\\s+)?\\S+\\s+(?:~|$ROUGHLY)|\\sso\\z", RegexOption.IGNORE_CASE)
@@ -353,6 +361,8 @@ private class Parser(val text: String, val context: Context) {
     }
 }
 
+private class Mention(val match: Match, val at: Int, val task: Task)
+
 private val OFTEN = Regex("^\\s*(?:daily|weekly|monthly|yearly|annually)\\b", RegexOption.IGNORE_CASE)
 
 /** When there is no name in front of it, where “weekly” can only be a repeat. */
@@ -363,6 +373,19 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
     fun dates(before: String, accept: (String) -> Boolean = { true }) = DATES.map { (pattern, resolve) ->
         // The one with a reference to a group doesn't have others before it.
         "$before$pattern" to { groups: Groups, _: String -> resolve(groups, today)?.takeIf(accept) }
+    }
+
+    // First, as the name of a task can have anything in it.
+    val mentions = mutableListOf<Mention>()
+    if ('&' in text) {
+        val tasks = context.tasks().filter { it.content.isNotEmpty() }.sortedWith(compareBy({ -it.content.length }, { it.projectId != context.projectId }))
+        for (at in text.indices) {
+            if (text[at] != '&' || (at > 0 && !text[at - 1].isWhitespace())) continue
+            val task = tasks.find { text.startsWith(it.content, at + 1, ignoreCase = true) && ENDS.containsMatchIn(text.substring(at + 1 + it.content.length)) } ?: continue
+            val end = at + 1 + task.content.length
+            val wait = if (context.waiting && context.canWait(task.id)) WAIT.find(text.substring(0, at)) else null
+            if (if (wait != null) claim(Kind.Wait, wait.range.first, end) else claim(Kind.Task, at, end)) mentions += Mention(matches.last(), at, task)
+        }
     }
 
     // Before other dates, which it contains.
@@ -452,8 +475,13 @@ fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) 
         sectionId = named(Kind.Section, '/', context.sections.filter { it.projectId == where }) { listOf(it.name) }?.id
         assigneeId = named(Kind.Person, '+', context.people(where)) { listOf(it.name, it.name.substringBefore(' '), it.email) }?.id
     }
+    // Only for one in the same project. Otherwise it's just mentioned.
+    val awaited = mentions.findLast { it.match.kind == Kind.Wait && it.task.projectId == where }
+    val mentioned = mentions.filter { it !== awaited }
+    for (mention in mentioned) matches[matches.indexOf(mention.match)] = Match(Kind.Task, mention.at, mention.match.end, text.substring(mention.at, mention.match.end))
     val ordered = matches.sortedBy { it.start }
-    Parsed(without(text, ordered).replace(SPACES, " ").trim(), dueDate, dueTime, recurrence, waitUntil, priority, projectId, sectionId, assigneeId, labels, ordered)
+    // Without the symbol, the name of another task is just text.
+    Parsed(without(text, ordered.map { if (it.kind == Kind.Task) it.copy(end = it.start + 1) else it }).replace(SPACES, " ").trim(), dueDate, dueTime, recurrence, waitUntil, priority, projectId, sectionId, assigneeId, labels, ordered, awaited?.task?.id, mentioned.map { it.task }.distinctBy { it.id })
 }
 
 /** Everything in a text that would be recognized, to leave it alone. */

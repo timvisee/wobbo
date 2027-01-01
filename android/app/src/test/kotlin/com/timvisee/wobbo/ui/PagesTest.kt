@@ -127,6 +127,38 @@ class PagesTest {
     }
 
     @Test
+    fun `waits for a task that is picked`() {
+        open("/project/home")
+        compose.onNodeWithContentDescription("Add task").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Task name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Task name").performTextInput("Cook dinner wait until ")
+        waitFor("Pick a date…")
+        compose.onNodeWithText("Next week").assertExists()
+        compose.onNodeWithContentDescription("Task name").performTextInput("stov")
+        waitFor("&Fix the stove")
+        compose.onNodeWithText("&Fix the stove").performClick()
+        compose.onNodeWithText("Add").performClick()
+        eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
+        val sent = server.changes.single { "$it" == "POST /tasks" }.json
+        assertEquals(listOf("Cook dinner", "stove", null), listOf(sent["content"].text, sent["waits_for"].text, sent["due_date"].text))
+    }
+
+    @Test
+    fun `mentions another task in a description`() {
+        open("/project/home")
+        compose.onNodeWithContentDescription("Add task").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Task name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Task name").performTextInput("Ask about &hik")
+        waitFor("&Hike to the glacier")
+        compose.onNodeWithText("&Hike to the glacier").performClick()
+        compose.onNodeWithText("Add").performClick()
+        eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
+        val sent = server.changes.single { "$it" == "POST /tasks" }.json
+        assertEquals("Ask about Hike to the glacier", sent["content"].text)
+        assertEquals("[Hike to the glacier](${server.address.trimEnd('/')}/today?task=hike)", sent["description"].text)
+    }
+
+    @Test
     fun `completes a task`() {
         open("/project/home")
         // It repeats, so it's back next week. Not after loading what this server has, which never changes.

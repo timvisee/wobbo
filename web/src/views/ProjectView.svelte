@@ -10,11 +10,11 @@
   import { color } from '../lib/theme.svelte'
   import { go } from '../lib/router.svelte'
   import { isLost, toContent } from '../lib/focus'
-  import { addSection, confirmDeleteProject, confirmLeaveProject, deleteSection, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
+  import { addSection, archiveSection, confirmDeleteProject, confirmLeaveProject, deleteSection, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
   import { dropPlace, keepTint } from '../lib/dragging'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
   import { foldedSections } from '../lib/folding.svelte'
-  import { isWaiting, membersOf, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
+  import { allSectionsOf, byPosition, drafts, isPutAway, isWaiting, membersOf, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
@@ -72,10 +72,13 @@
   })
   const board = $derived(project.layout === 'board')
   const view = $derived(viewOf('project', project))
-  const all = $derived(store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at))
+  const all = $derived(store.tasks.filter((task) => task.project_id === project.id && !task.parent_id && !task.completed_at && !isPutAway(task)))
   const tasks = $derived(sorted(view.waiting ? all : all.filter((task) => !isWaiting(task)), COMPARE[view.sort]))
   const sections = $derived(sectionsOf(project.id))
-  const bare = $derived(!all.length && !sections.length && !view.completed && !addingSection)
+  const archived = $derived(allSectionsOf(project.id).filter((section) => section.archived))
+  let showArchived = $state(false)
+  const putAway = (id: string) => store.tasks.filter((task) => task.section_id === id && !task.parent_id && !task.completed_at).toSorted(byPosition)
+  const bare = $derived(!all.length && !sections.length && !archived.length && !view.completed && !addingSection)
   const tasksIn = (id: string | null) => tasks.filter((task) => task.section_id === id)
   /** Show completed tasks where they were, instead of below everything. Other groups say little about those. */
   const inside = $derived(view.completed && view.group === 'section' && settings().completed_in === 'section')
@@ -167,7 +170,7 @@
     tick().then(() => focusSection(ids[index + by]))
   }
   async function confirmDeleteSection(section: Section) {
-    const count = all.filter((task) => task.section_id === section.id).length
+    const count = store.tasks.filter((task) => task.section_id === section.id && !task.parent_id && !task.completed_at).length
     const text = count ? `${count === 1 ? 'The open task in it goes' : `The ${count} open tasks in it go`} to the trash, and so do completed ones.` : 'Completed tasks in it go to the trash.'
     if (!(await askFirst({ title: `Delete the section ${quoted(section.name)}?`, text, button: 'Delete section', danger: true }))) return
     if (!store.sections.some(({ id }) => id === section.id)) return
@@ -250,7 +253,7 @@
   {#if editing === section.id}
     {@render sectionForm(section)}
   {:else}
-    <div class="row section-title" data-section={section.id} data-drop={isFolded(section.id) ? dropPlace(project.id, section.id) : undefined}>
+    <div class={['row section-title', { lined: !board }]} data-section={section.id} data-drop={isFolded(section.id) ? dropPlace(project.id, section.id) : undefined}>
       {#if !board}
         <button type="button" class={['fold', { folded: isFolded(section.id) }]} aria-expanded={!isFolded(section.id)} aria-label="Show tasks in {section.name}" onclick={() => fold(section.id)}><Icon name="down" size={16} /></button>
       {/if}
@@ -266,6 +269,7 @@
             {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}>{#if board}<Icon name="left" size={16} />{:else}<span class="up"><Icon name="down" size={16} /></span>{/if}Move {board ? 'left' : 'up'}</button>{/if}
             {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name={board ? 'right' : 'down'} size={16} />Move {board ? 'right' : 'down'}</button>{/if}
             <hr />
+            {#if !drafts.projects.includes(project.id)}<button type="button" onclick={() => { close(); archiveSection(section); void tick().then(() => { if (isLost()) toContent() }) }}><Icon name="archive" size={16} />Archive</button>{/if}
             <button type="button" class="danger" onclick={() => { close(); confirmDeleteSection(section) }}><Icon name="trash" size={16} />Delete</button>
           </div>
         {/snippet}
@@ -314,11 +318,11 @@
               <button type="button" onclick={() => { close(); templateDialog.open = { save: project } }}><Icon name="template" size={16} />Save as template…</button>
             {/if}
           {/if}
-          {#if owner}<button type="button" onclick={() => { close(); dialog = 'look' }}><Icon name="palette" size={16} />Look…</button>{/if}
+          {#if owner || project.members_edit}<button type="button" onclick={() => { close(); dialog = 'look' }}><Icon name="palette" size={16} />Look…</button>{/if}
           {#if !project.is_inbox}
             <hr />
+            <button type="button" onclick={() => { close(); dialog = 'edit' }}><Icon name="edit" size={16} />Edit</button>
             {#if owner}
-              <button type="button" onclick={() => { close(); dialog = 'edit' }}><Icon name="edit" size={16} />Edit</button>
               <button type="button" onclick={() => { close(); update({ archived: !project.archived }) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
               <button type="button" class="danger" onclick={() => { close(); void confirmDeleteProject(project) }}><Icon name="trash" size={16} />Delete</button>
             {:else}
@@ -366,7 +370,7 @@
   <div class="groups" {@attach calm}>
     {#each groupsOf(tasks, view, { project, all: board }) as group (group.key)}
       <section>
-        {#if group.title}<div class="row section-title"><h2 class="truncate">{group.title}</h2><span class="muted small">{group.tasks.length || ''}</span></div>{/if}
+        {#if group.title}<div class={['row section-title', { lined: !board }]}><h2 class="truncate">{group.title}</h2><span class="muted small">{group.tasks.length || ''}</span></div>{/if}
         <div class={['tasks', { column: board, fill: board }]} data-scrolls={board || undefined}>
           <TaskList tasks={group.tasks} card={board} hideDate={group.key === 'today'} showWaiting={view.waiting}
             ordered={view.group === 'none' && view.sort === 'manual'}
@@ -377,6 +381,24 @@
     {/each}
     {#if !board || !groupsOf(tasks, view, { project, all: board }).length}<AddTask defaults={{ project_id: project.id }} />{/if}
   </div>
+  {/if}
+  {#if archived.length}
+    <div class="archived">
+      <button type="button" class="hint" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}><Icon name="archive" size={15} />{showArchived ? 'Hide' : 'Show'} archived sections ({archived.length})</button>
+      {#if showArchived}
+        {#each archived as section (section.id)}
+          {let tasks = $derived(putAway(section.id))}
+          <section>
+            <div class="row section-title lined">
+              <div class="row grow name"><h2 class="truncate muted">{section.name}</h2><span class="muted small">{tasks.length || ''}</span></div>
+              <button type="button" class="pill" aria-label="Unarchive {section.name}" onclick={() => archiveSection(section, false)}>Unarchive</button>
+              <button type="button" class="pill" aria-label="Delete {section.name}" title="Delete" onclick={() => confirmDeleteSection(section)}><Icon name="trash" size={16} /></button>
+            </div>
+            {#if tasks.length}<TaskList {tasks} showWaiting />{:else}<p class="muted small">No open tasks</p>{/if}
+          </section>
+        {/each}
+      {/if}
+    </div>
   {/if}
   <div><WaitingHint page="project" {project} count={all.length - tasks.length} /></div>
   {#if bare}
@@ -399,7 +421,9 @@
 <style>
   .tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
   section { margin-bottom: 26px; }
-  .section-title { padding: 4px 2px; border-bottom: 1px solid var(--line); min-height: 39px; }
+  .section-title { padding: 4px 2px; min-height: 39px; }
+  /* Not by what is around it, as a section isn't in the board anymore while it is dragged. */
+  .lined { border-bottom: 1px solid var(--line); }
   .section-title h2 { min-width: 0; overflow-wrap: anywhere; }
   .name { min-width: 0; align-self: stretch; }
   @media (hover: hover) { .movable { cursor: grab; } }
@@ -415,7 +439,12 @@
   .members { display: flex; align-items: center; margin-left: 6px; padding: 2px; }
   .members :global(.avatar) { margin-left: -6px; box-shadow: 0 0 0 2px var(--bg); }
   .inside { margin-top: 6px; font-size: 13.5px; }
-  .completed { max-width: 760px; }
+  .completed, .archived { max-width: 760px; }
+  .archived { margin-top: 8px; }
+  .archived .hint { display: flex; align-items: center; gap: 7px; padding: 6px 2px; font-size: 13.5px; color: var(--muted); }
+  .archived .hint:hover { color: var(--accent); }
+  .archived section { width: auto; max-height: none; padding: 0; background: none; }
+  .board .archived { flex: none; max-height: 45%; overflow-y: auto; }
 
   .banner { padding-top: 22px; }
   .badge { position: relative; width: max-content; margin: -56px 0 6px -3px; font-size: 44px; line-height: 1.15; }
@@ -430,7 +459,7 @@
   @media (hover: none) { :global(:root:not([data-dragging])) .board .groups { scroll-snap-type: x proximity; scroll-padding-inline: var(--edge); } }
   .board .sections { display: flex; align-items: flex-start; gap: 14px; flex: none; height: 100%; }
   .board section { display: flex; flex-direction: column; max-height: 100%; width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
-  .board .section-title { flex: none; border: 0; }
+  .board .section-title { flex: none; }
   /* Every column scrolls by itself, so that its name and the button stay in reach. */
   .column { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin-inline: -10px; padding-inline: 10px; overflow-y: auto; scrollbar-width: thin; scroll-padding-bottom: 44px; overscroll-behavior-x: auto; }
   .column .adding:not(:has(:global(form))) { position: sticky; bottom: 0; background: var(--bg-column); }

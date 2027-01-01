@@ -43,6 +43,34 @@ pub struct Project {
     pub view: Settings,
     #[sqlx(try_from = "Option<String>")]
     pub look: look::Stored,
+    /// Whether all members can change the name, color and look for everyone.
+    #[sqlx(try_from = "i64")]
+    pub members_edit: Flag,
+    /// What this member calls it. Only `load_all` shows it instead of the name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_color: Option<String>,
+    /// What it is for the others, when that is something else.
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_name: Option<String>,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_color: Option<String>,
+}
+
+impl Project {
+    /// The way that this member wants to see it.
+    pub fn personal(mut self) -> Self {
+        if let Some(name) = self.own_name.clone() {
+            self.shared_name = Some(std::mem::replace(&mut self.name, name));
+        }
+        if let Some(color) = self.own_color.clone() {
+            self.shared_color = Some(std::mem::replace(&mut self.color, color));
+        }
+        self
+    }
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -51,11 +79,14 @@ pub struct Section {
     pub project_id: String,
     pub name: String,
     pub position: i64,
+    /// Leaves it and its tasks out, like an archived project.
+    #[sqlx(try_from = "i64")]
+    pub archived: Flag,
 }
 
 const SELECT_PROJECT: &str =
     "SELECT p.id, p.owner_id, p.name, p.color, p.is_inbox, p.archived, p.look,
-        m.position, m.favorite, m.layout, m.view
+        p.members_edit, m.own_name, m.own_color, m.position, m.favorite, m.layout, m.view
      FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = $1";
 
 /// Load a project, or fail as if it doesn't exist when the user has no access.
@@ -70,7 +101,14 @@ pub async fn require_member(conn: &mut Conn, user_id: &str, project_id: &str) ->
     .ok_or_else(Error::not_found)
 }
 
+/// All projects of a user, with their own names and colors.
 pub async fn load_all(conn: &mut Conn, user_id: &str) -> Result<Vec<Project>> {
+    let projects = load_shared(conn, user_id).await?;
+    Ok(projects.into_iter().map(Project::personal).collect())
+}
+
+/// The same, as everyone in them sees them.
+pub async fn load_shared(conn: &mut Conn, user_id: &str) -> Result<Vec<Project>> {
     let sql = format!("{SELECT_PROJECT} ORDER BY m.position");
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
@@ -94,6 +132,15 @@ pub async fn require_owner(conn: &mut Conn, user_id: &str, project_id: &str) -> 
         ));
     }
     Ok(project)
+}
+
+/// For the name, color and look that everyone sees.
+pub async fn require_editor(conn: &mut Conn, user_id: &str, project_id: &str) -> Result<Project> {
+    let project = require_member(&mut *conn, user_id, project_id).await?;
+    if project.members_edit.0 && !project.is_inbox.0 {
+        return Ok(project);
+    }
+    require_owner(conn, user_id, project_id).await
 }
 
 pub async fn insert(
@@ -189,7 +236,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
     }
     let projects = load_all(&mut tx, &user.id).await?;
     let sections: Vec<Section> = sqlx::query_as(
-        "SELECT s.id, s.project_id, s.name, s.position FROM sections s
+        "SELECT s.id, s.project_id, s.name, s.position, s.archived FROM sections s
          JOIN project_members m ON m.project_id = s.project_id AND m.user_id = $1
          ORDER BY s.position",
     )
@@ -291,11 +338,17 @@ pub async fn create(
 
 #[derive(Deserialize)]
 pub struct UpdateProject {
-    // Shared, for the owner to change.
+    // Shared, for the owner to change, or for everyone when the owner allows it.
     pub name: Option<String>,
     pub color: Option<String>,
+    // Only for the owner.
     pub archived: Option<bool>,
-    // Personal.
+    pub members_edit: Option<bool>,
+    // Personal. Null is the same as for everyone.
+    #[serde(default, deserialize_with = "tasks::nullable")]
+    pub own_name: Option<Option<String>>,
+    #[serde(default, deserialize_with = "tasks::nullable")]
+    pub own_color: Option<Option<String>>,
     pub favorite: Option<bool>,
     pub layout: Option<String>,
     pub view: Option<serde_json::Map<String, Value>>,
@@ -309,8 +362,13 @@ pub async fn update(
 ) -> Result<StatusCode> {
     let mut tx = app.write().await?;
     let project = require_member(&mut tx, &user.id, &id).await?;
-    if input.name.is_some() || input.color.is_some() || input.archived.is_some() {
-        require_owner(&mut tx, &user.id, &id).await?;
+    let for_owner = input.archived.is_some() || input.members_edit.is_some();
+    if input.name.is_some() || input.color.is_some() || for_owner {
+        if for_owner {
+            require_owner(&mut tx, &user.id, &id).await?;
+        } else {
+            require_editor(&mut tx, &user.id, &id).await?;
+        }
         if project.is_inbox.0 {
             return Err(Error::bad("Your inbox can't be changed"));
         }
@@ -319,13 +377,38 @@ pub async fn update(
             None => project.name,
         };
         let color = input.color.unwrap_or(project.color);
-        sqlx::query("UPDATE projects SET name = $1, color = $2, archived = $3 WHERE id = $4")
-            .bind(name)
-            .bind(clean_color(&color)?)
-            .bind(input.archived.unwrap_or(project.archived.0) as i64)
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE projects SET name = $1, color = $2, archived = $3, members_edit = $4
+             WHERE id = $5",
+        )
+        .bind(name)
+        .bind(clean_color(&color)?)
+        .bind(input.archived.unwrap_or(project.archived.0) as i64)
+        .bind(input.members_edit.unwrap_or(project.members_edit.0) as i64)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    if input.own_name.is_some() || input.own_color.is_some() {
+        if project.is_inbox.0 {
+            return Err(Error::bad("Your inbox can't be changed"));
+        }
+        let name = match input.own_name {
+            Some(Some(name)) => Some(clean_text(&name, "Name", 120)?),
+            Some(None) => None,
+            None => project.own_name,
+        };
+        let color = input.own_color.unwrap_or(project.own_color);
+        sqlx::query(
+            "UPDATE project_members SET own_name = $1, own_color = $2
+             WHERE project_id = $3 AND user_id = $4",
+        )
+        .bind(name)
+        .bind(color.as_deref().map(clean_color).transpose()?)
+        .bind(&id)
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
     }
     if let Some(favorite) = input.favorite {
         sqlx::query(
@@ -583,20 +666,36 @@ async fn section_project(conn: &mut Conn, user_id: &str, section_id: &str) -> Re
     .ok_or_else(Error::not_found)
 }
 
+#[derive(Deserialize)]
+pub struct UpdateSection {
+    pub name: Option<String>,
+    pub archived: Option<bool>,
+}
+
 pub async fn update_section(
     State(app): State<App>,
     user: User,
     Path(id): Path<String>,
-    Json(input): Json<SectionInput>,
+    Json(input): Json<UpdateSection>,
 ) -> Result<StatusCode> {
-    let name = clean_text(&input.name, "Name", 120)?;
+    let name = input.name.map(|name| clean_text(&name, "Name", 120));
+    let name = name.transpose()?;
     let mut tx = app.write().await?;
     let project_id = section_project(&mut tx, &user.id, &id).await?;
-    sqlx::query("UPDATE sections SET name = $1 WHERE id = $2")
-        .bind(name)
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
+    if let Some(name) = name {
+        sqlx::query("UPDATE sections SET name = $1 WHERE id = $2")
+            .bind(name)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(archived) = input.archived {
+        sqlx::query("UPDATE sections SET archived = $1 WHERE id = $2")
+            .bind(archived as i64)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     app.notify_project(&project_id).await?;
     Ok(StatusCode::NO_CONTENT)

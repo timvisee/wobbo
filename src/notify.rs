@@ -1211,7 +1211,7 @@ impl App {
         if let Some(target) = &target {
             let found: Vec<QueuedTask> = sqlx::query_as(
                 "SELECT q.id, q.task_id, q.kind, q.title, COALESCE(c.content, q.body) AS body, q.due, q.attempts, t.content,
-                    p.name AS project, p.is_inbox
+                    COALESCE(m.own_name, p.name) AS project, p.is_inbox
                  FROM notify_queue q JOIN tasks t ON t.id = q.task_id
                  LEFT JOIN comments c ON c.id = q.comment_id
                  JOIN projects p ON p.id = t.project_id AND p.archived = 0
@@ -1413,7 +1413,7 @@ impl App {
         );
         let places: Vec<_> = (2..ids.len() + 2).map(|n| format!("${n}")).collect();
         let sql = format!(
-            "SELECT t.id, t.content, t.due_date, t.due_time, t.recurrence, p.name, t.priority
+            "SELECT t.id, t.content, t.due_date, t.due_time, t.recurrence, COALESCE(m.own_name, p.name), t.priority
              FROM tasks t JOIN projects p ON p.id = t.project_id
              JOIN project_members m ON m.project_id = p.id AND m.user_id = $1
              WHERE t.id IN ({})",
@@ -1455,7 +1455,7 @@ impl App {
     async fn details(&self, target: &Target, task_id: &str) -> Result<Vec<(&'static str, String)>> {
         type Row = (Option<String>, Option<String>, String, String, i64);
         let row: Option<Row> = sqlx::query_as(
-            "SELECT t.due_date, t.due_time, t.description, p.name, t.priority
+            "SELECT t.due_date, t.due_time, t.description, COALESCE(m.own_name, p.name), t.priority
              FROM tasks t JOIN projects p ON p.id = t.project_id
              JOIN project_members m ON m.project_id = p.id AND m.user_id = $2
              WHERE t.id = $1",

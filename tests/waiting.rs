@@ -2,8 +2,11 @@
 
 mod common;
 
+use axum::{body::Body, http::Request};
 use common::{Client, server, token};
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use tower::ServiceExt;
 
 const NONE: Value = Value::Null;
 
@@ -363,4 +366,57 @@ async fn waits_again_when_both_come_back() {
             assert_eq!(task["waits_for"], *first, "{order:?} {back:?}");
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archived_sections_are_left_out() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Garden").await;
+    let section = anna
+        .ok(
+            "POST",
+            &format!("/projects/{project}/sections"),
+            json!({ "name": "Summer" }),
+        )
+        .await;
+    let section = section["id"].as_str().unwrap().to_owned();
+    let task = json!({ "content": "Mow", "project_id": project, "section_id": section, "due_date": "2035-03-01" });
+    let task = anna.task(task).await;
+    let sub = anna
+        .task(json!({ "content": "Front", "parent_id": task }))
+        .await;
+    let calendar = anna.ok("POST", "/me/calendar", NONE).await;
+    let calendar = calendar["path"].as_str().unwrap().to_owned();
+    let feed = async || {
+        let request = Request::get(&calendar).body(Body::empty()).unwrap();
+        let response = server.0.clone().oneshot(request).await.unwrap();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        String::from_utf8(body.to_vec()).unwrap()
+    };
+    let link = json!({ "name": "Neighbors", "view": true });
+    let links = format!("/projects/{project}/links");
+    let guests = format!("/shared/{}", token(&anna.ok("POST", &links, link).await));
+    assert!(feed().await.contains("Mow"));
+    let seen = anna.ok("GET", &guests, NONE).await;
+    assert_eq!(seen["tasks"].as_array().unwrap().len(), 2);
+
+    let path = format!("/sections/{section}");
+    anna.ok("PATCH", &path, json!({ "archived": true })).await;
+    assert!(!feed().await.contains("Mow"));
+    let seen = anna.ok("GET", &guests, NONE).await;
+    assert_eq!(seen["tasks"], json!([]));
+    assert_eq!(seen["sections"], json!([]));
+    let state = anna.state().await;
+    assert_eq!(state["sections"][0]["archived"], true);
+    assert_eq!(state["sections"][0]["name"], "Summer");
+    assert!(anna.find(&sub).await.is_some());
+    // It's still there for the app, to show what is in it.
+    assert!(anna.find(&task).await.is_some());
+    anna.ok("PATCH", &path, json!({ "name": "Winter" })).await;
+    let state = anna.state().await;
+    assert_eq!(state["sections"][0]["archived"], true);
+    assert_eq!(state["sections"][0]["name"], "Winter");
+    anna.ok("PATCH", &path, json!({ "archived": false })).await;
+    assert_eq!(anna.state().await["sections"][0]["archived"], false);
 }

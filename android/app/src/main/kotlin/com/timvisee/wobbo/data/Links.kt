@@ -40,6 +40,13 @@ data class Link(val server: String, val page: String, val user: String? = null) 
             return Link(originOf(url), if (task != null) "/task/$task" else url.encodedPath)
         }
 
+        /** The task that an address is about, if it's one of this server. */
+        fun taskIn(url: String, server: String): String? {
+            if ("task=" !in url) return null
+            val address = url.toHttpUrlOrNull() ?: return null
+            return address.queryParameter("task")?.takeIf { isSame(url, server) }
+        }
+
         /** Apart from HTTPS, as the account decides how to connect. */
         private fun isSame(one: String, other: String): Boolean {
             fun place(url: HttpUrl) = url.host to url.port.takeIf { it != HttpUrl.defaultPort(url.scheme) }

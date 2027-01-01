@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +47,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.zIndex
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.State
+import com.timvisee.wobbo.data.allSectionsOf
 import com.timvisee.wobbo.data.sectionsOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -116,9 +118,10 @@ private fun ProjectContent(project: Project, look: Look?) {
     val state = state
     val tones = tones
     val view = state.viewOf(Page.Project, project)
-    val all = remember(state, project.id) { state.data.tasks.filter { it.projectId == project.id && it.parentId == null && !it.isDone } }
+    val all = remember(state, project.id) { state.data.tasks.filter { it.projectId == project.id && it.parentId == null && !it.isDone && !state.isPutAway(it) } }
     val tasks = remember(all, view, state) { (if (view.waiting) all else all.filter { !state.isWaiting(it) }).sortedWith(comparatorOf(view.sort)) }
     val sections = state.data.sectionsOf(project.id)
+    val archived = state.data.allSectionsOf(project.id).filter { it.archived }
     val members = state.membersOf(project.id)
     // Show completed tasks where they were, instead of below everything. Other groups say little about those.
     val inside = view.completed && view.group == GroupBy.Section && state.settings.completedIn == "section"
@@ -162,7 +165,7 @@ private fun ProjectContent(project: Project, look: Look?) {
             })
         }
     }
-    val bare = all.isEmpty() && sections.isEmpty() && !view.completed
+    val bare = all.isEmpty() && sections.isEmpty() && archived.isEmpty() && !view.completed
     val header: @Composable () -> Unit = {
         if (look?.hasHeader == true) LookHeader(look, project.color, picture(project.id, look.image.takeIf { look.header == "image" }), Modifier.across(sides()).height(118.dp))
         TemplateBanner(project)
@@ -187,7 +190,7 @@ private fun ProjectContent(project: Project, look: Look?) {
         if (project.isInbox) Empty("Your inbox is empty", "New tasks land here unless you pick a project. Sort them out whenever it suits you.", Mood.Calm)
         else Empty("A fresh start", "Add the first task, or paste a list to add several at once. Sections help to split up bigger projects.", Mood.Hello)
     }
-    if (project.isBoard) return Board(project, columns, view, actions, header, bare, nothing, completed, all.size - tasks.size)
+    if (project.isBoard) return Board(project, columns, view, actions, header, bare, nothing, completed, all.size - tasks.size, archived.size)
 
     var folded by remember { mutableStateOf(ui.prefs.getStringSet("folded ${project.id}", emptySet()).orEmpty().toSet()) }
     /** Those that were unfolded, for when they start out folded. */
@@ -221,12 +224,40 @@ private fun ProjectContent(project: Project, look: Look?) {
     PageFrame("", list = list, actions = actions, name = project.name, header = header) {
         groups(shown)
         waitingHint(all.size - tasks.size, Page.Project, project)
+        if (archived.isNotEmpty()) item("archived") { ArchivedLink(project, archived.size) }
         if (bare) item("bare") { nothing() }
         if (completed?.missing == true) item("missing") { Small("Completed tasks are not available right now.", Modifier.padding(20.dp)) }
         if (completed?.hasMore == true) item("older") { Button("Show older completed tasks", Modifier.padding(20.dp), onClick = completed.more) }
         if (below != null) {
             item("completed") { GroupHeader("Completed") }
             below()
+        }
+    }
+}
+
+@Composable
+private fun ArchivedLink(project: Project, count: Int) {
+    val ui = ui
+    TextLink("Archived sections ($count)", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), tones.muted) { ui.archivedSections(project) }
+}
+
+/** What is in them, and ways to get them back. */
+private fun Ui.archivedSections(project: Project) = sheet("Archived sections", project = { project.id }) { close ->
+    val state = state
+    val archived = state.data.allSectionsOf(project.id).filter { it.archived }
+    LaunchedEffect(archived.isEmpty()) { if (archived.isEmpty()) close() }
+    Column(Modifier.padding(bottom = 16.dp)) {
+        for (section in archived) key(section.id) {
+            val tasks = state.data.tasks.filter { it.sectionId == section.id && it.parentId == null && !it.isDone }.sortedWith(byPosition)
+            Row(Modifier.padding(start = 20.dp, end = 8.dp).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+                Heading(section.name, Modifier.weight(1f), if (tasks.isEmpty()) "" else "${tasks.size}")
+                Button("Unarchive") { actions.archiveSection(section, false) }
+                IconButton(Symbol.Trash, "Delete ${section.name}", size = 19.dp) { close(); askDeleteSection(section) }
+            }
+            for (task in tasks.take(20)) key(task.id) {
+                Text(task.content, Modifier.fillMaxWidth().clickable { close(); openTask(task.id) }.padding(horizontal = 20.dp, vertical = 9.dp), color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (tasks.size > 20) Small("And ${tasks.size - 20} more", Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         }
     }
 }
@@ -258,7 +289,7 @@ private class Carried(val key: String, order: List<String>, /** Where it was on 
 
 @Composable
 private fun Board(
-    project: Project, columns: List<BoardColumn>, view: View, actions: @Composable RowScope.() -> Unit, header: @Composable () -> Unit, bare: Boolean, nothing: @Composable () -> Unit, completed: Completed?, hidden: Int,
+    project: Project, columns: List<BoardColumn>, view: View, actions: @Composable RowScope.() -> Unit, header: @Composable () -> Unit, bare: Boolean, nothing: @Composable () -> Unit, completed: Completed?, hidden: Int, archived: Int,
 ) {
     val ui = ui
     val tones = tones
@@ -460,6 +491,7 @@ private fun Board(
                 } }
                 Column(Modifier.width(200.dp), Arrangement.spacedBy(8.dp)) {
                     if (view.group == GroupBy.Section) Button("Add section", Modifier.fillMaxWidth(), Weight.Quiet, Symbol.Plus) { ui.addSection(project) }
+                    if (archived > 0) ArchivedLink(project, archived)
                     if (hidden > 0) WaitingHint(hidden, Page.Project, project)
                     if (completed?.hasMore == true) Button("Older completed tasks", onClick = completed.more)
                     if (view.completed && completed == null) Button("Completed tasks", icon = Symbol.Done) { ui.open("/completed") }
@@ -527,11 +559,11 @@ fun Ui.projectMenu(id: String) = sheet(project = { id }) { close ->
             Item("Save as template…", Symbol.Template) { run { saveTemplate(project = project) } }
         }
     }
-    if (owner) Item("Look…", Symbol.Palette) { run { editLook(id) } }
+    if (owner || project.membersEdit) Item("Look…", Symbol.Palette) { run { editLook(id) } }
     if (project.isInbox) return@sheet
     Sep()
+    Item("Edit", Symbol.Edit) { run { editProject(project) } }
     if (owner) {
-        Item("Edit", Symbol.Edit) { run { editProject(project) } }
         Item(if (project.archived) "Unarchive" else "Archive", Symbol.Archive) { run { actions.update(project, jsonOf("archived" to !project.archived)) } }
         Item("Delete", Symbol.Trash, danger = true) { run {
             ask("Delete ${quoted(project.name)}?", "Everything in it is deleted too${if (state.isShared(id)) ", for everyone in it" else ""}. You can only undo this right after.", "Delete project") {
@@ -584,9 +616,15 @@ private fun Ui.sectionMenu(project: Project, section: Section) = sheet(section.n
     Item("Add section ${if (project.isBoard) "to the left" else "above"}", Symbol.Plus) { close(); addSection(project, section.id) }
     if (index > 0) Item(if (project.isBoard) "Move left" else "Move up", if (project.isBoard) Symbol.Left else Symbol.Up) { move(-1) }
     if (index in 0 until ids.lastIndex) Item(if (project.isBoard) "Move right" else "Move down", if (project.isBoard) Symbol.Right else Symbol.Down) { move(1) }
-    Item("Delete", Symbol.Trash, danger = true) {
+    if (project.id !in state.drafts) Item("Archive", Symbol.Archive) {
         close()
-        val count = state.data.tasks.count { it.sectionId == section.id && it.parentId == null && !it.isDone }
-        ask("Delete the section ${quoted(section.name)}?", when (count) { 0 -> "Completed tasks in it go to the trash."; 1 -> "The open task in it goes to the trash, and so do completed ones."; else -> "The $count open tasks in it go to the trash, and so do completed ones." }, "Delete section") { actions.deleteSection(section) }
+        actions.archiveSection(section, true)
+        tell("“${section.name}” archived", "Undo") { actions.archiveSection(section, false) }
     }
+    Item("Delete", Symbol.Trash, danger = true) { close(); askDeleteSection(section) }
+}
+
+private fun Ui.askDeleteSection(section: Section) {
+    val count = state.data.tasks.count { it.sectionId == section.id && it.parentId == null && !it.isDone }
+    ask("Delete the section ${quoted(section.name)}?", when (count) { 0 -> "Completed tasks in it go to the trash."; 1 -> "The open task in it goes to the trash, and so do completed ones."; else -> "The $count open tasks in it go to the trash, and so do completed ones." }, "Delete section") { actions.deleteSection(section) }
 }

@@ -8,7 +8,9 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 - Syncing a project that you share with someone at the other app now gives you one project together, instead of one each.
   If you already have it twice, you can [merge them](docs/features.md#projects-that-you-share-there).
-
+- Type `&` to [mention another task](docs/features.md#mentioning-tasks), and pick a day or task after `wait until`.
+- Archive a section of a project, and bring it back later.
+- Give a shared project a name and color that only you see. Owners can let others change them for everyone.
 - Rename, share, archive or delete a project or label by right-clicking it in the sidebar.
 - *Plan my day*: swipe a task to the right for today, or to the left for tomorrow.
 - A dark sidebar next to a light page, under *Settings, Appearance*.
@@ -22,11 +24,14 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Android: hold the title of a section on a board to move it.
 - Folded sections and subtasks stay that way after reloading, and you can choose what is folded at first.
 - While syncing, people with the same email address are linked by themselves, so tasks are for the right person.
+- The arrow keys go between the name and description of an open task.
+- API keys for importing expire after 15 minutes. This replaces the options for 30 minutes and an hour.
 
 ### Fixed
 
 - No more white bars around the installed app in the dark theme, in Firefox on Android and on iPhones.
 - Android: the confetti after refreshing is no longer cut off at the top.
+- No more line above the first task while dragging a section on a board.
 
 ## 0.1.1 (2027-01-01)
 

@@ -34,13 +34,17 @@ export interface Context {
   sections?: (Named & { project_id: string })[]
   /** People in a project. */
   people?: (projectId: string) => (Named & { email: string })[]
+  /** What can be referred to with `&`. Only asked for when there is one in the text. */
+  tasks?: () => (Named & { project_id: string })[]
+  /** Whether it can wait for another task in its project, without going in circles. */
+  canWait?: (id: string) => boolean
   /** Where the task goes unless the text says otherwise. */
   projectId?: string
   /** Pieces of the text to leave alone. */
   ignored?: Range[]
 }
 
-export type Kind = 'wait' | 'repeat' | 'date' | 'time' | 'priority' | 'project' | 'section' | 'label' | 'person'
+export type Kind = 'wait' | 'repeat' | 'date' | 'time' | 'priority' | 'project' | 'section' | 'label' | 'person' | 'task'
 
 export interface Match extends Range {
   kind: Kind
@@ -53,11 +57,14 @@ export interface Parsed {
   due_time?: string
   recurrence?: string
   wait_until?: string
+  waits_for?: string
   priority?: number
   project_id?: string
   section_id?: string
   assignee_id?: string
   labels: string[]
+  /** Other tasks that it only mentions. Their names stay part of the text. */
+  refs: { id: string; name: string }[]
   matches: Match[]
 }
 
@@ -309,7 +316,7 @@ export const parseDate = (text: string, context: Context) => parse(/^\s*(?:daily
 
 export function parse(text: string, context: Context): Parsed {
   const matches: Match[] = []
-  const parsed: Parsed = { content: text, labels: [], matches }
+  const parsed: Parsed = { content: text, labels: [], refs: [], matches }
   const { today, ignored = [] } = context
   const overlaps = (start: number, end: number) => (other: Range) => start < other.end && end > other.start
   /** Also not a part of it, so “friday” doesn't take over from “every friday”. */
@@ -357,6 +364,23 @@ export function parse(text: string, context: Context): Parsed {
         return date && accept(date) ? date : null
       },
     ])
+
+  const ends = new RegExp(`^${PUNCTUATION}*(?:\\s|$)`)
+  // First, as the name of a task can have anything in it.
+  const mentions: { match: Match; at: number; task: Named & { project_id: string } }[] = []
+  if (context.tasks && text.includes('&')) {
+    const near = (task: { project_id: string }) => Number(task.project_id === context.projectId)
+    const tasks = context.tasks().filter(({ name }) => name).sort((a, b) => b.name.length - a.name.length || near(b) - near(a))
+    for (let at = text.indexOf('&'); at >= 0; at = text.indexOf('&', at + 1)) {
+      if (at > 0 && !/\s/.test(text[at - 1])) continue
+      const rest = text.slice(at + 1)
+      const task = tasks.find(({ name }) => rest.slice(0, name.length).toLowerCase() === name.toLowerCase() && ends.test(rest.slice(name.length)))
+      if (!task) continue
+      const end = at + 1 + task.name.length
+      const wait = context.waiting !== false && (context.canWait?.(task.id) ?? true) ? /(?<!\S)(?:wait|hide)\s+(?:until|till)\s+$/i.exec(text.slice(0, at)) : null
+      if (wait ? claim('wait', wait.index, end) : claim('task', at, end)) mentions.push({ match: matches.at(-1)!, at, task })
+    }
+  }
 
   // Before other dates, which it contains.
   const waits = dates('(?:wait|hide) (?:until|till) (?:on )?', (date) => date > today)
@@ -440,7 +464,6 @@ export function parse(text: string, context: Context): Parsed {
     if ([...label].length <= 60 && claim('label', start, end) && !parsed.labels.includes(label)) parsed.labels.push(label)
   }
 
-  const ends = new RegExp(`^${PUNCTUATION}*(?:\\s|$)`)
   /** Find the last name after a symbol. Names may contain spaces, the longest wins. */
   const named = <T extends Named>(kind: Kind, symbol: string, options: T[], names: (option: T) => string[]) => {
     const candidates = options
@@ -467,8 +490,19 @@ export function parse(text: string, context: Context): Parsed {
     ])?.id
   }
 
+  // Only for one in the same project. Otherwise it's just mentioned.
+  const awaited = mentions.findLast(({ match, task }) => match.kind === 'wait' && task.project_id === projectId)
+  parsed.waits_for = awaited?.task.id
+  for (const mention of mentions) {
+    const { match, at, task } = mention
+    if (mention === awaited) continue
+    Object.assign(match, { kind: 'task', start: at, text: text.slice(at, match.end) })
+    if (!parsed.refs.some(({ id }) => id === task.id)) parsed.refs.push({ id: task.id, name: task.name })
+  }
+
   matches.sort((a, b) => a.start - b.start)
-  parsed.content = without(text, matches).replace(/\s+/g, ' ').trim()
+  // Without the symbol, the name of another task is just text.
+  parsed.content = without(text, matches.map((match) => (match.kind === 'task' ? { start: match.start, end: match.start + 1 } : match))).replace(/\s+/g, ' ').trim()
   return parsed
 }
 

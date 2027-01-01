@@ -9,7 +9,9 @@ fun Data.task(id: String?): Task? = if (id == null) null else tasks.find { it.id
 fun Data.project(id: String?): Project? = if (id == null) null else projects.find { it.id == id }
 fun Data.membersOf(projectId: String): List<Member> = members[projectId].orEmpty()
 fun Data.person(projectId: String, id: String?): Member? = membersOf(projectId).find { it.id == id }
-fun Data.sectionsOf(projectId: String): List<Section> = sections.filter { it.projectId == projectId }.sortedBy { it.position }
+fun Data.sectionsOf(projectId: String): List<Section> = allSectionsOf(projectId).filter { !it.archived }
+/** Also those that are archived. */
+fun Data.allSectionsOf(projectId: String): List<Section> = sections.filter { it.projectId == projectId }.sortedBy { it.position }
 val Data.inbox: Project? get() = projects.find { it.isInbox }
 
 /** Everything below a task, parents first. */
@@ -43,10 +45,14 @@ class State(val data: Data, val today: String, /** Projects that are only there 
     fun subtasksOf(id: String): List<Task> = subtasks[id].orEmpty()
     fun descendantsOf(id: String): List<Task> = subtasksOf(id).flatMap { listOf(it) + descendantsOf(it.id) }
 
-    /** Open tasks outside of archived projects, and those of a template that is being changed. */
+    private val archivedSections by lazy { data.sections.filter { it.archived }.map { it.id }.toSet() }
+    /** Whether it's in an archived section. */
+    fun isPutAway(task: Task) = task.sectionId in archivedSections
+
+    /** Open tasks outside of archived projects and sections, and those of a template that is being changed. */
     val open: List<Task> by lazy {
         val archived = data.projects.filter { it.archived }.map { it.id }.toSet() + drafts
-        data.tasks.filter { !it.isDone && it.projectId !in archived }
+        data.tasks.filter { !it.isDone && it.projectId !in archived && !isPutAway(it) }
     }
 
     private fun waits(task: Task) = !task.isDone && ((task.waitUntil ?: "") > today || task(task.waitsFor)?.isDone == false)
@@ -99,8 +105,23 @@ class State(val data: Data, val today: String, /** Projects that are only there 
     fun forPage(page: Page, tasks: List<Task>): List<Task> = if (viewOf(page).others) tasks else tasks.filter { !isForOther(it, me) }
 
     /** What typed text can refer to. */
-    fun context(projectId: String?, subtask: Boolean = false, now: String? = localTime(), ignored: List<Span> = emptyList()) = Context(
-        today, now, if (subtask) emptyList() else activeProjects, if (subtask) emptyList() else data.sections, ::membersOf, projectId,
+    fun context(projectId: String?, subtask: Boolean = false, now: String? = localTime(), ignored: List<Span> = emptyList(), self: Task? = null) = Context(
+        today, now, if (subtask) emptyList() else activeProjects, if (subtask) emptyList() else data.sections.filter { !it.archived }, ::membersOf, projectId,
         uses(Feature.Waiting), uses(Feature.Chores), ignored,
+        { (open + data.tasks.filter { !it.isDone && it.projectId == projectId }).filter { it.id != self?.id }.distinctBy { it.id } },
+        { id -> self == null || waitCandidates(data.tasks, self).any { it.id == id } },
     )
+
+    /** Tasks to refer to, starting with those in the same project. */
+    fun suggestTasks(text: String, projectId: String, self: String? = null): List<Task> =
+        matching(open.filter { it.id != self }, text).sortedWith(compareBy<Task> { it.projectId != projectId }.then(byPosition)).take(20)
+
+    /** Tasks that one can wait for. A new one doesn't have an ID yet. */
+    fun suggestWaits(text: String, projectId: String, self: String? = null, parent: String? = null): List<Task> =
+        matching(waitCandidates(data.tasks, task(self) ?: Task(id = "", projectId = projectId, content = "", parentId = parent)), text).sortedWith(byPosition).take(20)
+
+    private fun matching(tasks: List<Task>, text: String): List<Task> {
+        val words = fold(text).split(' ').filter { it.isNotEmpty() }
+        return tasks.filter { task -> fold(task.content).let { name -> words.all { it in name } } }
+    }
 }

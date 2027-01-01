@@ -351,6 +351,11 @@ fun Ui.pickTurns(task: Task, onPick: (String?) -> Unit, onTurns: (List<String>, 
     } else Item("Take turns…", Symbol.Repeat) { setUp() }
 }
 
+/** Just a day, on or after another. */
+fun Ui.pickDay(title: String, from: String, done: (String) -> Unit) = sheet(title) { close ->
+    Days(null, Modifier.padding(sheetPadding).padding(bottom = 16.dp), from) { close(); done(it) }
+}
+
 /** Pick what tasks wait for: a day, another task in the project, or both. */
 fun Ui.pickWait(tasks: List<Task>, done: () -> Unit = {}) = sheet(if (tasks.size > 1) "Hide ${tasks.size} tasks until" else "Hide this task until") { close ->
     val state = state

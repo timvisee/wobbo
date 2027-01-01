@@ -18,7 +18,7 @@ const context: Context = {
 
 // The API recognizes the same, in quickadd.rs.
 test.each(cases as [string, Record<string, unknown>][])('shared: %s', (text, expected) => {
-  const { matches: _, labels, ...rest } = parse(text, context)
+  const { matches: _, refs: __, labels, ...rest } = parse(text, context)
   expect(JSON.parse(JSON.stringify({ ...rest, ...(labels.length && { labels }) }))).toEqual(expected)
 })
 
@@ -280,4 +280,38 @@ test('a repeat needs no name in front of it in the date picker', () => {
   expect(parseDate('Daily at 9', context)).toMatchObject({ recurrence: 'FREQ=DAILY', due_time: '09:00' })
   expect(parseDate('friday', context)).toMatchObject({ due_date: '2026-01-09' })
   expect(parse('weekly', context).recurrence).toBeUndefined()
+})
+
+const withTasks: Context = {
+  ...context,
+  tasks: () => [
+    { id: 'paint', name: 'Buy paint', project_id: 'inbox' },
+    { id: 'more', name: 'Buy paint on friday', project_id: 'inbox' },
+    { id: 'far', name: 'Call Sam', project_id: 'home' },
+  ],
+}
+const refs = (text: string, more: Partial<Context> = {}) => {
+  const { content, waits_for, due_date, refs } = parse(text, { ...withTasks, ...more })
+  return [content, waits_for, refs.map(({ id }) => id).join(), due_date]
+}
+
+test('waits for another task', () => {
+  expect(refs('Paint the wall wait until &Buy paint')).toEqual(['Paint the wall', 'paint', '', undefined])
+  expect(refs('Paint the wall, hide till &buy paint tomorrow')).toEqual(['Paint the wall', 'paint', '', '2026-01-08'])
+  // The longest name, which can have a date in it.
+  expect(refs('Paint wait until &buy paint on friday')).toEqual(['Paint', 'more', '', undefined])
+  // Only in the same project, which can be typed after it.
+  expect(refs('Paint wait until &Call Sam')).toEqual(['Paint wait until Call Sam', undefined, 'far', undefined])
+  expect(refs('Paint wait until &Call Sam #Home')).toEqual(['Paint', 'far', '', undefined])
+  expect(refs('Paint wait until &Buy paint', { canWait: () => false })).toEqual(['Paint wait until Buy paint', undefined, 'paint', undefined])
+  expect(refs('Paint wait until &Buy paint', { waiting: false })).toEqual(['Paint wait until Buy paint', undefined, 'paint', undefined])
+})
+
+test('mentions other tasks', () => {
+  expect(refs('Ask Bo about &buy paint today')).toEqual(['Ask Bo about buy paint', undefined, 'paint', '2026-01-07'])
+  expect(refs('&Call Sam, then &Buy paint and &call sam')).toEqual(['Call Sam, then Buy paint and call sam', undefined, 'far,paint', undefined])
+  for (const text of ['Salt & pepper', 'R&D', 'Ask about &nothing', 'B&Buy paint', '&', 'a & Buy paint'])
+    expect(refs(text)).toEqual([text, undefined, '', undefined])
+  // Only looked for when needed.
+  parse('Paint', { ...context, tasks: () => { throw new Error() } })
 })

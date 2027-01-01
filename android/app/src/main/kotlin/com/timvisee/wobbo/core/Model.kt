@@ -56,12 +56,32 @@ data class Project(
     val layout: String = "list",
     val view: JsonObject? = null,
     val look: Look? = null,
+    /** Whether everyone in it can change the name, color and look. */
+    val membersEdit: Boolean = false,
+    /** What only this user calls it. That is in `name` then, and what others see in `sharedName`. */
+    val ownName: String? = null,
+    val ownColor: String? = null,
+    val sharedName: String? = null,
+    val sharedColor: String? = null,
 ) {
     val isBoard get() = layout == "board"
+    val nameForAll get() = sharedName ?: name
+    val colorForAll get() = sharedColor ?: color
+
+    /** What someone calls it goes before what it's called for everyone. */
+    fun changed(input: JsonObject): Project {
+        val name = input["name"].text ?: nameForAll
+        val color = input["color"].text ?: colorForAll
+        val next = with(JsonObject(input - "name" - "color"))
+        return next.copy(
+            name = next.ownName ?: name, color = next.ownColor ?: color,
+            sharedName = name.takeIf { next.ownName != null }, sharedColor = color.takeIf { next.ownColor != null },
+        )
+    }
 }
 
 @Serializable
-data class Section(val id: String, val projectId: String, val name: String, val position: Double = 0.0)
+data class Section(val id: String, val projectId: String, val name: String, val position: Double = 0.0, val archived: Boolean = false)
 
 @Serializable
 data class Schedule(val dueDate: String? = null, val dueTime: String? = null, val recurrence: String? = null)

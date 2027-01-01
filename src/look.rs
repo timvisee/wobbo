@@ -17,7 +17,7 @@ use crate::{
     auth::User,
     db::{Conn, client_id, new_id, now},
     error::{Error, Result},
-    projects::{clean_color, require_member, require_owner},
+    projects::{clean_color, require_editor, require_member},
 };
 
 /// Clients make pictures smaller than this before sending them.
@@ -174,7 +174,7 @@ pub async fn update(
     let data = input.data.map(|data| check_image(&data).map(|()| data));
     let data = data.transpose()?;
     let mut tx = app.write().await?;
-    require_owner(&mut tx, &user.id, &id).await?;
+    require_editor(&mut tx, &user.id, &id).await?;
     if let Some(image) = look.as_ref().and_then(|look| look.image.clone()) {
         let image = client_id(Some(image))?;
         if let Some(data) = data {

@@ -206,3 +206,87 @@ async fn the_first_android_app_sends_null_for_what_a_look_does_not_have() {
     anna.ok("POST", "/templates/use", body).await;
     assert_eq!(look(&mut anna, &id).await["emoji"], "🎉");
 }
+
+#[tokio::test]
+async fn members_can_have_their_own_name_for_a_project() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let project = anna.project("Home").await;
+    let path = format!("/projects/{project}");
+    let invite = anna.ok("POST", &format!("{path}/invites"), NONE).await;
+    let invite = token(&invite);
+    let mut bob = server.register("bob", Some(&invite)).await;
+    bob.call("POST", &format!("/invites/{invite}/accept"), NONE)
+        .await;
+    async fn seen(client: &mut Client<'_>, project: &str) -> Value {
+        let state = client.state().await;
+        let projects = state["projects"].as_array().unwrap();
+        projects
+            .iter()
+            .find(|p| p["id"] == project)
+            .unwrap()
+            .clone()
+    }
+
+    bob.ok("PATCH", &path, json!({ "own_name": "Anna’s house" }))
+        .await;
+    bob.ok("PATCH", &path, json!({ "own_color": "pink" })).await;
+    let his = seen(&mut bob, &project).await;
+    assert_eq!(his["name"], "Anna’s house");
+    assert_eq!(his["shared_name"], "Home");
+    assert_eq!(his["color"], "pink");
+    let hers = seen(&mut anna, &project).await;
+    assert_eq!(hers["name"], "Home");
+    assert_eq!(hers["shared_name"], NONE);
+    bob.err("PATCH", &path, json!({ "own_name": " " }), 400)
+        .await;
+    bob.err("PATCH", &path, json!({ "own_color": "url(x)" }), 400)
+        .await;
+
+    // For everyone, only once the owner allows it.
+    let look = json!({ "look": { "tint": "teal" } });
+    bob.err("PATCH", &path, json!({ "name": "House" }), 403)
+        .await;
+    bob.err("PATCH", &path, json!({ "members_edit": true }), 403)
+        .await;
+    anna.ok("PATCH", &path, json!({ "members_edit": true }))
+        .await;
+    bob.ok("PATCH", &path, json!({ "name": "House", "color": "red" }))
+        .await;
+    bob.ok("PUT", &format!("{path}/look"), look.clone()).await;
+    bob.err("PATCH", &path, json!({ "archived": true }), 403)
+        .await;
+    bob.err("PATCH", &path, json!({ "members_edit": false }), 403)
+        .await;
+    bob.err("DELETE", &path, NONE, 403).await;
+    let hers = seen(&mut anna, &project).await;
+    assert_eq!(hers["name"], "House");
+    assert_eq!(hers["color"], "red");
+    let his = seen(&mut bob, &project).await;
+    assert_eq!(his["name"], "Anna’s house");
+    assert_eq!(his["shared_name"], "House");
+
+    bob.ok(
+        "PATCH",
+        &path,
+        json!({ "own_name": null, "own_color": null }),
+    )
+    .await;
+    let his = seen(&mut bob, &project).await;
+    assert_eq!(his["name"], "House");
+    assert_eq!(his["shared_name"], NONE);
+    anna.ok("PATCH", &path, json!({ "members_edit": false }))
+        .await;
+    bob.err("PUT", &format!("{path}/look"), look, 403).await;
+
+    let state = bob.state().await;
+    let inbox = state["projects"].as_array().unwrap();
+    let inbox = id(inbox.iter().find(|p| p["is_inbox"] == true).unwrap());
+    bob.err(
+        "PATCH",
+        &format!("/projects/{inbox}"),
+        json!({ "own_name": "Mine" }),
+        400,
+    )
+    .await;
+}

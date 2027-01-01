@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { go } from '../lib/router.svelte'
   import { addProject, updateProject } from '../lib/actions'
+  import { membersOf, store } from '../lib/store.svelte'
   import { uses } from '../lib/settings.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { lookOf } from '../lib/looks.svelte'
@@ -21,11 +22,35 @@
     })),
   )
 
+  const shared = $derived(project && { name: project.shared_name ?? project.name, color: project.shared_color ?? project.color })
+  const owner = $derived(!project || project.owner_id === store.user?.id)
+  const together = $derived(!!project && !project.is_inbox && membersOf(project.id).length > 1)
+  /** Whether they can change it for everyone. */
+  const allowed = $derived(owner || !!project?.members_edit)
+  let onlyMe = $state(untrack(() => together && (!allowed || !!project?.own_name || !!project?.own_color)))
+  let others = $state(untrack(() => !!project?.members_edit))
+  const different = $derived(!!shared && (input.name.trim() !== shared.name || input.color !== shared.color))
+
+  function choose(me: boolean) {
+    onlyMe = me
+    if (me) Object.assign(input, { name: project!.name, color: project!.color })
+    else Object.assign(input, shared)
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault()
     input.name = input.name.trim()
     if (!input.name) return
-    if (project) updateProject(project, { ...input })
+    if (project) {
+      const { name, color, layout } = input
+      updateProject(project, {
+        layout,
+        ...(onlyMe ? { own_name: name === shared!.name ? null : name, own_color: color === shared!.color ? null : color } : { name, color }),
+        // Or they wouldn't see what they just changed.
+        ...(!onlyMe && (project.own_name || project.own_color) && { own_name: null, own_color: null }),
+        ...(owner && together && { members_edit: others }),
+      })
+    }
     const id = project ? undefined : addProject({ ...input })
     onclose()
     if (id) go(`/project/${id}`)
@@ -36,6 +61,24 @@
   <form onsubmit={submit}>
     <label class="stack">Name<input class="field" data-autofocus required maxlength="120" bind:value={input.name} /></label>
     <ColorPicker bind:value={input.color} />
+    {#if together}
+      {#if allowed}
+        <fieldset>
+          <legend>Name and color</legend>
+          <label class="option"><input type="radio" name="who" checked={!onlyMe} onchange={() => choose(false)} /><span>For everyone</span></label>
+          <label class="option"><input type="radio" name="who" checked={onlyMe} onchange={() => choose(true)} /><span>Only for me</span></label>
+        </fieldset>
+      {/if}
+      {#if onlyMe}
+        <p class="small muted">
+          Only you see this name and color.
+          {#if different}Others see “{shared!.name}”. <button type="button" class="link" onclick={() => Object.assign(input, shared)}>Use the same</button>{/if}
+        </p>
+      {/if}
+      {#if owner}
+        <label class="option"><input type="checkbox" bind:checked={others} /><span>Others can change the name, color and look</span></label>
+      {/if}
+    {/if}
     <div class="layout"><span>Layout</span><LayoutPicker value={input.layout} onpick={(layout) => (input.layout = layout)} /></div>
     <button class="btn primary">{project ? 'Save' : 'Create project'}</button>
     {#if !project && uses('templates')}<button type="button" class="link small from" onclick={() => { onclose(); templateDialog.open = { use: true } }}>Use a template…</button>{/if}
@@ -45,6 +88,10 @@
 <style>
   form { display: grid; gap: 16px; padding: 10px 18px 18px; }
   .layout { display: grid; gap: 6px; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 6px 18px; border: 0; margin: 0; padding: 0; }
+  legend { font-weight: 600; font-size: 14px; padding: 0 0 6px; }
+  .option { display: flex; align-items: center; gap: 8px; }
+  p { margin: -6px 0 0; }
   .from { justify-self: center; }
   .layout > span { font-weight: 600; font-size: 14px; }
 </style>

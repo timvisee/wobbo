@@ -263,7 +263,7 @@ pub async fn changes(
     let cursor = Cursor::read(&since.cursor, latest)
         .filter(|cursor| restored.is_none_or(|restored| cursor.seq > restored));
 
-    let projects = projects::load_all(&mut tx, user_id).await?;
+    let projects = projects::load_shared(&mut tx, user_id).await?;
     let projects: Vec<_> = projects.into_iter().filter(|p| key.allows(&p.id)).collect();
     let ids: BTreeSet<String> = projects.iter().map(|project| project.id.clone()).collect();
     let mut follows = all_follows(&mut tx, user_id).await?;

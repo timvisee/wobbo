@@ -41,6 +41,8 @@ export interface ImportProject {
   favorite?: boolean
   view?: Partial<View>
   sections: string[]
+  /** Positions of those that are archived. */
+  archived_sections?: number[]
   tasks: ImportTask[]
   /** What wasn't understood, or isn't possible here. For the user to read. */
   problems: string[]

@@ -4,6 +4,7 @@
 import { keep } from './keep'
 import { isOn } from './features'
 import { localDate } from './dates'
+import { candidates } from './waiting'
 import type { Context } from './quickadd'
 import type { AuthInfo, Data, Schedule, Server, Task } from './types'
 
@@ -40,8 +41,13 @@ export const project = (id: string) => store.projects.find((project) => project.
 export const task = (id: string | null) => (id ? store.tasks.find((task) => task.id === id) : undefined)
 export const inbox = () => store.projects.find((project) => project.is_inbox)!
 export const activeProjects = () => store.projects.filter((project) => !project.archived)
-export const sectionsOf = (projectId: string) =>
+/** Also those that are archived. */
+export const allSectionsOf = (projectId: string) =>
   store.sections.filter((section) => section.project_id === projectId).sort((a, b) => a.position - b.position)
+export const sectionsOf = (projectId: string) => allSectionsOf(projectId).filter((section) => !section.archived)
+const archivedSections = $derived(new Set(store.sections.filter((section) => section.archived).map(({ id }) => id)))
+/** Whether it's in an archived section. */
+export const isPutAway = ({ section_id }: Pick<Task, 'section_id'>) => !!section_id && archivedSections.has(section_id)
 export const membersOf = (projectId: string) => store.members[projectId] ?? []
 /** Tells people apart by color. Everyone keeps the same one as long as it's free, starting with who came first. */
 const personColors = $derived.by(() => {
@@ -77,10 +83,10 @@ export function ancestorsOf({ parent_id }: Task): Task[] {
 /** Projects that are only there to change a template, on this device. */
 export const drafts = $state<{ projects: string[] }>({ projects: [] })
 
-/** Open tasks outside of archived projects, and those of a template that is being changed. */
+/** Open tasks outside of archived projects and sections, and those of a template that is being changed. */
 const open = $derived.by(() => {
   const archived = new Set([...drafts.projects, ...store.projects.filter((project) => project.archived).map(({ id }) => id)])
-  return store.tasks.filter((task) => task.completed_at === null && !archived.has(task.project_id))
+  return store.tasks.filter((task) => task.completed_at === null && !archived.has(task.project_id) && !isPutAway(task))
 })
 export const openTasks = (): readonly Task[] => open
 
@@ -141,12 +147,19 @@ export const sorted = (tasks: readonly Task[], compare: (a: Task, b: Task) => nu
     .map(({ task }) => task)
 
 /** What typed text can refer to, see `parse`. */
-export const parseContext = (projectId: string, subtask: boolean): Context => ({
+export const parseContext = (projectId: string, subtask: boolean, self?: Task): Context => ({
   today: store.today,
   now: new Date().toTimeString().slice(0, 5),
   projects: subtask ? [] : activeProjects(),
-  sections: subtask ? [] : store.sections,
+  sections: subtask ? [] : store.sections.filter((section) => !section.archived),
   people: membersOf,
+  tasks: () => {
+    const open = new Set(openTasks())
+    return store.tasks
+      .filter((task) => task !== self && task.id !== self?.id && (open.has(task) || (task.project_id === projectId && task.completed_at === null)))
+      .map(({ id, content, project_id }) => ({ id, name: content, project_id }))
+  },
+  canWait: (id) => !self || candidates(store.tasks, self).some((task) => task.id === id),
   projectId,
   waiting: isOn(store.user?.settings, 'waiting'),
   flexible: isOn(store.user?.settings, 'chores'),

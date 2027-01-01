@@ -179,7 +179,7 @@ pub async fn list(
 ) -> Result<Json<Page>> {
     let limit = search.limit.unwrap_or(30).clamp(1, 100);
     let sql = format!(
-        "SELECT n.id, n.kind, n.task_id, p.id AS project_id, COALESCE(t.content, p.name) AS name,
+        "SELECT n.id, n.kind, n.task_id, p.id AS project_id, COALESCE(t.content, m.own_name, p.name) AS name,
             n.actor_id, n.actor, n.body, n.due, n.at, n.read_at
          {FROM_VISIBLE} AND n.id < $2 ORDER BY n.id DESC LIMIT {}",
         limit + 1

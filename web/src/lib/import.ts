@@ -452,7 +452,8 @@ function readExport(data: Export, newId: () => string): Import {
     const image = look?.image ? data.images?.[id] : undefined
     return {
       id: newId(), key: `wobbo:${id}`, inbox: is_inbox, name, color, layout, look: image ? look! : withoutImage(look), image, archived, favorite, view,
-      sections: [...sections.values()].map(({ name }) => name), tasks: tasks.map(read), problems: [],
+      sections: [...sections.values()].map(({ name }) => name),
+      archived_sections: [...sections.values()].filter((section) => section.archived).map(({ index }) => index), tasks: tasks.map(read), problems: [],
     }
   })
   const settings = Object.fromEntries(Object.entries(me?.settings ?? {}).filter(([name]) => !TEMPORARY.includes(name)))

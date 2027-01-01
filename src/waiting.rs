@@ -164,7 +164,8 @@ pub fn moved_along(wait_until: Option<&str>, due: &str, next: &str) -> Option<St
     Some(date.format("%Y-%m-%d").to_string())
 }
 
-/// Everything someone can see that waits, along with what is below it. The app
+/// Everything someone can see that waits or is in an archived section, along with
+/// what is below it. The app
 /// works this out by itself, this is for pages that only get what they show.
 pub async fn hidden(conn: &mut Conn, user_id: &str, today: &str) -> Result<HashSet<String>> {
     let ids: Vec<String> = sqlx::query_scalar(
@@ -172,7 +173,9 @@ pub async fn hidden(conn: &mut Conn, user_id: &str, today: &str) -> Result<HashS
             SELECT t.id FROM tasks t
             JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
             LEFT JOIN tasks other ON other.id = t.waits_for AND other.completed_at IS NULL
-            WHERE t.completed_at IS NULL AND (t.wait_until > $2 OR other.id IS NOT NULL)
+            LEFT JOIN sections s ON s.id = t.section_id
+            WHERE t.completed_at IS NULL
+                AND (t.wait_until > $2 OR other.id IS NOT NULL OR s.archived = 1)
             UNION SELECT child.id FROM tasks child JOIN waiting ON child.parent_id = waiting.id
          ) SELECT id FROM waiting",
     )

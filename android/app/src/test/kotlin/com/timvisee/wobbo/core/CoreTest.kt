@@ -321,4 +321,40 @@ class CoreTest {
             describeMerge(Merged(moved = 3, same = 1, comments = 1), "Anna"),
         )
     }
+
+    private val withTasks = quickAddContext.copy(projectId = "own", tasks = { listOf(
+        task("paint") { copy(content = "Buy paint") }, task("more") { copy(content = "Buy paint on friday") }, task("far") { copy(content = "Call Sam", projectId = "home") },
+    ) })
+    private fun refs(text: String, context: Context = withTasks) = parse(text, context).let { listOf(it.content, it.waitsFor, it.refs.joinToString(",") { task -> task.id }) }
+
+    @Test
+    fun `waits for another task`() {
+        assertEquals(listOf("Paint the wall", "paint", ""), refs("Paint the wall wait until &Buy paint"))
+        assertEquals(listOf("Paint", "more", ""), refs("Paint wait until &buy paint on friday"))
+        assertEquals(listOf("Paint wait until Call Sam", null, "far"), refs("Paint wait until &Call Sam"))
+        assertEquals(listOf("Paint wait until Buy paint", null, "paint"), refs("Paint wait until &Buy paint", withTasks.copy(canWait = { false })))
+        assertEquals(listOf("Paint wait until Buy paint", null, "paint"), refs("Paint wait until &Buy paint", withTasks.copy(waiting = false)))
+    }
+
+    @Test
+    fun `mentions other tasks`() {
+        assertEquals(listOf("Ask Bo about buy paint", null, "paint"), refs("Ask Bo about &buy paint today"))
+        assertEquals(listOf("Call Sam, then Buy paint and call sam", null, "far,paint"), refs("&Call Sam, then &Buy paint and &call sam"))
+        for (text in listOf("Salt & pepper", "R&D", "Ask about &nothing", "&", "a & Buy paint")) assertEquals(listOf(text, null, ""), refs(text))
+        val paint = task("paint") { copy(content = "Buy *paint* [red]") }
+        val link = """[Buy \*paint\* (red)](https://todo.example.com/today?task=paint)"""
+        assertEquals(link, withLinks("", "https://todo.example.com/", listOf(paint)))
+        assertEquals("See $link", withLinks("See $link", "https://todo.example.com", listOf(paint)))
+        assertEquals("Buy *paint* (red)", plainOf(link))
+    }
+
+    @Test
+    fun `a project can have an own name`() {
+        val project = Project("home", name = "Home", color = "red")
+        val own = project.changed(jsonOf("own_name" to "House"))
+        assertEquals(listOf("House", "Home", "red"), listOf(own.name, own.nameForAll, own.color))
+        val renamed = own.changed(jsonOf("name" to "Our home", "color" to "blue"))
+        assertEquals(listOf("House", "Our home", "blue"), listOf(renamed.name, renamed.nameForAll, renamed.color))
+        assertEquals("Our home", renamed.changed(jsonOf("own_name" to null)).name)
+    }
 }

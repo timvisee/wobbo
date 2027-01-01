@@ -12,7 +12,7 @@ import { newId } from './id'
 import { nextOccurrence, ruleAfter } from './recurrence'
 import { formatWait, movedAlong } from './waiting'
 import { withHidden } from './order'
-import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
+import { allSectionsOf, ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, store, subtasksOf, task as findTask } from './store.svelte'
 import { HOLD_SECONDS, change, changeAll, deleteLater, type Step } from './sync.svelte'
 import { go, route } from './router.svelte'
 import { dismissUndo, toast } from './toasts.svelte'
@@ -437,7 +437,18 @@ export function addProject(input: Pick<Project, 'name' | 'color' | 'layout' | 'l
 }
 
 export const updateProject = (project: Project, input: Partial<Project>) =>
-  change('PATCH', `/projects/${project.id}`, input, () => Object.assign(project, input), project.name)
+  change('PATCH', `/projects/${project.id}`, input, () => applyProject(project, input), project.name)
+
+/** What someone calls it goes before what it's called for everyone. */
+export function applyProject(project: Project, { name, color, ...input }: Partial<Project>) {
+  const shared = { name: name ?? project.shared_name ?? project.name, color: color ?? project.shared_color ?? project.color }
+  Object.assign(project, input)
+  const { own_name, own_color } = project
+  Object.assign(project, {
+    name: own_name ?? shared.name, color: own_color ?? shared.color,
+    shared_name: own_name ? shared.name : undefined, shared_color: own_color ? shared.color : undefined,
+  })
+}
 
 function forgetProject(id: string) {
   store.projects = store.projects.filter((project) => project.id !== id)
@@ -453,7 +464,7 @@ export function deleteProjectWithUndo({ id, name }: Project) {
   // That could put tasks back in this project, right before it's deleted.
   dismissUndo()
   const index = store.projects.findIndex((project) => project.id === id)
-  const gone = { project: store.projects[index], sections: sectionsOf(id), tasks: store.tasks.filter((task) => task.project_id === id) }
+  const gone = { project: store.projects[index], sections: allSectionsOf(id), tasks: store.tasks.filter((task) => task.project_id === id) }
   const deletion = deleteLater(`/projects/${id}`, name, () => forgetProject(id), () => {
     if (store.projects.some((project) => project.id === id)) return
     store.projects.splice(index, 0, gone.project)
@@ -505,7 +516,7 @@ export const removeMember = ({ id }: Project, memberId: string) =>
 export function addSection({ id: project_id }: Project, name: string) {
   const id = newId()
   change('POST', `/projects/${project_id}/sections`, { id, name }, () => {
-    store.sections.push({ id, project_id, name, position: last(sectionsOf(project_id)) })
+    store.sections.push({ id, project_id, name, position: last(allSectionsOf(project_id)) })
   }, name)
   return id
 }
@@ -513,9 +524,20 @@ export function addSection({ id: project_id }: Project, name: string) {
 export const renameSection = (section: Section, name: string) =>
   change('PATCH', `/sections/${section.id}`, { name }, () => (section.name = name), name)
 
+const putSectionAway = (section: Section, archived: boolean) =>
+  change('PATCH', `/sections/${section.id}`, { archived }, () => {
+    const found = store.sections.find(({ id }) => id === section.id)
+    if (found) found.archived = archived
+  }, section.name)
+
+export function archiveSection(section: Section, archived = true) {
+  putSectionAway(section, archived)
+  toast(`“${section.name}” ${archived ? 'archived' : 'is back'}`, { undo: () => putSectionAway(section, !archived) })
+}
+
 export const reorderSections = ({ id }: Project, ids: string[]) =>
   change('POST', `/projects/${id}/sections/reorder`, { ids }, () => {
-    for (const section of sectionsOf(id)) section.position = ids.indexOf(section.id)
+    for (const section of allSectionsOf(id)) if (ids.includes(section.id)) section.position = ids.indexOf(section.id)
   })
 
 export const deleteSection = ({ id }: Section) =>

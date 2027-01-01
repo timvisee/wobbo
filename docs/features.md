@@ -46,6 +46,8 @@ name of a task.
 | `every day until 8 oct`, `every monday ending 2027-07-01` | Repeat up to that day. Completing the last one is final. |
 | `every ~2 weeks`, `about every month` | Repeat roughly, see [Chores](#chores) |
 | `wait until monday` | Hide it until then, see [Waiting tasks](#waiting-tasks-and-views) |
+| `wait until &task` | Hide it until that other task is done |
+| `&task` | Mention another task, see [Mentioning tasks](#mentioning-tasks) |
 | `#project`, `/section` | Where it goes |
 | `@label` | Label |
 | `+name` | Assign it to someone |
@@ -77,6 +79,13 @@ another page or load the page again, *Continue* brings back what you typed and c
 - The **⋯ menu** of an open task can go to its project, copy a link to it, duplicate it, or turn a
   subtask into a task of its own.
 
+### Mentioning tasks
+
+Type `&` and the start of a name to refer to another task, in the name of a task, a description or a comment.
+Pick one from the list, and it becomes a link that opens that task. The link shows the name that the task has now, and
+is crossed out when it's done. In the name of a task, the link goes in its description. An `&` within a word or with a space after it
+is just text.
+
 ## Projects
 
 Show a project as a **list** or **board**. Sections divide it, and are the columns
@@ -85,6 +94,9 @@ for a moment. Drop a task on a project in the sidebar to move it there, from a p
 selected tasks, all of them come along. *Move to* on a task
 and the menu of a section do that without dragging. That menu also adds a section in front of it. The menu of a task adds others above it, in lists that you put in order yourself. Projects can be a favorite,
 and be archived when you're done with them.
+
+*Archive* in the menu of a section puts only that section away. Its tasks no longer show up on other pages, in reminders
+or for guests. *Show archived sections* at the bottom of the project has them, to look at or bring back.
 
 ### Text with Markdown
 
@@ -109,7 +121,7 @@ makes those a link.
 
 ### The look of a project
 
-The owner of a project can choose *Look…* in its menu, to give it a background,
+The owner of a project, and others if the owner allows it, can choose *Look…* in its menu, to give it a background,
 a drawing or picture at the top, and an emoji. Everyone in the project sees it, and tasks
 that you open from it have the same background.
 *Browse all headers* shows 55 drawings of places, themes and patterns, which you can search by what they are about.
@@ -127,8 +139,12 @@ follows it joins the project. Without an account they can create one first, if a
 made the link or everyone can sign up.
 People from your other projects are suggested, so adding them takes one click.
 
-Everyone in a project can change its tasks and sections. Only the owner can rename,
-share or delete it. Changes show up for everyone right away. For people without
+Everyone in a project can change its tasks and sections. Only the owner can share or delete it.
+
+**Name and color:** with *Edit* in the menu of a project, everyone can give it a name and color that only they see.
+The owner can also turn on *Others can change the name, color and look* there. Then everyone can change those for the whole project.
+
+Changes show up for everyone right away. For people without
 an account there are [guest links](#guest-links).
 
 ## Pages
@@ -168,7 +184,7 @@ Only your own tasks come up: those assigned to you, and unassigned ones in proje
 ## Waiting tasks and views
 
 Hide a task until it matters: choose **Wait until…** in its menu, or type
-`wait until monday` in its name. It can wait for a day, for another task in the
+`wait until monday` in its name. After `wait until` you can also pick a day or another task from a list. It can wait for a day, for another task in the
 same project, or both, and comes back by itself. Each page mentions how many
 tasks are waiting, and search still finds them. **Waiting** in the sidebar lists
 all of them, and a task shows which others wait for it. A repeating task hides again
@@ -274,8 +290,8 @@ and labels, and then which projects. Your browser gets everything straight from 
 token is never sent to the server that Wobbo runs on, and it's forgotten once everything is loaded.
 
 *From another Wobbo* gets everything from another server. Enter its address, and follow the link to make an API key
-there. The form is filled in already: the key can only read, and expires after an hour. With a key for only some projects,
-you get just those. The server that you import to gets everything from the other one, and doesn't keep the key.
+there. The form is filled in already: the key can only read, and expires after 15 minutes. With a key for only some
+projects, you get just those. The server that you import to gets everything from the other one, and doesn't keep the key.
 
 *From Google Tasks* explains how to get a file with all your lists from Google Takeout, including completed tasks and
 subtasks. Google leaves out times, and how often tasks repeat.
@@ -493,7 +509,7 @@ Completed tasks can be selected the same way, to delete many of them at once. Th
 Keys of a single letter, digit or sign can be turned off in the settings, under **Keyboard**. That helps when you use your voice
 to type. It counts for the device you are on, and all other keys keep working.
 
-Everything can be done without a mouse. In menus, use the arrow keys, `Home` and `End`. `Tab` right after
+Everything can be done without a mouse. In an open task, the arrow keys also go between its name and description. In menus, use the arrow keys, `Home` and `End`. `Tab` right after
 opening a page offers to skip the sidebar. Screen readers are told which page opened, where a
 task moved to, and what can be undone. The colors that come with the app keep text easy to read, and the high contrast
 mode and reduced motion of your device are followed.

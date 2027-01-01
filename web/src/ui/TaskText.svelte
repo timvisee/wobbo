@@ -6,7 +6,9 @@
   import { flushSync } from 'svelte'
   import { moveIgnored, type Ignored, type Match, type Parsed } from '../lib/quickadd'
   import { partsOf } from '../lib/prose'
-  import { activeProjects, allLabels, membersOf, sectionsOf } from '../lib/store.svelte'
+  import { suggestTasks, suggestWaits } from '../lib/suggest'
+  import { addDays, format, weekday } from '../lib/dates'
+  import { activeProjects, allLabels, membersOf, project, sectionsOf, store } from '../lib/store.svelte'
   import { announce } from '../lib/toasts.svelte'
   import { priorityColor } from '../lib/theme.svelte'
 
@@ -20,6 +22,8 @@
     projectId: string
     /** Subtasks are always in the project of their parent. */
     subtask?: boolean
+    /** Suggests other tasks after `&`, and what to wait for. The task that this is, if it's there already. */
+    refers?: { self?: string; parent?: string | null; waiting: boolean }
     placeholder?: string
     autofocus?: boolean
     /** Makes links in the text work, as long as it isn't being changed. */
@@ -32,7 +36,7 @@
     onblur?: () => void
   }
   let {
-    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, placeholder, autofocus = false, links = false, onsubmit, onleave, onpaste, onfocus, onblur,
+    value = $bindable(), ignored = $bindable(), parsed, projectId, subtask = false, refers, placeholder, autofocus = false, links = false, onsubmit, onleave, onpaste, onfocus, onblur,
   }: Props = $props()
 
   let input: HTMLTextAreaElement
@@ -40,6 +44,10 @@
   let editing = $state(false)
   const linked = $derived(links && !editing)
   export const focus = () => input.focus()
+  export function focusEnd() {
+    input.focus()
+    input.setSelectionRange(input.value.length, input.value.length)
+  }
   export const blur = () => input.blur()
 
   function edit(next: string, at: number) {
@@ -52,9 +60,45 @@
   let caret = $state(0)
   let active = $state(0)
   let hidden = $state('')
-  const word = $derived(/(?:^|\s)([#@+/][^\s#@+/]*)$/.exec(value.slice(0, caret))?.[1] ?? '')
-  const suggestions = $derived.by(() => {
+  interface Suggestion {
+    key: string
+    label: string
+    /** What goes in front of it. */
+    mark?: string
+    hint?: string
+    /** What takes the place of `word`. */
+    insert?: string
+  }
+  /** What to wait for, after saying so. It can have spaces. */
+  const wait = $derived(refers?.waiting ? /(?:^|\s)((?:wait|hide)\s+(?:until|till))(\s+&?[^&]{0,80})?$/i.exec(value.slice(0, caret)) : null)
+  const word = $derived.by(() => {
+    const before = value.slice(0, caret)
+    if (wait) return wait[2] ?? ' '
+    return /(?:^|\s)([#@+/][^\s#@+/]*)$/.exec(before)?.[1] ?? (refers ? (/(?:^|\s)(&(?:[^\s&][^&]{0,80})?)$/.exec(before)?.[1] ?? '') : '')
+  })
+  /** How much of the text that is. Right after “until”, there is no space yet. */
+  const length = $derived(wait && !wait[2] ? 0 : word.length)
+  /** It means something already, or was there before. */
+  const settled = $derived.by(() => {
+    const start = caret - length, end = caret - (word.length - word.trimEnd().length)
+    return [...parsed.matches, ...ignored].some((range) => range.end > start + 1 && range.start < end && range.end >= Math.min(end, start + 2))
+  })
+  const suggestions = $derived.by((): Suggestion[] => {
     if (!word || word === hidden) return []
+    if (wait) {
+      if (settled) return []
+      const query = word.trim().replace(/^&/, '')
+      const days = word.includes('&') ? [] : [{ label: 'Tomorrow', date: addDays(store.today, 1) }, { label: 'Next week', date: addDays(store.today, 7 - weekday(store.today)) }]
+      return [
+        ...days.filter(({ label }) => fold(label).includes(fold(query))).map(({ label, date }) => ({ key: label, label, hint: format(date, { weekday: 'short', day: 'numeric', month: 'short' }), insert: ` ${label.toLowerCase()} ` })),
+        ...(query || word.includes('&') ? [] : [{ key: 'pick', label: 'Pick a date…' }]),
+        ...suggestWaits(query, projectId, refers!.self, refers!.parent).map(({ id, content }) => ({ key: id, label: content, mark: '&', insert: ` &${content} ` })),
+      ]
+    }
+    if (word[0] === '&') {
+      if (settled) return []
+      return suggestTasks(word.slice(1), projectId, refers!.self).map(({ id, content, project_id }) => ({ key: id, label: content, mark: '&', insert: `&${content} `, hint: project_id === projectId ? undefined : project(project_id)?.name }))
+    }
     const names = {
       '#': () => (subtask ? [] : activeProjects().map(({ name }) => name)),
       '@': allLabels,
@@ -62,15 +106,29 @@
       '/': () => (subtask ? [] : sectionsOf(projectId).map(({ name }) => name)),
     }[word[0]]!()
     const query = word.slice(1).toLowerCase()
-    return names.filter((name) => fold(name).includes(fold(query)) && name.toLowerCase() !== query).slice(0, 50)
+    return names.filter((name) => fold(name).includes(fold(query)) && name.toLowerCase() !== query).slice(0, 50).map((name) => ({ key: name, label: name, mark: word[0], insert: `${word[0]}${name} ` }))
   })
   $effect(() => {
     void word
     active = 0
   })
 
-  function accept(name: string) {
-    const before = `${value.slice(0, caret - word.length)}${word[0]}${name} `
+  let picker = $state<HTMLInputElement>()
+  /** Such as “jan 18”, with the year if it isn't the first one to come. */
+  function onpick() {
+    const date = picker?.value
+    if (!date || date <= store.today) return
+    const day = `${['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'][Number(date.slice(5, 7)) - 1]} ${Number(date.slice(8))}`
+    const near = date < `${Number(store.today.slice(0, 4)) + 1}${store.today.slice(4)}`
+    insert(` ${day}${near ? '' : ` ${date.slice(0, 4)}`} `)
+  }
+  function accept({ insert: text }: Suggestion) {
+    if (text) return insert(text)
+    picker!.value = ''
+    picker!.showPicker()
+  }
+  function insert(text: string) {
+    const before = value.slice(0, caret - length) + text
     edit(before + value.slice(caret), before.length)
     hidden = ''
     // Right away, or the caret would jump while typing on.
@@ -232,14 +290,15 @@
   {#if suggestions.length}
     <!-- On top of everything, as a dialog around this would cut it off. -->
     <div class="menu suggestions" id={listId} role="listbox" aria-label="Suggestions" popover="manual" ontoggle={(event) => { if (event.newState === 'closed') hidden = word }} {@attach show}>
-      {#each suggestions as name, i (name)}
+      {#each suggestions as suggestion, i (suggestion.key)}
         <button type="button" role="option" id="{listId}-{i}" tabindex="-1" aria-selected={i === active} class={{ active: i === active }} {@attach (element) => { if (i === active) element.scrollIntoView({ block: 'nearest' }) }}
-          onmousedown={(event) => { event.preventDefault(); accept(name) }}>
-          <span class="muted">{word[0]}</span>{name}
+          onmousedown={(event) => { event.preventDefault(); accept(suggestion) }}>
+          {#if suggestion.mark}<span class="muted">{suggestion.mark}</span>{/if}<span class="label">{suggestion.label}</span>{#if suggestion.hint}<span class="small muted hint">{suggestion.hint}</span>{/if}
         </button>
       {/each}
     </div>
   {/if}
+  {#if wait}<input class="picker" type="date" tabindex="-1" aria-hidden="true" min={addDays(store.today, 1)} bind:this={picker} onchange={onpick} />{/if}
 </div>
 
 <style>
@@ -266,4 +325,7 @@
   }
   .suggestions { position: fixed; inset: auto; margin: 0; max-width: min(340px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--text); word-spacing: normal; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 1.45; }
   .suggestions button { gap: 3px; }
+  .label { overflow: hidden; text-overflow: ellipsis; }
+  .hint { margin-left: auto; padding-left: 14px; flex: none; }
+  .picker { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 </style>

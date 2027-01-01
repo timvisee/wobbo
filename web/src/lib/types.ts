@@ -41,6 +41,13 @@ export interface Project {
   view?: Partial<View>
   /** The same for everyone in it. */
   look?: Look | null
+  /** Whether everyone in it can change the name, color and look. */
+  members_edit?: boolean
+  /** What only this user calls it. That is in `name` then, and what others see in `shared_name`. */
+  own_name?: string | null
+  own_color?: string | null
+  shared_name?: string
+  shared_color?: string
 }
 
 export interface Section {
@@ -48,6 +55,8 @@ export interface Section {
   project_id: string
   name: string
   position: number
+  /** Leaves it and its tasks out, like an archived project. */
+  archived?: boolean
 }
 
 /** Dates are `YYYY-MM-DD`, times are `HH:MM`, both in local time. */

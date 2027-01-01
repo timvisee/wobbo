@@ -84,7 +84,10 @@ export function readLists(lists: Lists, context: Context, me?: string): ImportPr
     const sections = new Map<string, number>()
     for (const section of (lists.sections ?? []).filter((section) => first(section, 'project_id') === id && !isSet(section, 'is_deleted')).sort((a, b) => order(a) - order(b))) {
       const name = cut(first(section, 'name'), 120)
-      if (name) sections.set(first(section, 'id'), project.sections.push(name) - 1)
+      if (!name) continue
+      const index = project.sections.push(name) - 1
+      sections.set(first(section, 'id'), index)
+      if (isSet(section, 'is_archived')) (project.archived_sections ??= []).push(index)
     }
     const found = { project, sections }
     projects.set(id, found)

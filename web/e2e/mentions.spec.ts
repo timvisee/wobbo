@@ -1,0 +1,164 @@
+import { expect, joinProject, test } from './app'
+
+test('a task waits for another by typing it', async ({ app }) => {
+  const { page } = app
+  await app.addTask('Buy paint')
+  await app.addTask('Bake bread')
+  await app.open('/inbox', 'Inbox')
+  await page.keyboard.press('q')
+  const name = page.getByLabel('Task name').last()
+  await name.pressSequentially('Paint the wall wait until')
+  const list = page.getByRole('listbox', { name: 'Suggestions' })
+  await expect(list.getByRole('option')).toHaveText([/Tomorrow/, /Next week/, 'Pick a date…', /Buy paint/, /Bake bread/])
+  await page.screenshot({ path: 'test-results/wait-until.png' })
+  await name.pressSequentially(' buy')
+  await expect(list.getByRole('option')).toHaveText([/Buy paint/])
+  await page.keyboard.press('Enter')
+  await expect(name).toHaveValue('Paint the wall wait until &Buy paint ')
+  await expect(list).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/wait-until-picked.png' })
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('hidden until “Buy paint” is done')).toBeVisible()
+  const paint = (await app.task('Buy paint'))!
+  await app.savedTask('Paint the wall').toMatchObject({ waits_for: paint.id, due_date: null })
+
+  await name.pressSequentially('Varnish wait until ')
+  await list.getByRole('option', { name: /Tomorrow/ }).click()
+  await page.keyboard.press('Enter')
+  await app.savedTask('Varnish').toMatchObject({ waits_for: null, wait_until: expect.any(String) })
+})
+
+test('a day to wait for can be picked', async ({ app }) => {
+  const { page } = app
+  await app.open('/inbox', 'Inbox')
+  await page.keyboard.press('q')
+  const name = page.getByLabel('Task name').last()
+  await name.pressSequentially('Sow wait until ')
+  // What the calendar of the browser does.
+  await page.locator('input.picker').evaluate((input: HTMLInputElement) => { input.value = '2099-03-04'; input.dispatchEvent(new Event('change', { bubbles: true })) })
+  await expect(name).toHaveValue('Sow wait until mar 4 2099 ')
+  await page.keyboard.press('Enter')
+  await app.savedTask('Sow').toMatchObject({ wait_until: '2099-03-04' })
+})
+
+test('mentions other tasks in names, descriptions and comments', async ({ app }) => {
+  const { page, dialog } = app
+  const garden = await app.api('POST', '/projects', { name: 'Garden', color: 'green', layout: 'list' })
+  await app.addTask('Buy *green* paint', { project_id: garden.id })
+  await app.open('/inbox', 'Inbox')
+  await page.keyboard.press('q')
+  const name = page.getByLabel('Task name').last()
+  await name.pressSequentially('Salt & pepper, ask Sam about &gre')
+  await expect(page.getByRole('option')).toHaveText([/Buy \*green\* paint\s*Garden/])
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  const title = 'Salt & pepper, ask Sam about Buy *green* paint'
+  const other = (await app.task('Buy *green* paint'))!
+  await app.savedTask(title).toMatchObject({ waits_for: null, description: `[Buy \\*green\\* paint](${app.url}/today?task=${other.id})` })
+
+  await page.keyboard.press('Escape')
+  await page.locator('main').getByText(title).click()
+  const comment = dialog.getByLabel('Comment', { exact: true })
+  await comment.pressSequentially('First &buy')
+  const list = page.getByRole('listbox', { name: 'Tasks' })
+  await expect(list.getByRole('option')).toHaveCount(1)
+  await page.screenshot({ path: 'test-results/mention.png' })
+  await page.keyboard.press('Enter')
+  await comment.pressSequentially('please')
+  await page.keyboard.press('Enter')
+  await expect(dialog.locator('.comment').getByRole('link', { name: 'Buy *green* paint' })).toBeVisible()
+  // It goes by the name that it has now, and opens right here.
+  await app.api('PATCH', `/tasks/${other.id}`, { content: 'Buy blue paint' })
+  await dialog.locator('.description').getByRole('link', { name: 'Buy blue paint' }).click()
+  await expect(dialog.getByLabel('Task name').first()).toHaveValue('Buy blue paint')
+})
+
+test('the arrow keys go between the name and the description', async ({ app }) => {
+  const { page, dialog } = app
+  for (const description of ['', 'One\nTwo']) {
+    const content = `Task ${description.length}`
+    await app.addTask(content, { description })
+    await app.open('/inbox', 'Inbox')
+    await page.locator('main').getByText(content, { exact: true }).click()
+    const name = dialog.getByLabel('Task name').first(), about = dialog.locator('textarea.description')
+    await name.click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('!')
+    await page.keyboard.press('ArrowDown')
+    await expect(about).toBeFocused()
+    await page.keyboard.type('Zero ')
+    await app.savedTask(`${content}!`).not.toBeNull()
+    if (description) {
+      // Within the text first.
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('ArrowUp')
+      await expect(about).toBeFocused()
+    }
+    await page.keyboard.press('ArrowUp')
+    await expect(name).toBeFocused()
+    await app.savedTask(`${content}!`).toMatchObject({ description: `Zero ${description}`.trim() })
+    await page.keyboard.type('?')
+    await page.keyboard.press('Enter')
+    await app.savedTask(`${content}!?`).not.toBeNull()
+  }
+})
+
+test('sections can be archived', async ({ app }) => {
+  const { page } = app
+  const project = await app.api('POST', '/projects', { name: 'Garden', color: 'green', layout: 'list' })
+  const { id } = await app.api('POST', `/projects/${project.id}/sections`, { name: 'Summer' })
+  await app.api('POST', `/projects/${project.id}/sections`, { name: 'Winter' })
+  await app.quickAdd('Plan')
+  await app.api('POST', '/tasks', { content: 'Mow', project_id: project.id, section_id: id, due_date: await page.evaluate(() => new Date().toLocaleDateString('sv')) })
+  await app.open(`/project/${project.id}`, 'Garden')
+  await page.locator(`[data-section="${id}"]`).getByLabel('Section actions').click()
+  await page.getByRole('button', { name: 'Archive', exact: true }).click()
+  await expect(page.locator('main').getByText('Mow')).toHaveCount(0)
+  await app.saved((state) => (state.sections.find((section) => section.id === id) as { archived?: boolean }).archived).toBe(true)
+  await app.open('/today', 'Today')
+  await expect(page.locator('main').getByText('Mow')).toHaveCount(0)
+
+  await app.open(`/project/${project.id}`, 'Garden')
+  await page.getByRole('button', { name: 'Show archived sections (1)' }).click()
+  await expect(page.locator('main').getByText('Mow')).toBeVisible()
+  await page.screenshot({ path: 'test-results/archived-sections.png' })
+  await page.getByRole('button', { name: 'Unarchive Summer' }).click()
+  await expect(page.locator(`[data-section="${id}"]`)).toBeVisible()
+  await app.open('/today', 'Today')
+  await expect(page.locator('main').getByText('Mow')).toBeVisible()
+})
+
+test('a shared project can have another name for one person, or for everyone', async ({ app, browser }) => {
+  const { page, dialog } = app
+  const project = await app.api('POST', '/projects', { name: 'Garden', color: 'green', layout: 'list' })
+  const bob = await joinProject(app, browser, project.id)
+  const edit = async (who: typeof app) => {
+    await who.open(`/project/${project.id}`, /./)
+    await who.page.getByLabel('Project actions').click()
+    await who.page.getByRole('button', { name: 'Edit', exact: true }).click()
+  }
+  await edit(bob)
+  await expect(bob.dialog.getByText('Only you see this name and color.')).toBeVisible()
+  await expect(bob.dialog.getByRole('radio', { name: 'For everyone' })).toHaveCount(0)
+  await bob.dialog.getByLabel('Name', { exact: true }).fill('Yard of Anna')
+  await expect(bob.dialog.getByText('Others see “Garden”.')).toBeVisible()
+  await bob.page.screenshot({ path: 'test-results/own-name.png' })
+  await bob.dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(bob.page.getByRole('heading', { name: 'Yard of Anna' })).toBeVisible()
+  await bob.saved((state) => state.projects.find(({ id }) => id === project.id)?.name).toBe('Yard of Anna')
+  await app.open(`/project/${project.id}`, 'Garden')
+
+  await edit(app)
+  await dialog.getByLabel('Others can change the name, color and look').check()
+  await page.screenshot({ path: 'test-results/members-edit.png' })
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await bob.saved((state) => state.projects.find(({ id }) => id === project.id)?.members_edit).toBe(true)
+  await edit(bob)
+  await bob.dialog.getByRole('radio', { name: 'For everyone' }).check()
+  await expect(bob.dialog.getByLabel('Name', { exact: true })).toHaveValue('Garden')
+  await bob.dialog.getByLabel('Name', { exact: true }).fill('Our garden')
+  await bob.dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('heading', { name: 'Our garden' })).toBeVisible()
+  await expect(bob.page.getByRole('heading', { name: 'Our garden' })).toBeVisible()
+  await bob.page.context().close()
+})

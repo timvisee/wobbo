@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.timvisee.wobbo.core.*
+import com.timvisee.wobbo.data.Link
 import kotlinx.coroutines.delay
 
 val type @Composable get() = MaterialTheme.typography
@@ -392,8 +393,8 @@ fun Linked(text: String, modifier: Modifier = Modifier, color: Color = tones.tex
     ExactLinks { Text(shown, modifier, color, style = if (struck) style.copy(textDecoration = TextDecoration.LineThrough) else style, maxLines = maxLines, overflow = TextOverflow.Ellipsis) }
 }
 
-private fun AnnotatedString.Builder.appendInline(parts: List<Inline>, code: SpanStyle, links: TextLinkStyles, open: (String) -> Unit) {
-    fun within(style: SpanStyle, inside: List<Inline>) = withStyle(style) { appendInline(inside, code, links, open) }
+private fun AnnotatedString.Builder.appendInline(parts: List<Inline>, code: SpanStyle, links: TextLinkStyles, open: (String) -> Unit, taskAt: (String) -> Task?) {
+    fun within(style: SpanStyle, inside: List<Inline>) = withStyle(style) { appendInline(inside, code, links, open, taskAt) }
     for (part in parts) when (part) {
         is Inline.Text -> append(part.text)
         is Inline.Code -> withStyle(code) { append(part.text) }
@@ -401,7 +402,9 @@ private fun AnnotatedString.Builder.appendInline(parts: List<Inline>, code: Span
         is Inline.Italic -> within(SpanStyle(fontStyle = FontStyle.Italic), part.parts)
         is Inline.Struck -> within(SpanStyle(textDecoration = TextDecoration.LineThrough), part.parts)
         is Inline.Link -> withLink(LinkAnnotation.Clickable(part.url, links) { open(part.url) }) {
-            if (part.parts == null) append(shortUrl(part.url)) else appendInline(part.parts, code, links, open)
+            val task = taskAt(part.url)
+            if (task != null) withStyle(SpanStyle(textDecoration = if (task.isDone) TextDecoration.LineThrough else null)) { append(task.content) }
+            else if (part.parts == null) append(shortUrl(part.url)) else appendInline(part.parts, code, links, open, taskAt)
         }
     }
 }
@@ -412,7 +415,12 @@ private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = t
     val ui = ui
     val links = linkStyle()
     val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.92.em, background = tones.hover)
-    val shown = remember(text, links, code) { buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) } }
+    val state = state
+    // Another task goes by the name that it has now.
+    val tasks = if ("task=" in text) state else null
+    val shown = remember(text, links, code, tasks) {
+        buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) { url -> Link.taskIn(url, ui.space.account.server)?.let(state::task) } }
+    }
     ExactLinks { Text(shown, modifier, color, style = style) }
 }
 

@@ -28,7 +28,8 @@
     ['every day, every 2 weeks on mon, every last day', 'Repeat'],
     ['every! 3 days', 'Repeat, counting from when you complete it'],
     uses('chores') && ['every ~2 weeks, about every month', 'Repeat roughly, never overdue'],
-    uses('waiting') && ['wait until monday', 'Hide it until then'],
+    uses('waiting') && ['wait until monday, wait until &task', 'Hide it until then'],
+    ['&task', 'Mention another task'],
     ['#project /section', 'Where it goes'], ['@label', 'Label'], ['+name', 'Assign'], ['p1, p2, p3', 'Priority'],
   ])
   const styles = [

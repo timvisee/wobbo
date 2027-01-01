@@ -105,9 +105,37 @@ class Typed(text: String, ignored: List<Span> = emptyList()) {
 
 private val WORD = Regex("""(?:^|\s)([#@+/][^\s#@+/]*)$""")
 
-/** Names of projects and such for the word at the cursor. */
-private fun suggestionsFor(typed: Typed, state: State, projectId: String, subtask: Boolean): Pair<String, List<String>> {
-    val word = WORD.find(typed.text.take(typed.caret))?.groupValues?.get(1) ?: return "" to emptyList()
+private val WAIT = Regex("""(?:^|\s)(?:wait|hide)\s+(?:until|till)(\s+&?[^&]{0,80})?$""", RegexOption.IGNORE_CASE)
+private val TASK = Regex("""(?:^|\s)(&(?:[^\s&][^&\n]{0,80})?)$""")
+
+/** [insert] takes the place of what was typed of it. Without that, it asks for a day. */
+private class Suggestion(val label: String, val insert: String?)
+
+/** Names of projects and such for the word at the cursor, and how much of the text that is. */
+private fun suggestionsFor(typed: Typed, parsed: Parsed, state: State, projectId: String, subtask: Boolean, self: String?, parent: String?): Pair<Int, List<Suggestion>> {
+    val before = typed.text.take(typed.caret)
+    /** It means something already, or was there before. */
+    fun settled(length: Int): Boolean {
+        val start = before.length - length
+        val end = before.trimEnd().length
+        return (parsed.matches.map { Span(it.start, it.end) } + typed.ignored).any { it.end > start + 1 && it.start < end && it.end >= minOf(end, start + 2) }
+    }
+    val wait = if (state.uses(Feature.Waiting)) WAIT.find(before) else null
+    if (wait != null) {
+        val rest = wait.groupValues[1]
+        if (settled(rest.length)) return 0 to emptyList()
+        val query = rest.trim().removePrefix("&")
+        val days = if ('&' in rest) emptyList() else listOf("Tomorrow", "Next week").filter { fold(query) in fold(it) }.map { Suggestion(it, " ${it.lowercase()} ") } + listOf(Suggestion("Pick a date…", null)).filter { query.isEmpty() }
+        return rest.length to days + state.suggestWaits(query, projectId, self, parent).map { Suggestion("&${it.content}", " &${it.content} ") }
+    }
+    val task = TASK.find(before)?.groupValues?.get(1)
+    if (task != null) return task.length to if (settled(task.length)) emptyList() else state.suggestTasks(task.drop(1), projectId, self).map { Suggestion("&${it.content}", "&${it.content} ") }
+    val (word, names) = namesFor(before, state, projectId, subtask)
+    return word.length to names.map { Suggestion("${word[0]}$it", "${word[0]}$it ") }
+}
+
+private fun namesFor(before: String, state: State, projectId: String, subtask: Boolean): Pair<String, List<String>> {
+    val word = WORD.find(before)?.groupValues?.get(1) ?: return "" to emptyList()
     val names = when (word[0]) {
         '#' -> if (subtask) emptyList() else state.activeProjects.map { it.name }
         '@' -> state.labels
@@ -201,15 +229,19 @@ fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: 
 
 /** Names that can be picked instead of typing them. */
 @Composable
-fun Suggestions(typed: Typed, projectId: String, subtask: Boolean, modifier: Modifier = Modifier) {
+fun Suggestions(typed: Typed, parsed: Parsed, projectId: String, subtask: Boolean, modifier: Modifier = Modifier, self: String? = null, parent: String? = null) {
+    val ui = ui
     val state = state
-    val (word, names) = remember(typed.text, typed.caret, state, projectId) { suggestionsFor(typed, state, projectId, subtask) }
-    if (names.isEmpty()) return
+    val (length, found) = remember(typed.text, typed.caret, parsed, state, projectId) { suggestionsFor(typed, parsed, state, projectId, subtask, self, parent) }
+    if (found.isEmpty()) return
+    fun insert(text: String, caret: Int = typed.caret) {
+        val before = typed.text.take(caret - length) + text
+        typed.edit(before + typed.text.drop(caret), before.length)
+    }
     Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(7.dp)) {
-        for (name in names) Pill("${word[0]}$name") {
+        for (each in found) Pill(each.label, if (each.insert == null) Symbol.Calendar else null) {
             val caret = typed.caret
-            val before = "${typed.text.take(caret - word.length)}${word[0]}$name "
-            typed.edit(before + typed.text.drop(caret), before.length)
+            if (each.insert != null) insert(each.insert) else ui.pickDay("Wait until", addDays(state.today, 1)) { insert(" $it ", caret) }
         }
     }
 }
@@ -281,7 +313,7 @@ private class Entry(text: String, ignored: List<Span>, state: State, private val
     val projectId = if (over) base.first else parsed.projectId ?: base.first
     val sectionId = if (over) base.second else parsed.sectionId ?: base.second.takeIf { projectId == base.first }
     // Not today, as on that page, when it waits until later.
-    val whenDue = picked.schedule ?: Schedule(parsed.dueDate ?: defaults.dueDate.takeIf { parsed.waitUntil == null }, parsed.dueTime, parsed.recurrence)
+    val whenDue = picked.schedule ?: Schedule(parsed.dueDate ?: defaults.dueDate.takeIf { parsed.waitUntil == null && parsed.waitsFor == null }, parsed.dueTime, parsed.recurrence)
     val priority = picked.priority ?: parsed.priority ?: defaults.priority
     val assignee = (if (picked.assigned != null) picked.assigned.first else parsed.assigneeId ?: defaults.assigneeId)?.let { state.data.person(projectId, it) }
     val labels = ((picked.labels ?: defaults.labels) + (parsed.labels - picked.unlabeled.toSet())).distinct()
@@ -290,10 +322,13 @@ private class Entry(text: String, ignored: List<Span>, state: State, private val
     private val takes = turnsOf(template, state.membersOf(projectId)).map { it.id }.takeIf { it.size == picked.turns.size }.orEmpty()
     val next = if (takes.isEmpty()) null else nextTurn(template, state.membersOf(projectId))
 
+    /** It may go to another project than what was typed. */
+    val waitsFor = parsed.waitsFor?.takeIf { state.task(it)?.projectId == projectId }
+
     fun input(description: String, content: String = parsed.content): JsonObject {
         val long = content.length > 2000
         return jsonOf(
-            "content" to if (long) "${content.take(1990)}…" else content, "description" to if (long) listOf(content, description).filter { it.isNotEmpty() }.joinToString("\n\n").take(20_000) else description, "priority" to priority, "labels" to labels, "wait_until" to parsed.waitUntil, "assignee_id" to assignee?.id,
+            "content" to if (long) "${content.take(1990)}…" else content, "description" to if (long) listOf(content, description).filter { it.isNotEmpty() }.joinToString("\n\n").take(20_000) else description, "priority" to priority, "labels" to labels, "wait_until" to parsed.waitUntil, "waits_for" to waitsFor, "assignee_id" to assignee?.id,
         ) + (json.encodeToJsonElement(whenDue) as JsonObject) + (if (takes.isNotEmpty()) jsonOf("turns" to takes) else JsonObject(emptyMap())) +
             (if (subtask) jsonOf("parent_id" to defaults.parentId) else jsonOf("project_id" to projectId, "section_id" to sectionId))
     }
@@ -400,13 +435,14 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
             if (typed.text.isBlank()) close()
             return
         }
-        val id = ui.actions.addTask(now.input(description.trim()))
+        val id = ui.actions.addTask(now.input(withLinks(description.trim(), ui.space.account.server, parsed.refs)))
         given.before?.let { ui.actions.placeBefore(listOf(id), it) }
         ui.markFresh(listOf(id))
         if (!subtask) {
             // Say where it went when that isn't obvious.
             val where = if (now.projectId == given.projectId) "Task added" else "Added to ${state.project(now.projectId)?.name}"
-            ui.tell(if (parsed.waitUntil != null) "$where, hidden until ${inText(parsed.waitUntil, state.today)}" else where, "Open") { close(); ui.openTask(id) }
+            val until = formatWait(parsed.waitUntil, now.waitsFor, state.today) { state.task(it)?.content }
+            ui.tell(if (until.isNotEmpty()) "$where, hidden $until" else where, "Open") { close(); ui.openTask(id) }
         }
         reset()
     }
@@ -435,11 +471,11 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
                 onSubmit = ::submit,
             )
             if (describing) {
-                MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth(), descriptionFocus)
+                MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth(), descriptionFocus, mentions = Mentions(now.projectId))
                 LaunchedEffect(Unit) { if (asked) descriptionFocus.requestFocus() }
             }
         }
-        Suggestions(typed, now.projectId, subtask)
+        Suggestions(typed, parsed, now.projectId, subtask, parent = given.parentId)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(7.dp)) {
             val due = now.whenDue
             Pill(formatSchedule(due, state.today).ifEmpty { "Date" }, if (due.recurrence != null) Symbol.Repeat else Symbol.Calendar, due.dueDate != null, about = "Date") { ui.pickDate(due) { change -> schedule = change(schedule ?: due) } }
@@ -476,8 +512,11 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
 }
 
 /** Text of several lines, which continues lists. */
+/** For suggesting other tasks after `&`. */
+data class Mentions(val projectId: String, val self: String? = null)
+
 @Composable
-fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium) {
+fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium, mentions: Mentions? = null) = Column(modifier) {
     val tones = tones
     // A new field tells that it has no focus yet, which doesn't mean that someone left it.
     var had by remember { mutableStateOf(false) }
@@ -497,7 +536,7 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
     }
     BasicTextField(
         field.state,
-        modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused || had) onFocus(it.isFocused); had = it.isFocused }.semantics { contentDescription = hint },
+        Modifier.weight(1f, false).fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused || had) onFocus(it.isFocused); had = it.isFocused }.semantics { contentDescription = hint },
         textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         inputTransformation = change,
         decorator = { inner ->
@@ -507,4 +546,21 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
             }
         },
     )
+    if (mentions != null && had) {
+        val ui = ui
+        val state = state
+        val caret = field.state.selection.end
+        val typed = TASK.find(field.state.text.take(caret))?.groupValues?.get(1)
+        val found = remember(typed, state, mentions) { typed?.let { state.suggestTasks(it.drop(1), mentions.projectId, mentions.self) }.orEmpty() }
+        if (typed != null && found.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), Arrangement.spacedBy(7.dp)) {
+            for (task in found) Pill("&${task.content}") {
+                field.state.edit {
+                    val link = "${linkTo(ui.space.account.server, task)} "
+                    replace(caret - typed.length, caret, link)
+                    placeCursorBeforeCharAt(caret - typed.length + link.length)
+                }
+                field.typed(field.state.text.toString())
+            }
+        }
+    }
 }

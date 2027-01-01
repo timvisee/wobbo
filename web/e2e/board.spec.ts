@@ -197,6 +197,8 @@ test('a section keeps its size while it is dragged', async ({ app }) => {
   await page.mouse.move(box.x + 40, box.y + 20, { steps: 4 })
   const held = page.locator('#dnd-action-dragged-el')
   await expect(held).toBeVisible()
+  // It looks the same outside of the board.
+  await expect(held.locator('.section-title')).toHaveCSS('border-bottom-width', '0px')
   await page.evaluate(() => {
     const sizes = new Set<string>()
     Object.assign(window, { sizes })

@@ -564,7 +564,7 @@
         "tags": [
           "Sections"
         ],
-        "summary": "Rename a section",
+        "summary": "Rename or archive a section",
         "description": "Needs write access.",
         "x-access": "write",
         "requestBody": {
@@ -1790,7 +1790,8 @@
         "required": [
           "id",
           "project_id",
-          "name"
+          "name",
+          "archived"
         ],
         "properties": {
           "id": {
@@ -1803,6 +1804,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "Leaves it and its tasks out in the app."
           }
         }
       },
@@ -2711,6 +2716,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120
+          },
+          "archived": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

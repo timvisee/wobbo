@@ -4,7 +4,7 @@ import { keep } from './keep'
 import { last, newId, newTask } from './actions'
 import { askFirst, quoted } from './question.svelte'
 import { go } from './router.svelte'
-import { drafts, isShared, membersOf, project as findProject, sectionsOf, store } from './store.svelte'
+import { allSectionsOf, drafts, isShared, membersOf, project as findProject, sectionsOf, store } from './store.svelte'
 import { change, changeAll, type Step } from './sync.svelte'
 import { expand, type Given, type TemplateData } from './templates'
 import { toast } from './toasts.svelte'
@@ -139,7 +139,7 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
       store.projects.push({ ...project, owner_id: user.id, position: last(store.projects), is_inbox: false, archived: false, favorite: false })
       store.members[project.id] = [{ id: user.id, name: user.name, email: user.email }]
     }
-    for (const section of newSections) store.sections.push({ ...section, project_id, position: last(sectionsOf(project_id)) })
+    for (const section of newSections) store.sections.push({ ...section, project_id, position: last(allSectionsOf(project_id)) })
     const added: Task[] = []
     for (const input of inputs) added.push(newTask(input, added, start + added.length))
     store.tasks.push(...added)

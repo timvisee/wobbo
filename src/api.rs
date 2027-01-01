@@ -301,7 +301,7 @@ impl From<Project> for ProjectOut {
 async fn list_projects(State(app): State<App>, key: Key) -> Items<ProjectOut> {
     key.require_read()?;
     let mut conn = app.db.acquire().await?;
-    let projects = projects::load_all(&mut conn, &key.user.id).await?;
+    let projects = projects::load_shared(&mut conn, &key.user.id).await?;
     let allowed = projects
         .into_iter()
         .filter(|project| key.allows(&project.id));
@@ -396,6 +396,9 @@ async fn update_project(
         favorite: input.favorite,
         layout: input.layout,
         view: None,
+        members_edit: None,
+        own_name: None,
+        own_color: None,
     };
     let (user, path) = (key.user.clone(), Path(id.clone()));
     projects::update(State(app.clone()), user, path, Json(input)).await?;
@@ -446,6 +449,8 @@ struct SectionOut {
     id: String,
     project_id: String,
     name: String,
+    #[sqlx(try_from = "i64")]
+    archived: crate::db::Flag,
 }
 
 #[derive(Deserialize)]
@@ -462,7 +467,7 @@ async fn list_sections(
     key.require_read()?;
     find_project(&app, &key, &filter.project_id).await?;
     let sections: Vec<SectionOut> = sqlx::query_as(
-        "SELECT id, project_id, name FROM sections WHERE project_id = $1 ORDER BY position, id",
+        "SELECT id, project_id, name, archived FROM sections WHERE project_id = $1 ORDER BY position, id",
     )
     .bind(&filter.project_id)
     .fetch_all(&app.db)
@@ -495,6 +500,7 @@ async fn create_section(
         id: created["id"].as_str().unwrap_or_default().to_owned(),
         project_id: input.project_id,
         name: input.name.trim().to_owned(),
+        archived: crate::db::Flag(false),
     };
     Ok((StatusCode::CREATED, Json(section)))
 }
@@ -502,7 +508,7 @@ async fn create_section(
 /// Load a section that the key has access to.
 async fn find_section(app: &App, key: &Key, id: &str) -> Result<SectionOut> {
     let section: Option<SectionOut> = sqlx::query_as(
-        "SELECT s.id, s.project_id, s.name FROM sections s
+        "SELECT s.id, s.project_id, s.name, s.archived FROM sections s
          JOIN project_members m ON m.project_id = s.project_id AND m.user_id = $1
          WHERE s.id = $2",
     )
@@ -528,6 +534,7 @@ async fn show_section(
 #[serde(deny_unknown_fields)]
 struct SectionChanges {
     name: Option<String>,
+    archived: Option<bool>,
 }
 
 async fn update_section(
@@ -537,11 +544,11 @@ async fn update_section(
     Json(input): Json<SectionChanges>,
 ) -> Result<Json<SectionOut>> {
     key.require_write()?;
-    let section = find_section(&app, &key, &id).await?;
-    let Some(name) = input.name else {
-        return Ok(Json(section));
+    find_section(&app, &key, &id).await?;
+    let input = projects::UpdateSection {
+        name: input.name,
+        archived: input.archived,
     };
-    let input = projects::SectionInput { id: None, name };
     let (user, path) = (key.user.clone(), Path(id.clone()));
     projects::update_section(State(app.clone()), user, path, Json(input)).await?;
     Ok(Json(find_section(&app, &key, &id).await?))
@@ -932,9 +939,9 @@ async fn recognize(
         let allowed = |id: &String| projects.iter().any(|project| project.id == *id);
         if input.section_id.is_none() && input.parent_id.is_none() {
             let sections: Vec<SectionOut> = sqlx::query_as(
-                "SELECT s.id, s.project_id, s.name FROM sections s
+                "SELECT s.id, s.project_id, s.name, s.archived FROM sections s
                  JOIN project_members m ON m.project_id = s.project_id
-                 WHERE m.user_id = $1 ORDER BY s.position, s.id",
+                 WHERE m.user_id = $1 AND s.archived = 0 ORDER BY s.position, s.id",
             )
             .bind(&key.user.id)
             .fetch_all(&mut *conn)

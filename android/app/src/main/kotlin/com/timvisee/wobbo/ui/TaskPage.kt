@@ -42,7 +42,7 @@ fun TaskPage(id: String) {
 }
 
 /** Everything that already means something in a name, so that opening it for editing changes nothing. */
-private fun recognized(text: String, state: State, task: Task): List<Span> = recognized(text, state.context(task.projectId, task.parentId != null))
+private fun recognized(text: String, state: State, task: Task): List<Span> = recognized(text, state.context(task.projectId, task.parentId != null, self = task))
 
 @Composable
 private fun TaskContent(task: Task) {
@@ -54,7 +54,7 @@ private fun TaskContent(task: Task) {
     var description by remember(task.id) { mutableStateOf(task.description) }
     var naming by remember { mutableStateOf<String?>(null) }
     var describing by remember { mutableStateOf<String?>(null) }
-    val parsed = remember(typed.text, typed.ignored, state) { parse(typed.text, state.context(task.projectId, task.parentId != null, ignored = typed.ignored)) }
+    val parsed = remember(typed.text, typed.ignored, state) { parse(typed.text, state.context(task.projectId, task.parentId != null, ignored = typed.ignored, self = task)) }
 
     fun showName(text: String) = typed.set(text, recognized(text, ui.state, latest))
     // Follow edits by others, but not while typing.
@@ -67,7 +67,7 @@ private fun TaskContent(task: Task) {
         naming = null
         val now = ui.state.task(task.id) ?: latest
         if (typed.text == before) return showName(now.content)
-        val found = parse(typed.text, ui.state.context(now.projectId, now.parentId != null, ignored = typed.ignored))
+        val found = parse(typed.text, ui.state.context(now.projectId, now.parentId != null, ignored = typed.ignored, self = now))
         var input = JsonObject(emptyMap())
         // Typing only details, over the name, keeps the name.
         if (found.content.isNotEmpty() && found.content != now.content) input += jsonOf("content" to found.content)
@@ -77,8 +77,11 @@ private fun TaskContent(task: Task) {
         if (found.projectId != null && found.projectId != now.projectId) input += jsonOf("project_id" to found.projectId, "section_id" to found.sectionId)
         else if (found.sectionId != null) input += jsonOf("section_id" to found.sectionId)
         if (found.assigneeId != null) input += jsonOf("assignee_id" to found.assigneeId)
-        val until = found.waitUntil
-        if (until != null) ui.actions.update(listOf(now), "hidden until ${inText(until, ui.state.today)}") { input + jsonOf("wait_until" to until) }
+        withLinks(now.description, ui.space.account.server, found.refs).let { if (it != now.description) input += jsonOf("description" to it) }
+        val until = formatWait(found.waitUntil, found.waitsFor, ui.state.today) { ui.state.task(it)?.content }
+        if (found.waitUntil != null) input += jsonOf("wait_until" to found.waitUntil)
+        if (found.waitsFor != null) input += jsonOf("waits_for" to found.waitsFor)
+        if (until.isNotEmpty()) ui.actions.update(listOf(now), "hidden $until") { input }
         else if (input.isNotEmpty()) ui.actions.update(now, input)
         showName(found.content.ifEmpty { now.content })
     }
@@ -190,7 +193,7 @@ private fun TaskContent(task: Task) {
                             onFocus = { if (it) naming = naming ?: typed.text else saveName() },
                         ) { finishTyping() }
                     }
-                    if (naming != null) Suggestions(typed, parsed.projectId ?: task.projectId, task.parentId != null)
+                    if (naming != null) Suggestions(typed, parsed, parsed.projectId ?: task.projectId, task.parentId != null, self = task.id)
                     // The name is a field, in which they can't be opened.
                     val links = remember(task.content) { linksIn(task.content).map { task.content.substring(it) }.distinct() }
                     if (links.isNotEmpty() && naming == null) Column(Modifier.padding(start = 42.dp, end = 10.dp, bottom = 4.dp)) { for (url in links) TextLink(shortUrl(url)) { ui.link(url) } }
@@ -200,7 +203,7 @@ private fun TaskContent(task: Task) {
                             val focus = remember { FocusRequester() }
                             // It was shown as text until now.
                             LaunchedEffect(Unit) { if (describing != null) focus.requestFocus() }
-                            MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth().padding(vertical = 5.dp), focus, { focused -> if (focused) describing = describing ?: description else if (describing != null) saveDescription() })
+                            MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth().padding(vertical = 5.dp), focus, { focused -> if (focused) describing = describing ?: description else if (describing != null) saveDescription() }, mentions = Mentions(task.projectId, task.id))
                         } else Row {
                             Prose(description, Modifier.weight(1f).clip(shapes.small).clickable(onClickLabel = "Edit description") { describing = description }.padding(vertical = 5.dp)) { line -> ui.actions.update(task, jsonOf("description" to toggleBox(description, line))) }
                             // Tapping a link opens it, and there may be nothing else to tap.
@@ -228,7 +231,7 @@ private fun TaskContent(task: Task) {
         }
         Line()
         Row(Modifier.background(tones.background).navigationBarsPadding().padding(horizontal = sides()).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).clip(shapes.large).background(tones.hover).padding(horizontal = 14.dp, vertical = 11.dp).heightIn(max = 130.dp)) { MultilineField(comment, { comment = it }, "Comment", Modifier.fillMaxWidth()) }
+            Box(Modifier.weight(1f).clip(shapes.large).background(tones.hover).padding(horizontal = 14.dp, vertical = 11.dp).heightIn(max = 130.dp)) { MultilineField(comment, { comment = it }, "Comment", Modifier.fillMaxWidth(), mentions = Mentions(task.projectId, task.id)) }
             if (comment.isNotBlank()) Box(
                 Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tones.accent).clickable(role = Role.Button) {
                     ui.actions.addComment(task, comment.trim())
@@ -361,7 +364,7 @@ private fun CommentRow(task: Task, comment: Comment, modifier: Modifier = Modifi
             ui.sheet { close ->
                 Item("Edit", Symbol.Edit) {
                     close()
-                    ui.editText("Edit comment", comment.content, draft = "edit ${comment.id}") { ui.actions.updateComment(task, comment.id, it) }
+                    ui.editText("Edit comment", comment.content, draft = "edit ${comment.id}", mentions = Mentions(task.projectId, task.id)) { ui.actions.updateComment(task, comment.id, it) }
                 }
                 Item("Copy", Symbol.Copy) { close(); ui.copy(comment.content) }
                 Item("Delete", Symbol.Trash, danger = true) {
@@ -382,14 +385,14 @@ fun now(): Long = produceState(System.currentTimeMillis()) {
     }
 }.value
 
-fun Ui.editText(title: String, value: String, start: String = value, /** What to keep it as when Android ends the app. */ draft: String? = null, done: (String) -> Unit): Unit = sheet(title) { close ->
+fun Ui.editText(title: String, value: String, start: String = value, /** What to keep it as when Android ends the app. */ draft: String? = null, mentions: Mentions? = null, done: (String) -> Unit): Unit = sheet(title) { close ->
     var text by remember { mutableStateOf(draft?.let { prefs.getString(it, null) } ?: start) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (draft != null && text.trim() != value) prefs.edit().putString(draft, text).apply() }
     val saved = remember { booleanArrayOf(false) }
     DisposableEffect(Unit) {
         onDispose {
             if (draft != null) prefs.edit().remove(draft).apply()
-            if (!saved[0] && text.isNotBlank() && text.trim() != value) tell("That isn’t saved", "Continue") { editText(title, value, text, draft, done) }
+            if (!saved[0] && text.isNotBlank() && text.trim() != value) tell("That isn’t saved", "Continue") { editText(title, value, text, draft, mentions, done) }
         }
     }
     val focus = remember { FocusRequester() }
@@ -398,7 +401,7 @@ fun Ui.editText(title: String, value: String, start: String = value, /** What to
         runCatching { focus.requestFocus() }
     }
     Column(Modifier.padding(sheetPadding).padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 90.dp).border(1.dp, tones.line, shapes.medium).padding(13.dp)) { MultilineField(text, { text = it }, title, Modifier.fillMaxWidth(), focus) }
+        Box(Modifier.fillMaxWidth().heightIn(min = 90.dp).border(1.dp, tones.line, shapes.medium).padding(13.dp)) { MultilineField(text, { text = it }, title, Modifier.fillMaxWidth(), focus, mentions = mentions) }
         Button("Save", Modifier.fillMaxWidth(), Weight.Primary, enabled = text.isNotBlank()) {
             saved[0] = true
             close()
