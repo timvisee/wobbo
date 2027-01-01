@@ -185,7 +185,7 @@ private struct TaskPage: View {
     @ViewBuilder private var properties: some View {
         let today = state.today
         Menu {
-            PlaceMenu { space.move(latest, to: $0, section: $1) }
+            PlaceMenu(projectId: task.projectId, sectionId: task.sectionId) { space.move(latest, to: $0, section: $1) }
         } label: {
             row("Project") { ProjectMark(project: state.project(task.projectId)) } content: {
                 Text([state.project(task.projectId)?.name, state.section(task.sectionId)?.name].compactMap { $0 }.joined(separator: " / "))

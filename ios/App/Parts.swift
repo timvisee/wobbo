@@ -285,13 +285,14 @@ struct ViewMenu: View {
 
 struct PriorityMenu: View {
     let value: Int
+    var showsValue = false
     let pick: (Int) -> Void
 
     var body: some View {
-        Picker(selection: Binding(get: { value }, set: { pick($0) })) {
-            ForEach(1...4, id: \.self) { Text(priorityNames[$0]) }
-        } label: { Label("Priority", systemImage: "flag") }
-        .pickerStyle(.menu)
+        // A picker on its own ignores the size of the buttons around it.
+        Menu {
+            Picker("Priority", selection: Binding(get: { value }, set: { pick($0) })) { ForEach(1...4, id: \.self) { Text(priorityNames[$0]) } }
+        } label: { Label(showsValue && value < 4 ? priorityNames[value] : "Priority", systemImage: showsValue && value < 4 ? "flag.fill" : "flag") }
     }
 }
 

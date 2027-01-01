@@ -62,19 +62,27 @@ extension View {
 /** Every project and section to move to. */
 struct PlaceMenu: View {
     @Environment(Space.self) private var space
+    /** Where it is now, to show which one that is. */
+    var projectId: String?
+    var sectionId: String?
     let pick: (_ projectId: String, _ sectionId: String?) -> Void
 
     var body: some View {
         let state = space.state
         ForEach(state.activeProjects) { project in
             let sections = state.sections(of: project.id)
-            if sections.isEmpty { Button(project.name) { pick(project.id, nil) } } else {
-                Menu(project.name) {
-                    Button("No section") { pick(project.id, nil) }
-                    ForEach(sections) { section in Button(section.name) { pick(project.id, section.id) } }
-                }
+            let isHere = project.id == projectId
+            if sections.isEmpty { button(project.name, isHere) { pick(project.id, nil) } } else {
+                Menu {
+                    button("No section", isHere && sectionId == nil) { pick(project.id, nil) }
+                    ForEach(sections) { section in button(section.name, section.id == sectionId) { pick(project.id, section.id) } }
+                } label: { if isHere { Label(project.name, systemImage: "checkmark") } else { Text(project.name) } }
             }
         }
+    }
+
+    @ViewBuilder private func button(_ name: String, _ isHere: Bool, _ action: @escaping () -> Void) -> some View {
+        if isHere { Button(name, systemImage: "checkmark", action: action) } else { Button(name, action: action) }
     }
 }
 

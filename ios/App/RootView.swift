@@ -42,7 +42,7 @@ struct RootView: View {
             // Something else can have been asked for in the meantime.
             if model.target == target { model.target = nil }
         }
-        .sheet(item: $adding) { QuickAddSheet(new: $0) }
+        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add) { adding = $0 } }
         .themed(space.state.settings.look, accent: space.state.accent).environment(\.isNight, scheme == .dark)
         .alert("Something wasn’t saved", isPresented: Binding(get: { !space.problems.isEmpty && adding == nil }, set: { _ in }), presenting: space.problems.first) { problem in
             if let content = problem.content {

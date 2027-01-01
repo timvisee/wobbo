@@ -25,13 +25,16 @@ struct QuickAddSheet: View {
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.add) private var add
     let new: NewTask
     @State private var text = ""
     @State private var about = ""
     /** Words that someone said mean nothing. */
     @State private var ignored: [Span] = []
     /** Chosen instead of typed. */
-    @State private var project: String?
+    @State private var chosen: (projectId: String, sectionId: String?)?
+    /** As high as what is in it, to stay right above the keyboard. */
+    @State private var height: CGFloat = 230
     @State private var schedule: Schedule?
     @State private var priority: Int?
     @State private var picking = false
@@ -42,7 +45,7 @@ struct QuickAddSheet: View {
     @Environment(\.scenePhase) private var phase
 
     private var state: Overview { space.state }
-    private var place: String? { project ?? new.projectId }
+    private var place: String? { chosen?.projectId ?? new.projectId }
     private var parsed: Parsed { parse(text, state.context(projectId: place, subtask: new.parentId != nil, ignored: ignored)) }
 
     var body: some View {
@@ -75,9 +78,9 @@ struct QuickAddSheet: View {
                 HStack(spacing: 8) {
                     Button { picking = true } label: { Label(describe(parsed), systemImage: "calendar") }
                     if new.parentId == nil {
-                        ProjectMenu(projectId: parsed.projectId ?? place ?? state.data.projects.first(where: \.isInbox)?.id) { project = $0 }
+                        PlacePill(projectId: parsed.projectId ?? place ?? state.data.inbox?.id, sectionId: section(parsed)) { chosen = ($0, $1) }
                     }
-                    PriorityMenu(value: parsed.priority ?? priority ?? 4) { priority = $0 }
+                    PriorityMenu(value: parsed.priority ?? priority ?? 4, showsValue: true) { priority = $0 }
                     // These end up in the text, where they can be taken out again.
                     if pasted.isEmpty {
                         let labels = state.labels.filter { !parsed.labels.contains($0) }, people = state.members(of: parsed.projectId ?? place ?? state.data.inbox?.id ?? "")
@@ -88,15 +91,20 @@ struct QuickAddSheet: View {
                 .buttonStyle(.bordered).controlSize(.small)
             }
             .scrollIndicators(.hidden)
-            HStack {
+            HStack(spacing: 14) {
+                Button(added > 0 && draft.isEmpty ? "Done" : "Cancel", action: cancel).accessibilityIdentifier("cancel-task")
                 if added > 0 { Label(added == 1 ? "Added" : "\(added) added", systemImage: "checkmark").type(.footnote).foregroundStyle(.secondary) }
                 Spacer()
                 Button(pasted.isEmpty ? "Add" : "Add \(pasted.count) tasks", action: save).buttonStyle(.borderedProminent).foregroundStyle(isReady(parsed) ? tones.onAccent : tones.muted).disabled(!isReady(parsed)).accessibilityIdentifier("save-task")
             }
         }
-        .padding(20).surface(tones)
+        // Less below it, as the system leaves room there too.
+        .padding([.horizontal, .top], 20).padding(.bottom, 6).fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { height = $0 }
+        .surface(tones)
         .frame(maxHeight: .infinity, alignment: .top).background(tones.background)
-        .presentationDetents([.height(pasted.isEmpty ? 275 : 340), .medium]).presentationDragIndicator(.visible)
+        // Only one, as the system picks the highest when there's a keyboard.
+        .presentationDetents([.height(height)]).presentationDragIndicator(.visible)
         .onAppear {
             let lines = linesIn(new.text)
             if !lines.isEmpty { pasted = lines } else if !new.text.isEmpty { text = new.text } else if let data = UserDefaults.standard.data(forKey: draftKey), let draft = try? JSONDecoder().decode(Draft.self, from: data) { (text, about, pasted) = (draft.text, draft.about, draft.pasted) }
@@ -122,9 +130,23 @@ struct QuickAddSheet: View {
     private func write(_ word: String) { text = "\(text.trimmed) \(word) ".trimmingCharacters(in: .newlines) }
 
     private var draftKey: String { "draft \(space.account.key) \(new.parentId ?? "")" }
-    private func keep() {
-        let draft = Draft(text: text, about: about, pasted: pasted)
-        UserDefaults.standard.set(draft.isEmpty ? nil : try? JSONEncoder().encode(draft), forKey: draftKey)
+    private var draft: Draft { Draft(text: text, about: about, pasted: pasted) }
+    private func keep() { keep(draft) }
+    private func keep(_ draft: Draft) { UserDefaults.standard.set(draft.isEmpty ? nil : try? JSONEncoder().encode(draft), forKey: draftKey) }
+
+    /** Unlike swiping it away, this doesn't keep what was typed. */
+    private func cancel() {
+        let draft = draft
+        if !draft.isEmpty {
+            var again = new
+            again.text = ""
+            space.tell("Task not added") {
+                keep(draft)
+                add(again)
+            }
+        }
+        (text, about, pasted) = ("", "", [])
+        dismiss()
     }
 
     private func save() {
@@ -145,13 +167,18 @@ struct QuickAddSheet: View {
         typing = true
     }
 
+    /** What is typed counts for more here too. The section this was opened from only fits its own project. */
+    private func section(_ parsed: Parsed) -> String? {
+        if parsed.projectId != nil || parsed.sectionId != nil { return parsed.sectionId }
+        return chosen.map(\.sectionId) ?? new.sectionId
+    }
+
     private func input(_ parsed: Parsed) -> Fields {
         var input = current(parsed).fields + parsed.fields
         if let parent = new.parentId { input["parent_id"] = .string(parent) }
         if input["project_id"] == nil, let place {
             input["project_id"] = .string(place)
-            // Only when it stays in the project that this was opened from.
-            if input["section_id"] == nil, place == new.projectId { input["section_id"] = JSON(new.sectionId) }
+            if input["section_id"] == nil { input["section_id"] = JSON(section(parsed)) }
         }
         if input["priority"] == nil, let priority { input["priority"] = JSON(priority) }
         if let label = new.label, !parsed.labels.contains(label) { input["labels"] = JSON(parsed.labels + [label]) }
@@ -225,15 +252,18 @@ struct MatchChips: View {
     }
 }
 
-struct ProjectMenu: View {
+struct PlacePill: View {
     @Environment(Space.self) private var space
     let projectId: String?
-    let pick: (String) -> Void
+    let sectionId: String?
+    let pick: (String, String?) -> Void
 
     var body: some View {
-        Menu {
-            ForEach(space.state.activeProjects) { project in Button(project.name, systemImage: project.id == projectId ? "checkmark" : project.isInbox ? "tray" : "list.bullet") { pick(project.id) } }
-        } label: { Label(space.state.project(projectId)?.name ?? "Project", systemImage: space.state.project(projectId)?.isInbox == false ? "list.bullet" : "tray") }
+        let project = space.state.project(projectId)
+        Menu { PlaceMenu(projectId: projectId, sectionId: sectionId, pick: pick) } label: {
+            Label([project?.name ?? "Project", space.state.section(sectionId)?.name].compactMap { $0 }.joined(separator: " / "), systemImage: project?.isInbox == false ? "list.bullet" : "tray")
+        }
+        .accessibilityIdentifier("place")
     }
 }
 
