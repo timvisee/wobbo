@@ -172,21 +172,28 @@ private struct ProjectPage: View {
 struct ProjectSheet: View {
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
-    var project: Project?
-    var created: (String) -> Void = { _ in }
-    @State private var name = ""
-    @State private var color = "blue"
-    @State private var layout = "list"
+    let project: Project?
+    let created: (String) -> Void
+    @State private var name: String
+    @State private var color: String
+    @State private var layout: String
+
+    init(project: Project? = nil, created: @escaping (String) -> Void = { _ in }) {
+        self.project = project
+        self.created = created
+        _name = State(initialValue: project?.name ?? "")
+        _color = State(initialValue: project?.color ?? "blue")
+        _layout = State(initialValue: project?.layout ?? "list")
+    }
 
     var body: some View {
         NavigationStack {
             PageForm {
                 TextField("Name", text: $name).accessibilityIdentifier("project-name")
-                Picker("Layout", selection: $layout) { Label("List", systemImage: "list.bullet").tag("list"); Label("Board", systemImage: "rectangle.split.3x1").tag("board") }.pickerStyle(.segmented)
+                LayoutPicker(layout: $layout)
                 ColorGrid(color: color) { color = $0 ?? color }
             }
             .navigationTitle(project == nil ? "New project" : "Edit project").navigationBarTitleDisplayMode(.inline)
-            .onAppear { if let project { (name, color, layout) = (project.name, project.color, project.layout) } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
@@ -199,6 +206,36 @@ struct ProjectSheet: View {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let project { space.update(project, ["name": .string(name), "color": .string(color), "layout": .string(layout)]) } else { created(space.addProject(name: name, color: color, layout: layout)) }
         dismiss()
+    }
+}
+
+/** Like on the website. The one of the system moves while the panel comes up. */
+private struct LayoutPicker: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.tones) private var tones
+    @Binding var layout: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            option("list", "List", "list.bullet")
+            option("board", "Board", "rectangle.split.3x1")
+        }
+        .padding(.vertical, 4).accessibilityElement(children: .contain).accessibilityLabel("Layout")
+    }
+
+    private func option(_ value: String, _ name: String, _ icon: String) -> some View {
+        let isChosen = layout == value, shape = RoundedRectangle(cornerRadius: 10 * theme.round)
+        return Button { layout = value } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon).frame(height: 20)
+                Text(name).type(.footnote, .semibold)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 9)
+            .foregroundStyle(isChosen ? tones.accent : tones.text).background(isChosen ? tones.accentSoft : .clear, in: shape)
+            .overlay { shape.strokeBorder(isChosen ? tones.accent : tones.line, lineWidth: isChosen ? 2 : 1) }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("layout-\(value)").accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
