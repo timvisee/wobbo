@@ -53,16 +53,13 @@ extension Snapshot {
         if !moves { return mapTasks { if $0.id == id { $0 = after } } }
         if input["parent_id"]?.text == nil { after.parentId = nil }
         let along = Set(below(id).map(\.id)).union([id])
-        let moved = mapTasks { task in
+        return mapTasks { task in
             guard along.contains(task.id) else { return }
             if task.id == id { task = after }
             (task.projectId, task.sectionId) = (after.projectId, after.sectionId)
             if person(after.projectId, task.assigneeId) == nil { task.assigneeId = nil }
             task.turns = keepMembers(task.turns, after.projectId)
         }
-        // Tasks can only wait for others in their project.
-        let projects = Dictionary(moved.tasks.map { ($0.id, $0.projectId) }, uniquingKeysWith: { first, _ in first })
-        return moved.mapTasks { if let other = $0.waitsFor, let project = projects[other], project != $0.projectId { $0.waitsFor = nil } }
     }
 
     func removing(_ id: String) -> Snapshot {

@@ -62,7 +62,8 @@ private let today = "2026-01-07" // A Wednesday.
     #expect(moved.tasks.map(\.assigneeId) == ["x", nil, nil])
     #expect(moved.tasks[0].turns == [] && moved.tasks[0].sectionId == nil)
     #expect(moved.tasks[1].parentId == "top")
-    #expect(moved.tasks[2].waitsFor == nil)
+    // It can wait for one in another project.
+    #expect(moved.tasks[2].waitsFor == "sub")
     #expect(data.changing("sub", ["content": "New"]).tasks[1].content == "New")
     #expect(data.removing("top").tasks.map(\.id) == ["other"])
 }

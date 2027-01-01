@@ -36,6 +36,9 @@ extension Snapshot {
     public let data: Snapshot
     public let today: String
 
+    /** What one waits for doesn't change while typing, and going through all tasks takes a while. */
+    var waitOptions: (key: [String?], tasks: [Task])?
+
     /** Projects that are only there to change a template. */
     let drafts: Set<String>
 
@@ -79,7 +82,9 @@ extension Snapshot {
         return data.tasks.filter { !$0.isDone && !archived.contains($0.projectId) && !isPutAway($0) }
     }()
 
-    private func waits(_ task: Task) -> Bool { !task.isDone && ((task.waitUntil ?? "") > today || self.task(task.waitsFor)?.isDone == false) }
+    /** Whether a task is open in a project of others, so that it can't be seen. */
+    private func isElsewhere(_ id: String?) -> Bool { id.map(data.waitsElsewhere.contains) ?? false }
+    private func waits(_ task: Task) -> Bool { !task.isDone && ((task.waitUntil ?? "") > today || self.task(task.waitsFor)?.isDone == false || isElsewhere(task.waitsFor)) }
     private lazy var waitingIds: Set<String> = {
         guard data.tasks.contains(where: { $0.waitUntil != nil || $0.waitsFor != nil }) else { return [] }
         return Set(data.tasks.filter { task in
@@ -136,7 +141,7 @@ extension Snapshot {
     /** Such as “until Friday and until “Buy paint” is done”. Leaves out what is over. */
     public func describeWait(until: String?, for other: String?) -> String {
         let day = until.flatMap { $0 > today ? "until \(inText($0, today: today))" : nil }
-        let task = task(other).flatMap { $0.isDone ? nil : "until “\($0.name)” is done" }
+        let task = task(other).flatMap { $0.isDone ? nil : "until “\($0.name)” is done" } ?? (isElsewhere(other) ? "until a task in another project is done" : nil)
         return [day, task].compactMap { $0 }.joined(separator: " and ")
     }
 
@@ -156,7 +161,7 @@ extension Snapshot {
                 let known = Set(open.map(\.id))
                 return (open + all.filter { !$0.isDone && $0.projectId == place && !known.contains($0.id) }).filter { $0.id != own?.id }
             },
-            refs: refs, link: link, canWait: { id in own.map { waitCandidates(all, $0).contains { $0.id == id } } ?? true }
+            refs: refs, link: link, canWait: { id in own.map { own in all.first { $0.id == id }.map(waitable(all, own)) ?? false } ?? true }
         )
     }
 

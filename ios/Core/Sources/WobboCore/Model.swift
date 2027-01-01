@@ -22,10 +22,12 @@ public struct Snapshot: Codable, Sendable {
     public var unread: [String]
     /** Completed tasks that open ones have a link to. */
     public var mentioned: [Mentioned]
+    /** Open tasks that others wait for, which this user can't see. */
+    public var waitsElsewhere: [String]
     /** By task. The server sends these apart. */
     public var comments: [String: [Comment]]
 
-    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, templates, server, unread, mentioned, comments }
+    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, templates, server, unread, mentioned, comments, waitsElsewhere = "waits_elsewhere" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         user = try fields.decodeIfPresent(User.self, forKey: .user)
@@ -38,6 +40,7 @@ public struct Snapshot: Codable, Sendable {
         server = try fields.value(.server, or: Server())
         unread = try fields.value(.unread, or: [])
         mentioned = try fields.value(.mentioned, or: [])
+        waitsElsewhere = try fields.value(.waitsElsewhere, or: [])
         comments = try fields.value(.comments, or: [:])
     }
 
@@ -56,6 +59,7 @@ public struct Snapshot: Codable, Sendable {
         server = Server()
         unread = []
         mentioned = []
+        waitsElsewhere = []
     }
 }
 

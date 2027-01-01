@@ -444,13 +444,14 @@ public func parse(_ text: String, _ context: QuickContext) -> Parsed {
     if text.contains("&") {
         func named(_ tasks: [Task]) -> [(name: String, task: Task)] { tasks.map { ($0.typedName, $0) }.filter { !$0.0.isEmpty } }
         let known = named(context.refs)
-        // The longest name wins, and then one in the same project.
-        let tasks = named(context.tasks()).enumerated().sorted { a, b in
-            func rank(_ each: (offset: Int, element: (name: String, task: Task))) -> (Int, Int, Int) { (-each.element.name.utf16.count, each.element.task.projectId == context.projectId ? 0 : 1, each.offset) }
-            return rank(a) < rank(b)
-        }.map(\.element)
+        let tasks = context.tasks()
         for at in parser.matches(before: "&") {
-            let old = known.first { parser.isNext($0.name, at + 1) }, other = tasks.first { parser.isNext($0.name, at + 1) }
+            let old = known.first { parser.isNext($0.name, at + 1) }
+            // The longest one, if possible in this project. There can be many, so first by what they start with.
+            let letter = parser.whole.substring(from: at + 1).first.map { String($0).lowercased() }
+            let fitting = letter == nil ? [] : named(tasks.filter { $0.canStart(with: letter!) }).filter { parser.isNext($0.name, at + 1) }
+            let longest = fitting.map(\.name.utf16.count).max(), best = fitting.filter { $0.name.utf16.count == longest }
+            let other = best.first { $0.task.projectId == context.projectId } ?? best.first
             let isOld = old.map { old in other.map { $0.name.utf16.count <= old.name.utf16.count } ?? true } ?? false
             guard let found = isOld ? old : other else { continue }
             let end = at + 1 + found.name.utf16.count
@@ -539,7 +540,7 @@ public func parse(_ text: String, _ context: QuickContext) -> Parsed {
         assigneeId = parser.named(.person, "+", context.members[place] ?? []) { [$0.name, String($0.name.prefix { $0 != " " }), $0.email] }?.id
     }
     // Only for one in the same project. Otherwise it's just mentioned.
-    let awaited = mentions.last { $0.waits && $0.task.projectId == projectId ?? context.projectId }
+    let awaited = mentions.last { $0.waits }
     let mentioned = mentions.filter { $0.at != awaited?.at }
     for mention in mentioned {
         let index = parser.matches.firstIndex { $0.start == mention.start }!

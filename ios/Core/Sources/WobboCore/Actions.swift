@@ -59,7 +59,7 @@ extension Space {
         let all = everything(of: task)
         var names = Set(input.keys)
         for together in [["due_date", "due_time", "recurrence"], ["wait_until", "waits_for"]] where !names.isDisjoint(with: together) { names.formUnion(together) }
-        if input["project_id"] != nil || input["section_id"] != nil { names.formUnion(["project_id", "section_id", "parent_id", "assignee_id", "turns", "waits_for"]) }
+        if input["project_id"] != nil || input["section_id"] != nil { names.formUnion(["project_id", "section_id", "parent_id", "assignee_id", "turns"]) }
         return all.filter { names.contains($0.key) }
     }
 
@@ -71,11 +71,8 @@ extension Space {
         let included = moves ? data.withoutSubtasks(tasks) : tasks
         var undo = included.map { task in updateStep(task, before(task, input)) }
         if moves {
-            // Also what others lose when these go to another project.
-            let below = included.flatMap { data.below($0.id) }
-            undo += below.filter { $0.assigneeId != nil || !$0.turns.isEmpty || $0.waitsFor != nil }
-                .map { updateStep($0, ["assignee_id": JSON($0.assigneeId), "turns": JSON($0.turns), "waits_for": JSON($0.waitsFor)]) }
-            undo += data.waiters(of: Set((included + below).map(\.id))).compactMap { waiter in data.task(waiter.id).map { updateStep($0, ["waits_for": .string(waiter.other)]) } }
+            // Also for what is below these.
+            undo += included.flatMap { data.below($0.id) }.filter { $0.assigneeId != nil || !$0.turns.isEmpty }.map { updateStep($0, ["assignee_id": JSON($0.assigneeId), "turns": JSON($0.turns)]) }
         }
         change(included.map { updateStep($0, input) })
         tell("\(amount(tasks)) \(done)") { [weak self] in self?.change(undo) }

@@ -23,7 +23,7 @@ private func refs(_ text: String, _ change: (inout QuickContext) -> Void = { _ i
     // The longest name, which can have a date in it.
     #expect(refs("Paint wait until &buy paint on friday") == ["Paint", "more", "", nil])
     // Only in the same project, which can be typed after it.
-    #expect(refs("Paint wait until &Call Sam") == ["Paint wait until Call Sam", nil, "far", nil])
+    #expect(refs("Paint wait until &Call Sam") == ["Paint", "far", "", nil])
     #expect(refs("Paint wait until &Call Sam #Home") == ["Paint", "far", "", nil])
     #expect(refs("Paint wait until &Buy paint") { $0.canWait = { _ in false } } == ["Paint wait until Buy paint", nil, "paint", nil])
     #expect(refs("Paint wait until &Buy paint") { $0.waiting = false } == ["Paint wait until Buy paint", nil, "paint", nil])
@@ -67,11 +67,40 @@ private func refs(_ text: String, _ change: (inout QuickContext) -> Void = { _ i
     data.mentioned = [Mentioned(id: "done", content: "Painted")]
     let state = Overview(data, today: today)
     func all(_ text: String, own: String? = nil) -> [String] { state.suggestions(for: text, parse(text, state.context(projectId: "p")), projectId: "p", subtask: false, own: own).all.map(\.label) }
-    #expect(all("Dinner wait until ") == ["Tomorrow", "Next week", "Pick a date…", "&Fix the stove", "&Cook", "&Find a pan"])
-    #expect(all("Dinner wait until stov") == ["&Fix the stove"] && all("Dinner wait until &to") == ["&Fix the stove"] && all("Dinner wait until tom") == ["Tomorrow"])
+    #expect(all("Dinner wait until ") == ["Tomorrow", "Next week", "Pick a date…", "&Fix the stove", "&Cook", "&Find a pan", "&Hike to the glacier"])
+    #expect(all("Dinner wait until stov") == ["&Fix the stove"] && all("Dinner wait until &to") == ["&Fix the stove", "&Hike to the glacier"] && all("Dinner wait until tom") == ["Tomorrow"])
     // Not in circles.
-    #expect(!all("wait until &", own: "stove").contains("&Cook") && !all("wait until &", own: "stove").contains("&Find a pan") && all("wait until &", own: "pan") == ["&Fix the stove"])
+    #expect(!all("wait until &", own: "stove").contains("&Cook") && !all("wait until &", own: "stove").contains("&Find a pan") && all("wait until &", own: "pan") == ["&Fix the stove", "&Hike to the glacier"])
     #expect(all("Ask about &") == ["&Fix the stove", "&Cook", "&Find a pan", "&Hike to the glacier"] && all("Ask about &hik") == ["&Hike to the glacier"])
     #expect(all("Ask about &Hike to the glacier ").isEmpty && all("Dinner wait until tomorrow ").isEmpty && all("Salt & ").isEmpty)
     #expect(state.mentioned("done")?.isDone == true && state.mentioned("hike")?.name == "Hike to the glacier" && state.mentioned("no") == nil)
+}
+
+@MainActor @Test func waitingForWhatIsElsewhere() {
+    var data = Snapshot(projects: [Project(id: "p", name: "P"), Project(id: "q", name: "Q")], tasks: [
+        Task(id: "a", projectId: "p", content: "Paint", waitsFor: "hidden"), Task(id: "b", projectId: "p", content: "Sweep", waitsFor: "gone"), Task(id: "c", projectId: "p", content: "Rest", waitsFor: "far"),
+        Task(id: "far", projectId: "q", content: "Call Sam"),
+    ])
+    data.waitsElsewhere = ["hidden"]
+    let state = Overview(data, today: today)
+    #expect(state.waitingTasks.map(\.id) == ["a", "c"])
+    #expect(state.describeWait(until: "2026-01-08", for: "hidden") == "until tomorrow and until a task in another project is done" && state.describeWait(until: nil, for: "gone") == "")
+    #expect(state.describeWait(until: nil, for: "far") == "until “Call Sam” is done")
+}
+
+@MainActor @Test func suggestingFromManyTasks() {
+    let many = (0..<20_000).map { Task(id: "\($0)", projectId: $0 % 2 == 0 ? "p" : "q", content: "Call number \($0)", position: Double($0)) }
+    let state = Overview(Snapshot(projects: [Project(id: "p", name: "P"), Project(id: "q", name: "Q")], tasks: many), today: today)
+    let found = state.suggestWaits("number", projectId: "q")
+    #expect(found.tasks.count == 100 && found.more == 19_900 && found.tasks[0].id == "1")
+    #expect(state.suggestTasks("call number 1999", projectId: "q").tasks.prefix(2).map { $0.id } == ["1999", "19991"] && state.place(of: many[0], besides: "q") == "P")
+    let parsed = parse("Ring wait until &call number 19998", state.context(projectId: "q"))
+    #expect(parsed.waitsFor == "19998" && parsed.content == "Ring")
+}
+
+@Test func findingEmoji() {
+    let groups = readEmoji("# Faces\n😀 grinning face|happy smile\n+🫩 face with bags under eyes|tired\n# Food\n🍎 red apple|fruit\n🍏 green apple|fruit\n🥧 pie|apple fruit\n", canShow: { _ in false })
+    #expect(groups.map(\.name) == ["Faces", "Food"] && groups.map(\.emoji.count) == [1, 3])
+    #expect(searchEmoji(groups, "apple").map(\.emoji) == ["🍎", "🍏", "🥧"] && searchEmoji(groups, "Green app").map(\.emoji) == ["🍏"] && searchEmoji(groups, "car").isEmpty)
+    #expect(searchEmoji(groups, "look 👩‍🚀 ").map(\.emoji) == ["👩‍🚀"] && lastEmoji("text") == nil)
 }

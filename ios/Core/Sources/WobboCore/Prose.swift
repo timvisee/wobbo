@@ -180,7 +180,9 @@ private let taskWords = Pattern(#"(?:^|\s)(&(?:[^\s&][^&\n]{0,80})?)$"#)
 public struct Suggestion: Sendable, Equatable {
     public let label: String
     public let insert: String?
-    public init(label: String, insert: String?) { (self.label, self.insert) = (label, insert) }
+    /** The project, if it's another one. */
+    public let place: String?
+    public init(label: String, insert: String?, place: String? = nil) { (self.label, self.insert, self.place) = (label, insert, place) }
 }
 
 extension Overview {
@@ -197,11 +199,11 @@ extension Overview {
             if isSettled(length) { return (0, []) }
             let query = rest.replacingOccurrences(of: "&", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
             let days = rest.contains("&") ? [] : ["Tomorrow", "Next week"].filter { query.isEmpty || fold($0).contains(fold(query)) }.map { Suggestion(label: $0, insert: " \($0.lowercased()) ") } + (query.isEmpty ? [Suggestion(label: "Pick a date…", insert: nil)] : [])
-            return (length, days + suggestWaits(query, projectId: place, for: own, parent: parent).map { Suggestion(label: "&\($0.typedName)", insert: " &\($0.typedName) ") })
+            return (length, days + suggestWaits(query, projectId: place, for: own, parent: parent).tasks.map { Suggestion(label: "&\($0.typedName)", insert: " &\($0.typedName) ", place: self.place(of: $0, besides: place)) })
         }
         if let word = mention(at: text) {
             let length = (word as NSString).length
-            return (length, isSettled(length) ? [] : suggestTasks(String(word.dropFirst()), projectId: place, except: own).map { Suggestion(label: "&\($0.typedName)", insert: "&\($0.typedName) ") })
+            return (length, isSettled(length) ? [] : suggestTasks(String(word.dropFirst()), projectId: place, except: own).tasks.map { Suggestion(label: "&\($0.typedName)", insert: "&\($0.typedName) ", place: self.place(of: $0, besides: place)) })
         }
         let (word, names) = names(for: text, place, subtask)
         return ((word as NSString).length, names.map { Suggestion(label: "\(word.prefix(1))\($0)", insert: "\(word.prefix(1))\($0) ") })
