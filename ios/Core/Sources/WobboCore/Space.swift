@@ -194,7 +194,9 @@ struct Step {
             if keep, account.session != nil, !removed { try? storage.save(path, answer.body) }
             return result
         } catch let error as ApiError {
-            if error.status == closedStatus { closed(error) } else if error.isUnreachable { disconnected(error) } else if error.status == 401 { synchronizeSoon() } else { tell(error.message, error: true) }
+            if error.status == closedStatus { closed(error) } else if error.isUnreachable { disconnected(error) } else if error.status == 401 { synchronizeSoon() }
+            // It's gone, or not there yet. The page that shows it says so, and asks again after every change.
+            else if error.status == 404 { return nil } else { tell(error.message, error: true) }
         } catch {
             return nil
         }

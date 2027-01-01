@@ -153,6 +153,17 @@ private final class FakeServer: Transport, @unchecked Sendable {
         #expect(space.problems.count == 1)
     }
 
+    @Test func somethingThatIsGoneIsNoProblem() async {
+        let space = device.open()
+        await space.synchronize()
+        server.refuse("GET /tasks/gone", 404, "Not found")
+        let task: Task? = await space.load("/tasks/gone")
+        #expect(task == nil && space.message == nil)
+        server.refuse("GET /tasks/gone", 500, "Broken")
+        let again: Task? = await space.load("/tasks/gone")
+        #expect(again == nil && space.message?.text == "Broken")
+    }
+
     @Test func changesWaitForSigningInAgain() async throws {
         let space = device.open()
         await space.synchronize()
