@@ -34,7 +34,7 @@
   /** One that isn't in the short list. */
   const other = $derived(look.emoji && !EMOJI.includes(look.emoji) ? look.emoji : undefined)
   /** A few, with the one that is chosen. */
-  const headers = $derived(!isDrawing(look.header) || SOME_HEADERS.includes(look.header) ? SOME_HEADERS : [look.header, ...SOME_HEADERS.slice(0, -1)])
+  const headers = $derived((!isDrawing(look.header) || SOME_HEADERS.includes(look.header) ? SOME_HEADERS : [look.header, ...SOME_HEADERS]).slice(0, look.image ? 6 : 7))
   let browsing = $state(false)
   const plain = $derived(!look.tint && !look.header && !look.emoji)
 
@@ -90,9 +90,8 @@
           <label title="Your picture"><input type="radio" name="header" class="visually-hidden" value="image" bind:group={look.header} aria-label="Your picture" /><span class="tile"><img src={imageOf(look)} alt="" /></span></label>
         {/if}
         <label class="upload"><input type="file" accept="image/*" class="visually-hidden" onchange={pick} disabled={busy} aria-label="Choose a picture" /><span class="tile"><Icon name="plus" size={16} />{busy ? 'One moment' : look.image ? 'Another' : 'Picture'}</span></label>
+        <button type="button" class="tile more" aria-haspopup="dialog" aria-label="More headers" onclick={() => (browsing = true)}><Icon name="plus" size={16} />More</button>
       </div>
-      <button type="button" class="link small browse" aria-expanded={browsing} onclick={() => (browsing = !browsing)}>{browsing ? 'Hide all headers' : 'Browse all headers'}</button>
-      {#if browsing}<HeaderPicker value={look.header} color={shade} onpick={(name) => (look.header = name)} />{/if}
       {#if look.header === 'image'}
         <label class="part small">Which part to show<input type="range" min="0" max="100" bind:value={look.position} /></label>
       {/if}
@@ -129,6 +128,7 @@
       {#if !plain}<button type="button" class="link small reset" onclick={() => { Object.assign(look, { tint: null, header: null, emoji: null }) }}>Back to plain</button>{/if}
     </div>
   </form>
+  {#if browsing}<HeaderPicker value={look.header} color={shade} {look} onpick={(name) => (look.header = name)} onclose={() => (browsing = false)} />{/if}
 </Modal>
 
 <style>
@@ -145,8 +145,9 @@
   .headers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
   .headers label { position: relative; cursor: pointer; }
   .tile { display: flex; align-items: center; justify-content: center; gap: 4px; height: 44px; overflow: hidden; border-radius: 8px; font-size: 13px; color: var(--muted); }
-  .none .tile, .upload .tile { border: 1px solid var(--line); }
-  .upload .tile { border-style: dashed; }
+  .none .tile { border: 1px solid var(--line); }
+  .upload .tile, .more.tile { border: 1px dashed var(--line); }
+  .upload:hover .tile, .more.tile:hover { background: var(--bg-hover); color: var(--text); }
   .tile img { width: 100%; height: 100%; object-fit: cover; }
   :checked + .tile { outline: 2px solid var(--accent); outline-offset: 2px; }
   :focus-visible + .tile { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -165,7 +166,6 @@
   .emoji > [aria-pressed='true'] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
   .emoji > :global(.more) { display: flex; align-items: center; gap: 5px; height: 34px; margin-left: 3px; padding: 0 12px 0 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 13.5px; }
   .emoji > :global(.more:hover) { background: var(--bg-hover); }
-  .browse { margin-top: 9px; }
   .reset { margin-left: auto; }
   @media (max-width: 420px) { .headers { grid-template-columns: repeat(4, 1fr); } }
 </style>

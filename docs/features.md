@@ -124,7 +124,7 @@ makes those a link.
 The owner of a project, and others if the owner allows it, can choose *Look…* in its menu, to give it a background,
 a drawing or picture at the top, and an emoji. Everyone in the project sees it, and tasks
 that you open from it have the same background.
-*Browse all headers* shows 55 drawings of places, themes and patterns, which you can search by what they are about.
+*More* next to the headers shows all 55 drawings of places, themes and patterns, which you can search by what they are about.
 You can turn this off for yourself in the settings.
 
 Pictures are made smaller in the browser, which also removes details such as

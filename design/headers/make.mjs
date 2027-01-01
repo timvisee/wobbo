@@ -59,14 +59,25 @@ const SCENES = {
   }],
   waves: ['Waves', 'sea ocean water boat sailing holiday summer', (d) => {
     d.sun(640, 78, 34).cloud('paper', 1120, 56, 1, 0.75).cloud('paper', 330, 60, 0.9, 0.75)
-    const wave = (shade, y, half, high, from) => d.path(shade, `M${from - 2 * half} ${y}${`c${half * 0.36}-${high} ${half * 0.64}-${high} ${half} 0s${half * 0.64} ${high} ${half} 0`.repeat(Math.ceil(1700 / half / 2) + 2)}V200H${from - 2 * half}Z`)
     // Each in front of the one before, so the boats lie in the water.
-    d.at(1290, 102, (d) => d.path('paper', 'M3-46V-10H30Z').path('pop', 'M-3-38V-10H-20Z').path('near', 'M-26-6H32L24 10H-18Z'), { size: 0.95 })
-    wave('far', 112, 100, 9, 20)
-    d.at(860, 131, (d) => d.path('paper', 'M4-96V-18H58Z').path('pop', 'M-4-82V-18H-42Z').rect('near', -2, -102, 4, 90).path('near', 'M-54-11H66L48 22H-38Z'), { turn: -3 })
-    wave('mid', 142, 140, 12, -40)
-    d.line('paper', 'M610 162q24-9 48 0M1010 158q24-9 48 0M330 160q24-9 48 0M1330 162q24-9 48 0M70 164q24-9 48 0', 3.5, 0.6)
-    wave('near', 176, 180, 12, 30)
+    const sea = (shade, y, long, high, from, glints) => {
+      const at = (x) => y - high * Math.sin(((x - from) / long) * Math.PI * 2) - high * 0.3 * Math.sin(((x - from) / long) * Math.PI * 1.24 + 1)
+      const curve = (start, end, down) => {
+        const step = (end - start) / Math.max(2, Math.round((end - start) / (long / 8)))
+        const slope = (x) => at(x + 0.5) - at(x - 0.5)
+        let d = `M${start} ${(at(start) + down).toFixed(1)}`
+        for (let x = start; x < end - 1; x += step) d += `C${(x + step / 3).toFixed(1)} ${(at(x) + down + (slope(x) * step) / 3).toFixed(1)} ${(x + (step * 2) / 3).toFixed(1)} ${(at(x + step) + down - (slope(x + step) * step) / 3).toFixed(1)} ${(x + step).toFixed(1)} ${(at(x + step) + down).toFixed(1)}`
+        return d
+      }
+      d.path(shade, curve(0, 1600, 0) + 'V200H0Z')
+      // Light on the top of each wave, along its shape.
+      for (let top = from + long / 4 - long; top < 1600 + long; top += long) for (const [left, right, down] of glints) if (top + left * long > -60 && top + right * long < 1660) d.line('paper', curve(top + left * long, top + right * long, down), 3, 0.5)
+    }
+    d.at(1290, 98, (d) => d.path('paper', 'M3-46V-10H30Z').path('pop', 'M-3-38V-10H-20Z').path('near', 'M-26-6H32L24 12H-18Z'), { size: 0.95 })
+    sea('far', 112, 230, 7, 40, [[-0.16, 0.1, 9]])
+    d.at(860, 128, (d) => d.path('paper', 'M4-96V-18H58Z').path('pop', 'M-4-82V-18H-42Z').rect('near', -2, -102, 4, 90).path('near', 'M-54-11H66L48 24H-38Z'), { turn: -3 })
+    sea('mid', 140, 310, 9, -60, [[-0.18, 0.06, 10], [-0.06, 0.13, 19]])
+    sea('near', 172, 400, 9, 80, [[-0.16, 0.05, 10], [-0.04, 0.12, 19]])
   }],
   beach: ['Beach', 'holiday summer vacation palm sun sea', (d) => {
     d.sun(590, 60, 28).cloud('paper', 1010, 52, 0.9, 0.75).cloud('paper', 210, 48, 0.8, 0.75).path('mid', 'M0 112H1600V170H0Z').line('paper', 'M130 126h50M520 124h60M660 136h46M980 128h60M1400 126h60', 3.5, 0.6)

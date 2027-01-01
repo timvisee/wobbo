@@ -242,10 +242,12 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
             ) { content() }
             Tile("None", look.header == null, { look = look.copy(header = null) }) { Small("None") }
             Tile("Choose a picture", false, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Symbol.Upload, tones.muted) }
+            Tile("More headers", false, { browseHeaders(colorNamed(look.tint ?: project.color), look.header) { look = look.copy(header = it) } }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Symbol.Plus, tones.muted, size = 16.dp); Small("More") }
+            }
             if (look.image != null) Tile("Your picture", look.header == "image", { look = look.copy(header = "image") }) { LookHeader(look.copy(header = "image"), project.color, picture, Modifier.fillMaxSize()) }
             for (name in listOfNotNull(look.header?.takeIf { it in HEADERS && it !in SOME_HEADERS }) + SOME_HEADERS) Tile(HEADERS.getValue(name).title, look.header == name, { look = look.copy(header = name) }) { HeaderArt(name, colorNamed(look.tint ?: project.color), modifier = Modifier.fillMaxSize()) }
         }
-        Button("Browse all headers", icon = Symbol.Search) { browseHeaders(colorNamed(look.tint ?: project.color), look.header) { look = look.copy(header = it) } }
         ErrorText(problem)
         if (look.header == "image") Column {
             Small("Which part to show")

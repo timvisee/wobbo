@@ -110,18 +110,27 @@ test('finds any emoji for a project', async ({ app }) => {
 })
 
 test('finds a header for a project', async ({ app }) => {
-  const { page, dialog } = app
+  const { page } = app
   const { id } = await app.api('POST', '/projects', { name: 'Bread', color: 'orange', layout: 'list' })
   await app.open(`/project/${id}`, 'Bread')
   await page.getByLabel('Project actions').click()
   await page.getByRole('button', { name: 'Look…' }).click()
-  await dialog.getByRole('button', { name: 'Browse all headers' }).click()
-  await expect(dialog.getByRole('button', { name: 'Mountains' }).locator('svg path').first()).toBeAttached()
+  await page.screenshot({ path: 'test-results/look.png' })
+  const form = page.getByRole('dialog', { name: 'Look of Bread' }), headers = page.getByRole('dialog', { name: 'Headers' })
+  await form.getByRole('button', { name: 'More headers' }).click()
+  await expect(headers.getByLabel('Find a header')).toBeFocused()
+  await expect(headers.getByRole('button', { name: 'Mountains' }).locator('svg path').first()).toBeAttached()
   await page.waitForTimeout(400)
   await page.screenshot({ path: 'test-results/headers.png' })
-  await dialog.getByLabel('Find a header').fill('supermarket')
-  await dialog.getByRole('button', { name: 'Groceries' }).click()
-  await dialog.getByRole('button', { name: 'Save' }).click()
+  // Only closes the one on top.
+  await page.keyboard.press('Escape')
+  await expect(headers).toHaveCount(0)
+  await form.getByRole('button', { name: 'More headers' }).click()
+  await headers.getByLabel('Find a header').fill('supermarket')
+  await headers.getByRole('button', { name: 'Groceries' }).click()
+  await expect(headers).toHaveCount(0)
+  await expect(form.getByRole('radio', { name: 'Groceries' })).toBeChecked()
+  await form.getByRole('button', { name: 'Save' }).click()
   await app.saved((state) => state.projects.find((project) => project.id === id)?.look).toMatchObject({ header: 'groceries' })
   await expect(page.locator('main .header svg path').first()).toBeAttached()
 })
