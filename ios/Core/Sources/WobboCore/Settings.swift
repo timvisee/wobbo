@@ -1,0 +1,34 @@
+// Preferences that are part of the account, see `web/src/lib/settings.svelte.ts`.
+
+import Foundation
+
+public struct Settings: Sendable {
+    let fields: Fields
+
+    public var accent: String? { fields["accent"]?.text }
+    /** 0 for Monday up to 6 for Sunday. */
+    public var weekStart: Int { fields["week_start"]?.number ?? 0 }
+    public var timeFormat: String { fields["time_format"]?.text ?? "auto" }
+    public var goal: Int { fields["goal"]?.number ?? 5 }
+    public var timezone: String? { fields["timezone"]?.text }
+    /** The order that someone chose for a day. */
+    public func planned(on day: String) -> [String]? {
+        guard let plan = fields["planned"]?.fields, plan["date"]?.text == day else { return nil }
+        return plan["ids"]?.items?.compactMap(\.text)
+    }
+    func view(_ page: Page) -> Fields? { fields["views"]?.fields?[page.rawValue]?.fields }
+    var views: Fields { fields["views"]?.fields ?? [:] }
+    /** Features that people can do without. */
+    public func uses(_ feature: Feature) -> Bool { fields["feature_\(feature.rawValue)"]?.flag ?? true }
+}
+
+public enum Feature: String, Sendable { case plan, templates, chores, waiting, statistics }
+
+public let priorityNames = ["", "Urgent", "High", "Medium", "None"]
+
+/** For projects and labels, as RGB. */
+public let projectColors: [(name: String, value: UInt32)] = [
+    ("gray", 0x8a9099), ("red", 0xd5484a), ("orange", 0xe07b2e), ("yellow", 0xd3a11b), ("green", 0x4f9d4a),
+    ("teal", 0x26968a), ("blue", 0x3f83d6), ("purple", 0x8a63cf), ("pink", 0xcf5a9b), ("brown", 0x96694c),
+]
+public func projectColor(_ name: String) -> UInt32 { (projectColors.first { $0.name == name } ?? projectColors[0]).value }
