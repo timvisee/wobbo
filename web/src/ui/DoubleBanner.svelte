@@ -10,7 +10,7 @@
   import type { Double } from '../lib/types'
   import Icon from './Icon.svelte'
 
-  let { double, here }: { double: Double; /** The project that this is shown on. */ here?: string } = $props()
+  let { double, here, stay }: { double: Double; /** The project that this is shown on. */ here?: string; /** Don't go to the project after merging, as there can be more to do. */ stay?: boolean } = $props()
   let busy = $state(false)
   const mine = $derived(project(double.project_id))
 
@@ -25,7 +25,7 @@
     const done = await request<Merged>('POST', '/me/doubles', input)
     busy = false
     if (!done) return
-    go(`/project/${other_id}`, !!here)
+    if (!stay) go(`/project/${other_id}`, !!here)
     toast(`Merged. You and ${owner} now use the same project`)
   }
   async function keep() {

@@ -1586,6 +1586,8 @@ async fn merges_without_an_invite_and_goes_on_both_ways() {
         .execute(&app.db)
         .await
         .unwrap();
+    assert_eq!(look(&mut ben).await["twice"], "anna");
+    assert_eq!(look(&mut ben).await["shared_by"], Value::Null);
     let garden = projects(&mut anna).await[0]["id"].clone();
     assert_eq!(anna.state().await["doubles"], json!([]));
     let double = ben.state().await["doubles"][0].clone();

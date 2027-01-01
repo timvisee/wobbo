@@ -146,11 +146,11 @@ pub(super) async fn ask_to_share(conn: &mut Conn, shared: &Shared, user_id: &str
 /// A project of the user that is the same as one of someone else.
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Double {
-    project_id: String,
+    pub project_id: String,
     other_id: String,
     /// What the other is called, and who it is of.
     name: String,
-    owner: String,
+    pub owner: String,
 }
 
 /// The projects of this user that they can merge into one of someone else.
@@ -215,6 +215,7 @@ pub async fn find_doubles(conn: &mut Conn, user_id: &str) -> Result<Vec<Double>>
                 .any(|(id, other)| *id == double.project_id && *other == double.other_id)
         });
     }
+    found.sort_by(|a, b| (&a.name, &a.project_id).cmp(&(&b.name, &b.project_id)));
     Ok(found)
 }
 

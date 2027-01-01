@@ -1963,6 +1963,7 @@ impl App {
             // The secret of the server changed.
             return self.sync_failed(&sync, Failure::Refused).await;
         };
+        let first = sync.synced_at.is_none().then(|| sync.user_id.clone());
         let app = self.clone();
         let work = changes::keep_actor(async move {
             changes::set_actor(&sync.user_id);
@@ -1972,6 +1973,8 @@ impl App {
         for project_id in work.await? {
             self.notify_project(&project_id).await?;
         }
+        // They may have something twice now, also when nothing else changed.
+        self.hub.notify(first);
         Ok(())
     }
 
@@ -2657,18 +2660,28 @@ pub async fn look(
         .projects
         .sort_by_key(|p| (p.set.inbox != Some(true), p.set.position));
     let people = twice::people_in(&answer);
+    let doubles = twice::find_doubles(&mut conn, &user.id).await?;
     let nobody = HashSet::new();
     let mut projects = vec![];
     for project in &answer.projects {
         let (tasks, new) = counts.get(&project.id).copied().unwrap_or_default();
         let place = place_of(&mut conn, &user.id, &project.id, is_wobbo).await?;
         let mut shared = None;
-        if !is_wobbo && place.is_none() && project.set.inbox != Some(true) {
+        if !is_wobbo && project.set.inbox != Some(true) {
             let people = people.get(&project.id).unwrap_or(&nobody);
             shared =
                 twice::of_others(&mut conn, &user.id, &account.id, &project.id, people).await?;
         }
+        // Who has the same project, for someone with one of their own.
+        let mut twice = None;
+        if let Some(id) = &place {
+            let double = doubles.iter().find(|double| double.project_id == *id);
+            let other = shared.take().filter(|shared| shared.is_same());
+            twice = double.map(|double| double.owner.clone());
+            twice = twice.or(other.map(|other| other.owner));
+        }
         projects.push(json!({
+            "twice": twice,
             // Who has it here already, and whether the user joins them.
             "shared_by": shared.as_ref().map(|shared| &shared.owner),
             "joins": shared.as_ref().is_some_and(|shared| shared.is_same()),

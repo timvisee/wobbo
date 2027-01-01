@@ -54,7 +54,10 @@ test('saves a name and description that are being typed when the page is loaded 
 test('saves a name that is being typed when someone else completes the task', async ({ app }) => {
   const { page } = app
   const { id } = await app.addTask('Shared one')
+  // A task that is completed before everything is loaded is shown as completed instead.
+  const loaded = page.waitForResponse(/\/api\/state/)
   await app.open('/inbox', 'Inbox')
+  await (await loaded).finished()
   await app.nameOf('Shared one').click()
   await page.getByRole('dialog').getByLabel('Task name').fill('Shared one and more')
   await app.api('POST', `/tasks/${id}/complete`, { today: await day(app, 0) })

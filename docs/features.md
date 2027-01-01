@@ -385,9 +385,10 @@ When you share a project at the other app, each of you can sync it, and you get 
   Wobbo server, where you share a project yourself.
 
 If you have the same project twice, such as when you both imported it before, Wobbo offers to **merge** yours into the
-other one. You see that at the top of the project and in the sync settings. It first tells what will happen: tasks and
-comments that are only in yours move there, and for tasks in both the other one stays as it is. Your old project goes
-to the archive with what is left, so nothing is deleted. Links for guests and API keys don't move along.
+other one. You see that right after you set up syncing, at the top of the project, and in the sync settings. It first
+tells what will happen: tasks and comments that are only in yours move there, and for tasks in both the other one stays
+as it is. Your old project goes to the archive with what is left, so nothing is deleted. Links for guests and API keys
+don't move along.
 
 ### Between two Wobbo servers
 

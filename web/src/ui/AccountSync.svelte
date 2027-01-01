@@ -6,7 +6,7 @@
   import { TOKEN_PAGE } from '../lib/import-account'
   import { askFirst } from '../lib/question.svelte'
   import { membersOf, project, store } from '../lib/store.svelte'
-  import { connection, request } from '../lib/sync.svelte'
+  import { connection, request, synchronize } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
   import DoubleBanner from './DoubleBanner.svelte'
   import Icon from './Icon.svelte'
@@ -52,7 +52,7 @@
     address: string | null
     /** Whether the key can change something. */
     can_write: boolean
-    projects: { id: string; name: string; inbox: boolean; tasks: number; new: number; project_id: string | null; /** Who has it here already. */ shared_by: string | null; /** Whether the user joins them. */ joins: boolean }[]
+    projects: { id: string; name: string; inbox: boolean; tasks: number; new: number; project_id: string | null; /** Who has it here already. */ shared_by: string | null; /** Whether the user joins them. */ joins: boolean; /** Who has the same as one of the user. */ twice: string | null }[]
     /** Projects that aren't there yet. */
     here: { id: string; name: string; tasks: number }[]
   }
@@ -75,14 +75,15 @@
   })
   $effect(() => {
     if (!status) return
-    const timer = setInterval(() => document.hidden || refresh(), status.synced_at ? 10_000 : 2000)
+    const timer = setInterval(() => document.hidden || refresh(), status.synced_at && step !== 'merge' ? 10_000 : 2000)
     return () => clearInterval(timer)
   })
   /** Administrators can turn it off for everyone. */
   const off = $derived(store.server.account_sync === false)
   const included = $derived(status?.projects.filter((one) => one.included) ?? [])
 
-  let step = $state<'key' | 'choose'>()
+  /** Merging comes last, for who has something twice. */
+  let step = $state<'key' | 'choose' | 'merge'>()
   /** What the other side is. */
   let kind = $state<'todoist' | 'wobbo'>('todoist')
   let address = $state('')
@@ -159,15 +160,39 @@
     event.preventDefault()
     error = ''
     busy = true
+    const last = status?.synced_at ?? null
     const choices = { projects: chosen, new_projects: newProjects && direction !== 'there', deletes, direction, deletes_there: deletesThere, new_there: newThere && direction !== 'here', here: direction === 'here' ? [] : chosenHere }
     const done = await request('PUT', '/me/sync', { ...key(), ...choices }, fail)
     busy = false
     if (!done) return
-    step = undefined
     token = ''
+    if (found?.projects.some(({ id, twice }) => twice && chosen.includes(id))) {
+      // From before saving, as a quick sync may be done already.
+      before = last
+      ready = asked = false
+      step = 'merge'
+      return refresh()
+    }
+    step = undefined
     toast(status ? 'Changes saved' : 'Syncing started. The first time can take a minute')
     refresh()
   }
+  /** When it was last synced before this, to know when everything is here. */
+  let before: number | null = null
+  let ready = $state(false)
+  let asked = false
+  const doubles = $derived(store.doubles ?? [])
+  $effect(() => {
+    if (step !== 'merge' || ready || asked || !status) return
+    if (status.synced_at === before && status.state === 'on' && !status.problem) return
+    // That tells what is here twice. Only once, as the status is loaded again after it.
+    asked = true
+    void synchronize().then(() => (ready = true))
+  })
+  $effect(() => {
+    // Everything is merged or kept.
+    if (step === 'merge' && ready && !doubles.length) step = undefined
+  })
   async function control(action: 'pause' | 'resume' | 'now' | 'confirm' | 'keep') {
     if ((await request('PATCH', '/me/sync', { action })) && action === 'now') toast('Looking for changes…')
     refresh()
@@ -211,7 +236,7 @@
   <section aria-labelledby="sync">
     <h2 id="sync"><Icon name="repeat" />Keep in sync</h2>
     <p class="muted">Keep Wobbo and another account the same, both ways or only one. While you use Wobbo, changes take a few seconds.</p>
-    {#each store.doubles ?? [] as double (double.project_id + double.other_id)}<DoubleBanner {double} />{/each}
+    {#each doubles as double (double.project_id + double.other_id)}<DoubleBanner {double} />{/each}
     {#if status}
       <div class="card">
         <div class="row">
@@ -283,7 +308,7 @@
 {/if}
 
 {#if step}
-  <Modal title={kind === 'todoist' ? 'Sync with Todoist' : 'Sync with another Wobbo'} onclose={() => { step = undefined; token = '' }}>
+  <Modal title={step === 'merge' ? 'You have this twice' : kind === 'todoist' ? 'Sync with Todoist' : 'Sync with another Wobbo'} onclose={() => { step = undefined; token = '' }}>
     {#if step === 'key'}
       <form onsubmit={look}>
         {#if kind === 'wobbo'}
@@ -309,6 +334,14 @@
           {#if kind === 'todoist' || checked}<button class="btn primary" disabled={busy || !token.trim()}>Continue</button>{/if}
         </div>
       </form>
+    {:else if step === 'merge'}
+      <div class="merge">
+        {#if ready}
+          <p>You share {doubles.length === 1 ? 'this project' : 'these projects'} {at} {there}, and {doubles.length === 1 ? 'it is' : 'they are'} here more than once. Merge {doubles.length === 1 ? 'it' : 'them'}, so you don’t see every task twice.</p>
+          {#each doubles as double (double.project_id + double.other_id)}<DoubleBanner {double} stay />{/each}
+        {:else}<Loading text="Getting everything from {there}…" />{/if}
+        <div class="row end"><button type="button" class="btn" onclick={() => (step = undefined)}>Later</button></div>
+      </div>
     {:else}
       <form onsubmit={save}>
         {#if found}
@@ -321,10 +354,10 @@
           </fieldset>
           <fieldset disabled={busy}>
             <legend>What to sync</legend>
-            {#each found.projects as { id, name, inbox, tasks, new: more, shared_by, joins } (id)}
+            {#each found.projects as { id, name, inbox, tasks, new: more, shared_by, joins, twice } (id)}
               <label class="option">
                 <input type="checkbox" value={id} bind:group={chosen} />
-                <span class="grow">{name}{#if inbox}<span class="small muted beside">goes to your inbox</span>{/if}{#if shared_by && direction !== 'there'}<span class="small muted under">{joins ? `You’ll share this with ${shared_by} here too` : `${shared_by} has this here too. Ask them to share it, or you get one of your own`}</span>{/if}</span>
+                <span class="grow">{name}{#if inbox}<span class="small muted beside">goes to your inbox</span>{/if}{#if shared_by && direction !== 'there'}<span class="small muted under">{joins ? `You’ll share this with ${shared_by} here too` : `${shared_by} has this here too. Ask them to share it, or you get one of your own`}</span>{:else if twice}<span class="small muted under">{twice} has this here too. You can merge them in the next step</span>{/if}</span>
                 <span class="small muted">{count(tasks)}{#if more < tasks}, {tasks - more} here already{/if}</span>
               </label>
             {/each}
@@ -378,8 +411,8 @@
   .people .grow { flex: 1 1 140px; min-width: 0; }
   .people .field { width: auto; max-width: 100%; margin: 0; }
   details p { margin-top: 8px; }
-  form { display: grid; gap: 14px; padding: 6px 18px 18px; }
-  form p { margin: 0; }
+  form, .merge { display: grid; gap: 14px; padding: 6px 18px 18px; }
+  form p, .merge p { margin: 0; }
   ol { display: grid; gap: 10px; margin: 0; padding-left: 20px; }
   .field { width: 100%; margin-top: 6px; }
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
