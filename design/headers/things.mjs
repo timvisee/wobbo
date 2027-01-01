@@ -2,6 +2,7 @@
 
 const steam = (d, x, y) => d.line('paper', `M${x} ${y}c-8-9 8-15 0-25`, 3.5, 0.8)
 const leafs = (d, shade, n, long) => { for (let i = 0; i < n; i++) d.at(0, 0, (d) => d.path(shade, `M0 0C-${long * 0.28}-${long * 0.3}-${long * 0.2}-${long * 0.8} 0-${long}C${long * 0.2}-${long * 0.8} ${long * 0.28}-${long * 0.3} 0 0Z`), { turn: -62 + (124 * i) / (n - 1) }) }
+const present = (box, lid, ribbon) => (d) => d.rect(box, -32, -48, 64, 48, 3).rect(lid, -37, -60, 74, 15, 3).rect(ribbon, -6, -60, 12, 60).path(ribbon, 'M0-60C-26-62-28-88-14-84C-4-82-2-68 0-60C2-68 4-82 14-84C28-88 26-62 0-60z')
 const book = (shade, band) => (d) => d.rect(shade, -9, -72, 18, 72, 2).rect(band, -9, -60, 18, 6).rect(band, -9, -16, 18, 4)
 
 /** For what would stand a bit in the ground otherwise, or above it. */
@@ -42,7 +43,7 @@ export const things = {
   van: lift(2, (d) => d.path('paper', 'M-70-62a10 10 0 0 1 10-10H46C60-72 70-44 74-34V-12H-70z').path('pop', 'M-70-36H74V-12H-70z').rect('sky', -58, -62, 30, 20, 3).rect('sky', -22, -62, 30, 20, 3).path('sky', 'M16-62H44C52-62 58-50 61-42H16z').dot('near', -38, -12, 14).dot('near', 42, -12, 14).dot('paper', -38, -12, 6).dot('paper', 42, -12, 6)),
   car: lift(1, (d) => d.path('pop', 'M-64-34C-52-36-44-58-32-60H14C28-60 36-40 44-36C60-34 66-30 66-12H-66V-26z').path('sky', 'M-36-38L-28-52H-8V-38zM-2-52H12L26-38H-2z').dot('near', -36, -12, 13).dot('near', 38, -12, 13).dot('paper', -36, -12, 5).dot('paper', 38, -12, 5)),
   cake: (d) => d.rect('near', -50, -5, 100, 5, 2).rect('pop', -40, -40, 80, 35, 5).path('paper', 'M-40-34a6 6 0 0 1 6-6H34a6 6 0 0 1 6 6V-28c-8 9-12 9-20 0c-8 9-12 9-20 0c-8 9-12 9-20 0c-8 9-12 9-20 0z').rect('mid', -24, -62, 48, 22, 4).line('paper', 'M-12-62V-76M0-62V-80M12-62V-76', 4).star('glow', -12, -84, 7).star('glow', 0, -89, 8).star('glow', 12, -84, 7),
-  gift: (d) => d.rect('mid', -32, -48, 64, 48, 3).rect('near', -37, -60, 74, 15, 3).rect('pop', -6, -60, 12, 60).path('pop', 'M0-60C-26-62-28-88-14-84C-4-82-2-68 0-60C2-68 4-82 14-84C28-88 26-62 0-60z'),
+  gift: (d) => present('mid', 'near', 'pop')(d),
   balloon: (shade) => (d) => d.line('near', 'M0 0C-10-22 8-34 0-58', 1.6).path(shade, 'M0-62C-38-76-32-126 0-126S38-76 0-62zL5-55H-5z').oval('paper', -12, -106, 5, 9, 0.5),
   cat: (d) => d.line('near', 'M26-6C52-8 48-40 36-44', 8).path('near', 'M-20-52C-34-30-32 0-28 0H26C32-18 18-40 14-52z').path('near', 'M-28-60C-28-76-30-88-28-94L-14-82H4L18-94C20-88 18-76 18-60C18-46-28-46-28-60z').dot('glow', -14, -66, 4).dot('glow', 4, -66, 4),
   dog: (d) => d.line('mid', 'M34-34C46-38 48-52 46-58', 8).path('mid', 'M-22-48H26C38-46 40-34 40-24V0H28V-20H-8V0H-20V-26z').path('mid', 'M-50-74a8 8 0 0 1 8-8H-16C-4-82-4-48-16-46H-34C-38-46-50-54-50-60z').path('near', 'M-20-84C-2-90 2-58-8-52C-16-54-20-70-20-84z').dot('near', -48, -70, 5).dot('near', -32, -70, 3).rect('pop', -26, -50, 22, 7, 3),
@@ -71,6 +72,10 @@ export const things = {
   broom: lift(3.3, (d) => d.at(0, 0, (d) => d.rect('near', -3, -140, 6, 104, 3).path('mid', 'M-14-40H14L26 0H-26z').rect('pop', -15, -46, 30, 9, 3).line('near', 'M-10-28L-14-4M0-28V-4M10-28L14-4', 2, 0.5), { turn: 7 })),
   spray: (d) => d.path('mid', 'M-10-58H10C12-46 20-44 20-32V-5a5 5 0 0 1-5 5H-15a5 5 0 0 1-5-5V-32C-20-44-12-46-10-58z').rect('near', -8, -68, 16, 12).path('pop', 'M-26-82H14V-68H-12L-16-58H-22L-18-70H-26z').rect('paper', -20, -34, 40, 20, 0, 0.8),
   blocks: (d) => d.rect('pop', -46, -44, 44, 44, 4).rect('mid', 2, -44, 44, 44, 4).rect('glow', -22, -88, 44, 44, 4).path('paper', 'M-24-34L-14-12H-34z').dot('paper', 24, -22, 11).star('near', 0, -66, 14),
+  present,
+  // With snow on top and on the ends of its branches.
+  snowtree: (d) => d.rect('near', -5, -8, 10, 14).path('near', 'M0-98L24-60H13L34-30H17L44 0H-44L-17-30H-34L-13-60H-24Z')
+    .path('paper', 'M0-98L16-73Q10-66 6-73Q0-64-6-73Q-10-66-16-73ZM24-60L16-73Q10-70 13-60ZM-24-60L-16-73Q-10-70-13-60ZM34-30L24-44Q16-40 19-30ZM-34-30L-24-44Q-16-40-19-30ZM44 0L32-13Q22-9 26 0ZM-44 0L-32-13Q-22-9-26 0Z'),
   rocket: (d) => d.path('glow', 'M-10-20H10L0 10z').path('mid', 'M-16-46L-32-16L-14-22zM16-46L32-16L14-22z').path('paper', 'M0-118C24-96 22-50 14-20H-14C-22-50-24-96 0-118z').path('pop', 'M0-118C10-109 15-98 17-88H-17C-15-98-10-109 0-118z').dot('near', 0, -68, 9).dot('sky', 0, -68, 5),
   bear: lift(3, (d) => d.dot('mid', -20, -84, 10).dot('mid', 20, -84, 10).oval('mid', 0, -26, 28, 27).dot('mid', 0, -66, 26).oval('paper', 0, -58, 12, 9).dot('near', 0, -62, 4).dot('near', -10, -72, 3).dot('near', 10, -72, 3).oval('paper', 0, -24, 15, 15, 0.6).oval('mid', -26, -34, 9, 15).oval('mid', 26, -34, 9, 15).oval('near', -16, -5, 11, 8).oval('near', 16, -5, 11, 8)),
   controller: (d) => d.path('near', 'M-20-50H20C34-50 40-32 42-14C43 2 31 4 25-6L19-16H-19L-25-6C-31 4-43 2-42-14C-40-32-34-50-20-50z').line('paper', 'M-19-41V-27M-26-34H-12', 5).dot('pop', 15, -29, 4.5).dot('glow', 23, -38, 4.5),
