@@ -99,24 +99,34 @@ private struct ProjectPage: View {
         }
     }
 
+    /** What is used most comes first, and what can't be taken back comes last. */
     @ViewBuilder private var actions: some View {
-        let state = space.state
-        ViewMenu(page: .project, project: project)
-        Button("Activity", systemImage: "clock") { open(.activity(project.id)) }
-        Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
-        if space.state.settings.looks, project.ownerId == state.me || project.membersEdit || project.isInbox { Button("Look", systemImage: "paintpalette") { styling = true } }
-        if state.settings.uses(.templates) {
-            Button("Add from a template", systemImage: "doc.on.doc") { using = TemplateUse(into: project.id) }
-            Button("Save as template", systemImage: "square.and.arrow.down") { saving = true }
+        let state = space.state, isOwner = project.ownerId == state.me
+        Section {
+            ViewMenu(page: .project, project: project)
+            Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
         }
-        if project.isInbox { StartPageButton(page: "inbox") } else {
-            Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
-            Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
-            if project.ownerId != state.me { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }
-            Button("Edit project", systemImage: "pencil") { editing = true }
-            if project.ownerId == state.me {
-                Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
-                Button("Delete project", systemImage: "trash", role: .destructive) { deleting = true }
+        Section {
+            if !project.isInbox { Button("Edit project", systemImage: "pencil") { editing = true } }
+            if state.settings.looks, isOwner || project.membersEdit || project.isInbox { Button("Look", systemImage: "paintpalette") { styling = true } }
+            if project.isInbox { StartPageButton(page: "inbox") } else {
+                Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
+                Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
+            }
+        }
+        Section {
+            if state.settings.uses(.templates) {
+                Button("Add from a template", systemImage: "doc.on.doc") { using = TemplateUse(into: project.id) }
+                Button("Save as template", systemImage: "square.and.arrow.down") { saving = true }
+            }
+            Button("Activity", systemImage: "clock") { open(.activity(project.id)) }
+        }
+        if !project.isInbox {
+            Section {
+                if isOwner {
+                    Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
+                    Button("Delete project", systemImage: "trash", role: .destructive) { deleting = true }
+                } else { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }
             }
         }
     }
