@@ -3,6 +3,7 @@ package com.timvisee.wobbo.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isFocused
@@ -68,10 +69,10 @@ class PagesTest {
             "members": {"trip": [{"id": "anna", "name": "Anna"}, {"id": "sam", "name": "Sam"}]},
             "labels": [{"name": "errand", "color": "red"}],
             "tasks": [
-                {"id": "bins", "project_id": "home", "content": "Take out the bins", "due_date": "$today", "due_time": "19:30", "recurrence": "FREQ=WEEKLY", "priority": 1, "labels": ["errand"]},
+                {"id": "bins", "project_id": "home", "content": "Take out the bins", "description": "https://example.com/bins", "due_date": "$today", "due_time": "19:30", "recurrence": "FREQ=WEEKLY", "priority": 1, "labels": ["errand"]},
                 {"id": "stove", "project_id": "home", "section_id": "kitchen", "content": "Fix the stove", "description": "- [ ] Buy parts\n- [x] Look at it", "due_date": "${addDays(today, -2)}", "comment_count": 1},
                 {"id": "parts", "project_id": "home", "section_id": "kitchen", "parent_id": "stove", "content": "Buy parts"},
-                {"id": "oven", "project_id": "home", "content": "Clean the oven", "waits_for": "stove"},
+                {"id": "oven", "project_id": "home", "content": "Clean the oven", "description": "https://example.com/oven", "waits_for": "stove"},
                 {"id": "hike", "project_id": "trip", "section_id": "ideas", "content": "Hike to the glacier", "assignee_id": "anna", "due_date": "${addDays(today, 3)}"}
             ]
         }"""
@@ -166,6 +167,32 @@ class PagesTest {
     }
 
     @Test
+    fun `a description that is only a link can be changed`() {
+        open("/task/oven")
+        waitFor("example.com/oven")
+        compose.onNodeWithContentDescription("Edit description").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(isFocused()).performTextInput(" too")
+        waitFor("https://example.com/oven too")
+    }
+
+    @Test
+    fun `tapping the name of a task opens it, and not the link below`() {
+        open("/project/home")
+        waitFor("example.com/bins")
+        compose.onNodeWithText("Take out the bins", useUnmergedTree = true).performTouchInput { click(center.copy(y = bottom - 2)) }
+        waitFor("Add subtask")
+    }
+
+    @Test
+    fun `tapping a description goes on typing there`() {
+        open("/task/stove")
+        waitFor("Look at it")
+        compose.onNodeWithText("Look at it").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasContentDescription("Description")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun `holding a card on a board selects it, without opening it`() {
         open("/project/trip")
         waitFor("Hike to the glacier")
@@ -174,15 +201,35 @@ class PagesTest {
         assertTrue(compose.onAllNodesWithContentDescription("Task actions").fetchSemanticsNodes().isEmpty())
     }
 
+    /** What the face at the top says from pulling down until it's gone. */
+    private fun pullDown(): List<String> {
+        val said = mutableListOf<String>()
+        // Or this waits until all animations are done.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Kitchen").performTouchInput { swipe(center, center.copy(y = center.y + 900f), 300) }
+        val until = System.currentTimeMillis() + 8000
+        while (System.currentTimeMillis() < until) {
+            compose.mainClock.advanceTimeByFrame()
+            val now = listOf("Refreshing", "Up to date").find { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
+            if (now == null && said.isNotEmpty()) break
+            if (now != null && said.lastOrNull() != now) said += now
+            Thread.sleep(10)
+        }
+        compose.mainClock.autoAdvance = true
+        return said
+    }
+
     @Test
     fun `pulling down looks for changes`() {
         open("/project/home")
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Kitchen").fetchSemanticsNodes().isNotEmpty() }
+        waitFor("Kitchen")
         server.state = server.state.replace("Take out the bins", "Take out the paper")
         assertTrue(compose.onAllNodesWithText("Take out the paper").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("Kitchen").performTouchInput { swipe(center, center.copy(y = center.y + 900f), 300) }
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Take out the paper").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Refreshing").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("Refreshing", "Up to date"), pullDown())
+        waitFor("Take out the paper")
+        // It doesn't say so when that didn't work.
+        server.close()
+        assertEquals(listOf("Refreshing"), pullDown())
     }
 
     private fun start(intent: Intent) {

@@ -5,7 +5,7 @@
   import { ago as daysAgo, describeRipeness, nextTurn, ripeness } from '../lib/chores'
   import { describeRule, formatMoment, formatSchedule, inText, localDate } from '../lib/dates'
   import { neighborsOf, onTaskOpened, onTasksClosed } from '../lib/neighbors'
-  import { onListEnter, styles, toggleBox } from '../lib/prose'
+  import { hasLink, onListEnter, styles, toggleBox } from '../lib/prose'
   import { askFirst, quoted } from '../lib/question.svelte'
   import { go, openTask, route } from '../lib/router.svelte'
   import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, moveTasks, reopenTask, reorderTasks, setTurns, skipTurn, updateComment, updateTask, updateTasks, type TaskInput } from '../lib/actions'
@@ -336,7 +336,7 @@
           </div>
         </div>
       {/if}
-      <div class="indent">
+      <div class="indent about">
         {#if focused === 'description' || !description}
           <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description} {@attach styles}
             {@attach (element) => { if (untrack(() => focused) === 'description') moveToEnd(element) }}
@@ -347,6 +347,8 @@
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
           <div class="description prose" tabindex="0" onfocus={(event) => { if (event.target === event.currentTarget) edit('description') }}
             onmousedown={(event) => { if ((event.target as Element).closest('a')) event.preventDefault() }}><Linkify text={description} ontoggle={(line) => updateTask(task, { description: toggleBox(description, line) })} /></div>
+          <!-- Clicking a link opens it, and there may be nothing else to click. -->
+          {#if hasLink(description)}<button type="button" class="icon-btn change" aria-label="Edit description" title="Edit description" onclick={() => edit('description')}><Icon name="edit" size={16} /></button>{/if}
         {/if}
 
       </div>
@@ -525,6 +527,9 @@
   .title { font-size: 19px; font-weight: 650; line-height: 1.35; }
   .prose { white-space: pre-wrap; overflow-wrap: anywhere; }
   .description { display: block; margin-top: 4px; min-height: 44px; cursor: text; }
+  .about { display: flex; align-items: flex-start; }
+  .about .description { flex: 1; min-width: 0; }
+  .change { flex: none; }
   h3 { font-size: 13px; color: var(--muted); }
   .indent h3 { margin: 20px 0 4px; }
   .comment { display: flex; gap: 10px; padding: 7px 0; }

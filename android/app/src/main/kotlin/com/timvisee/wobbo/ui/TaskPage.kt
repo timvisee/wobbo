@@ -201,7 +201,11 @@ private fun TaskContent(task: Task) {
                             // It was shown as text until now.
                             LaunchedEffect(Unit) { if (describing != null) focus.requestFocus() }
                             MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth().padding(vertical = 5.dp), focus, { focused -> if (focused) describing = describing ?: description else if (describing != null) saveDescription() })
-                        } else Prose(description, Modifier.fillMaxWidth().clip(shapes.small).clickable(onClickLabel = "Edit description") { describing = description }.padding(vertical = 5.dp)) { line -> ui.actions.update(task, jsonOf("description" to toggleBox(description, line))) }
+                        } else Row {
+                            Prose(description, Modifier.weight(1f).clip(shapes.small).clickable(onClickLabel = "Edit description") { describing = description }.padding(vertical = 5.dp)) { line -> ui.actions.update(task, jsonOf("description" to toggleBox(description, line))) }
+                            // Tapping a link opens it, and there may be nothing else to tap.
+                            if (linksIn(description).isNotEmpty()) IconButton(Symbol.Edit, "Edit description", Modifier.offset(x = 12.dp, y = (-6).dp), size = 18.dp) { describing = description }
+                        }
                     }
                     Line()
                     Properties(task, ::finishTyping)

@@ -2,6 +2,10 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.unit.DpSize
 import com.timvisee.wobbo.core.plainOf
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalConfiguration
@@ -82,7 +86,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.timvisee.wobbo.core.*
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 val type @Composable get() = MaterialTheme.typography
 val shapes @Composable get() = MaterialTheme.shapes
@@ -355,6 +361,17 @@ fun Empty(title: String, text: String = "", mood: Mood? = null, icon: Symbol? = 
 
 // Text with links.
 
+/**
+ * Android makes the area of a link larger than its text, so tapping what is next to it opens the link too. Here that is
+ * often something else to tap, such as the name of a task.
+ */
+@Composable
+private fun ExactLinks(content: @Composable () -> Unit) {
+    val usual = LocalViewConfiguration.current
+    val exact = remember(usual) { object : ViewConfiguration by usual { override val minimumTouchTargetSize = DpSize.Zero } }
+    CompositionLocalProvider(LocalViewConfiguration provides exact, content)
+}
+
 @Composable
 private fun linkStyle() = TextLinkStyles(SpanStyle(tones.accent, textDecoration = TextDecoration.Underline))
 
@@ -374,7 +391,7 @@ fun Linked(text: String, modifier: Modifier = Modifier, color: Color = tones.tex
     val ui = ui
     val links = linkStyle()
     val shown = remember(text, links) { buildAnnotatedString { appendLinked(text, links, ui::link) } }
-    Text(shown, modifier, color, style = if (struck) style.copy(textDecoration = TextDecoration.LineThrough) else style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    ExactLinks { Text(shown, modifier, color, style = if (struck) style.copy(textDecoration = TextDecoration.LineThrough) else style, maxLines = maxLines, overflow = TextOverflow.Ellipsis) }
 }
 
 private fun AnnotatedString.Builder.appendInline(parts: List<Inline>, code: SpanStyle, links: TextLinkStyles, open: (String) -> Unit) {
@@ -397,7 +414,8 @@ private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = t
     val ui = ui
     val links = linkStyle()
     val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.92.em, background = tones.hover)
-    Text(remember(text, links, code) { buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) } }, modifier, color, style = style)
+    val shown = remember(text, links, code) { buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) } }
+    ExactLinks { Text(shown, modifier, color, style = style) }
 }
 
 /** What someone wrote, with links and Markdown. [onToggle] gets the line of a checkbox. */
@@ -451,6 +469,7 @@ fun PageFrame(
     val ui = ui
     val tones = tones
     var refreshing by remember { mutableStateOf(false) }
+    var refreshed by remember { mutableStateOf(false) }
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
     ToTop(list)
     Column(modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
@@ -459,11 +478,24 @@ fun PageFrame(
         val pull = rememberPullToRefreshState()
         PullToRefreshBox(refreshing, {
             ui.launch {
+                val before = ui.space.connection.value.loads
+                refreshed = false
                 refreshing = true
-                ui.space.synchronize()
+                // It can be done before anyone sees that it started.
+                coroutineScope {
+                    launch { delay(500) }
+                    ui.space.synchronize()
+                }
+                if (ui.space.connection.value.loads > before) {
+                    refreshed = true
+                    delay(900)
+                }
                 refreshing = false
+                // It's out of sight then.
+                delay(400)
+                refreshed = false
             }
-        }, Modifier.weight(1f).clipToBounds(), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, Modifier.align(Alignment.TopCenter)) }) {
+        }, Modifier.weight(1f).clipToBounds(), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, refreshed, Modifier.align(Alignment.TopCenter)) }) {
             LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), bottom)) {
                 item("title") {
                     Column {

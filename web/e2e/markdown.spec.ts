@@ -22,6 +22,26 @@ test('shows Markdown in descriptions and comments', async ({ app }) => {
   await expect(dialog.getByRole('textbox', { name: 'Description' })).toHaveValue(/^## \*\*Big\*\* plans/)
 })
 
+test('a description with only links can be changed', async ({ app }) => {
+  const { dialog } = app
+  const { id } = await app.addTask('Read', { description: 'https://example.com/a' })
+  await app.addTask('Plain', { description: 'No links' })
+  await app.open(`/inbox?task=${id}`, 'Inbox')
+  await expect(dialog.getByRole('link', { name: 'https://example.com/a' })).toBeVisible()
+  await app.page.screenshot({ path: 'test-results/links.png' })
+  await dialog.getByRole('button', { name: 'Edit description' }).click()
+  const field = dialog.getByRole('textbox', { name: 'Description' })
+  await expect(field).toBeFocused()
+  await app.page.keyboard.type(' and b')
+  await field.blur()
+  await app.savedTask('Read').toMatchObject({ description: 'https://example.com/a and b' })
+  await app.page.keyboard.press('Escape')
+  await app.closed()
+  await app.nameOf('Plain').click()
+  await expect(dialog.getByText('No links')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Edit description' })).toHaveCount(0)
+})
+
 test('dialogs have the tint of the project', async ({ app }) => {
   const { page, dialog } = app
   const { id } = await app.api('POST', '/projects', { name: 'Garden', color: 'teal', layout: 'list' })

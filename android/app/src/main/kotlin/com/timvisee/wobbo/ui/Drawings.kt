@@ -8,6 +8,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -97,26 +99,59 @@ fun Mascot(mood: Mood, size: Dp = 112.dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** The face from the icon, which comes down while pulling and rocks from side to side while refreshing. */
+/** The face from the icon, which comes down while pulling, rocks from side to side while refreshing, and jumps when that worked. */
 @Composable
-fun Wobbling(pulled: () -> Float, refreshing: Boolean, modifier: Modifier = Modifier) {
-    val rock = if (!refreshing) null else rememberInfiniteTransition(label = "rock").animateFloat(
-        -11f, 11f, infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "rock",
-    )
-    val said = if (refreshing) Modifier.semantics { contentDescription = "Refreshing" } else Modifier
+fun Wobbling(pulled: () -> Float, refreshing: Boolean, refreshed: Boolean, modifier: Modifier = Modifier) {
+    val rock = remember { Animatable(0f) }
+    val grin = remember { Animatable(0f) }
+    val jump = remember { Animatable(0f) }
+    LaunchedEffect(refreshing, refreshed) {
+        if (refreshed) {
+            launch { rock.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = 300f)) }
+            launch { grin.animateTo(1f, tween(160)) }
+            if (refreshing) jump.animateTo(1f, tween(700, easing = LinearEasing))
+        } else {
+            jump.snapTo(0f)
+            launch { grin.animateTo(0f, tween(160)) }
+            if (refreshing) while (true) {
+                rock.animateTo(11f, tween(325, easing = FastOutSlowInEasing))
+                rock.animateTo(-11f, tween(325, easing = FastOutSlowInEasing))
+            }
+            rock.animateTo(0f, tween(200))
+        }
+    }
+    val said = if (refreshing) Modifier.semantics {
+        contentDescription = if (refreshed) "Up to date" else "Refreshing"
+        liveRegion = LiveRegionMode.Polite
+    } else Modifier
     Canvas(modifier.then(said).size(44.dp).graphicsLayer {
         val far = pulled().coerceIn(0f, 1.4f)
         alpha = (far * 1.6f).coerceAtMost(1f)
-        translationY = far * 58.dp.toPx() - size.height
+        // Up and down again, and once more but lower.
+        val height = jump.value.let { if (it < 0.6f) sin(it / 0.6f * PI.toFloat()) else 0.3f * sin((it - 0.6f) / 0.4f * PI.toFloat()) }
+        translationY = far * 58.dp.toPx() - size.height - height * 12.dp.toPx()
         // Tips over further with every bit that is pulled, as if it's held.
-        rotationZ = rock?.value ?: (-11f * sin(far * 2 * PI.toFloat()))
+        rotationZ = if (refreshing || refreshed) rock.value else -11f * sin(far * 2 * PI.toFloat())
         transformOrigin = TransformOrigin(0.5f, 0.92f)
     }) {
         scale(size.width / 48, size.height / 48, Offset.Zero) {
+            jump.value.let { if (it > 0 && it < 1) confetti(it) }
             drawRoundRect(coral, Offset(4f, 4f), Size(40f, 40f), CornerRadius(9.5f))
             dot(17.4f, 20.1f, 2.7f, ink)
-            line("M26 20.1l2.7 2.7 5.3-6M15.7 28.7c3.9 5.8 12.7 5.8 16.6 0", ink, 3.1f)
+            line("M26 20.1l2.7 2.7 5.3-6", ink, 3.1f)
+            if (grin.value < 1) line("M15.7 28.7c3.9 5.8 12.7 5.8 16.6 0", ink, 3.1f, 1 - grin.value)
+            if (grin.value > 0) fill("M14.5 27.2h19c0 6.6-4 10.6-9.5 10.6s-9.5-4-9.5-10.6Z", ink, grin.value)
         }
+    }
+}
+
+/** Flies to all sides from behind the face, on a grid of 48. */
+private fun DrawScope.confetti(time: Float) {
+    val colors = listOf(Color(0xFFFFC94D), Color(0xFF4FB286), Color(0xFF6C8CF5), coral)
+    val far = 20 + 24 * (1 - (1 - time) * (1 - time))
+    for (i in 0 until 10) rotate(i * 36f + 18, Offset(24f, 24f)) {
+        val out = far * (if (i % 2 == 0) 1f else 0.84f)
+        drawLine(colors[i % colors.size], Offset(24f, 24 - out), Offset(24f, 24 - out - 4), 3f, StrokeCap.Round, alpha = ((1 - time) * 2).coerceAtMost(1f))
     }
 }
 

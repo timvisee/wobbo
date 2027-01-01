@@ -479,6 +479,8 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
 @Composable
 fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium) {
     val tones = tones
+    // A new field tells that it has no focus yet, which doesn't mean that someone left it.
+    var had by remember { mutableStateOf(false) }
     val field = rememberFieldText(value, onChange)
     val change = remember {
         InputTransformation {
@@ -495,7 +497,7 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
     }
     BasicTextField(
         field.state,
-        modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { onFocus(it.isFocused) }.semantics { contentDescription = hint },
+        modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused || had) onFocus(it.isFocused); had = it.isFocused }.semantics { contentDescription = hint },
         textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         inputTransformation = change,
         decorator = { inner ->

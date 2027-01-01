@@ -40,6 +40,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Pasting a list of more than 500 lines tells how many didn't fit.
 - Android: columns of a board are wider, and stop at the side of the screen.
 - Android: messages have the colors of your theme.
+- Android: the face that you pull down to refresh shows when that worked.
 - Android: a half-typed task, comment or name is still there after Android closed the app in the background,
   along with the date and everything else that you chose for it.
 - Android: links in the name of a task are below it, to open them.
@@ -48,6 +49,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Android: TalkBack says what is chosen in menus, and whether a task is done.
 - After copying SQLite to PostgreSQL, Wobbo says how to keep the keys for syncing. The steps in the
   [guide](docs/server.md#change-to-another-database) have it too.
+- A description with links has a pencil to change it, as tapping a link opens that.
 - Checkboxes, colors and other small things are easier to tap on a phone.
 - Notifications show a comment without the signs of its Markdown.
 - *Find a project* puts the same name first and ignores accents, and `Enter` in *Find someone* picks the first.
@@ -104,6 +106,8 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Signing out also clears what still arrived at that moment from the device.
 - Links to a page of the settings that doesn't exist mark the page that opens.
 - Holding `E`, `X` or `Delete` a moment too long did that to several tasks.
+- Android: tapping a description to change it didn't let you type there.
+- Android: tapping the name of a task, or a line of text, could open a link that is above or below it.
 - Android: a task dropped above all others of a project went back to its old section when none was there.
 - Android: what you were typing is removed from the device too when you sign out.
 - Android: a comment no longer replaces the reminder, or an earlier comment, of the same task.
