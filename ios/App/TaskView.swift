@@ -13,6 +13,38 @@ struct TaskView: View {
     }
 }
 
+/** What a task waits for. Opens the other task, or changes how long it waits. */
+private struct WaitNote: View {
+    @Environment(\.tones) private var tones
+    @Environment(\.theme) private var theme
+    @Environment(\.open) private var open
+    @Environment(Space.self) private var space
+    let task: Task
+    let change: () -> Void
+
+    var body: some View {
+        let state = space.state, other = state.blocker(of: task), isElsewhere = state.waitsElsewhere(task), until = task.waitUntil.flatMap { $0 > state.today ? inText($0, today: state.today) : nil }
+        Button { if let other { open(.task(other.id)) } else { change() } } label: {
+            HStack(spacing: 12) {
+                Image(icon: waitIcon).foregroundStyle(tones.accent).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    if let other {
+                        Text("Waiting for").type(.footnote).foregroundStyle(tones.muted)
+                        Text(other.name).type(.body, .semibold).lineLimit(3)
+                    } else if isElsewhere { Text("Waiting for a task in another project that you don’t have access to") }
+                    if let until { Text("\(other != nil || isElsewhere ? "And until" : "Waiting until") \(until)") }
+                    else if other == nil, !isElsewhere { Text("Waiting along with the task that this is part of") }
+                }
+                .foregroundStyle(tones.text).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if other != nil { Image(systemName: "chevron.right").type(.footnote, .semibold).foregroundStyle(tones.muted).accessibilityHidden(true) }
+            }
+            .padding(13).background(tones.accentSoft, in: .rect(cornerRadius: 12 * theme.round)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityIdentifier("waits")
+    }
+}
+
 private struct TaskPage: View {
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
@@ -71,6 +103,7 @@ private struct TaskPage: View {
                     SuggestionChips(text: $name, parsed: parsed, ignored: ignored, projectId: parsed.projectId ?? task.projectId, isSubtask: task.parentId != nil, own: task.id)
                     if !matches.isEmpty { MatchChips(matches: matches) { ignored.append($0.span) } }
                 }
+                if !task.isDone, state.isWaiting(task) { WaitNote(task: task) { edit(.wait) }.padding(.vertical, 4) }
                 // Shown as it's meant, until someone wants to change it.
                 if focus != .about, !about.isEmpty, !writing {
                     Prose(text: about) { line in

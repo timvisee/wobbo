@@ -84,6 +84,7 @@ private func refs(_ text: String, _ change: (inout QuickContext) -> Void = { _ i
     data.waitsElsewhere = ["hidden"]
     let state = Overview(data, today: today)
     #expect(state.waitingTasks.map(\.id) == ["a", "c"])
+    #expect(data.tasks.map(state.waitsElsewhere) == [true, false, false, false] && data.tasks.map { state.blocker(of: $0)?.id } == [nil, nil, "far", nil])
     #expect(state.describeWait(until: "2026-01-08", for: "hidden") == "until tomorrow and until a task in another project is done" && state.describeWait(until: nil, for: "gone") == "")
     #expect(state.describeWait(until: nil, for: "far") == "until “Call Sam” is done")
 }

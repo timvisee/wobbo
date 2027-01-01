@@ -84,7 +84,10 @@ extension Snapshot {
 
     /** Whether a task is open in a project of others, so that it can't be seen. */
     private func isElsewhere(_ id: String?) -> Bool { id.map(data.waitsElsewhere.contains) ?? false }
-    private func waits(_ task: Task) -> Bool { !task.isDone && ((task.waitUntil ?? "") > today || self.task(task.waitsFor)?.isDone == false || isElsewhere(task.waitsFor)) }
+    /** The open task that one waits for, if it can be seen. */
+    public func blocker(of task: Task) -> Task? { self.task(task.waitsFor).flatMap { $0.isDone ? nil : $0 } }
+    public func waitsElsewhere(_ task: Task) -> Bool { isElsewhere(task.waitsFor) }
+    private func waits(_ task: Task) -> Bool { !task.isDone && ((task.waitUntil ?? "") > today || blocker(of: task) != nil || waitsElsewhere(task)) }
     private lazy var waitingIds: Set<String> = {
         guard data.tasks.contains(where: { $0.waitUntil != nil || $0.waitsFor != nil }) else { return [] }
         return Set(data.tasks.filter { task in
