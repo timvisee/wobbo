@@ -1,0 +1,101 @@
+# Builds the iOS app, and sends it to TestFlight, see docs/ios.md.
+name: iOS
+
+on:
+  push:
+    # The second is where the app is made, until it's good enough for master.
+    branches: [master, ios]
+    paths: ['ios/**', tests/recurrence.json, .github/workflows/ios.yml]
+  pull_request:
+    paths: ['ios/**', tests/recurrence.json, .github/workflows/ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    container: swift:6.4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift test --package-path ios/Core
+
+  app:
+    runs-on: xcode-27
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the Xcode project
+        run: ./generate.sh
+      - name: Build for the simulator
+        run: |
+          xcodebuild build -project Wobbo.xcodeproj -scheme Wobbo -configuration Debug -derivedDataPath build \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+      - name: Open it and take a picture
+        run: |
+          phone=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name == "iPhone 17")][0].udid')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/Wobbo.app
+          pid=$(xcrun simctl launch "$phone" com.timvisee.wobbo | awk '{ print $2 }')
+          sleep 10
+          xcrun simctl io "$phone" screenshot welcome.png
+          # Apps in the simulator are processes of the Mac.
+          kill -0 "$pid" || { echo "::error::The app stopped by itself"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios-picture
+          path: ios/welcome.png
+
+  testflight:
+    needs: [core, app]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/ios')
+    runs-on: xcode-27
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      KEY: ${{ secrets.APPLE_API_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, sign and upload
+        run: |
+          if [[ -z $KEY ]]; then
+            echo "::warning::There is no key for App Store Connect, so this isn't sent to TestFlight"
+            exit
+          fi
+          ./generate.sh
+          # Apple only takes numbers, so 1.2.3-rc.1 becomes 1.2.3.
+          version=$(sed -n 's/^version = "\([0-9.]*\).*"$/\1/p' ../Cargo.toml | head -n 1)
+          # Signed while exporting, as this would need a certificate for development.
+          xcodebuild archive -project Wobbo.xcodeproj -scheme Wobbo -archivePath build/Wobbo.xcarchive \
+            -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          options=build/options.plist
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string upload "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert teamID -string "$TEAM" "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          key=$RUNNER_TEMP/key.p8
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" > "$key")
+          xcodebuild -exportArchive -archivePath build/Wobbo.xcarchive -exportPath build/export -exportOptionsPlist "$options" \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
