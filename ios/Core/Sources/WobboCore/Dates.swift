@@ -5,7 +5,7 @@ import Foundation
 
 let dayCodes = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 public let dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-private let monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+let monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
 /** A day, to calculate with. */
 struct Day: Equatable, Comparable {

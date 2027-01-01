@@ -57,11 +57,9 @@ func arrange(_ tasks: [Task], ids: [String]) -> [Task] {
         let shown = view.waiting ? all : all.filter { !state.isWaiting($0) }
         waiting = all.count - shown.count
         overdue = shown.filter { isOverdue($0, today: today) }.sorted(by: view.sort.isBefore)
-        let ids = state.settings.planned(on: today)
-        let chosen = Set(ids ?? [])
-        let due = shown.filter { $0.isFlexible ? chosen.contains($0.id) && isGoodTime($0, today: today) : $0.dueDate == today }.sorted(by: byDate)
+        let due = state.todaysTasks(shown)
         // By date is the usual way, which includes the order that was planned.
-        now = view.sort == .date ? (ids.map { arrange(due, ids: $0) } ?? due) : due.sorted(by: view.sort.isBefore)
+        now = view.sort == .date ? due : due.sorted(by: view.sort.isBefore)
         let picked = Set(now.map(\.id))
         good = shown.filter { isGoodTime($0, today: today) && !picked.contains($0.id) }.sorted { a, b in
             let first = ripeness(a, today: today)!.level, second = ripeness(b, today: today)!.level

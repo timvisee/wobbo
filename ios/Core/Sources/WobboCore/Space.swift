@@ -78,6 +78,8 @@ struct Step {
     @ObservationIgnored private var removed = false
 
     var api: Api { Api(server: account.server, session: account.session, userAgent: userAgent, transport: transport) }
+    /** Going through the tasks of today. */
+    @ObservationIgnored public private(set) lazy var planning = Planning(self)
     public var isEmpty: Bool { state.user == nil }
     public var hasChanges: Bool { !queue.changes.isEmpty }
 

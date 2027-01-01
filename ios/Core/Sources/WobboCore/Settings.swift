@@ -27,13 +27,29 @@ public struct Settings: Sendable {
         guard let plan = fields["planned"]?.fields, plan["date"]?.text == day else { return nil }
         return plan["ids"]?.items?.compactMap(\.text)
     }
+    /** Whether to bring up planning. */
+    public var planHint: Bool { fields["plan_hint"]?.flag ?? true }
+    /** The day that planning was put off. */
+    var planLater: String? { fields["plan_later"]?.text }
     func view(_ page: Page) -> Fields? { fields["views"]?.fields?[page.rawValue]?.fields }
     var views: Fields { fields["views"]?.fields ?? [:] }
     /** Features that people can do without. */
     public func uses(_ feature: Feature) -> Bool { fields["feature_\(feature.rawValue)"]?.flag ?? true }
 }
 
-public enum Feature: String, Sendable { case plan, templates, chores, waiting, statistics }
+public enum Feature: String, CaseIterable, Sendable {
+    case plan, templates, chores, waiting, statistics
+    public var title: String { self == .plan ? "Plan my day" : self == .waiting ? "Waiting tasks" : rawValue.capitalized }
+    public var about: String {
+        switch self {
+        case .plan: "Go through your tasks and pick what to do today"
+        case .templates: "Save projects and tasks to use them again, such as a packing list"
+        case .chores: "Take turns with others, and repeat roughly every so often"
+        case .waiting: "Hide a task until a day, or until another task is done"
+        case .statistics: "See how much you complete, with a daily goal"
+        }
+    }
+}
 
 public let priorityNames = ["", "Urgent", "High", "Medium", "None"]
 

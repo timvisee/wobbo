@@ -85,7 +85,7 @@ extension Snapshot {
         return mapTasks { each in
             if each.id == id {
                 // Waits as long before its date as this one did.
-                if let wait = each.waitUntil { each.waitUntil = wait <= due ? addDays(next, -daysBetween(wait, due)) : nil }
+                each.waitUntil = movedAlong(each.waitUntil, from: due, to: next)
                 (each.recurrence, each.dueDate, each.lastDoneAt) = (ruleAfter(rule, due: due, next: next), next, at)
                 each.assigneeId = turn?.id ?? each.assigneeId
             } else if below.contains(each.id) {
@@ -145,3 +145,6 @@ func replay(_ start: Snapshot, _ changes: [Change]) -> Snapshot {
         }
     }
 }
+
+/** Until when to wait for the next time. Later than it was due makes no sense anymore. */
+func movedAlong(_ waitUntil: String?, from due: String, to next: String) -> String? { waitUntil.flatMap { $0 <= due ? addDays(next, -daysBetween($0, due)) : nil } }

@@ -3,13 +3,23 @@ import WobboCore
 
 struct TodayView: View {
     @Environment(Space.self) private var space
+    @Environment(\.open) private var open
+    @Environment(\.theme) private var theme
+    @Environment(\.tones) private var tones
 
     var body: some View {
         let state = space.state, lists = TodayLists(state), view = state.options(.today)
         PageList {
+            if state.suggestsPlanning {
+                HStack(spacing: 11) {
+                    Button { open(.plan) } label: { Label("Take a minute to plan your day", systemImage: "sun.max").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                    Button("Not today", systemImage: "xmark") { withAnimation { space.updateSettings(["plan_later": .string(state.today)]) } }.labelStyle(.iconOnly).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain).padding(13).background(tones.accentSoft, in: .rect(cornerRadius: 12 * theme.round)).listRowSeparator(.hidden)
+            }
             if view.group == .date {
                 if !lists.overdue.isEmpty { Section { TaskRows(tasks: lists.overdue) } header: { OverdueHeader(tasks: lists.overdue) } }
-                if !lists.now.isEmpty { Section { TaskRows(tasks: lists.now, showDate: false) } header: { if !lists.overdue.isEmpty { Heading("Today") } } }
+                if !lists.now.isEmpty { Section { TaskRows(tasks: lists.now, showDate: false, canMove: view.sort == .date, onOrder: space.saveOrder) } header: { if !lists.overdue.isEmpty { Heading("Today") } } }
             } else {
                 ForEach(state.groups(lists.overdue + lists.now, view)) { group in
                     Section { TaskRows(tasks: group.tasks, showProject: view.group != .project, showDate: false) } header: { if !group.title.isEmpty { Heading(group.title) } }
@@ -27,6 +37,7 @@ struct TodayView: View {
         .navigationTitle("Today")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Text(formatLongDate(state.today)).type(.footnote).foregroundStyle(.secondary).fixedSize() }.plain()
+            if state.settings.uses(.plan) { ToolbarItem(placement: .secondaryAction) { Button("Plan my day", systemImage: "sun.max") { open(.plan) } } }
             ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .today) }
         }
         .adds(NewTask(dueDate: state.today))

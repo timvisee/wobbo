@@ -98,8 +98,9 @@ extension Space {
         }
     }
 
-    public func complete(_ task: Task) {
-        guard let task = state.task(task.id), !task.isDone else { return }
+    /** Gives a way to take it back. */
+    @discardableResult public func complete(_ task: Task) -> (() -> Void)? {
+        guard let task = state.task(task.id), !task.isDone else { return nil }
         let data = state.data, today = state.today, at = now()
         let below = data.below(task.id)
         let waiters = data.waiters(of: Set(below.map(\.id)).union([task.id]))
@@ -110,12 +111,14 @@ extension Space {
         let ready = waiters.compactMap { state.task($0.id) }.filter { ($0.waitUntil ?? "") <= today }
         let follows = ready.isEmpty ? "" : ready.count == 1 ? ", “\(ready[0].content)” is up next" : ", \(ready.count) more tasks are up next"
         let text = next.map { "Done, \(task.isFlexible ? "again around" : "next up") \(turn.map { "\($0.name), " } ?? "")\(inText($0, today: today))" } ?? "Task completed"
-        tell(text + follows) { [weak self] in
+        let undo = { [weak self] in
             guard let self else { return }
             var done = task
             done.completedAt = at
             change([next == nil ? reopenStep(done) : undoOccurrence(task, below, waiters)])
         }
+        tell(text + follows, undo: undo)
+        return undo
     }
 
     /** Take back completing an occurrence of a recurring task. */

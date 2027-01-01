@@ -16,6 +16,7 @@ struct BrowseView: View {
                 if projects.contains(where: { state.isShared($0.id) }) { item("Assigned to me", "person", .assigned, state.open.count { $0.assigneeId == state.me }) }
                 item("Waiting", "hourglass", .waiting, state.waitingTasks.count)
                 item("Completed", "checkmark.circle", .completed)
+                if state.settings.uses(.statistics) { item("Statistics", "chart.bar", .statistics) }
             }
             if !favorites.isEmpty { Section("Favorites") { ForEach(favorites) { row($0) } } }
             Section {
@@ -88,6 +89,7 @@ struct SettingsView: View {
             Section {
                 NavigationLink("Appearance", value: Route.appearance)
                 NavigationLink("Reminders", value: Route.reminders)
+                NavigationLink("Features", value: Route.features)
             }
             Section("Dates") {
                 Picker("Time", selection: setting("time_format", state.settings.timeFormat)) {

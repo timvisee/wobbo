@@ -5,7 +5,7 @@ import WobboCore
 
 /** Where people can go. */
 enum Route: Hashable {
-    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance
+    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics
 }
 
 extension EnvironmentValues {
@@ -36,6 +36,9 @@ struct Pages<Content: View>: View {
                 case .settings: SettingsView()
                 case .reminders: ReminderSettings()
                 case .appearance: AppearanceSettings()
+                case .features: FeatureSettings()
+                case .plan: PlanView()
+                case .statistics: StatisticsView()
                 }
             }
         }
@@ -111,7 +114,7 @@ struct TaskRow: View {
         withAnimation(.snappy) { completing = true }
         Job {
             try? await Job.sleep(for: .milliseconds(350))
-            withAnimation { space.complete(task) }
+            withAnimation { _ = space.complete(task) }
             completing = false
         }
     }
@@ -171,6 +174,8 @@ struct TaskRows: View {
     var showProject = true
     var showDate = true
     var canMove = false
+    /** Instead of saving the order of the tasks themselves. */
+    var onOrder: (([String]) -> Void)?
     var isGrouped = false
 
     var body: some View {
@@ -178,7 +183,7 @@ struct TaskRows: View {
             .onMove(perform: canMove ? { from, to in
                 var ids = tasks.map(\.id)
                 ids.move(fromOffsets: from, toOffset: to)
-                space.reorder(ids)
+                if let onOrder { onOrder(ids) } else { space.reorder(ids) }
             } : nil)
     }
 }

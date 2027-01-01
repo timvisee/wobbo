@@ -1,0 +1,195 @@
+// Going through the tasks to decide what to do today.
+
+import SwiftUI
+import WobboCore
+
+struct PlanView: View {
+    @Environment(Space.self) private var space
+    @Environment(\.tones) private var tones
+    @Environment(\.add) private var add
+    @Environment(\.dismiss) private var dismiss
+    @State private var stats: Stats?
+    @State private var backwards = false
+    @State private var steps = 0
+    @State private var picking: ToPlan?
+
+    private var planning: Planning { space.planning }
+
+    var body: some View {
+        let state = space.state, progress = planning.progress
+        VStack(spacing: 0) {
+            TimelineView(.everyMinute) { time in header(time.date, isDone: progress.current == nil) }
+            PageList {
+                if let current = progress.current {
+                    Section {
+                        PlanCard(item: current, count: "\(progress.number) of \(progress.total)").id(current.task.id)
+                            .transition(.asymmetric(insertion: .move(edge: backwards ? .leading : .trailing).combined(with: .opacity), removal: .opacity))
+                        choices(current)
+                        HStack {
+                            Button("Back", systemImage: "chevron.left") { act(back: true) { planning.goBack() } }.disabled(!progress.canGoBack)
+                            Spacer()
+                            Button("Already done", systemImage: "checkmark") { act { planning.complete(current) } }
+                            Spacer()
+                            Button("That’s enough") { act { planning.finish() } }
+                        }
+                        .buttonStyle(.borderless).type(.subheadline)
+                    }
+                    .listRowSeparator(.hidden)
+                } else { dayList(progress) }
+                fullness.listRowSeparator(.hidden)
+            }
+        }
+        .background(tones.background.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline).toolbarBackground(.hidden, for: .navigationBar)
+        .sensoryFeedback(.selection, trigger: steps)
+        .sheet(item: $picking) { item in
+            DateSheet(schedule: item.task.schedule) { new in
+                act { planning.choose(item, ["due_date": JSON(new.dueDate), "due_time": JSON(new.dueTime), "recurrence": JSON(new.recurrence)]) }
+            }
+        }
+        .loads("/stats?days=70", into: $stats)
+        // Also when the next day starts while this is open.
+        .onChange(of: state.today, initial: true) { planning.open() }
+        .onChange(of: [progress.current?.task.id, "\(progress.number) \(space.connection.loaded) \(space.connection.online)"], initial: true) { planning.finishWhenDone() }
+    }
+
+    private func act(back: Bool = false, _ run: () -> Void) {
+        backwards = back
+        steps += 1
+        withAnimation(.snappy, run)
+    }
+
+    private func header(_ time: Date, isDone: Bool) -> some View {
+        let clock = localTime(time).split(separator: ":").compactMap { Double($0) }, hour = clock[0] + clock[1] / 60
+        let greeting = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+        let name = space.state.user?.name.split(separator: " ").first.map(String.init) ?? ""
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(isDone ? "Your day" : "\(greeting), \(name)").type(.title, .bold)
+            Text(formatLongDate(space.state.today)).type(.body)
+        }
+        .foregroundStyle(Color(hex: Light.at(hour).look.ink))
+        .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 112).frame(maxWidth: .infinity, alignment: .leading)
+        .background { Landscape(hour: hour, month: Int(space.state.today.dropFirst(5).prefix(2)) ?? 1).ignoresSafeArea(edges: .top) }
+    }
+
+    private func choices(_ item: ToPlan) -> some View {
+        let today = space.state.today, tomorrow = day(today, plus: 1), next = planning.skips(item.task)
+        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
+            choice("Today", item.reason.isSuggestion && item.reason != .good ? "Get ahead" : "I’ll do it", "star", main: true) { planning.choose(item, ["due_date": .string(today)]) }
+            choice("Tomorrow", String(formatLongDate(tomorrow).split(separator: " ")[0]), "sunrise") { planning.choose(item, ["due_date": .string(tomorrow)]) }
+            choice("Later", "Pick a day", "calendar") { picking = item }
+            if item.reason.isSuggestion { choice("Not now", "Leave it as it is", "arrow.right") { planning.choose(item) } }
+            else if let next { choice("Skip it", "Again \(inText(next, today: today))", "repeat") { planning.letGo(item) } }
+            else { choice("Let it go", "Takes off the date", "xmark") { planning.letGo(item) } }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func choice(_ name: String, _ hint: String, _ icon: String, main: Bool = false, _ run: @escaping () -> Void) -> some View {
+        Button { act(run) } label: {
+            HStack(spacing: 11) {
+                Image(systemName: icon).font(.title3).foregroundStyle(main ? tones.onAccent : tones.accent).frame(width: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name).type(.subheadline, .semibold)
+                    Text(hint).type(.caption).opacity(0.85).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(main ? tones.onAccent : tones.text)
+            .padding(13).background(main ? tones.accent : tones.hover, in: .rect(cornerRadius: 14)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func dayList(_ progress: Planning.Progress) -> some View {
+        let mine = planning.myDay
+        if mine.isEmpty { ContentUnavailableView("Nothing planned", systemImage: "sun.max", description: Text("A day off, or room for something new.")).listRowSeparator(.hidden) }
+        TaskRows(tasks: mine, canMove: true, onOrder: space.saveOrder)
+        Group {
+            Button("Add task", systemImage: "plus") { add(NewTask(dueDate: space.state.today)) }.foregroundStyle(.tint)
+            if mine.count > 1 { Footnote("Hold a task to drag it into the order you want to do them. Those with a time follow the clock.") }
+            HStack {
+                if progress.canGoBack { Button("Back", systemImage: "chevron.left") { act(back: true) { planning.goBack() } } }
+                else if !space.state.toPlan.isEmpty { Button("Go through it again", systemImage: "repeat") { act { planning.again() } } }
+                Spacer()
+                Button("Start my day") {
+                    planning.finish()
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent).foregroundStyle(tones.onAccent)
+            }
+            .buttonStyle(.borderless)
+        }
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder private var fullness: some View {
+        let today = space.state.today, completed = (stats?.recent ?? []).map { localDate(ms: $0.at) }
+        let planned = planning.chosen, done = completed.count { $0 == today }, pace = usualPace(completed, today: today)
+        let words = describeDay(planned: planned, done: done, pace: pace), dots = min(24, max(planned + done, pace?.count ?? 0))
+        if dots > 0 {
+            VStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    ForEach(0..<dots, id: \.self) { i in
+                        Circle().fill(i < done ? tones.accent.opacity(0.4) : i >= done + planned ? tones.line : pace.map { i >= $0.count } == true ? tones.soon : tones.accent).frame(width: 9, height: 9)
+                    }
+                }
+                .accessibilityHidden(true)
+                Text(words.text).type(.footnote).foregroundStyle(words.over ? tones.soon : tones.muted).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 8)
+        }
+    }
+}
+
+extension ToPlan: @retroactive Identifiable { public var id: String { task.id } }
+
+private struct PlanCard: View {
+    @Environment(Space.self) private var space
+    @Environment(\.tones) private var tones
+    @Environment(\.open) private var open
+    let item: ToPlan
+    let count: String
+
+    var body: some View {
+        let state = space.state, task = item.task, project = state.project(task.projectId)
+        Button { open(.task(task.id)) } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text(why).type(.footnote, .semibold).foregroundStyle(item.reason == .overdue ? tones.danger : tones.accent)
+                    Spacer()
+                    Text(count).type(.footnote).foregroundStyle(.secondary)
+                }
+                Text(task.content).type(.title2, .semibold).lineLimit(6)
+                if !task.description.isEmpty { Text(task.description).foregroundStyle(.secondary).lineLimit(3) }
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) { ProjectMark(project: project); Text(project?.name ?? "") }
+                    if let parent = state.task(task.parentId) { Label(parent.content, systemImage: "checklist") }
+                    if task.priority < 4 { Label { Text(priorityNames[task.priority]) } icon: { Image(systemName: "flag").foregroundStyle(tones.priority(task.priority)) } }
+                    if let time = task.dueTime { Label(formatTime(time, hour12: state.hour12), systemImage: "clock") }
+                    if let rule = task.recurrence { Label(describeRule(rule), systemImage: "repeat") }
+                    let below = state.subtasks(of: task.id).count { !$0.isDone }
+                    if below > 0 { Label("\(below) subtask\(below == 1 ? "" : "s") to do", systemImage: "checklist") }
+                    if !task.labels.isEmpty { Label(task.labels.joined(separator: ", "), systemImage: "tag") }
+                    let others = state.members(of: task.projectId).filter { $0.id != state.me }
+                    if let first = others.first { Label("Also for \(others.count == 1 ? first.name : "\(others.count) others")", systemImage: "person.2") }
+                }
+                .type(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+            .background(tones.raised, in: .rect(cornerRadius: 18)).overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(tones.line, lineWidth: 1) }
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+        }
+        .buttonStyle(.plain).accessibilityHint("Opens the task")
+    }
+
+    private var why: String {
+        let task = item.task, today = space.state.today
+        switch item.reason {
+        case .overdue: return "Was due \(inText(task.dueDate!, today: today))"
+        case .today: return "Due today"
+        case .good: return describeRipeness(task, today: today)
+        default: return task.dueDate.map { "Coming up \(inText($0, today: today))" } ?? "Important, without a date"
+        }
+    }
+}
