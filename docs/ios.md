@@ -9,7 +9,7 @@ and assigned tasks are only looked for when iOS lets the app run in the backgrou
 
 The looks of the app and of projects are the same as on the website, and can be changed in the app too.
 
-Not there yet: widgets, sharing to the app, templates, the board, several accounts, and managing labels and members.
+Not there yet: widgets, sharing to the app, and several accounts.
 
 ## Where things are
 

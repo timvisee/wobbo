@@ -16,9 +16,14 @@ private struct ProjectPage: View {
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     @Environment(\.add) private var add
+    @Environment(\.tones) private var tones
     let project: Project
     @State private var editing = false
     @State private var styling = false
+    @State private var sharing = false
+    @State private var saving = false
+    @State private var using: TemplateUse?
+    @State private var leaving = false
     @State private var deleting = false
     @State private var naming = false
     /** The section to rename, or a new one. */
@@ -32,26 +37,16 @@ private struct ProjectPage: View {
         let open = all.filter { !$0.isDone }
         let shown = view.waiting ? open : open.filter { !state.isWaiting($0) }
         let sections = state.sections(of: project.id)
-        PageList {
-            if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 118).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
-            if view.group == .section {
-                let canMove = view.sort == .manual
-                TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
-                ForEach(sections) { section in
-                    Section {
-                        TaskRows(tasks: state.sorted(shown.filter { $0.sectionId == section.id }, view), showProject: false, canMove: canMove)
-                    } header: { header(section) }
+        Group {
+            if project.isBoard {
+                VStack(spacing: 0) {
+                    if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 84) }
+                    TemplateBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
+                    BoardView(project: project, view: view, tasks: shown, addSection: { startNaming(nil) }, sectionMenu: { AnyView(menu($0)) })
                 }
-            } else {
-                ForEach(state.groups(shown, view, project)) { group in
-                    Section { TaskRows(tasks: group.tasks, showProject: false, canMove: view.group == .none && view.sort == .manual) } header: { if !group.title.isEmpty { Heading(group.title) } }
-                }
-            }
-            WaitingHint(count: open.count - shown.count, page: .project, project: project)
-            if view.completed { CompletedSection(projectId: project.id) }
+                .surface(tones)
+            } else { list(state, view, open, shown, sections) }
         }
-        
-        .overlay { if open.isEmpty, sections.isEmpty, !view.completed { ContentUnavailableView("Nothing here", systemImage: "list.bullet", description: Text("Add a task to start with.")) } }
         .animation(.default, value: state.data.tasks)
         .refreshable { await space.synchronize() }
         .navigationTitle(title)
@@ -61,8 +56,14 @@ private struct ProjectPage: View {
                 ViewMenu(page: .project, project: project)
                 Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
                 if space.state.settings.looks { Button("Look", systemImage: "paintpalette") { styling = true } }
+                if state.settings.uses(.templates) {
+                    Button("Add from a template", systemImage: "doc.on.doc") { using = TemplateUse(into: project.id) }
+                    Button("Save as template", systemImage: "square.and.arrow.down") { saving = true }
+                }
                 if !project.isInbox {
+                    Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
                     Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
+                    if project.ownerId != state.me { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }
                     if project.ownerId == state.me {
                         Button("Edit project", systemImage: "pencil") { editing = true }
                         Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
@@ -74,6 +75,15 @@ private struct ProjectPage: View {
         .adds(NewTask(projectId: project.id))
         .sheet(isPresented: $editing) { ProjectSheet(project: project) }
         .sheet(isPresented: $styling) { LookSheet(project: project) }
+        .sheet(isPresented: $sharing) { ShareSheet(id: project.id) }
+        .sheet(isPresented: $saving) { SaveTemplateSheet(project: project) }
+        .sheet(item: $using) { UseTemplateSheet(use: $0) }
+        .confirmationDialog("Leave “\(project.name)”?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Leave project", role: .destructive) {
+                space.removeMember(project, state.me)
+                dismiss()
+            }
+        } message: { Text("Someone has to add you again to get it back.") }
         .confirmationDialog("Delete “\(project.name)”?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete project", role: .destructive) {
                 space.delete(project)
@@ -94,6 +104,30 @@ private struct ProjectPage: View {
         }
     }
 
+    private func list(_ state: Overview, _ view: ViewOptions, _ open: [Task], _ shown: [Task], _ sections: [ProjectSection]) -> some View {
+        PageList {
+            if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 118).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
+            TemplateBanner(project: project)
+            if view.group == .section {
+                let canMove = view.sort == .manual
+                TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
+                ForEach(sections) { section in
+                    Section {
+                        TaskRows(tasks: state.sorted(shown.filter { $0.sectionId == section.id }, view), showProject: false, canMove: canMove)
+                    } header: { header(section) }
+                }
+            } else {
+                ForEach(state.groups(shown, view, project)) { group in
+                    Section { TaskRows(tasks: group.tasks, showProject: false, canMove: view.group == .none && view.sort == .manual) } header: { if !group.title.isEmpty { Heading(group.title) } }
+                }
+            }
+            WaitingHint(count: open.count - shown.count, page: .project, project: project)
+            if view.completed { CompletedSection(projectId: project.id) }
+        }
+        
+        .overlay { if open.isEmpty, sections.isEmpty, !view.completed { ContentUnavailableView("Nothing here", systemImage: "list.bullet", description: Text("Add a task to start with.")) } }
+    }
+
     private var title: String { [space.state.look(of: project.id)?.emoji, project.name].compactMap { $0 }.joined(separator: " ") }
 
     private func startNaming(_ section: ProjectSection?) {
@@ -102,15 +136,19 @@ private struct ProjectPage: View {
         naming = true
     }
 
+    private func menu(_ section: ProjectSection) -> some View {
+        Menu("Section actions", systemImage: "ellipsis") {
+            Button("Rename", systemImage: "pencil") { startNaming(section) }
+            Button("Delete", systemImage: "trash", role: .destructive) { removing = section }
+        }
+        .labelStyle(.iconOnly)
+    }
+
     private func header(_ section: ProjectSection) -> some View {
         HStack(spacing: 18) {
             Text(section.name).type(.headline).foregroundStyle(.primary)
             Spacer()
-            Menu("Section actions", systemImage: "ellipsis") {
-                Button("Rename", systemImage: "pencil") { startNaming(section) }
-                Button("Delete", systemImage: "trash", role: .destructive) { removing = section }
-            }
-            .labelStyle(.iconOnly)
+            menu(section)
             Button("Add task to \(section.name)", systemImage: "plus") { add(NewTask(projectId: project.id, sectionId: section.id)) }.labelStyle(.iconOnly)
         }
         .textCase(nil)
@@ -125,15 +163,17 @@ struct ProjectSheet: View {
     var created: (String) -> Void = { _ in }
     @State private var name = ""
     @State private var color = "blue"
+    @State private var layout = "list"
 
     var body: some View {
         NavigationStack {
             PageForm {
                 TextField("Name", text: $name).accessibilityIdentifier("project-name")
+                Picker("Layout", selection: $layout) { Label("List", systemImage: "list.bullet").tag("list"); Label("Board", systemImage: "rectangle.split.3x1").tag("board") }.pickerStyle(.segmented)
                 ColorGrid(color: color) { color = $0 ?? color }
             }
             .navigationTitle(project == nil ? "New project" : "Edit project").navigationBarTitleDisplayMode(.inline)
-            .onAppear { if let project { (name, color) = (project.name, project.color) } }
+            .onAppear { if let project { (name, color, layout) = (project.name, project.color, project.layout) } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
@@ -144,7 +184,7 @@ struct ProjectSheet: View {
 
     private func save() {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let project { space.update(project, ["name": .string(name), "color": .string(color)]) } else { created(space.addProject(name: name, color: color)) }
+        if let project { space.update(project, ["name": .string(name), "color": .string(color), "layout": .string(layout)]) } else { created(space.addProject(name: name, color: color, layout: layout)) }
         dismiss()
     }
 }

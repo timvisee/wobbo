@@ -5,7 +5,7 @@ import WobboCore
 
 /** Where people can go. */
 enum Route: Hashable {
-    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics
+    case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics, templates, labels
 }
 
 extension EnvironmentValues {
@@ -39,6 +39,8 @@ struct Pages<Content: View>: View {
                 case .features: FeatureSettings()
                 case .plan: PlanView()
                 case .statistics: StatisticsView()
+                case .templates: TemplatesView()
+                case .labels: LabelsView()
                 }
             }
         }
@@ -69,6 +71,8 @@ struct TaskRow: View {
     var showProject = true
     var showDate = true
     var isGrouped = false
+    /** On a board, where holding it is for moving. */
+    var isCard = false
     @State private var scheduling = false
     /** Shown as done before it goes away. */
     @State private var completing = false
@@ -96,13 +100,13 @@ struct TaskRow: View {
             Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
             Button("Date", systemImage: "calendar") { scheduling = true }.tint(.orange)
         }
-        .contextMenu {
+        .modifier(Held(hasMenu: !isCard) {
             Button("Today", systemImage: "star") { space.setSchedule([task], moved(to: state.today)) }
             Button("Tomorrow", systemImage: "sunrise") { space.setSchedule([task], moved(to: day(state.today, plus: 1))) }
             Button("Pick a date", systemImage: "calendar") { scheduling = true }
             PriorityMenu(value: task.priority) { space.update(task, ["priority": JSON($0)]) }
             Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
-        }
+        })
         .sheet(isPresented: $scheduling) { DateSheet(schedule: task.schedule) { space.setSchedule([task], $0) } }
     }
 
@@ -147,6 +151,12 @@ struct TaskRow: View {
         if showProject, let project = state.project(task.projectId), !project.isInbox { all.append(Detail(text: project.name)) }
         return all + task.labels.map { Detail(text: "@\($0)") }
     }
+}
+
+private struct Held<Items: View>: ViewModifier {
+    let hasMenu: Bool
+    @ViewBuilder let items: Items
+    @ViewBuilder func body(content: Content) -> some View { if hasMenu { content.contextMenu { items } } else { content } }
 }
 
 struct CheckButton: View {

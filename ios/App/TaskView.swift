@@ -31,7 +31,7 @@ private struct TaskPage: View {
 
     private enum Field { case name, about, comment }
     private enum Sheet: String, Identifiable {
-        case date, wait, labels
+        case date, wait, labels, turns, template
         var id: String { rawValue }
     }
     private var state: Overview { space.state }
@@ -81,6 +81,7 @@ private struct TaskPage: View {
                     Menu("Task actions", systemImage: "ellipsis") {
                         Button("Go to project", systemImage: "list.bullet") { open(.project(task.projectId)) }
                         if state.settings.uses(.waiting) || state.isWaiting(task) { Button("Hide until a day", systemImage: "hourglass") { sheet = .wait } }
+                        if state.settings.uses(.templates) { Button("Save as template", systemImage: "square.and.arrow.down") { edit(.template) } }
                         Button("Delete", systemImage: "trash", role: .destructive) {
                             space.delete([task])
                             dismiss()
@@ -96,6 +97,8 @@ private struct TaskPage: View {
             case .date: DateSheet(schedule: latest.schedule) { space.setSchedule([latest], $0) }
             case .wait: WaitSheet(task: latest)
             case .labels: LabelSheet(task: latest)
+            case .turns: TurnsSheet(task: latest)
+            case .template: if let project = state.project(task.projectId) { SaveTemplateSheet(project: project, task: latest) }
             }
         }
         .onAppear(perform: show)
@@ -217,6 +220,8 @@ private struct TaskPage: View {
             Menu {
                 Button("Nobody") { space.update(latest, ["assignee_id": nil]) }
                 ForEach(state.members(of: task.projectId)) { member in Button(member.name) { space.update(latest, ["assignee_id": .string(member.id)]) } }
+                if next != nil { Button(task.assigneeId == state.me ? "Skip my turn" : "Skip this turn", systemImage: "arrow.right") { space.skipTurn(latest) } }
+                if next != nil || state.settings.uses(.chores) { Button("Take turns", systemImage: "arrow.triangle.2.circlepath") { edit(.turns) } }
             } label: {
                 row(next == nil ? "Assignee" : "Turn") { Image(systemName: "person") } content: {
                     Text(person?.name ?? "Assign").foregroundStyle(person == nil ? tones.muted : tones.text)

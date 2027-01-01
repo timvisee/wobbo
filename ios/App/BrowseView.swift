@@ -6,6 +6,7 @@ struct BrowseView: View {
     @Environment(Space.self) private var space
     @Environment(\.open) private var open
     @State private var adding = false
+    @State private var using: TemplateUse?
 
     var body: some View {
         let state = space.state, projects = state.activeProjects.filter { !$0.isInbox }, favorites = projects.filter(\.favorite)
@@ -22,8 +23,9 @@ struct BrowseView: View {
             Section {
                 ForEach(projects.filter { !$0.favorite }) { row($0) }
                 Button("Add project", systemImage: "plus") { adding = true }.foregroundStyle(.tint)
+                if state.settings.uses(.templates) { Button("Use a template", systemImage: "doc.on.doc") { using = TemplateUse() }.foregroundStyle(.tint) }
             } header: { Text("Projects") }
-            if !state.labels.isEmpty { Section("Labels") { ForEach(state.labels, id: \.self) { item("@\($0)", "tag", .label($0)) } } }
+            if !state.labels.isEmpty { Section("Labels") { ForEach(state.labels.sorted { (state.label($0)?.favorite ?? false) && !(state.label($1)?.favorite ?? false) }, id: \.self) { name in NavigationLink(value: Route.label(name)) { Label { Text("@\(name)") } icon: { LabelMark(name: name) } } } } }
             if !archived.isEmpty { Section { DisclosureGroup("Archived") { ForEach(archived) { row($0) } } } }
         }
         .environment(\.tones, theme.side)
@@ -32,6 +34,7 @@ struct BrowseView: View {
         .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { open(.settings) } } }
         .adds(NewTask())
         .sheet(isPresented: $adding) { ProjectSheet { open(.project($0)) } }
+        .sheet(item: $using) { UseTemplateSheet(use: $0) }
     }
 
     private func row(_ project: Project) -> some View {
@@ -90,6 +93,8 @@ struct SettingsView: View {
                 NavigationLink("Appearance", value: Route.appearance)
                 NavigationLink("Reminders", value: Route.reminders)
                 NavigationLink("Features", value: Route.features)
+                NavigationLink("Labels", value: Route.labels)
+                if state.settings.uses(.templates) { NavigationLink("Templates", value: Route.templates) }
             }
             Section("Dates") {
                 Picker("Time", selection: setting("time_format", state.settings.timeFormat)) {
