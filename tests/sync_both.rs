@@ -194,8 +194,15 @@ impl Inner {
 
 async fn answer(
     State(other): State<Other>,
+    headers: axum::http::HeaderMap,
     Form(form): Form<BTreeMap<String, String>>,
 ) -> axum::response::Response {
+    // Another key is of someone else.
+    let key = headers["authorization"].to_str().unwrap().to_owned();
+    let account = match key.strip_prefix("Bearer key-") {
+        Some(name) => json!({ "id": name, "email": format!("{name}@example.com") }),
+        None => json!({ "id": "me", "email": "anna@example.net" }),
+    };
     let mut other = other.0.lock().unwrap();
     if let Some(status) = other.status {
         return (StatusCode::from_u16(status).unwrap(), "no").into_response();
@@ -220,7 +227,7 @@ async fn answer(
     let since = form["sync_token"].parse::<i64>().ok();
     let mut answer = json!({
         "sync_token": other.version.to_string(),
-        "user": { "id": "me", "email": "anna@example.net" },
+        "user": account,
     });
     for kind in ["projects", "sections", "items", "notes"] {
         let things = other.things.iter().filter(|((k, _), _)| *k == kind);
@@ -1266,6 +1273,18 @@ async fn links_people() {
         (&people[0]["name"], &people[0]["suggested"]),
         (&json!("Bob"), &bob_id)
     );
+    // By itself, as it's the same address.
+    settle(&app).await;
+    assert_eq!(state_of(&mut anna).await["people"][0]["user_id"], bob_id);
+    assert_eq!(task(&mut anna, "Rake").await["assignee_id"], bob_id);
+    // Not again when that's wrong.
+    let nobody = json!({ "id": "b", "user_id": null });
+    anna.ok("PUT", "/me/sync/people", nobody).await;
+    settle(&app).await;
+    assert_eq!(
+        state_of(&mut anna).await["people"][0]["user_id"],
+        Value::Null
+    );
     let link = json!({ "id": "b", "user_id": bob_id });
     anna.ok("PUT", "/me/sync/people", link).await;
     assert_eq!(task(&mut anna, "Rake").await["assignee_id"], bob_id);
@@ -1336,4 +1355,264 @@ async fn administrators_can_sync_everyone_now() {
     let options = json!({ "maintenance": false, "account_sync": false });
     anna.ok("PATCH", "/admin/options", options).await;
     anna.err("POST", "/admin/jobs/sync", Value::Null, 400).await;
+}
+
+/// Anna and Ben share p there, and each have an account of their own here. Anna
+/// syncs it already.
+async fn two_accounts<'a>(
+    app: &App,
+    server: &'a Server,
+    other: &Other,
+) -> (Client<'a>, Client<'a>) {
+    other.with(|inner| {
+        inner.people = [
+            json!([{ "id": "anna", "full_name": "Anna", "email": "anna@example.com" },
+                { "id": "ben", "full_name": "Ben", "email": "ben@example.com" }]),
+            json!([{ "project_id": "p", "user_id": "anna", "state": "active" },
+                { "project_id": "p", "user_id": "ben", "state": "active" }]),
+        ];
+    });
+    let mut anna = server.register("anna", None).await;
+    let invite = anna.ok("POST", "/invites", json!({})).await;
+    let ben = server.register("ben", invite["token"].as_str()).await;
+    set_up(
+        &mut anna,
+        json!({ "token": "key-anna", "projects": ["p"], "direction": "here" }),
+    )
+    .await;
+    settle(app).await;
+    (anna, ben)
+}
+
+async fn projects(client: &mut Client<'_>) -> Vec<Value> {
+    let state = client.state().await;
+    let all = state["projects"].as_array().unwrap().iter();
+    all.filter(|project| project["is_inbox"] == false && project["archived"] == false)
+        .cloned()
+        .collect()
+}
+
+fn ben_syncs() -> Value {
+    json!({ "token": "key-ben", "projects": ["p"], "direction": "here" })
+}
+
+async fn look(client: &mut Client<'_>) -> Value {
+    let found = client
+        .ok("POST", "/me/sync/look", json!({ "token": "key-ben" }))
+        .await;
+    let mut all = found["projects"].as_array().unwrap().iter();
+    all.find(|project| project["id"] == "p").unwrap().clone()
+}
+
+#[tokio::test]
+async fn joins_the_project_of_someone_else() {
+    let (app, server, other) = start(&["Rake", "Water"]).await;
+    other.with(|inner| inner.set("rake", json!({ "responsible_uid": "ben" })));
+    let (mut anna, mut ben) = two_accounts(&app, &server, &other).await;
+    let garden = projects(&mut anna).await[0]["id"].clone();
+    let found = look(&mut ben).await;
+    assert_eq!(
+        (&found["shared_by"], &found["joins"]),
+        (&json!("anna"), &json!(true))
+    );
+    set_up(&mut ben, ben_syncs()).await;
+    settle(&app).await;
+    let all = projects(&mut ben).await;
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["id"], garden);
+    assert_eq!(tasks(&mut anna).await.len(), 2);
+    let notices = anna.ok("GET", "/notices", Value::Null).await;
+    assert_eq!(notices["items"][0]["kind"], "joined");
+    // They are linked, so this is for the same person here.
+    let ben_id = ben.state().await["user"]["id"].clone();
+    assert_eq!(state_of(&mut anna).await["people"][0]["user_id"], ben_id);
+    assert_eq!(task(&mut anna, "Rake").await["assignee_id"], ben_id);
+
+    // Who was removed doesn't come back like this.
+    let path = format!(
+        "/projects/{}/members/{}",
+        garden.as_str().unwrap(),
+        ben_id.as_str().unwrap()
+    );
+    anna.ok("DELETE", &path, Value::Null).await;
+    ben.ok("DELETE", "/me/sync", Value::Null).await;
+    assert_eq!(look(&mut ben).await["shared_by"], Value::Null);
+    set_up(&mut ben, ben_syncs()).await;
+    settle(&app).await;
+    assert_ne!(projects(&mut ben).await[0]["id"], garden);
+    assert_eq!(ben.state().await["doubles"], json!([]));
+}
+
+#[tokio::test]
+async fn joins_only_who_is_in_it_there() {
+    let (app, server, other) = start(&["Rake"]).await;
+    let (mut anna, mut ben) = two_accounts(&app, &server, &other).await;
+    sqlx::query("DELETE FROM sync_members")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    other.with(|inner| inner.people = Default::default());
+    set_up(&mut ben, ben_syncs()).await;
+    settle(&app).await;
+    let (ours, theirs) = (projects(&mut anna).await, projects(&mut ben).await);
+    assert_ne!(ours[0]["id"], theirs[0]["id"]);
+    assert_eq!(ben.state().await["doubles"], json!([]));
+}
+
+#[tokio::test]
+async fn merges_a_project_that_is_here_twice() {
+    let (app, server, other) = start(&["Rake", "Water", "Mow"]).await;
+    let (mut anna, mut ben) = two_accounts(&app, &server, &other).await;
+    let garden = projects(&mut anna).await[0]["id"].clone();
+    let garden = garden.as_str().unwrap();
+    // This isn't there, so Anna is asked first.
+    let secret = json!({ "content": "Secret", "project_id": garden });
+    anna.ok("POST", "/tasks", secret).await;
+    assert_eq!(look(&mut ben).await["joins"], false);
+    set_up(&mut ben, ben_syncs()).await;
+    settle(&app).await;
+    let own = projects(&mut ben).await[0]["id"].clone();
+    assert_ne!(own, garden);
+    assert_eq!(ben.state().await["doubles"], json!([]));
+    let notices = anna.ok("GET", "/notices", Value::Null).await;
+    assert_eq!(notices["items"][0]["kind"], "same");
+    assert_eq!(notices["items"][0]["actor"], "ben");
+
+    // Only in the project of Ben, along with what is in both.
+    let path = format!("/projects/{}/sections", own.as_str().unwrap());
+    let beds = ben.ok("POST", &path, json!({ "name": "Beds" })).await;
+    let dig = json!({ "content": "Dig", "project_id": own, "section_id": beds["id"] });
+    let dig = ben.ok("POST", "/tasks", dig).await;
+    let rake = task(&mut ben, "Rake").await["id"].clone();
+    for (name, parent) in [("In dig", &dig["id"]), ("In rake", &rake)] {
+        let new = json!({ "content": name, "parent_id": parent, "waits_for": null });
+        ben.ok("POST", "/tasks", new).await;
+    }
+    change(&mut ben, "Dig", json!({ "waits_for": rake })).await;
+    change(&mut ben, "Mow", json!({ "parent_id": dig["id"] })).await;
+    let path = format!("/tasks/{}/comments", rake.as_str().unwrap());
+    ben.ok("POST", &path, json!({ "content": "With the big one" }))
+        .await;
+    change(&mut anna, "Water", json!({ "priority": 2 })).await;
+    delete(&mut anna, "Mow").await;
+
+    let share = json!({ "email": "ben@example.com" });
+    anna.ok("POST", &format!("/projects/{garden}/members"), share)
+        .await;
+    let doubles = ben.state().await["doubles"].clone();
+    assert_eq!(
+        doubles,
+        json!([{ "project_id": own, "other_id": garden, "name": "Garden", "owner": "anna" }])
+    );
+    assert_eq!(anna.state().await["doubles"], json!([]));
+    let merge = json!({ "project_id": own, "into": garden });
+    anna.err("POST", "/me/doubles", merge.clone(), 400).await;
+    let expected = json!({ "moved": 3, "same": 2, "left": 1, "comments": 1 });
+    let mut preview = merge.clone();
+    preview["preview"] = json!(true);
+    assert_eq!(ben.ok("POST", "/me/doubles", preview).await, expected);
+    assert_eq!(projects(&mut ben).await.len(), 2);
+    assert_eq!(ben.ok("POST", "/me/doubles", merge.clone()).await, expected);
+    ben.err("POST", "/me/doubles", merge, 400).await;
+
+    for _ in 0..2 {
+        let all = projects(&mut ben).await;
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0]["id"], garden);
+        let found = tasks(&mut anna).await;
+        let mut names: Vec<_> = found
+            .iter()
+            .map(|t| t["content"].as_str().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["Dig", "In dig", "In rake", "Rake", "Secret", "Water"]
+        );
+        let rake = task(&mut anna, "Rake").await;
+        let dig = task(&mut anna, "Dig").await;
+        assert_eq!(dig["waits_for"], rake["id"]);
+        assert_eq!(task(&mut anna, "In dig").await["parent_id"], dig["id"]);
+        assert_eq!(task(&mut anna, "In rake").await["parent_id"], rake["id"]);
+        assert_eq!(task(&mut anna, "Water").await["priority"], 2);
+        let state = anna.state().await;
+        let sections = state["sections"].as_array().unwrap();
+        let beds = sections.iter().find(|s| s["name"] == "Beds").unwrap();
+        assert_eq!(dig["section_id"], beds["id"]);
+        let path = format!("/tasks/{}/comments", rake["id"].as_str().unwrap());
+        let comments = anna.ok("GET", &path, Value::Null).await;
+        assert_eq!(comments[0]["content"], "With the big one");
+        assert_eq!(
+            state_of(&mut ben).await["projects"][0]["project_id"],
+            garden
+        );
+        // And it stays like that.
+        settle(&app).await;
+    }
+    // What wasn't there anymore can be found back.
+    let state = ben.state().await;
+    let mut all = state["projects"].as_array().unwrap().iter();
+    let old = all.find(|project| project["id"] == own).unwrap();
+    assert_eq!(
+        (&old["name"], &old["archived"]),
+        (&json!("Garden (merged)"), &json!(true))
+    );
+    assert_eq!(task(&mut ben, "Mow").await["project_id"], own);
+    // Both follow what happens there.
+    other.with(|inner| {
+        inner.put("items", "new", item("new", "p", "New"));
+        inner.set("rake", json!({ "content": "Rake it" }));
+    });
+    settle(&app).await;
+    task(&mut ben, "New").await;
+    let found = tasks(&mut ben).await;
+    let count = |name: &str| found.iter().filter(|t| t["content"] == name).count();
+    assert_eq!((count("New"), count("Rake it")), (1, 1));
+}
+
+/// Both had it in sync for long before they knew. Who started last is asked.
+#[tokio::test]
+async fn merges_without_an_invite_and_goes_on_both_ways() {
+    let (app, server, other) = start(&["Rake", "Water"]).await;
+    let (mut anna, mut ben) = two_accounts(&app, &server, &other).await;
+    sqlx::query("UPDATE projects SET archived = 1 WHERE is_inbox = 0")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let both = json!({ "token": "key-ben", "projects": ["p"] });
+    set_up(&mut ben, both).await;
+    settle(&app).await;
+    sqlx::query("UPDATE projects SET archived = 0")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let garden = projects(&mut anna).await[0]["id"].clone();
+    assert_eq!(anna.state().await["doubles"], json!([]));
+    let double = ben.state().await["doubles"][0].clone();
+    assert_eq!(double["other_id"], garden);
+    other.log();
+
+    let keep = json!({ "project_id": double["project_id"], "into": garden });
+    ben.ok("DELETE", "/me/doubles", keep.clone()).await;
+    assert_eq!(ben.state().await["doubles"], json!([]));
+    sqlx::query("DELETE FROM kept_projects")
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let merged = ben.ok("POST", "/me/doubles", keep).await;
+    assert_eq!(
+        merged,
+        json!({ "moved": 0, "same": 2, "left": 0, "comments": 0 })
+    );
+    settle(&app).await;
+    // That changes nothing there.
+    assert_eq!(other.log(), [""; 0]);
+    assert_eq!(projects(&mut ben).await.len(), 1);
+    change(&mut ben, "Rake", json!({ "content": "Rake it" })).await;
+    let new = json!({ "content": "New", "project_id": garden });
+    ben.ok("POST", "/tasks", new).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["New", "Rake it", "Water"]);
+    assert_eq!(tasks(&mut anna).await.len(), 3);
 }

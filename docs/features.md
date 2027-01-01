@@ -348,9 +348,8 @@ comments.
 - **When it stops working**, such as when the key was replaced, you always get a notification: here, on your devices
   and by email if the server can send that. There is no setting to turn these off. The notification goes away once it
   works again, or when you stop syncing.
-- **Who does it**: under *People* you can tell who someone there is here. Tasks are then for the same person on both
-  sides. Wobbo suggests who has the same email address. They have to be in the project here, so share it first: Wobbo
-  never gives someone access by itself.
+- **Who does it**: tasks are for the same person on both sides. Wobbo links people who share a project here and there
+  when they have the same email address, or sync that account themselves. You can change that under *People*.
 - **Administrators** can turn it off for everyone under *Administration → Settings*. Who uses it gets a notification,
   and it goes on when it's turned on again.
 - **The key** is stored encrypted and never shown again. *Stop syncing* erases it, and keeps all tasks on both sides.
@@ -367,14 +366,28 @@ It's careful with what can't be undone:
   is more than half. It also asks before adding more than 300 tasks there. This goes for both directions, and what
   happened earlier that day counts too.
 
-When a project is shared with the same people here and there, each of them can sync it. Wobbo recognizes that it's the
-same project if it was shared here first, so nothing is added twice. Otherwise everyone gets a project of their own.
-
 What doesn't go along, in either direction: completed tasks from before (an import can get those), files, filters,
 durations, location reminders, the order of tasks, and deleted comments. Changes to your own comments, and new names
 of sections and of your own projects, only come here. A deadline there goes in the description. So does a repeat that
 Wobbo doesn't know, and then the date still follows. Repeats that the other app doesn't know, such as `every ~2 weeks`,
 only send their date.
+
+#### Projects that you share there
+
+When you share a project at the other app, each of you can sync it, and you get one project together here:
+
+- Who starts to sync it joins the project of the person who already does, by itself. Its owner gets a notification.
+  This only happens when both of you are in it there, and every open task in it comes from there. Anything else in that
+  project can be seen too, such as tasks that you completed here.
+- If there are also tasks that are only here, Wobbo doesn't share it without asking. The owner gets a notification to
+  share it, and until then you get a project of your own.
+- Who left a project here or was removed from it doesn't get back in like this. Neither does this happen with another
+  Wobbo server, where you share a project yourself.
+
+If you have the same project twice, such as when you both imported it before, Wobbo offers to **merge** yours into the
+other one. You see that at the top of the project and in the sync settings. It first tells what will happen: tasks and
+comments that are only in yours move there, and for tasks in both the other one stays as it is. Your old project goes
+to the archive with what is left, so nothing is deleted. Links for guests and API keys don't move along.
 
 ### Between two Wobbo servers
 

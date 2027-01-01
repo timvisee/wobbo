@@ -18,7 +18,9 @@ use crate::{
     auth::{Settings, User, clean_email, clean_text, hash_token},
     db::{Conn, Flag, client_id, id_taken, now},
     error::{Error, Result},
-    labels, look, notices, problems, tasks, templates,
+    labels, look, notices, problems,
+    sync::twice,
+    tasks, templates,
 };
 
 /// A project as seen by one of its members.
@@ -142,8 +144,13 @@ pub async fn add_member(conn: &mut Conn, project_id: &str, user_id: &str) -> Res
     )
     .bind(project_id)
     .bind(user_id)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    sqlx::query("DELETE FROM left_projects WHERE project_id = $1 AND user_id = $2")
+        .bind(project_id)
+        .bind(user_id)
+        .execute(conn)
+        .await?;
     Ok(())
 }
 
@@ -167,6 +174,8 @@ pub struct Everything {
     server: Value,
     /// The task or project of each unread notification.
     unread: Vec<String>,
+    /// Projects that are the same as one of someone else.
+    doubles: Vec<twice::Double>,
 }
 
 /// Everything the client needs to render, apart from completed tasks and
@@ -200,6 +209,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
     let labels = labels::load(&mut tx, &user.id).await?;
     let templates = templates::load(&mut tx, &user.id).await?;
     let unread = notices::unread(&mut tx, &user.id).await?;
+    let doubles = twice::find_doubles(&mut tx, &user.id).await?;
     tx.commit().await?;
 
     let mut by_project: BTreeMap<String, Vec<Value>> = BTreeMap::new();
@@ -221,6 +231,7 @@ pub async fn everything(app: &App, user: User) -> Result<Everything> {
         templates,
         server,
         unread,
+        doubles,
     })
 }
 
@@ -487,6 +498,15 @@ pub async fn unshare(
         .bind(&member_id)
         .execute(&mut *tx)
         .await?;
+    // Syncing doesn't bring them back.
+    sqlx::query(
+        "INSERT INTO left_projects (project_id, user_id) VALUES ($1, $2)
+         ON CONFLICT (project_id, user_id) DO NOTHING",
+    )
+    .bind(&id)
+    .bind(&member_id)
+    .execute(&mut *tx)
+    .await?;
     if member_id != user.id {
         // They could join again with the link that they used.
         sqlx::query("DELETE FROM invites WHERE project_id = $1 AND uses > 0")

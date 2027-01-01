@@ -24,6 +24,7 @@
   import Avatar from '../ui/Avatar.svelte'
   import CompletedRows from '../ui/CompletedRows.svelte'
   import CompletedList from '../ui/CompletedList.svelte'
+  import DoubleBanner from '../ui/DoubleBanner.svelte'
   import Empty from '../ui/Empty.svelte'
   import { finishStep } from '../ui/GettingStarted.svelte'
   import Icon from '../ui/Icon.svelte'
@@ -64,6 +65,7 @@
 
   const owner = $derived(project.owner_id === store.user?.id)
   const members = $derived(membersOf(project.id))
+  const doubles = $derived(store.doubles?.filter(({ project_id, other_id }) => project_id === project.id || other_id === project.id) ?? [])
   const look = $derived(lookOf(project))
   const banner = $derived(!!look && (isDrawing(look.header) || (look.header === 'image' && !!look.image)))
   $effect(() => {
@@ -339,6 +341,7 @@
     </div>
   </header>
   <TemplateBanner {project} />
+  {#each doubles as double (double.project_id + double.other_id)}<DoubleBanner {double} here={project.id} />{/each}
 
   {#if view.group === 'section'}
   <div class="groups" {@attach calm}>

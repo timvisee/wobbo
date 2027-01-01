@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.io.ByteArrayOutputStream
 
@@ -493,6 +494,47 @@ fun TemplateBanner(project: Project) {
             Button("Save", kind = Weight.Primary) { save() }
             Button("Use") { save()?.let { ui.useTemplate(it) } }
             Button("Cancel", kind = Weight.Quiet) { ui.ask("Stop editing ${quoted(template.name)}?", "Your changes to the template will be lost.", "Stop editing") { done() } }
+        }
+    }
+}
+
+/** When this project is also here as one of someone else, to merge them. */
+@Composable
+fun DoubleBanner(project: Project) {
+    val ui = ui
+    val double = state.data.doubles.find { it.projectId == project.id || it.otherId == project.id } ?: return
+    var busy by remember { mutableStateOf(false) }
+    val input = jsonOf("project_id" to double.projectId, "into" to double.otherId)
+    fun send(method: String, body: JsonObject, then: (JsonElement) -> Unit = {}) {
+        if (busy) return
+        busy = true
+        ui.launch {
+            try {
+                ui.space.request(method, "/me/doubles", body)?.let(then)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(shapes.large).background(tones.accentSoft).padding(14.dp), Arrangement.spacedBy(9.dp)) {
+        Text("You have this project twice", style = type.titleSmall)
+        Text("One is yours and one is of ${double.owner}. Merge them to work in the same project together.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button("Merge…", kind = Weight.Primary) {
+                send("POST", input + jsonOf("preview" to true)) { answer ->
+                    val merged = json.decodeFromJsonElement(Merged.serializer(), answer)
+                    ui.ask("Merge ${quoted(double.name)} into the one of ${double.owner}?", describeMerge(merged, double.owner), "Merge projects", danger = false) {
+                        send("POST", input) {
+                            ui.leave("/project/${project.id}")
+                            ui.openProject(double.otherId)
+                            ui.tell("Merged. You and ${double.owner} now use the same project")
+                        }
+                    }
+                }
+            }
+            Button("Keep both", kind = Weight.Quiet) {
+                ui.ask("Keep both projects?", "Each stays as it is, and Wobbo doesn’t ask this again.", "Keep both", danger = false) { send("DELETE", input) }
+            }
         }
     }
 }

@@ -510,7 +510,7 @@ async fn keeps_who_has_to_do_it() {
         .await;
     settle(&home.app).await;
 
-    // The user is known. Someone else is only suggested, after joining here.
+    // The user is known, and someone else with the same address after joining here.
     let me = id(&anna.state().await["user"]);
     assert_eq!(anna.find(&water).await.unwrap()["assignee_id"], me.as_str());
     assert!(anna.find(&rake).await.unwrap()["assignee_id"].is_null());
@@ -526,9 +526,12 @@ async fn keeps_who_has_to_do_it() {
     assert_eq!(people[0]["suggested"], bob_id.as_str());
     let hoe = anna.task(task("Hoe", &bob_id)).await;
     settle(&home.app).await;
-    assert!(other.find(&hoe).await.unwrap()["assignee_id"].is_null());
 
-    // Tasks that they had already come along, on both sides.
+    // Tasks that they had already come along, on both sides. Choosing the same is fine.
+    assert_eq!(
+        sync_of(&mut anna).await["people"][0]["user_id"],
+        bob_id.as_str()
+    );
     anna.ok("PUT", "/me/sync/people", link).await;
     assert_eq!(
         anna.find(&rake).await.unwrap()["assignee_id"],

@@ -312,4 +312,13 @@ class CoreTest {
     fun `sends only what a look has`() {
         assertEquals("""{"look":{"header":"hills","emoji":"x"}}""", jsonOf("look" to Look(header = "hills", emoji = "x")).toString())
     }
+
+    @Test
+    fun tellsWhatMergingDoes() {
+        assertEquals("Your project then goes to the archive, so nothing is lost.", describeMerge(Merged(), "Anna"))
+        assertEquals(
+            "3 tasks and 1 comment that are only in yours will move there, where everyone in it can see them. 1 task is in both. Where these differ, the one of Anna stays. Your project then goes to the archive, so nothing is lost.",
+            describeMerge(Merged(moved = 3, same = 1, comments = 1), "Anna"),
+        )
+    }
 }

@@ -166,6 +166,17 @@ export interface Data {
   comments: Record<string, Comment[]>
   /** The task or project of each unread notification, at most 100. Missing in what older versions stored. */
   unread?: string[]
+  /** Projects that are here twice. Missing in what older versions stored. */
+  doubles?: Double[]
+}
+
+/** A project of the user that is the same as one of someone else. */
+export interface Double {
+  project_id: string
+  other_id: string
+  /** What the other is called, and who it is of. */
+  name: string
+  owner: string
 }
 
 /** How deep tasks can be nested, including the one at the top. */

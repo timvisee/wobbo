@@ -4,6 +4,15 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ## Unreleased
 
+### New
+
+- Syncing a project that you share with someone at the other app now gives you one project together, instead of one each.
+  If you already have it twice, you can [merge them](docs/features.md#projects-that-you-share-there).
+
+### Better
+
+- While syncing, people with the same email address are linked by themselves, so tasks are for the right person.
+
 ### Fixed
 
 - Android: the confetti after refreshing is no longer cut off at the top.

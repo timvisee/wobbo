@@ -63,6 +63,8 @@ that is still open during an upgrade.
   keep it safe. `src/sync/todoist.rs` translates that for the other app, and `peer.rs` sends it to another Wobbo as it is,
   where `server.rs` answers. For one more app, write a translator and add it to `remote.rs`. `tests/sync_wobbo.rs` lets
   real servers sync with each other.
+- Two people can sync the same project of another app. `src/sync/twice.rs` decides when the second one joins the first,
+  which needs both of their keys to have it there, and merges projects that are here twice.
 - `src/transfer.rs` copies everything to another database. It finds the tables by itself, but
   only knows `TEXT` and `BIGINT`, so use those in migrations.
 - Dates and times have no timezone: 9:00 is 9:00 wherever you are.

@@ -24,6 +24,7 @@ export const store = $state<Data & { ready: boolean; auth: AuthInfo | null; toda
   server: SERVER,
   comments: {},
   unread: [],
+  doubles: [],
 })
 
 const updateToday = () => (store.today = localDate())

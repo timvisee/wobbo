@@ -56,6 +56,7 @@ mod remote;
 pub mod server;
 pub mod there;
 mod todoist;
+pub mod twice;
 
 use format::{Answer, Extra, Of, TaskChange};
 use peer::Peer;
@@ -616,11 +617,13 @@ impl Apply<'_> {
         conn: &mut Conn,
         answer: &mut Answer,
     ) -> Result<Result<Known, (Toll, String)>> {
+        // First, as it tells who shares a project.
+        self.remember_people(conn, answer).await?;
         let projects = std::mem::take(&mut answer.projects);
         self.projects(conn, projects, answer.all_projects).await?;
         self.sections(conn, std::mem::take(&mut answer.sections))
             .await?;
-        self.people(conn, answer).await?;
+        self.people = linked_people(conn, self.sync).await?;
         let known = self.known(conn, &answer.tasks).await?;
         Ok(match self.check(conn, &answer.tasks, &known).await? {
             Some(question) => Err(question),
@@ -827,6 +830,7 @@ impl Apply<'_> {
                 }
                 self.places.insert(project.id.clone(), place);
             } else if included && !made {
+                self.share(conn, &project, &name).await?;
                 let id = self.make_project(conn, &project, &name).await?;
                 self.changed.insert(id.clone());
                 self.places.insert(project.id.clone(), Some(id));
@@ -861,6 +865,44 @@ impl Apply<'_> {
             .bind((!follows.is_empty()).then(|| json!(follows).to_string()))
             .execute(&mut *conn)
             .await?;
+        }
+        Ok(())
+    }
+
+    /// Who else has this project there and here shares it, so nobody gets it twice.
+    async fn share(
+        &mut self,
+        conn: &mut Conn,
+        project: &Of<format::Project>,
+        name: &str,
+    ) -> Result<()> {
+        let sync = self.sync;
+        if sync.address.is_some() || project.set.inbox == Some(true) {
+            return Ok(());
+        }
+        let (id, nobody) = (&project.id, HashSet::new());
+        let others = twice::of_others(conn, &sync.user_id, &sync.account_id, id, &nobody);
+        let Some(shared) = others.await? else {
+            return Ok(());
+        };
+        let has_own = self.sync.place_of(conn, &project.id).await?.is_some();
+        if !shared.is_same() {
+            twice::ask_to_share(conn, &shared, &sync.user_id).await?;
+            self.changed.insert(shared.project_id.clone());
+            let what = "has this here too. Once they share it with you, you can use one together";
+            let remark = format!("“{name}”: {} {what}", shared.owner);
+            self.counts.remarks.push(remark);
+        } else if !has_own {
+            twice::join(conn, &shared.project_id, &sync.user_id).await?;
+            remember_import(
+                conn,
+                &sync.user_id,
+                &format!("csv:{}", project.id),
+                &shared.project_id,
+            )
+            .await?;
+            let remark = format!("“{name}” is shared with {} here too", shared.owner);
+            self.counts.remarks.push(remark);
         }
         Ok(())
     }
@@ -907,8 +949,8 @@ impl Apply<'_> {
         Ok(new_id())
     }
 
-    /// Remember who is there, and look up who that is here.
-    async fn people(&mut self, conn: &mut Conn, answer: &mut Answer) -> Result<()> {
+    /// Remember who is there.
+    async fn remember_people(&self, conn: &mut Conn, answer: &mut Answer) -> Result<()> {
         for person in std::mem::take(&mut answer.people) {
             let name = shorten(person.set.name.as_deref().unwrap_or_default(), 100);
             let email = shorten(person.set.email.as_deref().unwrap_or_default(), 200);
@@ -920,7 +962,6 @@ impl Apply<'_> {
             };
             save_member(conn, &self.sync.id, &project, &person, member.deleted).await?;
         }
-        self.people = linked_people(conn, self.sync).await?;
         Ok(())
     }
 
@@ -1970,8 +2011,11 @@ impl App {
                 return Ok(nothing);
             }
         };
+        // Someone may have joined a project since. Before the rest, which ends this turn.
+        let linked = self.link_people(&sync).await?;
         let failure = match self.apply_sync(&sync, answer).await {
-            Ok(changed) => {
+            Ok(mut changed) => {
+                changed.extend(linked);
                 if sync.is_there()
                     && let Err(error) = self.send_changes(&sync, token).await
                 {
@@ -2612,11 +2656,22 @@ pub async fn look(
     answer
         .projects
         .sort_by_key(|p| (p.set.inbox != Some(true), p.set.position));
+    let people = twice::people_in(&answer);
+    let nobody = HashSet::new();
     let mut projects = vec![];
     for project in &answer.projects {
         let (tasks, new) = counts.get(&project.id).copied().unwrap_or_default();
         let place = place_of(&mut conn, &user.id, &project.id, is_wobbo).await?;
+        let mut shared = None;
+        if !is_wobbo && place.is_none() && project.set.inbox != Some(true) {
+            let people = people.get(&project.id).unwrap_or(&nobody);
+            shared =
+                twice::of_others(&mut conn, &user.id, &account.id, &project.id, people).await?;
+        }
         projects.push(json!({
+            // Who has it here already, and whether the user joins them.
+            "shared_by": shared.as_ref().map(|shared| &shared.owner),
+            "joins": shared.as_ref().is_some_and(|shared| shared.is_same()),
             "id": project.id, "name": project.name(), "color": project.color(),
             "inbox": project.set.inbox == Some(true), "tasks": tasks, "new": new,
             "project_id": place,

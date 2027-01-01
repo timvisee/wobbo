@@ -8,6 +8,7 @@
   import { membersOf, project, store } from '../lib/store.svelte'
   import { connection, request } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
+  import DoubleBanner from './DoubleBanner.svelte'
   import Icon from './Icon.svelte'
   import Loading from './Loading.svelte'
   import Modal from './Modal.svelte'
@@ -51,7 +52,7 @@
     address: string | null
     /** Whether the key can change something. */
     can_write: boolean
-    projects: { id: string; name: string; inbox: boolean; tasks: number; new: number; project_id: string | null }[]
+    projects: { id: string; name: string; inbox: boolean; tasks: number; new: number; project_id: string | null; /** Who has it here already. */ shared_by: string | null; /** Whether the user joins them. */ joins: boolean }[]
     /** Projects that aren't there yet. */
     here: { id: string; name: string; tasks: number }[]
   }
@@ -210,6 +211,7 @@
   <section aria-labelledby="sync">
     <h2 id="sync"><Icon name="repeat" />Keep in sync</h2>
     <p class="muted">Keep Wobbo and another account the same, both ways or only one. While you use Wobbo, changes take a few seconds.</p>
+    {#each store.doubles ?? [] as double (double.project_id + double.other_id)}<DoubleBanner {double} />{/each}
     {#if status}
       <div class="card">
         <div class="row">
@@ -242,7 +244,7 @@
         {#if status.people.length}
           <details open={status.people.some((person) => !person.user_id && person.suggested)}>
             <summary class="small">People</summary>
-            <p class="small muted">Tell who is who, and tasks are for the same person on both sides. You’re linked already.</p>
+            <p class="small muted">Tasks are for the same person on both sides. People with the same email address are linked by themselves, and you can change that here.</p>
             <ul class="small people">
               {#each status.people as person (person.id)}
                 {const all = $derived(candidates(person))}
@@ -319,10 +321,10 @@
           </fieldset>
           <fieldset disabled={busy}>
             <legend>What to sync</legend>
-            {#each found.projects as { id, name, inbox, tasks, new: more } (id)}
+            {#each found.projects as { id, name, inbox, tasks, new: more, shared_by, joins } (id)}
               <label class="option">
                 <input type="checkbox" value={id} bind:group={chosen} />
-                <span class="grow">{name}{#if inbox}<span class="small muted beside">goes to your inbox</span>{/if}</span>
+                <span class="grow">{name}{#if inbox}<span class="small muted beside">goes to your inbox</span>{/if}{#if shared_by && direction !== 'there'}<span class="small muted under">{joins ? `You’ll share this with ${shared_by} here too` : `${shared_by} has this here too. Ask them to share it, or you get one of your own`}</span>{/if}</span>
                 <span class="small muted">{count(tasks)}{#if more < tasks}, {tasks - more} here already{/if}</span>
               </label>
             {/each}

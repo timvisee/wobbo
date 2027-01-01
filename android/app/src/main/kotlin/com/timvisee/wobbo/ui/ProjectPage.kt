@@ -164,6 +164,7 @@ private fun ProjectContent(project: Project, look: Look?) {
     val header: @Composable () -> Unit = {
         if (look?.hasHeader == true) LookHeader(look, project.color, picture(project.id, look.image.takeIf { look.header == "image" }), Modifier.across(sides()).height(118.dp))
         TemplateBanner(project)
+        DoubleBanner(project)
         Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 8.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
             if (look?.emoji != null) Text(look.emoji, fontSize = 27.sp)
             Column(Modifier.weight(1f)) {

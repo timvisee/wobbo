@@ -141,6 +141,28 @@ data class AuthInfo(
     val app: Boolean = false,
 )
 
+/** A project of the user that is the same as one of someone else. */
+@Serializable
+data class SameProject(val projectId: String, val otherId: String, /** What the other is called, and who it is of. */ val name: String, val owner: String)
+
+/** What merging those does, by number of tasks. */
+@Serializable
+data class Merged(val moved: Int = 0, val same: Int = 0, val left: Int = 0, val comments: Int = 0)
+
+/** What someone should know before they do it. See `doubles.ts` in `web/src/lib`. */
+fun describeMerge(merged: Merged, owner: String): String {
+    fun count(number: Int, what: String) = "$number $what${if (number == 1) "" else "s"}"
+    val (moved, same, left, comments) = merged
+    val parts = listOfNotNull(count(moved, "task").takeIf { moved > 0 }, count(comments, "comment").takeIf { comments > 0 })
+    val one = moved + comments == 1
+    return listOfNotNull(
+        "${parts.joinToString(" and ")} that ${if (one) "is" else "are"} only in yours will move there, where everyone in it can see ${if (one) "it" else "them"}.".takeIf { parts.isNotEmpty() },
+        "${count(same, "task")} ${if (same == 1) "is" else "are"} in both. Where these differ, the one of $owner stays.".takeIf { same > 0 },
+        "${count(left, "task")} ${if (left == 1) "isn’t" else "aren’t"} in the other anymore and ${if (left == 1) "stays" else "stay"} in yours.".takeIf { left > 0 },
+        "Your project then goes to the archive, so nothing is lost.",
+    ).joinToString(" ")
+}
+
 /** Everything that the user can see, which is kept on the device. */
 @Serializable
 data class Data(
@@ -156,6 +178,8 @@ data class Data(
     val server: Server = Server(),
     /** The task or project of each unread notification. */
     val unread: List<String> = emptyList(),
+    /** Projects that are here twice. */
+    val doubles: List<SameProject> = emptyList(),
     /** By task. */
     val comments: Map<String, List<Comment>> = emptyMap(),
 )

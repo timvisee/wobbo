@@ -49,11 +49,11 @@ let revision = 0
 let dragging = false
 let events: EventSource | undefined
 
-const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], templates: [], server: SERVER, comments: {}, unread: [] }
+const EMPTY: Data = { user: null, projects: [], sections: [], members: {}, tasks: [], labels: [], templates: [], server: SERVER, comments: {}, unread: [], doubles: [] }
 
 function localData(): Data {
-  const { user, projects, sections, members, tasks, labels, templates, server, comments, unread } = store
-  return plain({ user, projects, sections, members, tasks, labels, templates, server, comments, unread }, shown && { ...shown.data, comments: undefined })
+  const { user, projects, sections, members, tasks, labels, templates, server, comments, unread, doubles } = store
+  return plain({ user, projects, sections, members, tasks, labels, templates, server, comments, unread, doubles }, shown && { ...shown.data, comments: undefined })
 }
 
 /**

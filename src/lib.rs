@@ -368,6 +368,10 @@ impl App {
             .route("/me/sync/look", post(sync::look))
             .route("/me/sync/check", post(sync::check))
             .route("/me/sync/people", put(sync::people::link))
+            .route(
+                "/me/doubles",
+                post(sync::twice::merge).delete(sync::twice::keep),
+            )
             .route("/notices", get(notices::list))
             .route("/notices/read", post(notices::read))
             .route("/me/notifications", get(notify::show))

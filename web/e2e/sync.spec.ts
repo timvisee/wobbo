@@ -22,11 +22,13 @@ async function otherApp() {
       return
     }
     const everything = new URLSearchParams(body).get('sync_token') === '*'
-    const allowed = request.headers.authorization === 'Bearer secret-token' && !other.refuse
+    // Ben shares these projects there with Anna.
+    const isBen = request.headers.authorization === 'Bearer key-of-ben'
+    const allowed = (isBen || request.headers.authorization === 'Bearer secret-token') && !other.refuse
     const projects = [{ id: 'p', name: 'Garden', color: 'green', child_order: 1 }, { id: 'q', name: 'Work', child_order: 2 }]
     const found = everything ? { projects, items: [task('1', 'Rake'), task('2', 'Water'), task('3', 'Report', { project_id: 'q' })] } : { items: other.changes.splice(0) }
     response.writeHead(allowed ? 200 : 401, { 'content-type': 'application/json' })
-    response.end(JSON.stringify({ sync_token: 't', user: { id: 'u', email: 'anna@example.net' }, ...found }))
+    response.end(JSON.stringify({ sync_token: 't', user: isBen ? { id: 'b', email: 'ben@example.net' } : { id: 'u', email: 'anna@example.net' }, collaborators: [{ id: 'u', full_name: 'Anna', email: 'anna@example.net' }, { id: 'b', full_name: 'Ben', email: 'ben@example.net' }], collaborator_states: ['p', 'q'].flatMap((project_id) => ['u', 'b'].map((user_id) => ({ project_id, user_id, state: 'active' }))), ...found }))
   }).listen(0, '127.0.0.1')
   await new Promise((done) => server.once('listening', done))
   other.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -195,7 +197,11 @@ test('syncs with another Wobbo, and tells who is who', async ({ page, browser })
     await expect(section.getByRole('link', { name: 'Share Garden' })).toBeVisible()
     await app.api('POST', `/projects/${garden.id}/members`, { email: 'bob@example.com' })
     await page.reload()
-    await section.getByRole('button', { name: 'Link to Bob' }).click()
+    // The same address, so they are linked by themselves.
+    await section.getByRole('button', { name: 'Sync now' }).click()
+    await expect.poll(async () => (await app.api('GET', '/me/sync')).people[0].user_id).not.toBeNull()
+    await page.reload()
+    await section.getByText('People', { exact: true }).click()
     await expect(section.getByLabel('Who Bob is here')).not.toHaveValue('')
     const { members } = await app.state()
     await app.savedTask('Rake').toMatchObject({ assignee_id: members[garden.id].find((member) => member.name === 'Bob')!.id })
@@ -232,5 +238,60 @@ test('tells that the other server is in maintenance', async ({ page, browser }) 
     await here.stop()
     await there.stop()
     await other.page.context().close()
+  }
+})
+
+test('shares a project that two people have at the other app, and merges one that is here twice', async ({ page, browser }) => {
+  const { other } = await otherApp()
+  const server = await startServer({ WOBBO_SYNC_API: other.url })
+  const app = new App(page, server.url)
+  try {
+    await app.signUp()
+    await app.api('PUT', '/me/sync', { token: 'secret-token', projects: ['p', 'q'], new_projects: false, deletes: true, direction: 'here' })
+    await app.saved((state) => state.tasks.length).toBe(3)
+    const garden = (await app.task('Rake'))!.project_id, work = (await app.task('Report'))!.project_id
+    // Not at the other app, so this one isn't shared without asking.
+    await app.addTask('Secret', { project_id: garden })
+    await expect.poll(async () => (await app.api('GET', '/me/sync')).synced_at).not.toBeNull()
+
+    const { token } = await app.api('POST', '/invites')
+    const ben = await newPerson(browser, server.url)
+    await ben.signUp('Ben', 'ben@example.com', `/invite/${token}`).catch(() => {})
+    await ben.open('/settings/data', 'Settings')
+    const section = ben.page.getByRole('region', { name: 'Keep in sync' })
+    await section.getByRole('button', { name: 'Sync Todoist…' }).click()
+    await ben.dialog.getByLabel('Paste it here:').fill('key-of-ben')
+    await ben.dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(ben.dialog).toContainText('You’ll share this with Anna here too')
+    await expect(ben.dialog).toContainText('Anna has this here too. Ask them to share it')
+    await ben.dialog.getByRole('button', { name: 'Start syncing' }).click()
+    await ben.saved((state) => state.projects.some(({ id }) => id === work)).toBe(true)
+    await ben.saved((state) => state.tasks.map(({ content }) => content).sort()).toEqual(['Rake', 'Report', 'Water'])
+
+    // Before there are two.
+    const own = (await ben.task('Rake'))!.project_id
+    await page.getByRole('button', { name: /^Notifications/ }).click()
+    await expect(page.locator('.notices')).toContainText('Ben has this project too. Share it with them')
+    await app.api('POST', `/projects/${garden}/members`, { email: 'ben@example.com' })
+    await ben.addTask('Dig', { project_id: own })
+    await expect(section).toContainText('You have “Garden” twice')
+    await ben.page.screenshot({ path: 'test-results/double-settings.png' })
+    await ben.page.goto(`${server.url}/project/${garden}`)
+    const banner = ben.page.locator('main .banner')
+    await expect(banner).toContainText('One is yours and one is of Anna')
+    await ben.page.screenshot({ path: 'test-results/double.png' })
+    await banner.getByRole('button', { name: 'Merge…' }).click()
+    await expect(ben.dialog).toContainText('1 task that is only in yours will move there')
+    await expect(ben.dialog).toContainText('2 tasks are in both')
+    await ben.page.screenshot({ path: 'test-results/double-question.png' })
+    await ben.sure('Merge projects')
+    await expect(banner).toHaveCount(0)
+    await expect(ben.row('Dig')).toBeVisible()
+    await expect(ben.row('Secret')).toBeVisible()
+    await app.saved((state) => state.tasks.filter(({ project_id }) => project_id === garden).map(({ content }) => content).sort()).toEqual(['Dig', 'Rake', 'Secret', 'Water'])
+    await ben.page.context().close()
+  } finally {
+    await server.stop()
+    other.stop()
   }
 })

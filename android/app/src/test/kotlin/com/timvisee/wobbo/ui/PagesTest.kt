@@ -167,6 +167,24 @@ class PagesTest {
     }
 
     @Test
+    fun `merges a project that is here twice`() {
+        server.state = server.state.trim().removeSuffix("}") + """, "doubles": [{"project_id": "home", "other_id": "trip", "name": "Trip", "owner": "Sam"}]}"""
+        server.answers += "POST /me/doubles" to server.answer(200, """{"moved": 2, "same": 1, "left": 0, "comments": 0}""")
+        runBlocking { space.synchronize() }
+        open("/project/home")
+        waitFor("You have this project twice")
+        compose.onNodeWithText("Merge…").performClick()
+        waitFor("2 tasks that are only in yours will move there")
+        assertTrue("preview" in server.changes.last().body)
+        compose.onNodeWithText("Merge projects").performClick()
+        eventually("it is merged") {
+            compose.mainClock.advanceTimeBy(100)
+            server.changes.count { "$it" == "POST /me/doubles" } == 2
+        }
+        assertTrue("preview" !in server.changes.last().body)
+    }
+
+    @Test
     fun `a description that is only a link can be changed`() {
         open("/task/oven")
         waitFor("example.com/oven")

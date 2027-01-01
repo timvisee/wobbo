@@ -119,6 +119,63 @@ async fn known_here(conn: &mut Conn, user_id: &str) -> Result<Vec<(String, Strin
     .await?)
 }
 
+impl App {
+    /// Link people there to those with the same account or address here. Only those
+    /// who are in the same project on both sides, and not whom the user chose.
+    pub(super) async fn link_people(&self, sync: &Sync) -> Result<BTreeSet<String>> {
+        let find = "SELECT DISTINCT p.remote_id, u.id,
+                CASE WHEN a.id IS NULL THEN 1 ELSE 0 END AS by_address
+             FROM sync_people p
+             JOIN sync_members m ON m.sync_id = p.sync_id AND m.person = p.remote_id
+             JOIN sync_projects o ON o.sync_id = m.sync_id AND o.remote_id = m.project
+                AND o.included = 1
+             JOIN project_members h ON h.project_id = o.project_id
+             JOIN users u ON u.id = h.user_id AND u.disabled = 0
+             LEFT JOIN account_syncs a ON a.user_id = u.id AND a.account_id = p.remote_id
+                AND a.address IS NULL AND $4 = 0
+             WHERE p.sync_id = $1 AND p.user_id IS NULL AND p.chosen = 0
+                AND p.remote_id <> $2 AND u.id <> $3
+                AND (a.id IS NOT NULL OR LOWER(u.email) = LOWER(p.email))
+                AND NOT EXISTS (SELECT 1 FROM sync_people q
+                    WHERE q.sync_id = p.sync_id AND q.user_id = u.id)
+             ORDER BY by_address, p.remote_id, u.id";
+        let query = || {
+            sqlx::query_as::<_, (String, String, i64)>(find)
+                .bind(&sync.id)
+                .bind(&sync.account_id)
+                .bind(&sync.user_id)
+                .bind(i64::from(sync.address.is_some()))
+        };
+        let mut changed = BTreeSet::new();
+        // Most of the time there is nobody.
+        if query().fetch_all(&self.db).await?.is_empty() {
+            return Ok(changed);
+        }
+        let Some(mut tx) = self.write_sync(sync).await? else {
+            return Ok(changed);
+        };
+        let (mut there, mut here) = (HashSet::new(), HashSet::new());
+        for (person, user_id, _) in query().fetch_all(&mut *tx).await? {
+            if there.contains(&person) || here.contains(&user_id) {
+                continue;
+            }
+            sqlx::query(
+                "UPDATE sync_people SET user_id = $1 WHERE sync_id = $2 AND remote_id = $3",
+            )
+            .bind(&user_id)
+            .bind(&sync.id)
+            .bind(&person)
+            .execute(&mut *tx)
+            .await?;
+            changed.extend(take_over(&mut tx, sync, &person, &user_id).await?);
+            there.insert(person);
+            here.insert(user_id);
+        }
+        tx.commit().await?;
+        Ok(changed)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
@@ -150,7 +207,7 @@ pub async fn link(
             .await?;
     }
     let done = sqlx::query(
-        "UPDATE sync_people SET user_id = $1 WHERE sync_id = $2 AND remote_id = $3
+        "UPDATE sync_people SET user_id = $1, chosen = 1 WHERE sync_id = $2 AND remote_id = $3
             AND remote_id <> $4",
     )
     .bind(&input.user_id)
