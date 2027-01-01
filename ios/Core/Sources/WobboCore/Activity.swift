@@ -55,7 +55,7 @@ extension Overview {
     /** What someone did, such as “renamed it”. */
     private func changed(_ changes: Fields) -> [String] {
         var all: [String] = []
-        if let (from, to) = change(changes, "content") { all.append("renamed it from “\(from.text ?? "")” to “\(to.text ?? "")”") }
+        if let (from, to) = change(changes, "content") { all.append("renamed it from “\(plainOf(from.text ?? ""))” to “\(plainOf(to.text ?? ""))”") }
         if let (old, new) = change(changes, "due") {
             let from = schedule(old), to = schedule(new)
             if from.dueDate != to.dueDate || from.dueTime != to.dueTime { all.append(to.dueDate == nil ? "removed its date" : "\(from.dueDate != nil ? "moved it to" : "scheduled it for") \(when(to))") }

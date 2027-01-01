@@ -98,19 +98,10 @@ extension Space {
     }
 
     /** Hide a task until another one is done. */
-    public func wait(_ task: Task, for other: Task) { update([task], done: "waits for “\(other.content)”", ["waits_for": .string(other.id)]) }
+    public func wait(_ task: Task, for other: Task) { update([task], done: "waits for “\(other.name)”", ["waits_for": .string(other.id)]) }
 
     /** Which tasks it can wait for, as they can't wait for each other. */
-    public func canWait(_ task: Task, for other: Task) -> Bool {
-        if other.isDone || other.id == task.id || other.projectId != task.projectId || (state.data.below(task.id) + state.data.above(task)).contains(where: { $0.id == other.id }) { return false }
-        // A subtask is left out for as long as what it is part of waits.
-        var next = [other], seen = Set<String>()
-        while let each = next.popLast() {
-            if each.id == task.id { return false }
-            if seen.insert(each.id).inserted { next += [state.task(each.waitsFor), state.task(each.parentId)].compactMap { $0 } }
-        }
-        return true
-    }
+    public func waitCandidates(for task: Task) -> [Task] { WobboCore.waitCandidates(state.data.tasks, task) }
 
     /** Change which labels several tasks have, without touching the others. */
     public func changeLabels(_ tasks: [Task], add: [String], remove: [String]) {
@@ -178,7 +169,7 @@ extension Space {
         })
 
         let ready = all.flatMap(\.waiters).compactMap { state.task($0.id) }.filter { !$0.isDone && ($0.waitUntil ?? "") <= today }
-        let follows = ready.isEmpty ? "" : ready.count == 1 ? ", “\(ready[0].content)” is up next" : ", \(ready.count) more tasks are up next"
+        let follows = ready.isEmpty ? "" : ready.count == 1 ? ", “\(ready[0].name)” is up next" : ", \(ready.count) more tasks are up next"
         var text = told ?? "\(amount(all.map(\.task))) completed"
         if all.count == 1, let next = first.next { text = "Done, \(first.task.isFlexible ? "again around" : "next up") \(first.turn.map { "\($0.name), " } ?? "")\(inText(next, today: today))" }
         let undo = { [weak self] in
@@ -277,26 +268,52 @@ extension Space {
     public func update(_ project: Project, _ input: Fields) {
         change("PATCH", "/projects/\(project.id)", input, name: project.name) { data in
             var data = data
-            for i in data.projects.indices where data.projects[i].id == project.id { data.projects[i] = data.projects[i].with(input) }
+            for i in data.projects.indices where data.projects[i].id == project.id { data.projects[i] = data.projects[i].changed(input) }
             return data
         }
     }
 
     public func delete(_ project: Project) { change("DELETE", "/projects/\(project.id)", name: project.name) { $0.withoutProject(project.id) } }
 
-    public func addSection(to projectId: String, name: String) {
+    /** At the end, or in front of another. */
+    public func addSection(to projectId: String, name: String, before other: String? = nil) {
         let id = newId()
         change("POST", "/projects/\(projectId)/sections", ["id": .string(id), "name": .string(name)], name: name) { data in
             var data = data
-            data.sections.append(ProjectSection(id: id, projectId: projectId, name: name, position: afterLast(data.sectionsOf(projectId).map(\.position))))
+            data.sections.append(ProjectSection(id: id, projectId: projectId, name: name, position: afterLast(data.allSectionsOf(projectId).map(\.position))))
             return data
         }
+        if let other { moveSection(id, before: other, in: projectId) }
+    }
+
+    /** Put a section in front of another one, or at the end. */
+    public func moveSection(_ id: String, before other: String?, in projectId: String) {
+        var ids = state.sections(of: projectId).map(\.id).filter { $0 != id }
+        ids.insert(id, at: other.flatMap(ids.firstIndex(of:)) ?? ids.count)
+        if ids != state.sections(of: projectId).map(\.id) { reorderSections(of: projectId, ids) }
     }
 
     public func rename(_ section: ProjectSection, to name: String) {
         change("PATCH", "/sections/\(section.id)", ["name": .string(name)], name: name) { data in
             var data = data
             for i in data.sections.indices where data.sections[i].id == section.id { data.sections[i].name = name }
+            return data
+        }
+    }
+
+    /** Put sections in another order. Leaves those that are archived where they are. */
+    public func reorderSections(of projectId: String, _ ids: [String]) {
+        change("POST", "/projects/\(projectId)/sections/reorder", ["ids": JSON(ids)]) { data in
+            var data = data
+            for i in data.sections.indices { if let place = ids.firstIndex(of: data.sections[i].id) { data.sections[i].position = Double(place) } }
+            return data
+        }
+    }
+
+    public func archive(_ section: ProjectSection, _ archived: Bool = true) {
+        change("PATCH", "/sections/\(section.id)", ["archived": .bool(archived)], name: section.name) { data in
+            var data = data
+            for i in data.sections.indices where data.sections[i].id == section.id { data.sections[i].archived = archived }
             return data
         }
     }

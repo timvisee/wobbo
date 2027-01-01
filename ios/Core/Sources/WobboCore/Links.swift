@@ -43,3 +43,9 @@ private func place(_ address: String) -> String? {
     let port = url.port.flatMap { $0 == (scheme == "http" ? 80 : 443) ? nil : $0 }
     return "\(host) \(port.map(String.init) ?? "")"
 }
+
+/** The task that an address is about, if it's one of this server. */
+func taskIn(_ url: String, server: String) -> String? {
+    guard url.contains("task="), let here = place(server), place(url) == here else { return nil }
+    return URLComponents(string: url)?.queryItems?.first { $0.name == "task" }?.value
+}

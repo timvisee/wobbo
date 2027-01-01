@@ -356,7 +356,7 @@ struct Step {
     private func refuse(_ change: Change, _ reason: String) {
         let body = change.body?.fields
         let written = ["content", "description"].compactMap { body?[$0]?.text }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-        giveUp(change, "Couldn’t save \(change.name.map { "“\($0)”" } ?? "a change"): \(reason)", written.isEmpty ? nil : written)
+        giveUp(change, "Couldn’t save \(change.name.map { "“\(plainOf($0))”" } ?? "a change"): \(reason)", written.isEmpty ? nil : written)
     }
 
     /** Never only one of these, so that nothing is lost without telling. */

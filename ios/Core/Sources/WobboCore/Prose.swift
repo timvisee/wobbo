@@ -111,7 +111,27 @@ public func inlineOf(_ text: String, links: Bool = true) -> [Inline] {
 }
 
 /** Only the words, for where there is no room for more than that. */
-public func plainOf(_ text: String) -> String { plainOf(inlineOf(text)) }
+public func plainOf(_ text: String) -> String {
+    // Most names have none of it, and some pages go through thousands of them.
+    text.utf8.contains { marks.contains($0) } ? plainOf(inlineOf(text)) : text
+}
+private let marks = Array("\\`*_~[".utf8)
+
+/** Whether a name looks different from how it was typed, or has something to open. */
+public func hasMarks(_ text: String) -> Bool { plainOf(text) != text || hasLinks(text) }
+public func hasLinks(_ text: String) -> Bool {
+    func has(_ parts: [Inline]) -> Bool {
+        parts.contains { part in
+            switch part {
+            case .link: true
+            case .bold(let inside), .italic(let inside), .struck(let inside): has(inside)
+            case .text, .code: false
+            }
+        }
+    }
+    return text.contains("://") && has(inlineOf(text))
+}
+
 private func plainOf(_ parts: [Inline]) -> String {
     parts.map { part in
         switch part {
@@ -153,11 +173,42 @@ public func continueList(_ before: String) -> (remove: Int, insert: String)? {
 
 private let lastWord = Pattern(#"(?:^|\s)([#@+/][^\s#@+/]*)$"#)
 
+private let waitWords = try! NSRegularExpression(pattern: #"(?:^|\s)(?:wait|hide)\s+(?:until|till)(\s+&?[^&]{0,80})?$"#, options: .caseInsensitive)
+private let taskWords = Pattern(#"(?:^|\s)(&(?:[^\s&][^&\n]{0,80})?)$"#)
+
+/** `insert` takes the place of what was typed of it. Without that, it asks for a day. */
+public struct Suggestion: Sendable, Equatable {
+    public let label: String
+    public let insert: String?
+    public init(label: String, insert: String?) { (self.label, self.insert) = (label, insert) }
+}
+
 extension Overview {
-    /** For the word at the end of what is typed, such as `#gro`. */
-    public func suggestions(for text: String, projectId: String?, subtask: Bool) -> (word: String, names: [String]) {
+    /** What fits the end of what is typed, such as `#gro`, and how much of the text that is. */
+    public func suggestions(for text: String, _ parsed: Parsed, ignored: [Span] = [], projectId: String?, subtask: Bool, own: String? = nil, parent: String? = nil) -> (length: Int, all: [Suggestion]) {
+        let place = projectId ?? data.inbox?.id ?? "", whole = text as NSString
+        /** It means something already, or was there before. */
+        func isSettled(_ length: Int) -> Bool {
+            let start = whole.length - length, end = (text.withoutEndSpace as NSString).length
+            return (parsed.matches.map(\.span) + ignored).contains { $0.end > start + 1 && $0.start < end && $0.end >= min(end, start + 2) }
+        }
+        if settings.uses(.waiting), let found = waitWords.firstMatch(in: text, range: NSRange(location: 0, length: whole.length)) {
+            let rest = found.range(at: 1).location == NSNotFound ? "" : whole.substring(with: found.range(at: 1)), length = (rest as NSString).length
+            if isSettled(length) { return (0, []) }
+            let query = rest.replacingOccurrences(of: "&", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let days = rest.contains("&") ? [] : ["Tomorrow", "Next week"].filter { query.isEmpty || fold($0).contains(fold(query)) }.map { Suggestion(label: $0, insert: " \($0.lowercased()) ") } + (query.isEmpty ? [Suggestion(label: "Pick a date…", insert: nil)] : [])
+            return (length, days + suggestWaits(query, projectId: place, for: own, parent: parent).map { Suggestion(label: "&\($0.typedName)", insert: " &\($0.typedName) ") })
+        }
+        if let word = mention(at: text) {
+            let length = (word as NSString).length
+            return (length, isSettled(length) ? [] : suggestTasks(String(word.dropFirst()), projectId: place, except: own).map { Suggestion(label: "&\($0.typedName)", insert: "&\($0.typedName) ") })
+        }
+        let (word, names) = names(for: text, place, subtask)
+        return ((word as NSString).length, names.map { Suggestion(label: "\(word.prefix(1))\($0)", insert: "\(word.prefix(1))\($0) ") })
+    }
+
+    private func names(for text: String, _ place: String, _ subtask: Bool) -> (word: String, names: [String]) {
         guard let word = lastWord.match(text)?[1] else { return ("", []) }
-        let place = projectId ?? data.inbox?.id ?? ""
         let names: [String] = switch word.first {
         case "#": subtask ? [] : activeProjects.map(\.name)
         case "@": labels
@@ -169,3 +220,6 @@ extension Overview {
         return (word, Array((found.filter { fold($0).hasPrefix(query) } + found.filter { !fold($0).hasPrefix(query) }).prefix(30)))
     }
 }
+
+/** What is typed of another task at the end of a text, with the `&`. */
+public func mention(at text: String) -> String? { text.contains("&") ? taskWords.match(text)?[1] : nil }

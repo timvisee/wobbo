@@ -25,7 +25,7 @@ public struct Look: Codable, Equatable, Sendable {
 
     var fields: Fields { ["tint": JSON(tint), "header": JSON(header), "image": JSON(image), "position": position.map { JSON($0) } ?? .null, "emoji": JSON(emoji)] }
     public var isPlain: Bool { tint == nil && header == nil && emoji == nil }
-    public var hasHeader: Bool { headers.contains { $0.name == header } || (header == "image" && image != nil) }
+    public var hasHeader: Bool { header.map { headers[$0] != nil } == true || (header == "image" && image != nil) }
 
     /** Without the picture, which stays with its project. */
     func withoutImage() -> Look? {
@@ -36,7 +36,8 @@ public struct Look: Codable, Equatable, Sendable {
     }
 }
 
-public let headers: [(name: String, title: String)] = ["hills", "waves", "garden", "kitchen", "city", "paper", "stars", "confetti"].map { ($0, $0.prefix(1).uppercased() + $0.dropFirst()) }
+/** To choose from right away. */
+public let someHeaders = ["hills", "waves", "garden", "kitchen", "work", "confetti", "ribbons"]
 public let lookEmoji = ["🏡", "🍳", "🌱", "🛒", "✈️", "🎉", "🎁", "📚", "💼", "💻", "🎨", "🎵", "⚽", "🚲", "🐾", "❤️"]
 
 /** Hue and strength for each color. The lightness is always the same, so that text stays readable. */
@@ -50,6 +51,8 @@ private let tints: [String: (hue: Double, strength: Double)] = [
 public struct Appearance: Equatable, Sendable {
     public var light: [String: String] = [:]
     public var dark: [String: String] = [:]
+    /** Of priorities and dates, see `signalNames`. The same in light and dark. */
+    public var signals: [String: String] = [:]
     public var font: String?
     public var size: String?
     public var corners: String?
@@ -60,12 +63,13 @@ public struct Appearance: Equatable, Sendable {
     public init() {}
     /** Leaves out what isn't known or is the default. */
     public init(_ fields: Fields) {
-        func colors(_ name: String) -> [String: String] {
-            (fields[name]?.fields ?? [:]).compactMapValues(\.text).filter { each in colorNames.contains { $0.key == each.key } && isHex(each.value) }.mapValues { $0.lowercased() }
+        func colors(_ name: String, _ names: [(key: String, title: String)] = colorNames) -> [String: String] {
+            (fields[name]?.fields ?? [:]).compactMapValues(\.text).filter { each in names.contains { $0.key == each.key } && isHex(each.value) }.mapValues { $0.lowercased() }
         }
         func pick(_ name: String, _ options: [String]) -> String? { fields[name]?.text.flatMap { options.contains($0) ? $0 : nil } }
         light = colors("light")
         dark = colors("dark")
+        signals = colors("signals", signalNames)
         font = pick("font", fonts.dropFirst().map(\.name))
         size = pick("size", sizes.filter { $0 != "normal" })
         corners = pick("corners", ["square", "round"])
@@ -81,6 +85,7 @@ public struct Appearance: Equatable, Sendable {
         var all: Fields = [:]
         if !light.isEmpty { all["light"] = .object(light.mapValues(JSON.string)) }
         if !dark.isEmpty { all["dark"] = .object(dark.mapValues(JSON.string)) }
+        if !signals.isEmpty { all["signals"] = .object(signals.mapValues(JSON.string)) }
         for (name, value) in [("font", font), ("size", size), ("corners", corners), ("density", density), ("style", style)] { if let value { all[name] = .string(value) } }
         return all
     }
@@ -94,6 +99,12 @@ public struct Appearance: Equatable, Sendable {
 }
 
 public let colorNames: [(key: String, title: String)] = [("background", "Background"), ("sidebar", "Sidebar"), ("tasks", "Tasks"), ("text", "Text"), ("accent", "Accent")]
+public let signalNames: [(key: String, title: String)] = [("p1", "Urgent"), ("p2", "High"), ("p3", "Medium"), ("overdue", "Overdue"), ("today", "Today"), ("tomorrow", "Tomorrow")]
+public let signalSets: [(name: String, signals: [String: String])] = [
+    ("Calm", ["p1": "#b0605c", "p2": "#a98350", "p3": "#64849f", "overdue": "#b0605c", "today": "#4f7f6c", "tomorrow": "#74797f"]),
+    ("Bright", ["p1": "#e3002b", "p2": "#ff7a00", "p3": "#0a7cff", "overdue": "#e3002b", "today": "#00934a", "tomorrow": "#8a3ffc"]),
+    ("Easy to tell apart", ["p1": "#d55e00", "p2": "#e69f00", "p3": "#0072b2", "overdue": "#d55e00", "today": "#0072b2", "tomorrow": "#a8568a"]),
+]
 public let fonts: [(name: String, title: String)] = [
     ("system", "Standard"), ("inter", "Inter"), ("rounded", "Nunito"), ("serif", "Merriweather"), ("literata", "Literata"), ("legible", "Atkinson"), ("mono", "JetBrains Mono"),
 ]
@@ -150,6 +161,29 @@ public struct Palette: Equatable, Sendable {
     public var accent, accentSoft, onAccent, today, danger, soon: String
     /** From urgent to none. */
     public var priorities: [String]
+    /** What someone chose for dates instead of `danger` and `soon`. */
+    private var late, next: String?
+    public var overdue: String { late ?? danger }
+    public var tomorrow: String { next ?? soon }
+
+    init(
+        dark: Bool, background: String, side: String, raised: String, hover: String, text: String, muted: String, line: String, lineSoft: String,
+        accent: String, accentSoft: String, onAccent: String, today: String, danger: String, soon: String, priorities: [String]
+    ) {
+        (self.dark, self.background, self.side, self.raised, self.hover, self.text, self.muted, self.line, self.lineSoft) = (dark, background, side, raised, hover, text, muted, line, lineSoft)
+        (self.accent, self.accentSoft, self.onAccent, self.today, self.danger, self.soon, self.priorities) = (accent, accentSoft, onAccent, today, danger, soon, priorities)
+    }
+
+    /** With the colors that someone chose, in a shade that can be read here. Priorities are circles and flags, and dates are text. */
+    func with(_ signals: [String: String]) -> Palette {
+        var all = self
+        func shade(_ key: String) -> String? { signals[key].map { readable($0, on: background, key.hasPrefix("p") ? 3 : 4.5) } }
+        for i in 0..<3 { all.priorities[i] = shade("p\(i + 1)") ?? priorities[i] }
+        (all.late, all.next, all.today) = (shade("overdue"), shade("tomorrow"), shade("today") ?? today)
+        return all
+    }
+    /** What priorities and dates look like, in the order of `signalNames`. */
+    public var signals: [String] { priorities.prefix(3) + [overdue, today, tomorrow] }
 }
 
 private func onAccent(_ accent: String) -> String { isDark(accent) ? "#ffffff" : fromLch(0.2, 0.03, toLch(accent).h) }
@@ -211,7 +245,7 @@ public func palettes(_ look: Appearance, dark: Bool, accent name: String) -> Pal
     func part(_ key: String) -> Palette? { colors[key].map { color in surface(color, text.flatMap { contrast($0, color) >= 4.5 ? $0 : nil }, accentOn(color, 5.3)) } }
     var side = page
     side.background = page.side
-    return Palettes(page: page, side: part("sidebar") ?? side, tasks: part("tasks"))
+    return Palettes(page: page.with(look.signals), side: (part("sidebar") ?? side).with(look.signals), tasks: part("tasks")?.with(look.signals))
 }
 
 extension Palette {

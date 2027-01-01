@@ -59,7 +59,7 @@ func reminderAt(_ date: String, _ time: String, minutesBefore: Int = 0, zone: Ti
             if state.isWaiting(task), view(max(date, state.today)).isWaiting(task) { continue }
             let day = localDate(at, zone: zone)
             let when = date == day ? "" : "\(formatDate(date, today: day)) at "
-            all.append(Reminder(id: id, at: at, title: task.content, body: when + formatTime(time, hour12: state.hour12), taskId: task.id, due: due))
+            all.append(Reminder(id: id, at: at, title: task.name, body: when + formatTime(time, hour12: state.hour12), taskId: task.id, due: due))
         }
     }
     if settings.notifyOverview {
@@ -71,7 +71,7 @@ func reminderAt(_ date: String, _ time: String, minutesBefore: Int = 0, zone: Ti
             let due = mine.filter { $0.dueDate == day }.sorted(by: byDate), overdue = mine.count { $0.dueDate! < day }
             if due.isEmpty, overdue == 0 { continue }
             let title = [due.isEmpty ? nil : "\(due.count) \(due.count == 1 ? "task" : "tasks") today", overdue == 0 ? nil : "\(overdue) overdue"].compactMap { $0 }.joined(separator: ", ")
-            all.append(Reminder(id: id, at: at, title: title, body: due.prefix(5).map(\.content).joined(separator: "\n") + (due.count > 5 ? "\nand \(due.count - 5) more" : "")))
+            all.append(Reminder(id: id, at: at, title: title, body: due.prefix(5).map(\.name).joined(separator: "\n") + (due.count > 5 ? "\nand \(due.count - 5) more" : "")))
         }
     }
     return Array(all.sorted { ($0.at, $0.id) < ($1.at, $1.id) }.prefix(mostReminders))

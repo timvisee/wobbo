@@ -52,3 +52,29 @@ import Testing
     #expect(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(project)) == project)
     #expect(project.look?.withoutImage()?.fields == ["tint": "teal", "header": nil, "image": nil, "position": nil, "emoji": nil])
 }
+
+@Test func prioritiesAndDates() {
+    #expect(Appearance(["signals": ["p1": "#FF0000", "p4": "#00ff00", "today": "red"]]).fields == ["signals": ["p1": "#ff0000"]])
+    for signals in signalSets.map(\.signals) + [["p1": "#ffffff", "tomorrow": "#000000"]] {
+        for background in [nil, "#f3e7cf", "#0c1222"] {
+            for dark in [false, true] {
+                var look = background.map { Appearance(light: ["background": $0], dark: ["background": $0]) } ?? Appearance()
+                let usual = palettes(look, dark: dark, accent: "green").page
+                look.signals = signals
+                let page = palettes(look, dark: dark, accent: "green").page
+                for (i, each) in signalNames.enumerated() {
+                    if signals[each.key] == nil { #expect(page.signals[i] == usual.signals[i]) } else { #expect(contrast(page.signals[i], page.background) >= (i < 3 ? 2.9 : 4.4), "\(each) \(signals)") }
+                }
+            }
+        }
+    }
+    #expect(palettes(Appearance(), dark: false, accent: "green").page.tomorrow == "#8a5a00")
+}
+
+@Test func findingHeaders() throws {
+    #expect(allHeaders.count == 55 && someHeaders.allSatisfy { headers[$0] != nil })
+    #expect(allHeaders.filter { $0.fits("gard") }.map(\.name) == ["garden"] && allHeaders.filter { $0.fits("Pattern wav") }.map(\.name) == ["scales", "ribbons"])
+    // They come from the website.
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../web/src/headers")
+    for each in allHeaders { #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(each.name).json").path)) }
+}

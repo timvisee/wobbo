@@ -129,6 +129,26 @@ private let today = "2026-01-07" // A Wednesday.
     #expect(lists.waiting == 3)
 }
 
+@MainActor @Test func forOthersAndPutAway() {
+    let data = Snapshot(
+        user: User(id: "me"), projects: [Project(id: "p", name: "P")], sections: [ProjectSection(id: "now", projectId: "p", name: "Now"), ProjectSection(id: "old", projectId: "p", name: "Old", position: 1, archived: true)],
+        tasks: [Task(id: "mine", projectId: "p", dueDate: today, assigneeId: "me"), Task(id: "theirs", projectId: "p", dueDate: today, assigneeId: "bo"), Task(id: "away", projectId: "p", sectionId: "old", dueDate: today)]
+    )
+    let state = Overview(data, today: today), lists = TodayLists(state)
+    #expect(lists.now.map(\.id) == ["mine"] && lists.others == 1)
+    #expect(state.open.map(\.id) == ["mine", "theirs"] && state.sections(of: "p").map(\.id) == ["now"] && state.archivedSections(of: "p").map(\.id) == ["old"])
+    #expect(state.source(project: data.projects[0], task: nil).count == 2 && state.context(projectId: "p").sections.count == 1)
+}
+
+@Test func ownNames() throws {
+    let project = Project(id: "home", name: "Home", color: "red")
+    let own = project.changed(["own_name": "House"])
+    #expect([own.name, own.nameForAll, own.color] == ["House", "Home", "red"])
+    let renamed = own.changed(["name": "Our home", "color": "blue"])
+    #expect([renamed.name, renamed.nameForAll, renamed.color] == ["House", "Our home", "blue"])
+    #expect(renamed.changed(["own_name": nil]).name == "Our home" && renamed.changed(["own_name": nil]).sharedName == nil)
+}
+
 @Test func completing() {
     let people = [Member(id: "a", name: "A"), Member(id: "b", name: "B", disabled: true), Member(id: "c", name: "C")]
     let data = Snapshot(members: ["inbox": people], tasks: [

@@ -58,7 +58,7 @@ public enum Page: String, Sendable {
     public var usual: ViewOptions {
         switch self {
         case .project: ViewOptions(sort: .manual, group: .section)
-        case .today, .upcoming: ViewOptions(sort: .date, group: .date)
+        case .today, .upcoming: ViewOptions(sort: .date, group: .date, others: false)
         case .assigned, .label: ViewOptions(sort: .date, group: .none)
         case .waiting: ViewOptions(sort: .wait, group: .none, waiting: true)
         }
@@ -136,7 +136,7 @@ extension Sort {
         case .date: return byDate(a, b)
         case .priority: return a.priority == b.priority ? byDate(a, b) : a.priority < b.priority
         case .name:
-            let order = natural(a.content, b.content)
+            let order = natural(a.name, b.name)
             return order == .orderedSame ? byPosition(a, b) : order == .orderedAscending
         case .added: return a.createdAt == b.createdAt ? byPosition(a, b) : a.createdAt > b.createdAt
         case .wait: return a.waitUntil == b.waitUntil ? byDate(a, b) : (a.waitUntil ?? "9") < (b.waitUntil ?? "9")

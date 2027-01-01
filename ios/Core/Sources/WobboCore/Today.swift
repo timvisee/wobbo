@@ -48,12 +48,16 @@ func arrange(_ tasks: [Task], ids: [String]) -> [Task] {
     public let good: [Task]
     /** How many are left out as they wait for something. */
     public let waiting: Int
+    /** How many are left out as they are for someone else. */
+    public let others: Int
 
     public var isEmpty: Bool { overdue.isEmpty && now.isEmpty && good.isEmpty }
 
     public init(_ state: Overview) {
         let today = state.today, view = state.options(.today)
-        let all = state.forPage(.today, state.open).filter { task in task.dueDate.map { $0 <= today } == true || isGoodTime(task, today: today) }
+        let everyones = state.open.filter { task in task.dueDate.map { $0 <= today } == true || isGoodTime(task, today: today) }
+        let all = state.forPage(.today, everyones)
+        others = everyones.count - all.count
         let shown = view.waiting ? all : all.filter { !state.isWaiting($0) }
         waiting = all.count - shown.count
         overdue = shown.filter { isOverdue($0, today: today) }.sorted(by: view.sort.isBefore)

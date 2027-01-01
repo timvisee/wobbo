@@ -13,6 +13,9 @@ public struct Settings: Sendable {
     public var home: String { fields["home"]?.text ?? "today" }
     /** Where completed tasks of a project are shown: in their `section` or `below` everything. */
     public var completedIn: String { fields["completed_in"]?.text ?? "section" }
+    /** Which subtasks are shown until someone folds or unfolds them: in `projects`, always `shown`, or `folded`. */
+    public var subtasks: String { fields["subtasks"]?.text ?? "projects" }
+    public var foldSections: Bool { fields["fold_sections"]?.flag ?? false }
     /** Whether someone is done with the first steps. */
     public var started: Bool { fields["started"]?.flag ?? false }
     public var goal: Int { fields["goal"]?.number ?? 5 }

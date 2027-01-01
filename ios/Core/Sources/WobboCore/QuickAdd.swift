@@ -29,10 +29,18 @@ public struct QuickContext: Sendable {
     public var waiting = true
     public var flexible = true
     public var ignored: [Span] = []
+    /** What can be referred to with `&`. Only asked for when there is one in the text. */
+    public var tasks: @Sendable () -> [Task] = { [] }
+    /** Those that the text has already, which are meant before others with the same name. */
+    public var refs: [Task] = []
+    /** What to put in the name for a task that it mentions, instead of what that is called. */
+    public var link: (@Sendable (Task) -> String)?
+    /** Whether it can wait for another task in its project, without going in circles. */
+    public var canWait: @Sendable (String) -> Bool = { _ in true }
 }
 
 public struct QuickMatch: Sendable, Equatable, Identifiable {
-    public enum Kind: Sendable { case wait, `repeat`, date, time, priority, project, section, label, person }
+    public enum Kind: Sendable { case wait, `repeat`, date, time, priority, project, section, label, person, task }
     public let kind: Kind
     public let start: Int
     public let end: Int
@@ -53,10 +61,13 @@ public struct Parsed: Sendable {
     public var assigneeId: String?
     public var labels: [String] = []
     public var matches: [QuickMatch] = []
+    public var waitsFor: String?
+    /** Other tasks that it only mentions. Their names stay part of the text. */
+    public var refs: [Task] = []
 
     /** What to send for a new task. */
     public var fields: Fields {
-        var all: Fields = ["content": .string(content), "due_date": JSON(dueDate), "due_time": JSON(dueTime), "recurrence": JSON(recurrence), "wait_until": JSON(waitUntil), "project_id": JSON(projectId), "section_id": JSON(sectionId), "assignee_id": JSON(assigneeId)]
+        var all: Fields = ["content": .string(content), "due_date": JSON(dueDate), "due_time": JSON(dueTime), "recurrence": JSON(recurrence), "wait_until": JSON(waitUntil), "waits_for": JSON(waitsFor), "project_id": JSON(projectId), "section_id": JSON(sectionId), "assignee_id": JSON(assigneeId)]
         if let priority { all["priority"] = JSON(priority) }
         if !labels.isEmpty { all["labels"] = JSON(labels) }
         return all.filter { $0.value != .null }
@@ -337,12 +348,13 @@ private func find(_ text: String, _ pattern: String) -> [Found] {
 private func trimEnd(_ text: String) -> String { replace("\\s+\\z", in: text, by: "") }
 
 /** What is left without some pieces, in order. Doesn't leave a comma on its own. */
-private func without(_ text: String, _ pieces: [QuickMatch]) -> String {
+private func without(_ text: String, _ pieces: [(span: Span, instead: String?)]) -> String {
     let whole = text as NSString
     var rest = "", from = 0
-    for piece in pieces {
-        rest += whole.substring(with: NSRange(location: from, length: max(0, piece.start - from)))
+    for (piece, instead) in pieces {
+        rest += whole.substring(with: NSRange(location: from, length: max(0, piece.start - from))) + (instead ?? "")
         from = piece.end
+        if instead != nil { continue }
         let mark = matches("^\(punctuation)*", whole.substring(from: piece.end)).first?.text ?? ""
         if mark.isEmpty { continue }
         rest = trimEnd(rest)
@@ -396,21 +408,24 @@ private struct Parser {
         let candidates = options.flatMap { option in names(option).filter { !$0.isEmpty }.map { (name: $0, option: option) } }.enumerated()
             .sorted { ($1.element.name.utf16.count, $0.offset) < ($0.element.name.utf16.count, $1.offset) }.map(\.element)
         guard !candidates.isEmpty else { return nil }
-        let whole = whole
         for start in matches(before: symbol).reversed() {
-            for (name, option) in candidates {
-                let length = (name as NSString).length, from = start + 1
-                guard from + length <= whole.length, whole.compare(name, options: [.caseInsensitive, .literal], range: NSRange(location: from, length: length)) == .orderedSame,
-                      has("^\(punctuation)*(?:\\s|\\z)", whole.substring(from: from + length)) else { continue }
-                if claim(kind, start, from + length) { return option }
+            for (name, option) in candidates where isNext(name, start + 1) {
+                if claim(kind, start, start + 1 + (name as NSString).length) { return option }
                 break
             }
         }
         return nil
     }
 
+    /** Whether a name is at this place, and ends there. */
+    func isNext(_ name: String, _ from: Int) -> Bool {
+        let length = (name as NSString).length
+        return from + length <= whole.length && whole.compare(name, options: [.caseInsensitive, .literal], range: NSRange(location: from, length: length)) == .orderedSame
+            && has("^\(punctuation)*(?:\\s|\\z)", whole.substring(from: from + length))
+    }
+
     /** Where a symbol starts a word. */
-    private func matches(before symbol: String) -> [Int] { WobboCore.matches("(?<!\\S)\\\(symbol)", text).map(\.start) }
+    func matches(before symbol: String) -> [Int] { WobboCore.matches("(?<!\\S)\\\(symbol)", text).map(\.start) }
 }
 
 /** When there is no name in front of it, where “weekly” can only be a repeat. */
@@ -422,6 +437,26 @@ public func parse(_ text: String, _ context: QuickContext) -> Parsed {
     func dated(_ before: String, _ accept: @escaping @Sendable (String) -> Bool = { _ in true }) -> [(pattern: String, read: Reader<String>)] {
         // The one with a reference to a group doesn't have others before it.
         dates.map { each in ("\(before)\(each.pattern)", { groups, _ in each.read(groups, today).flatMap { accept($0) ? $0 : nil } }) }
+    }
+
+    // First, as the name of a task can have anything in it.
+    var mentions: [(start: Int, at: Int, end: Int, task: Task, waits: Bool)] = []
+    if text.contains("&") {
+        func named(_ tasks: [Task]) -> [(name: String, task: Task)] { tasks.map { ($0.typedName, $0) }.filter { !$0.0.isEmpty } }
+        let known = named(context.refs)
+        // The longest name wins, and then one in the same project.
+        let tasks = named(context.tasks()).enumerated().sorted { a, b in
+            func rank(_ each: (offset: Int, element: (name: String, task: Task))) -> (Int, Int, Int) { (-each.element.name.utf16.count, each.element.task.projectId == context.projectId ? 0 : 1, each.offset) }
+            return rank(a) < rank(b)
+        }.map(\.element)
+        for at in parser.matches(before: "&") {
+            let old = known.first { parser.isNext($0.name, at + 1) }, other = tasks.first { parser.isNext($0.name, at + 1) }
+            let isOld = old.map { old in other.map { $0.name.utf16.count <= old.name.utf16.count } ?? true } ?? false
+            guard let found = isOld ? old : other else { continue }
+            let end = at + 1 + found.name.utf16.count
+            let wait = !isOld && context.waiting && context.canWait(found.task.id) ? matches("(?<!\\S)(?:wait|hide)\\s+(?:until|till)\\s+\\z", parser.whole.substring(to: at)).first : nil
+            if parser.claim(wait == nil ? .task : .wait, wait?.start ?? at, end) { mentions.append((wait?.start ?? at, at, end, found.task, wait != nil)) }
+        }
     }
 
     // Before other dates, which it contains.
@@ -503,11 +538,24 @@ public func parse(_ text: String, _ context: QuickContext) -> Parsed {
         sectionId = parser.named(.section, "/", context.sections.filter { $0.projectId == place }) { [$0.name] }?.id
         assigneeId = parser.named(.person, "+", context.members[place] ?? []) { [$0.name, String($0.name.prefix { $0 != " " }), $0.email] }?.id
     }
+    // Only for one in the same project. Otherwise it's just mentioned.
+    let awaited = mentions.last { $0.waits && $0.task.projectId == projectId ?? context.projectId }
+    let mentioned = mentions.filter { $0.at != awaited?.at }
+    for mention in mentioned {
+        let index = parser.matches.firstIndex { $0.start == mention.start }!
+        parser.matches[index] = QuickMatch(kind: .task, start: mention.at, end: mention.end, text: parser.whole.substring(with: NSRange(location: mention.at, length: mention.end - mention.at)))
+    }
     let ordered = parser.matches.sorted { $0.start < $1.start }
-    let content = replace("\\s+", in: without(text, ordered), by: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    let pieces = ordered.map { match -> (Span, String?) in
+        guard match.kind == .task, let other = mentioned.first(where: { $0.at == match.start }) else { return (match.span, nil) }
+        // Without the symbol, the name of another task is just text.
+        return context.link.map { (match.span, $0(other.task)) } ?? (Span(start: match.start, end: match.start + 1), nil)
+    }
+    let content = replace("\\s+", in: without(text, pieces), by: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     return Parsed(
         content: content, dueDate: dueDate, dueTime: dueTime, recurrence: recurrence, waitUntil: waitUntil, priority: priority,
-        projectId: projectId, sectionId: sectionId, assigneeId: assigneeId, labels: labels, matches: ordered
+        projectId: projectId, sectionId: sectionId, assigneeId: assigneeId, labels: labels, matches: ordered, waitsFor: awaited?.task.id,
+        refs: mentioned.reduce(into: []) { all, each in if !all.contains(where: { $0.id == each.task.id }) { all.append(each.task) } }
     )
 }
 
@@ -558,7 +606,8 @@ public func recognized(_ text: String, _ context: QuickContext) -> [Span] {
     var context = context
     // Ignoring one can make way for another.
     while true {
-        let found = parse(text, context).matches
+        // Links to other tasks stay what they are.
+        let found = parse(text, context).matches.filter { match in match.kind != .task || !context.refs.contains { "&\($0.typedName)" == match.text } }
         if found.isEmpty { return context.ignored }
         context.ignored += found.map(\.span)
     }

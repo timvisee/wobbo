@@ -1,5 +1,5 @@
 // Draws the headers for projects. Run `node design/headers/make.mjs` after a change, which
-// writes them for the website and the Android app.
+// writes them for the website and the apps.
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { Drawing } from './draw.mjs'
@@ -329,7 +329,7 @@ for (const [group, drawings] of Object.entries(groups)) for (const [name, [title
 const root = new URL('../../web/src/', import.meta.url)
 const list = headers.map(({ shapes, ...about }) => about)
 writeFileSync(new URL('lib/header-names.json', root), `[\n${list.map((each) => '  ' + JSON.stringify(each)).join(',\n')}\n]\n`)
-// One file for each, as a page shows one at a time. The Android app includes them too.
+// One file for each, as a page shows one at a time. The apps include them too.
 rmSync(new URL('headers', root), { recursive: true, force: true })
 mkdirSync(new URL('headers', root))
 let size = 0
@@ -353,5 +353,22 @@ class Header(val name: String, val title: String, val group: String, private val
 val HEADERS = listOf(
 ${list.map(({ name, title, group, words }) => `    Header(${[name, title, group, words].map(quoted).join(', ')}),`).join('\n')}
 ).associateBy { it.name }
+`)
+writeFileSync(new URL('../../ios/Core/Sources/WobboCore/Headers.swift', root), `// Made by design/headers/make.mjs, along with the drawings.
+
+public struct Header: Sendable, Identifiable {
+    public let name, title, group: String
+    let words: String
+    public var id: String { name }
+    init(_ name: String, _ title: String, _ group: String, _ words: String) { (self.name, self.title, self.group, self.words) = (name, title, group, words) }
+
+    /** Whether every word is in its name or what it is about. */
+    public func fits(_ text: String) -> Bool { startsWords("\\(title) \\(group) \\(words)", wordsOf(text)) }
+}
+
+public let allHeaders = [
+${list.map(({ name, title, group, words }) => `    Header(${[name, title, group, words].map(quoted).join(', ')}),`).join('\n')}
+]
+public let headers = Dictionary(uniqueKeysWithValues: allHeaders.map { ($0.name, $0) })
 `)
 console.log(`${headers.length} drawings, ${Math.round(size / 1024)} kB`)

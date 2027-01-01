@@ -57,7 +57,7 @@ private func html(_ parts: [Inline]) -> String {
     task.labels = ["errand", "phone"]
     data.tasks = [task]
     let state = Overview(data, today: today)
-    func names(_ text: String, subtask: Bool = false) -> [String] { state.suggestions(for: text, projectId: "a", subtask: subtask).names }
+    func names(_ text: String, subtask: Bool = false) -> [String] { state.suggestions(for: text, parse(text, state.context(projectId: "a")), projectId: "a", subtask: subtask).all.map { String($0.label.dropFirst()) } }
     #expect(names("Milk #g") == ["Groceries", "Café garden"] && names("Milk #cafe") == ["Café garden"] && names("#g", subtask: true).isEmpty)
     #expect(names("x @") == ["errand", "phone"] && names("x @phone").isEmpty && names("x /fr") == ["Fruit"])
     #expect(names("mail a@b").isEmpty && names("Milk #g ").isEmpty)

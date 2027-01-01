@@ -7,7 +7,9 @@ extension Snapshot {
     func task(_ id: String?) -> Task? { id.flatMap { id in tasks.first { $0.id == id } } }
     func membersOf(_ projectId: String) -> [Member] { members[projectId] ?? [] }
     func person(_ projectId: String, _ id: String?) -> Member? { membersOf(projectId).first { $0.id == id } }
-    func sectionsOf(_ projectId: String) -> [ProjectSection] { sections.filter { $0.projectId == projectId }.sorted { $0.position < $1.position } }
+    func sectionsOf(_ projectId: String) -> [ProjectSection] { allSectionsOf(projectId).filter { !$0.archived } }
+    /** Also those that are archived. */
+    func allSectionsOf(_ projectId: String) -> [ProjectSection] { sections.filter { $0.projectId == projectId }.sorted { $0.position < $1.position } }
     public var inbox: Project? { projects.first(where: \.isInbox) }
 
     /** Everything below a task, parents first. */
@@ -55,6 +57,7 @@ extension Snapshot {
     public func project(_ id: String?) -> Project? { id.flatMap { projectsById[$0] } }
     public func section(_ id: String?) -> ProjectSection? { id.flatMap { id in data.sections.first { $0.id == id } } }
     public func sections(of projectId: String) -> [ProjectSection] { data.sectionsOf(projectId) }
+    public func archivedSections(of projectId: String) -> [ProjectSection] { data.allSectionsOf(projectId).filter(\.archived) }
     public func members(of projectId: String) -> [Member] { data.membersOf(projectId) }
     public func person(_ projectId: String, _ id: String?) -> Member? { data.person(projectId, id) }
     public func isShared(_ projectId: String) -> Bool { members(of: projectId).count > 1 }
@@ -66,10 +69,14 @@ extension Snapshot {
     private lazy var children = Dictionary(grouping: data.tasks.filter { $0.parentId != nil }.sorted(by: byPosition), by: { $0.parentId! })
     public func subtasks(of id: String) -> [Task] { children[id] ?? [] }
 
-    /** Open tasks outside of archived projects. */
+    private lazy var putAway = Set(data.sections.filter(\.archived).map(\.id))
+    /** Whether it's in an archived section. */
+    public func isPutAway(_ task: Task) -> Bool { task.sectionId.map(putAway.contains) ?? false }
+
+    /** Open tasks outside of archived projects and sections. */
     public lazy var open: [Task] = {
         let archived = Set(data.projects.filter(\.archived).map(\.id)).union(drafts)
-        return data.tasks.filter { !$0.isDone && !archived.contains($0.projectId) }
+        return data.tasks.filter { !$0.isDone && !archived.contains($0.projectId) && !isPutAway($0) }
     }()
 
     private func waits(_ task: Task) -> Bool { !task.isDone && ((task.waitUntil ?? "") > today || self.task(task.waitsFor)?.isDone == false) }
@@ -129,7 +136,7 @@ extension Snapshot {
     /** Such as “until Friday and until “Buy paint” is done”. Leaves out what is over. */
     public func describeWait(until: String?, for other: String?) -> String {
         let day = until.flatMap { $0 > today ? "until \(inText($0, today: today))" : nil }
-        let task = task(other).flatMap { $0.isDone ? nil : "until “\($0.content)” is done" }
+        let task = task(other).flatMap { $0.isDone ? nil : "until “\($0.name)” is done" }
         return [day, task].compactMap { $0 }.joined(separator: " and ")
     }
 
@@ -138,11 +145,18 @@ extension Snapshot {
         return [formatDate(date, today: today), schedule.dueTime.map { formatTime($0, hour12: hour12) }].compactMap { $0 }.joined(separator: " ")
     }
 
-    /** What typed text can refer to. */
-    public func context(projectId: String?, subtask: Bool = false, ignored: [Span] = []) -> QuickContext {
-        QuickContext(
-            today: today, now: localTime(), projects: subtask ? [] : activeProjects, sections: subtask ? [] : data.sections, members: data.members,
-            projectId: projectId ?? data.inbox?.id, waiting: settings.uses(.waiting), flexible: settings.uses(.chores), ignored: ignored
+    /** What typed text can refer to. `own` is the task that it's about, and `refs` are what it has links to already. */
+    public func context(projectId: String?, subtask: Bool = false, ignored: [Span] = [], own: Task? = nil, refs: [Task] = [], link: (@Sendable (Task) -> String)? = nil) -> QuickContext {
+        let place = projectId ?? data.inbox?.id, open = open, all = data.tasks
+        return QuickContext(
+            today: today, now: localTime(), projects: subtask ? [] : activeProjects, sections: subtask ? [] : data.sections.filter { !$0.archived }, members: data.members,
+            projectId: place, waiting: settings.uses(.waiting), flexible: settings.uses(.chores), ignored: ignored,
+            tasks: {
+                // Also those in a project that is archived, for what is in there too.
+                let known = Set(open.map(\.id))
+                return (open + all.filter { !$0.isDone && $0.projectId == place && !known.contains($0.id) }).filter { $0.id != own?.id }
+            },
+            refs: refs, link: link, canWait: { id in own.map { waitCandidates(all, $0).contains { $0.id == id } } ?? true }
         )
     }
 
@@ -152,7 +166,7 @@ extension Snapshot {
         guard !words.isEmpty else { return [] }
         func has(_ text: String) -> Bool { words.allSatisfy { text.contains($0) } }
         let found = open.compactMap { task -> (task: Task, rank: Int)? in
-            let name = fold(task.content)
+            let name = fold(task.name)
             if has(name) { return (task, name.hasPrefix(words[0]) ? 0 : 1) }
             return has("\(name) \(fold(task.description)) \(task.labels.map { "@\(fold($0))" }.joined(separator: " "))") ? (task, 2) : nil
         }

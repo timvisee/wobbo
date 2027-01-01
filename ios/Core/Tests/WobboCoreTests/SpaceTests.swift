@@ -322,7 +322,7 @@ private final class FakeServer: Transport, @unchecked Sendable {
     let space = device.open(data)
     func all(_ ids: String...) -> [Task] { ids.compactMap { space.state.task($0) } }
 
-    #expect(space.canWait(all("b")[0], for: all("a")[0]) && !space.canWait(all("b")[0], for: all("c")[0]) && !space.canWait(all("a")[0], for: all("sub")[0]))
+    #expect(space.waitCandidates(for: all("b")[0]).contains(all("a")[0]) && !space.waitCandidates(for: all("b")[0]).contains(all("c")[0]) && !space.waitCandidates(for: all("a")[0]).contains(all("sub")[0]))
     let undo = space.complete(all("a", "sub", "b"))
     #expect(space.message?.text == "2 tasks completed, “c” is up next" && all("a", "sub", "sub2").allSatisfy(\.isDone) && all("b")[0].dueDate == addDays(today, 1))
     undo?()

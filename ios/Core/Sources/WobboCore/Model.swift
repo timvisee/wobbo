@@ -20,10 +20,12 @@ public struct Snapshot: Codable, Sendable {
     public var server: Server
     /** The task or project of each unread notification. */
     public var unread: [String]
+    /** Completed tasks that open ones have a link to. */
+    public var mentioned: [Mentioned]
     /** By task. The server sends these apart. */
     public var comments: [String: [Comment]]
 
-    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, templates, server, unread, comments }
+    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, templates, server, unread, mentioned, comments }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         user = try fields.decodeIfPresent(User.self, forKey: .user)
@@ -35,6 +37,7 @@ public struct Snapshot: Codable, Sendable {
         templates = try fields.value(.templates, or: [])
         server = try fields.value(.server, or: Server())
         unread = try fields.value(.unread, or: [])
+        mentioned = try fields.value(.mentioned, or: [])
         comments = try fields.value(.comments, or: [:])
     }
 
@@ -52,8 +55,11 @@ public struct Snapshot: Codable, Sendable {
         templates = []
         server = Server()
         unread = []
+        mentioned = []
     }
 }
+
+public struct Mentioned: Codable, Sendable, Equatable { public let id: String, content: String }
 
 public struct User: Codable, Sendable, Equatable {
     public let id: String
@@ -135,8 +141,26 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
     /** What was changed about how it shows its tasks. */
     public var view: Fields?
     public var look: Look?
+    /** Whether everyone in it can change the name, color and look. */
+    public var membersEdit = false
+    /** What only this user calls it. That is in `name` then, and what others see in `sharedName`. */
+    public var ownName, ownColor, sharedName, sharedColor: String?
+    public var nameForAll: String { sharedName ?? name }
+    public var colorForAll: String { sharedColor ?? color }
 
-    enum CodingKeys: String, CodingKey { case id, name, color, archived, position, favorite, layout, view, look, ownerId = "owner_id", isInbox = "is_inbox" }
+    /** What someone calls it goes before what it's called for everyone. */
+    func changed(_ input: Fields) -> Project {
+        let name = input["name"]?.text ?? nameForAll, color = input["color"]?.text ?? colorForAll
+        var next = with(input.filter { $0.key != "name" && $0.key != "color" })
+        (next.name, next.color) = (next.ownName ?? name, next.ownColor ?? color)
+        (next.sharedName, next.sharedColor) = (next.ownName == nil ? nil : name, next.ownColor == nil ? nil : color)
+        return next
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, color, archived, position, favorite, layout, view, look, ownerId = "owner_id", isInbox = "is_inbox"
+        case membersEdit = "members_edit", ownName = "own_name", ownColor = "own_color", sharedName = "shared_name", sharedColor = "shared_color"
+    }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
@@ -150,6 +174,11 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
         layout = try fields.value(.layout, or: "list")
         view = try fields.decodeIfPresent(Fields.self, forKey: .view)
         look = try fields.decodeIfPresent(Look.self, forKey: .look)
+        membersEdit = try fields.value(.membersEdit, or: false)
+        ownName = try fields.decodeIfPresent(String.self, forKey: .ownName)
+        ownColor = try fields.decodeIfPresent(String.self, forKey: .ownColor)
+        sharedName = try fields.decodeIfPresent(String.self, forKey: .sharedName)
+        sharedColor = try fields.decodeIfPresent(String.self, forKey: .sharedColor)
     }
 
     public init(id: String, name: String, ownerId: String = "", color: String = "gray", isInbox: Bool = false, archived: Bool = false, position: Double = 0, layout: String = "list", view: Fields? = nil) {
@@ -172,21 +201,25 @@ public struct ProjectSection: Codable, Sendable, Equatable, Identifiable {
     public var projectId: String
     public var name: String
     public var position: Double
+    /** Put away together with what is in it. */
+    public var archived: Bool
 
-    enum CodingKeys: String, CodingKey { case id, name, position, projectId = "project_id" }
+    enum CodingKeys: String, CodingKey { case id, name, position, archived, projectId = "project_id" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
         projectId = try fields.decode(String.self, forKey: .projectId)
         name = try fields.value(.name, or: "")
         position = try fields.value(.position, or: 0)
+        archived = try fields.value(.archived, or: false)
     }
 
-    public init(id: String, projectId: String, name: String, position: Double = 0) {
+    public init(id: String, projectId: String, name: String, position: Double = 0, archived: Bool = false) {
         self.id = id
         self.projectId = projectId
         self.name = name
         self.position = position
+        self.archived = archived
     }
 }
 

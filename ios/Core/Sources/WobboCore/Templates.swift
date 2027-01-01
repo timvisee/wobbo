@@ -220,13 +220,13 @@ public struct Draft: Sendable {
 
 extension Overview {
     /** Everything to choose from: a task with its subtasks, or all of a project. */
-    public func source(project: Project, task: Task?) -> [Task] { task.map { [$0] + data.below($0.id) } ?? data.tasks.filter { $0.projectId == project.id } }
+    public func source(project: Project, task: Task?) -> [Task] { task.map { [$0] + data.below($0.id) } ?? data.tasks.filter { $0.projectId == project.id && !isPutAway($0) } }
 
     public func draft(_ tasks: [Task], project: Project, task: Task?, day: String?) -> Draft {
         let day = day ?? suggestDay(tasks, single: task != nil)
         var data = snapshot(project, task == nil ? sections(of: project.id) : [], tasks, day: day ?? today)
         if task != nil { data.kind = "task" }
-        return Draft(data: data, day: day, dated: tasks.filter { $0.dueDate != nil }.sorted(by: byDate).map { ($0.content, daysBetween(day ?? today, $0.dueDate!)) })
+        return Draft(data: data, day: day, dated: tasks.filter { $0.dueDate != nil }.sorted(by: byDate).map { ($0.name, daysBetween(day ?? today, $0.dueDate!)) })
     }
 }
 
@@ -291,7 +291,7 @@ extension Space {
         let target = project?.id ?? projectId ?? data.inbox?.id ?? ""
         // Join sections that are there already.
         let existing = project == nil ? data.sectionsOf(target) : []
-        let start = afterLast(existing.map(\.position))
+        let start = afterLast(project == nil ? data.allSectionsOf(target).map(\.position) : [])
         var added: [ProjectSection] = []
         let sections = template.sections.map { title in
             if let known = existing.first(where: { $0.name.lowercased() == title.lowercased() }) { return known.id }
