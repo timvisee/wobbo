@@ -1,6 +1,9 @@
 import SwiftUI
 import WobboCore
 
+/** Tells a section that is held from a task. */
+private let sectionMark = "section:"
+
 /** A project as columns next to each other. A task that is held can go to another one. */
 struct BoardView: View {
     @Environment(Space.self) private var space
@@ -63,9 +66,7 @@ private struct BoardColumn: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                Text(column.title.isEmpty ? "Tasks" : column.title).type(.headline).lineLimit(1)
-                Text("\(column.tasks.count)").type(.subheadline).foregroundStyle(.secondary)
-                Spacer()
+                if let section = column.section { title.draggable(sectionMark + section.id) { Text(section.name).type(.headline).padding(12).background(tones.raised).foregroundStyle(tones.text) }.accessibilityHint("Hold and drag to move the section") } else { title }
                 menu
                 if let input = column.input {
                     Button("Add task to \(column.title)", systemImage: "plus") { add(NewTask(projectId: project.id, sectionId: column.section?.id, dueDate: input["due_date"]?.text)) }.labelStyle(.iconOnly)
@@ -76,7 +77,7 @@ private struct BoardColumn: View {
                 LazyVStack(spacing: 8) {
                     ForEach(column.tasks) { task in
                         card(task).overlay(alignment: .top) { if target == task.id, sorted { Capsule().fill(tones.accent).frame(height: 3).offset(y: -6) } }
-                            .draggable(task.id) { Text(task.content).type(.body).padding(12).frame(width: 260, alignment: .leading).background(tones.raised).foregroundStyle(tones.text) }
+                            .draggable(task.id) { Text(task.name).type(.body).padding(12).frame(width: 260, alignment: .leading).background(tones.raised).foregroundStyle(tones.text) }
                             .dropDestination(for: String.self) { ids, _ in drop(ids, before: task.id) } isTargeted: { aim(task.id, $0) }
                     }
                     // Anywhere below goes to the end.
@@ -90,6 +91,23 @@ private struct BoardColumn: View {
         .contentShape(Rectangle()).dropDestination(for: String.self) { ids, _ in drop(ids, before: nil) } isTargeted: { aim("", $0) }
     }
 
+    private var title: some View {
+        HStack(spacing: 16) {
+            Text(column.title.isEmpty ? "Tasks" : column.title).type(.headline).lineLimit(1)
+            Text("\(column.tasks.count)").type(.subheadline).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity).contentShape(Rectangle())
+    }
+
+    /** A section takes the place of the one that it's let go on. */
+    private func dropSection(_ id: String) -> Bool {
+        let all = space.state.sections(of: project.id).map(\.id)
+        guard let from = all.firstIndex(of: id), let to = column.section.flatMap({ all.firstIndex(of: $0.id) }), from != to else { return false }
+        withAnimation { space.moveSection(id, before: from > to ? all[to] : to + 1 < all.count ? all[to + 1] : nil, in: project.id) }
+        return true
+    }
+
     private func card(_ task: Task) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12 * theme.round)
         return TaskRow(task: task, showProject: false, isCard: true).padding(.horizontal, 10).padding(.vertical, theme.rowPadding + 3)
@@ -100,6 +118,7 @@ private struct BoardColumn: View {
 
     private func drop(_ ids: [String], before other: String?) -> Bool {
         target = nil
+        if let mark = ids.first, mark.hasPrefix(sectionMark) { return dropSection(String(mark.dropFirst(sectionMark.count))) }
         // Something from another app can be text too.
         guard let input = column.input, let id = ids.first, space.state.task(id)?.projectId == project.id else { return false }
         if id != other { withAnimation { space.place(id, input, before: other, in: column.tasks, sorted: sorted) } }

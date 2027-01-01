@@ -108,6 +108,7 @@ private struct ShareView: View {
             // A list is meant as it is written.
             var input = isList || parsed.content.isEmpty ? ["content": .string(line)] : parsed.fields
             if input["project_id"] == nil { input["project_id"] = .string(project) }
+            if case .string(let name) = input["content"] { input["content"] = .string(fitting(name)) }
             if !isList, !about.isEmpty { input["description"] = .string(about) }
             return input
         }

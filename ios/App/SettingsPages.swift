@@ -35,11 +35,26 @@ struct GeneralSettings: View {
             }
             Section {
                 Toggle("Show the looks of projects", isOn: flag("looks", settings.looks))
+                Picker("Subtasks in lists", selection: Binding(get: { settings.subtasks }, set: { value in
+                    Folding.shared.forgetSubtasks()
+                    space.updateSettings(["subtasks": .string(value)])
+                })) {
+                    Text("Shown in projects").tag("projects")
+                    Text("Always shown").tag("shown")
+                    Text("Folded").tag("folded")
+                }
+                Picker("Sections in lists", selection: Binding(get: { settings.foldSections }, set: { value in
+                    Folding.shared.forgetSections()
+                    space.updateSettings(["fold_sections": .bool(value)])
+                })) {
+                    Text("Shown").tag(false)
+                    Text("Folded").tag(true)
+                }
                 Picker("Completed tasks", selection: text("completed_in", settings.completedIn)) {
                     Text("In their section").tag("section")
                     Text("Below everything").tag("below")
                 }
-            } header: { Text("Projects") } footer: { Footnote("Where to show completed tasks, once turned on under View.") }
+            } header: { Text("Projects") } footer: { Footnote("Subtasks and sections are like this until you fold or unfold them yourself, which this iPhone remembers. Completed tasks only show once turned on under View.") }
         }
         .navigationTitle("General").navigationBarTitleDisplayMode(.inline)
     }
@@ -138,7 +153,7 @@ struct TipsView: View {
                 tip("Swipe to the right", "Complete it")
                 tip("Swipe to the left", "Pick a date, or delete it")
                 tip("Hold it", "See what you can do with it, or select several")
-                tip("Hold and drag", "Move it to another place")
+                tip("Hold and drag", "Move it to another place. On a board, that works for sections too.")
                 tip("Pull down", "Check for changes")
             }
             Section("Without opening the app") {
@@ -151,7 +166,8 @@ struct TipsView: View {
                 tip("every day, every 2 weeks on mon, every last day", "Repeat")
                 tip("every! 3 days", "Repeat, counting from when you complete it")
                 if settings.uses(.chores) { tip("every ~2 weeks, about every month", "Repeat roughly, never overdue") }
-                if settings.uses(.waiting) { tip("wait until monday", "Hide it until then") }
+                if settings.uses(.waiting) { tip("wait until monday, wait until &task", "Hide it until then") }
+                tip("&task", "Mention another task")
                 tip("#project /section", "Where it goes")
                 tip("@label", "Label")
                 tip("+name", "Assign")
@@ -163,6 +179,7 @@ struct TipsView: View {
                 tip("- [ ] item", "A box to check off")
                 tip("# title, > quote, `code`", "Titles, quotes and code")
                 tip("[name](https://…)", "A link with a name")
+                tip("&task", "A link to another task")
             }
         }
         .navigationTitle("Tips").navigationBarTitleDisplayMode(.inline)

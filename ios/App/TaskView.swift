@@ -22,6 +22,10 @@ private struct TaskPage: View {
     @Environment(\.scenePhase) private var phase
     let task: Task
     @State private var name = ""
+    /** The tasks that the name has links to. Those are `&` and their name in the field. */
+    @State private var refs: [Task] = []
+    /** Changing a name that has more than text in it. */
+    @State private var renaming = false
     /** Words that were there before typing, or that someone said mean nothing. */
     @State private var ignored: [Span] = []
     @State private var about = ""
@@ -36,16 +40,21 @@ private struct TaskPage: View {
     private var state: Overview { space.state }
     /** What it is by now, as saving happens at any moment. */
     private var latest: Task { state.task(task.id) ?? task }
-    private func understood(_ text: String) -> Parsed { parse(text, state.context(projectId: task.projectId, subtask: task.parentId != nil, ignored: ignored)) }
+    private func understood(_ text: String) -> Parsed { parse(text, state.context(projectId: task.projectId, subtask: task.parentId != nil, ignored: ignored, own: latest, refs: refs, link: space.linker)) }
 
     var body: some View {
         PageForm {
             Section {
                 let above = state.above(task)
-                if let parent = above.last { Button(above.map(\.content).joined(separator: " › "), systemImage: "arrow.turn.left.up") { open(.task(parent.id)) }.type(.footnote).lineLimit(1) }
+                if let parent = above.last { Button(above.map(\.name).joined(separator: " › "), systemImage: "arrow.turn.left.up") { open(.task(parent.id)) }.type(.footnote).lineLimit(1) }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     CheckButton(task: task, done: task.isDone, toggle: toggle)
-                    TextField("Name", text: $name, axis: .vertical).type(.title3, .semibold).focused($focus, equals: .name).submitLabel(.done).accessibilityIdentifier("name")
+                    if focus != .name, !renaming, hasMarks(task.content) {
+                        // Tapping a link opens it, and there may be nothing else to tap.
+                        TaskName(task.content).type(.title3, .semibold).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { renaming = true }
+                            .accessibilityAction(named: "Edit name") { renaming = true }
+                        if hasLinks(task.content) { Button("Edit name", systemImage: "pencil") { renaming = true }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(tones.muted) }
+                    } else { TextField("Name", text: $name, axis: .vertical).type(.title3, .semibold).focused($focus, equals: .name).submitLabel(.done).accessibilityIdentifier("name")
                         .onChange(of: name) { before, after in
                             guard focus == .name else { return }
                             ignored = moveIgnored(ignored, before: before, after: after)
@@ -54,10 +63,12 @@ private struct TaskPage: View {
                                 focus = nil
                             }
                         }
+                        .onAppear { if renaming { focus = .name } }
+                    }
                 }
                 if focus == .name {
-                    SuggestionChips(text: $name, projectId: task.projectId, isSubtask: task.parentId != nil)
-                    let matches = understood(name).matches
+                    let parsed = understood(name), matches = parsed.matches
+                    SuggestionChips(text: $name, parsed: parsed, ignored: ignored, projectId: parsed.projectId ?? task.projectId, isSubtask: task.parentId != nil, own: task.id)
                     if !matches.isEmpty { MatchChips(matches: matches) { ignored.append($0.span) } }
                 }
                 // Shown as it's meant, until someone wants to change it.
@@ -72,8 +83,8 @@ private struct TaskPage: View {
                     TextField("Description", text: $about, axis: .vertical).focused($focus, equals: .about).accessibilityIdentifier("description")
                         .continuesLists($about)
                         .onAppear { if writing { focus = .about } }
+                    if focus == .about { MentionChips(text: $about, projectId: task.projectId, own: task.id) }
                 }
-                ForEach(links, id: \.self) { Link(shortUrl($0.absoluteString), destination: $0).type(.footnote).lineLimit(1) }
             }
             .listRowSeparator(.hidden)
             Section { properties }
@@ -101,13 +112,16 @@ private struct TaskPage: View {
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) { commentField }
         .sheets($sheet, for: [latest])
-        .sheet(item: $editing) { comment in TextSheet(title: "Edit comment", text: comment.content) { space.updateComment(latest, comment.id, $0) } }
+        .sheet(item: $editing) { comment in TextSheet(title: "Edit comment", text: comment.content, about: latest) { space.updateComment(latest, comment.id, $0) } }
         .onAppear(perform: show)
         // Follow edits by others, but not while typing.
-        .onChange(of: task.content) { if focus != .name { show() } }
+        .onChange(of: space.typed(task.content).text) { if focus != .name { showName() } }
         .onChange(of: task.description) { if focus != .about { about = task.description } }
         .onChange(of: focus) { before, _ in
-            if before == .name { saveName() }
+            if before == .name {
+                renaming = false
+                saveName()
+            }
             if before == .about {
                 saveAbout()
                 writing = false
@@ -121,9 +135,14 @@ private struct TaskPage: View {
     // What is typed is saved once someone goes on to something else.
 
     private func show() {
-        name = latest.content
         about = latest.description
-        ignored = recognized(name, state.context(projectId: task.projectId, subtask: task.parentId != nil))
+        showName()
+    }
+
+    private func showName() {
+        let now = latest
+        (name, refs) = space.typed(now.content)
+        ignored = recognized(name, state.context(projectId: now.projectId, subtask: now.parentId != nil, own: now, refs: refs))
     }
 
     private func save() {
@@ -133,11 +152,11 @@ private struct TaskPage: View {
 
     private func saveName() {
         let now = latest
-        guard name != now.content, state.task(task.id) != nil else { return }
-        let found = understood(name), kinds = Set(found.matches.map(\.kind))
+        guard name != space.typed(now.content).text, state.task(task.id) != nil else { return }
+        let found = understood(name), content = fitting(found.content), kinds = Set(found.matches.map(\.kind))
         var input: Fields = [:]
         // Typing only details, over the name, keeps the name.
-        if !found.content.isEmpty, found.content != now.content { input["content"] = .string(found.content) }
+        if !content.isEmpty, content != now.content { input["content"] = .string(content) }
         if !kinds.isDisjoint(with: [.date, .time, .repeat]) { input.merge(reschedule(now.schedule, found, today: state.today).fields) { $1 } }
         if let priority = found.priority { input["priority"] = JSON(priority) }
         if !found.labels.isEmpty { input["labels"] = JSON(now.labels + found.labels.filter { !now.labels.contains($0) }) }
@@ -145,9 +164,10 @@ private struct TaskPage: View {
         else if let section = found.sectionId { input["section_id"] = .string(section) }
         if let person = found.assigneeId { input["assignee_id"] = .string(person) }
         if let until = found.waitUntil { input["wait_until"] = .string(until) }
-        if !input.isEmpty { space.update(now, input) }
-        name = latest.content
-        ignored = recognized(name, state.context(projectId: latest.projectId, subtask: latest.parentId != nil))
+        if let other = found.waitsFor { input["waits_for"] = .string(other) }
+        let wait = state.describeWait(until: found.waitUntil, for: found.waitsFor)
+        if !wait.isEmpty { space.update([now], done: "hidden \(wait)", input) } else if !input.isEmpty { space.update(now, input) }
+        showName()
     }
 
     private func saveAbout() {
@@ -169,17 +189,6 @@ private struct TaskPage: View {
         }
     }
 
-    private var links: [URL] {
-        // Those in the description work where they are.
-        let text = task.content
-        guard text.contains("://") || text.contains("www."), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
-        var all: [URL] = []
-        for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            if let url = match.url, ["http", "https"].contains(url.scheme), !all.contains(url) { all.append(url) }
-        }
-        return all
-    }
-
     // Its details.
 
     @ViewBuilder private var properties: some View {
@@ -194,7 +203,7 @@ private struct TaskPage: View {
         Button { edit(.date) } label: {
             row("Date") { Image(systemName: "calendar") } content: {
                 if task.dueDate == nil { Text("Add date").foregroundStyle(tones.muted) } else {
-                    Text(state.describe(task.schedule)).foregroundStyle(!task.isDone && isOverdue(task, today: today) ? tones.danger : tones.text)
+                    Text(state.describe(task.schedule)).foregroundStyle(!task.isDone && isOverdue(task, today: today) ? tones.overdue : !task.isDone && !task.isFlexible && task.dueDate == today ? tones.today : tones.text)
                     if let rule = task.recurrence { Text(describeRule(rule).capitalizedFirst).type(.caption).foregroundStyle(tones.muted) }
                 }
             }
@@ -277,7 +286,7 @@ private struct TaskPage: View {
     }
 
     private var commentField: some View {
-        HStack(alignment: .bottom) {
+        VStack(alignment: .leading, spacing: 8) { if focus == .comment { MentionChips(text: $comment, projectId: task.projectId, own: task.id) }; HStack(alignment: .bottom) {
             TextField("Comment", text: $comment, axis: .vertical).lineLimit(1...5).focused($focus, equals: .comment).accessibilityIdentifier("comment")
                 .padding(.horizontal, 14).padding(.vertical, 9).background(tones.hover, in: .rect(cornerRadius: 20))
             if !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -288,7 +297,7 @@ private struct TaskPage: View {
                 }
                 .labelStyle(.iconOnly).type(.title)
             }
-        }
+        } }
         .padding(.horizontal).padding(.vertical, 8).background(tones.background)
     }
 }
@@ -324,14 +333,14 @@ struct WaitSheet: View {
                 } footer: { Footnote("It stays out of your lists until then. You can find it under Waiting.") }
                 if query.isEmpty { DatePicker("Day", selection: $date, in: toDate(day(today, plus: 1))..., displayedComponents: .date).datePickerStyle(.graphical) }
                 if let single {
-                    let others = state.open.filter { query.isEmpty || $0.content.localizedStandardContains(query) }.filter { $0.id != single.waitsFor && space.canWait(single, for: $0) }.prefix(30)
+                    let others = state.suggestWaits(query, projectId: single.projectId, for: single.id).filter { $0.id != single.waitsFor }
                     if !others.isEmpty {
                         Section("Until this is done") {
                             ForEach(others) { other in
                                 Button {
                                     space.wait(single, for: other)
                                     close()
-                                } label: { Label(other.content, systemImage: "checkmark.circle").foregroundStyle(tones.text) }
+                                } label: { Label(other.name, systemImage: "checkmark.circle").foregroundStyle(tones.text) }
                             }
                         }
                     }

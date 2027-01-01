@@ -102,7 +102,7 @@ struct UseTemplateSheet: View {
         }
     }
     /** Also by what is in it. */
-    private func found(_ list: [Template]) -> [Template] { search.trimmed.isEmpty ? list : list.filter { each in ([each.name] + each.data.tasks.map(\.content)).contains { $0.localizedStandardContains(search.trimmed) } } }
+    private func found(_ list: [Template]) -> [Template] { search.trimmed.isEmpty ? list : list.filter { each in ([each.name] + each.data.tasks.map { plainOf($0.content) }).contains { $0.localizedStandardContains(search.trimmed) } } }
 }
 
 private struct ApplyTemplate: View {
@@ -146,7 +146,7 @@ private struct ApplyTemplate: View {
                             let task = data.tasks[index]
                             HStack(spacing: 10) {
                                 Circle().strokeBorder(tones.priority(task.priority), lineWidth: 1.4).frame(width: 13, height: 13)
-                                Text(task.content).lineLimit(1)
+                                Text(plainOf(task.content)).lineLimit(1)
                                 Spacer()
                                 if let date = dateOf(task, on: day) { Text([formatDate(date, today: today), task.dueTime.map { formatTime($0, hour12: state.hour12) }].compactMap { $0 }.joined(separator: " ")).foregroundStyle(date < today ? tones.danger : tones.muted) }
                             }
@@ -209,7 +209,7 @@ struct SaveTemplateSheet: View {
         let state = space.state, completed = tasks.count { !isOpen($0) }
         // Such as a packing list where everything was checked off.
         let withCompleted = include ?? (completed > 0 && completed == tasks.count)
-        let draft = state.draft(tasks.filter { withCompleted || isOpen($0) }, project: project, task: task, day: day)
+        let draft = state.draft(tasks.filter { (withCompleted || isOpen($0)) && (task != nil || !state.isPutAway($0)) }, project: project, task: task, day: day)
         NavigationStack {
             PageForm {
                 Section {
@@ -247,7 +247,7 @@ struct SaveTemplateSheet: View {
         .onAppear {
             guard name.isEmpty else { return }
             let origin = task == nil ? space.origins[project.id] : nil, original = state.data.templates.first { $0.id == origin?.template }
-            (name, replaces, day) = (String((original?.name ?? task?.content ?? project.name).prefix(120)), original?.id ?? "", origin?.day)
+            (name, replaces, day) = (String((original?.name ?? task?.name ?? project.name).prefix(120)), original?.id ?? "", origin?.day)
             tasks = state.source(project: project, task: task)
         }
         // Completed ones are not at hand. Without a connection it's just the open ones.

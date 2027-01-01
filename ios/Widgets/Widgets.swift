@@ -189,7 +189,7 @@ private struct ListFace: View {
         case .accessoryRectangular:
             VStack(alignment: .leading) {
                 Text(summary).font(.headline)
-                ForEach(shown.content?.groups.flatMap(\.tasks).prefix(2) ?? []) { Text($0.content).lineLimit(1) }
+                ForEach(shown.content?.groups.flatMap(\.tasks).prefix(2) ?? []) { Text($0.name).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).widgetURL(link).containerBackground(.clear, for: .widget)
         default: full.widgetURL(link).containerBackground(Color(hex: tones.background), for: .widget)
@@ -241,11 +241,11 @@ private struct ListFace: View {
             Button(intent: CompleteTask(account: shown.account?.key ?? "", task: task)) {
                 Circle().strokeBorder(Color(hex: tones.priorities[min(4, max(1, task.priority)) - 1]), lineWidth: 1.6).frame(width: 18, height: 18).contentShape(Rectangle().inset(by: -6))
             }
-            .buttonStyle(.plain).accessibilityLabel("Complete \(task.content)").disabled(shown.account == nil)
+            .buttonStyle(.plain).accessibilityLabel("Complete \(task.name)").disabled(shown.account == nil)
             Link(destination: shown.link("/task/\(task.id)") ?? addLink) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(task.content).font(.subheadline).lineLimit(1)
-                    if !about.isEmpty { Text(about).font(.caption2).foregroundStyle(Color(hex: late ? tones.danger : tones.muted)).lineLimit(1) }
+                    Text(task.name).font(.subheadline).lineLimit(1)
+                    if !about.isEmpty { Text(about).font(.caption2).foregroundStyle(Color(hex: late ? tones.overdue : tones.muted)).lineLimit(1) }
                 }
             }
             Spacer(minLength: 0)

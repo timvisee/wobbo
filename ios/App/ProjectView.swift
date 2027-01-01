@@ -31,6 +31,10 @@ private struct ProjectPage: View {
     @State private var section: ProjectSection?
     @State private var name = ""
     @State private var removing: ProjectSection?
+    /** The section that a new one comes in front of. */
+    @State private var above: ProjectSection?
+    @State private var showsArchived = false
+    private var folding: Folding { .shared }
 
     var body: some View {
         let state = space.state
@@ -48,6 +52,7 @@ private struct ProjectPage: View {
         .sheet(isPresented: $sharing) { ShareSheet(id: project.id) }
         .sheet(isPresented: $saving) { SaveTemplateSheet(project: project) }
         .sheet(item: $using) { UseTemplateSheet(use: $0) }
+        .sheet(isPresented: $showsArchived) { ArchivedSections(project: project) { open(.task($0)) } }
         .confirmationDialog("Leave “\(project.name)”?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Leave project", role: .destructive) {
                 space.removeMember(project, state.me)
@@ -62,21 +67,21 @@ private struct ProjectPage: View {
         } message: { Text("This deletes all of its tasks too, for everyone in it.") }
         .confirmationDialog("Delete “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { section in
             Button("Delete section", role: .destructive) { space.delete(section) }
-        } message: { _ in Text("This deletes the tasks in it too.") }
+        } message: { Text(aboutDeleting($0, space.state)) }
         .alert(section == nil ? "Add section" : "Rename section", isPresented: $naming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { return }
-                if let section { space.rename(section, to: name) } else { space.addSection(to: project.id, name: name) }
+                if let section { space.rename(section, to: name) } else { space.addSection(to: project.id, name: name, before: above?.id) }
             }
         }
     }
 
     @ViewBuilder private var page: some View {
         let state = space.state, view = state.options(.project, project)
-        let all = state.data.tasks.filter { $0.projectId == project.id && $0.parentId == nil }
+        let all = state.data.tasks.filter { $0.projectId == project.id && $0.parentId == nil && !state.isPutAway($0) }
         let open = all.filter { !$0.isDone }
         let shown = view.waiting ? open : open.filter { !state.isWaiting($0) }
         let sections = state.sections(of: project.id)
@@ -86,6 +91,7 @@ private struct ProjectPage: View {
                     if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 84) }
                     TemplateBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
                     BoardView(project: project, view: view, tasks: shown, addSection: { startNaming(nil) }, sectionMenu: { AnyView(menu($0)) })
+                    archivedLink.padding(.horizontal, 20).padding(.vertical, 8)
                 }
                 .surface(tones)
             } else if view.completed, view.group == .section, state.settings.completedIn == "section" { CompletedTasks(projectId: project.id) { done, _ in list(state, view, open, shown, sections, done ?? []) } }
@@ -98,7 +104,7 @@ private struct ProjectPage: View {
         ViewMenu(page: .project, project: project)
         Button("Activity", systemImage: "clock") { open(.activity(project.id)) }
         Button("Add section", systemImage: "rectangle.split.1x2") { startNaming(nil) }
-        if space.state.settings.looks { Button("Look", systemImage: "paintpalette") { styling = true } }
+        if space.state.settings.looks, project.ownerId == state.me || project.membersEdit || project.isInbox { Button("Look", systemImage: "paintpalette") { styling = true } }
         if state.settings.uses(.templates) {
             Button("Add from a template", systemImage: "doc.on.doc") { using = TemplateUse(into: project.id) }
             Button("Save as template", systemImage: "square.and.arrow.down") { saving = true }
@@ -107,8 +113,8 @@ private struct ProjectPage: View {
             Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
             Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
             if project.ownerId != state.me { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }
+            Button("Edit project", systemImage: "pencil") { editing = true }
             if project.ownerId == state.me {
-                Button("Edit project", systemImage: "pencil") { editing = true }
                 Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
                 Button("Delete project", systemImage: "trash", role: .destructive) { deleting = true }
             }
@@ -124,10 +130,13 @@ private struct ProjectPage: View {
                 TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
                 ForEach((done ?? []).filter { task in !sections.contains { $0.id == task.sectionId } }) { CompletedRow(task: $0, showProject: false) }
                 ForEach(sections) { section in
+                    let inside = shown.filter { $0.sectionId == section.id }, isShown = folding.shows(section, state.settings)
                     Section {
-                        TaskRows(tasks: state.sorted(shown.filter { $0.sectionId == section.id }, view), showProject: false, canMove: canMove)
-                        ForEach((done ?? []).filter { $0.sectionId == section.id }) { CompletedRow(task: $0, showProject: false) }
-                    } header: { header(section) }
+                        if isShown {
+                            TaskRows(tasks: state.sorted(inside, view), showProject: false, canMove: canMove)
+                            ForEach((done ?? []).filter { $0.sectionId == section.id }) { CompletedRow(task: $0, showProject: false) }
+                        }
+                    } header: { header(section, count: inside.count, isShown: isShown) }
                 }
             } else {
                 ForEach(state.groups(shown, view, project)) { group in
@@ -135,36 +144,110 @@ private struct ProjectPage: View {
                 }
             }
             WaitingHint(count: open.count - shown.count, page: .project, project: project)
+            archivedLink.listRowSeparator(.hidden)
             if view.completed, done == nil { CompletedSection(projectId: project.id) }
         }
         
-        .overlay { if open.isEmpty, sections.isEmpty, !view.completed { Nothing(title: "Nothing here", mood: .calm, text: "Add a task to start with.") } }
+        .overlay { if open.isEmpty, sections.isEmpty, state.archivedSections(of: project.id).isEmpty, !view.completed { Nothing(title: "Nothing here", mood: .calm, text: "Add a task to start with.") } }
     }
 
     private var title: String { [space.state.look(of: project.id)?.emoji, project.name].compactMap { $0 }.joined(separator: " ") }
 
-    private func startNaming(_ section: ProjectSection?) {
+    @ViewBuilder private var archivedLink: some View {
+        let count = space.state.archivedSections(of: project.id).count
+        if count > 0 { Button("Archived sections (\(count))") { showsArchived = true }.type(.footnote).foregroundStyle(tones.muted).buttonStyle(.borderless) }
+    }
+
+    private func startNaming(_ section: ProjectSection?, before other: ProjectSection? = nil) {
         self.section = section
+        above = other
         name = section?.name ?? ""
         naming = true
     }
 
     private func menu(_ section: ProjectSection) -> some View {
         Menu("Section actions", systemImage: "ellipsis") {
+            let all = space.state.sections(of: project.id).map(\.id), index = all.firstIndex(of: section.id) ?? 0, isBoard = project.isBoard
             Button("Rename", systemImage: "pencil") { startNaming(section) }
+            Button("Add section \(isBoard ? "to the left" : "above")", systemImage: "plus") { startNaming(nil, before: section) }
+            if index > 0 { Button(isBoard ? "Move left" : "Move up", systemImage: isBoard ? "arrow.left" : "arrow.up") { withAnimation { space.moveSection(section.id, before: all[index - 1], in: project.id) } } }
+            if index < all.count - 1 { Button(isBoard ? "Move right" : "Move down", systemImage: isBoard ? "arrow.right" : "arrow.down") { withAnimation { space.moveSection(section.id, before: index + 2 < all.count ? all[index + 2] : nil, in: project.id) } } }
+            if space.origins[project.id]?.editing != true {
+                Button("Archive", systemImage: "archivebox") {
+                    withAnimation { space.archive(section) }
+                    space.tell("“\(section.name)” archived") { space.archive(section, false) }
+                }
+            }
             Button("Delete", systemImage: "trash", role: .destructive) { removing = section }
         }
         .labelStyle(.iconOnly)
     }
 
-    private func header(_ section: ProjectSection) -> some View {
+    private func header(_ section: ProjectSection, count: Int, isShown: Bool) -> some View {
         HStack(spacing: 18) {
-            Text(section.name).type(.headline).foregroundStyle(.primary)
-            Spacer()
+            Button { withAnimation(.snappy) { folding.set(section, !isShown) } } label: {
+                HStack(spacing: 8) {
+                    Text(section.name).type(.headline).foregroundStyle(tones.text)
+                    if !isShown, count > 0 { Text("\(count)").type(.subheadline).foregroundStyle(tones.muted) }
+                    Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(tones.muted).rotationEffect(.degrees(isShown ? 90 : 0))
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel(section.name).accessibilityValue(isShown ? "Shown" : "Folded, \(count) \(count == 1 ? "task" : "tasks")")
             menu(section)
             Button("Add task to \(section.name)", systemImage: "plus") { add(NewTask(projectId: project.id, sectionId: section.id)) }.labelStyle(.iconOnly)
         }
         .textCase(nil)
+    }
+}
+
+@MainActor private func aboutDeleting(_ section: ProjectSection, _ state: Overview) -> String {
+    let count = state.data.tasks.count { $0.sectionId == section.id && $0.parentId == nil && !$0.isDone }
+    return count == 0 ? "Completed tasks in it go to the trash." : count == 1 ? "The open task in it goes to the trash, and so do completed ones." : "The \(count) open tasks in it go to the trash, and so do completed ones."
+}
+
+/** What is in them, and ways to get them back. */
+private struct ArchivedSections: View {
+    @Environment(Space.self) private var space
+    @Environment(\.tones) private var tones
+    @Environment(\.dismiss) private var dismiss
+    let project: Project
+    let show: (String) -> Void
+    @State private var removing: ProjectSection?
+
+    var body: some View {
+        let state = space.state, archived = state.archivedSections(of: project.id)
+        NavigationStack {
+            PageForm {
+                ForEach(archived) { section in
+                    let tasks = state.data.tasks.filter { $0.sectionId == section.id && $0.parentId == nil && !$0.isDone }.sorted { $0.position < $1.position }
+                    Section {
+                        ForEach(tasks.prefix(20)) { task in
+                            Button {
+                                dismiss()
+                                show(task.id)
+                            } label: { Text(task.name).lineLimit(1).foregroundStyle(tones.muted) }
+                        }
+                        if tasks.count > 20 { Footnote("And \(tasks.count - 20) more") }
+                        HStack {
+                            Button("Unarchive") { withAnimation { space.archive(section, false) } }.foregroundStyle(tones.accent)
+                            Spacer()
+                            Button("Delete", role: .destructive) { removing = section }.foregroundStyle(tones.danger)
+                        }
+                        .buttonStyle(.borderless)
+                    } header: { Heading(tasks.isEmpty ? section.name : "\(section.name)  \(tasks.count)") }
+                }
+            }
+            .navigationTitle("Archived sections").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .onChange(of: archived.isEmpty) { if archived.isEmpty { dismiss() } }
+        .alert("Delete “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { section in
+            Button("Delete section", role: .destructive) { space.delete(section) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(aboutDeleting($0, state)) }
     }
 }
 
@@ -177,6 +260,9 @@ struct ProjectSheet: View {
     @State private var name: String
     @State private var color: String
     @State private var layout: String
+    /** Whether the name and color are only for this person. */
+    @State private var onlyMe = false
+    @State private var others = false
 
     init(project: Project? = nil, created: @escaping (String) -> Void = { _ in }) {
         self.project = project
@@ -192,6 +278,26 @@ struct ProjectSheet: View {
                 TextField("Name", text: $name).accessibilityIdentifier("project-name")
                 LayoutPicker(layout: $layout)
                 ColorGrid(color: color) { color = $0 ?? color }
+                if let project, isTogether {
+                    Section {
+                        if isAllowed {
+                            Picker("Name and color", selection: Binding(get: { onlyMe }, set: { value in
+                                onlyMe = value
+                                (name, color) = value ? (project.name, project.color) : (project.nameForAll, project.colorForAll)
+                            })) {
+                                Text("For everyone").tag(false)
+                                Text("Only for me").tag(true)
+                            }
+                        }
+                        if isDifferent { Button("Use the same as others") { (name, color) = (project.nameForAll, project.colorForAll) } }
+                        if isOwner { Toggle("Others can change the name, color and look", isOn: $others) }
+                    } footer: { if onlyMe { Footnote("Only you see this name and color.\(isDifferent ? " Others see “\(project.nameForAll)”." : "")") } }
+                }
+            }
+            .onAppear {
+                guard let project else { return }
+                onlyMe = isTogether && (!isAllowed || project.ownName != nil || project.ownColor != nil)
+                others = project.membersEdit
             }
             .navigationTitle(project == nil ? "New project" : "Edit project").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -199,12 +305,30 @@ struct ProjectSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents(isTogether ? [.large] : [.medium])
     }
+
+    private var isOwner: Bool { project == nil || project?.ownerId == space.state.me }
+    private var isTogether: Bool { project.map { !$0.isInbox && space.state.isShared($0.id) } ?? false }
+    /** Whether they can change it for everyone. */
+    private var isAllowed: Bool { isOwner || project?.membersEdit == true }
+    private var isDifferent: Bool { onlyMe && project.map { name.trimmed != $0.nameForAll || color != $0.colorForAll } == true }
 
     private func save() {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let project { space.update(project, ["name": .string(name), "color": .string(color), "layout": .string(layout)]) } else { created(space.addProject(name: name, color: color, layout: layout)) }
+        if let project {
+            var input: Fields = ["layout": .string(layout)]
+            if onlyMe {
+                input["own_name"] = name == project.nameForAll ? .null : .string(name)
+                input["own_color"] = color == project.colorForAll ? .null : .string(color)
+            } else {
+                (input["name"], input["color"]) = (.string(name), .string(color))
+                // Or they wouldn't see what they just changed.
+                if project.ownName != nil || project.ownColor != nil { (input["own_name"], input["own_color"]) = (.null, .null) }
+            }
+            if isOwner, isTogether { input["members_edit"] = .bool(others) }
+            space.update(project, input)
+        } else { created(space.addProject(name: name, color: color, layout: layout)) }
         dismiss()
     }
 }
@@ -287,7 +411,7 @@ private struct CompletedTasks<Content: View>: View {
     private func merged(_ loaded: [Task]) -> [Task] {
         let state = space.state
         return (state.data.tasks + loaded.filter { state.task($0.id) == nil })
-            .filter { task in task.isDone && (search.isEmpty || loaded.contains { $0.id == task.id }) && (projectId == nil || task.projectId == projectId) && !space.gone.contains(task.id) }.sorted { $0.completedAt! > $1.completedAt! }
+            .filter { task in task.isDone && (search.isEmpty || loaded.contains { $0.id == task.id }) && (projectId == nil || (task.projectId == projectId && !state.isPutAway(task))) && !space.gone.contains(task.id) }.sorted { $0.completedAt! > $1.completedAt! }
     }
 }
 
@@ -311,7 +435,7 @@ private struct CompletedRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             CheckButton(task: task, done: true) { space.reopen(task) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(task.content).foregroundStyle(.secondary)
+                TaskName(task.content).foregroundStyle(.secondary)
                 if showProject, let project = space.state.project(task.projectId), !project.isInbox { Text(project.name).type(.caption).foregroundStyle(.tertiary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

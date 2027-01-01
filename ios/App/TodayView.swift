@@ -34,7 +34,7 @@ struct TodayView: View {
                 }
             }
             if !lists.good.isEmpty { Section { TaskRows(tasks: lists.good) } header: { Heading("Good time for") } }
-            WaitingHint(count: lists.waiting, page: .today)
+            WaitingHint(count: lists.waiting, page: .today, others: lists.others)
             if !lists.isEmpty, done > 0 {
                 let goal = state.settings.goal
                 Button { open(.completed) } label: { Label(goal > 0 && done < goal ? "\(done) of \(goal) completed today" : "\(done) completed today", systemImage: "checkmark").type(.footnote).foregroundStyle(tones.muted) }.buttonStyle(.plain).listRowSeparator(.hidden)
@@ -46,7 +46,7 @@ struct TodayView: View {
                     Text(done > 0 ? "You completed \(done) \(done == 1 ? "task" : "tasks"). Enjoy the rest of your day." : "Enjoy the rest of your day, or get ahead with something from Upcoming.")
                 } actions: {
                     let next = state.forPage(.today, state.open).filter { ($0.dueDate ?? "") > state.today && !state.isWaiting($0) }.sorted { ($0.dueDate!, $0.dueTime ?? "") < ($1.dueDate!, $1.dueTime ?? "") }
-                    if let first = next.first { Button("\(formatDate(first.dueDate!, today: state.today)): \(first.content)\(next.count > 1 ? " and \(next.count - 1) more" : "")") { model.target = .upcoming }.type(.footnote).lineLimit(2) }
+                    if let first = next.first { Button("\(formatDate(first.dueDate!, today: state.today)): \(first.name)\(next.count > 1 ? " and \(next.count - 1) more" : "")") { model.target = .upcoming }.type(.footnote).lineLimit(2) }
                 }
             }
             if space.isEmpty { ProgressView() }
@@ -102,7 +102,7 @@ struct UpcomingView: View {
 
     var body: some View {
         let state = space.state, today = state.today, view = state.options(.upcoming)
-        let all = state.forPage(.upcoming, state.open).filter { $0.dueDate != nil }
+        let everyones = state.open.filter { $0.dueDate != nil }, all = state.forPage(.upcoming, everyones)
         let shown = state.sorted(view.waiting ? all : all.filter { !state.isWaiting($0) }, view)
         // Flexible tasks move along with today until they're done.
         let byDay = Dictionary(grouping: shown) { $0.isFlexible ? max($0.dueDate!, today) : $0.dueDate! }
@@ -126,7 +126,7 @@ struct UpcomingView: View {
             }
             if !later.isEmpty { Section { TaskRows(tasks: later) } header: { Heading("Later") } }
             Button("Show two more weeks") { count += 14 }
-            WaitingHint(count: all.count - shown.count, page: .upcoming)
+            WaitingHint(count: all.count - shown.count, page: .upcoming, others: everyones.count - all.count)
         }
         .refreshable { await space.synchronize() }
         .navigationTitle("Upcoming").navigationBarTitleDisplayMode(.inline)

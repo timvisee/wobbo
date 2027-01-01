@@ -39,6 +39,8 @@ struct QuickAddSheet: View {
     @State private var priority: Int?
     @State private var picking = false
     @State private var added = 0
+    /** Until when the last one doesn’t show up. */
+    @State private var hidden = ""
     /** A list, to become separate tasks. */
     @State private var pasted: [String] = []
     @FocusState private var typing: Bool
@@ -46,7 +48,8 @@ struct QuickAddSheet: View {
 
     private var state: Overview { space.state }
     private var place: String? { chosen?.projectId ?? new.projectId }
-    private var parsed: Parsed { parse(text, state.context(projectId: place, subtask: new.parentId != nil, ignored: ignored)) }
+    private var parsed: Parsed { parse(text, context(ignored)) }
+    private func context(_ ignored: [Span] = []) -> QuickContext { state.context(projectId: place, subtask: new.parentId != nil, ignored: ignored, link: space.linker) }
 
     var body: some View {
         let parsed = parsed
@@ -70,9 +73,10 @@ struct QuickAddSheet: View {
                         save()
                     }
                 }
-            SuggestionChips(text: $text, projectId: parsed.projectId ?? place, isSubtask: new.parentId != nil)
+            SuggestionChips(text: $text, parsed: parsed, ignored: ignored, projectId: parsed.projectId ?? place, isSubtask: new.parentId != nil, parent: new.parentId)
             }
             TextField("Description", text: $about, axis: .vertical).lineLimit(1...5).foregroundStyle(.secondary).continuesLists($about)
+            MentionChips(text: $about, projectId: parsed.projectId ?? place ?? state.data.inbox?.id ?? "")
             if !parsed.matches.isEmpty { MatchChips(matches: parsed.matches) { ignored.append($0.span) } }
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
@@ -93,7 +97,7 @@ struct QuickAddSheet: View {
             .scrollIndicators(.hidden)
             HStack(spacing: 14) {
                 Button(added > 0 && draft.isEmpty ? "Done" : "Cancel", action: cancel).accessibilityIdentifier("cancel-task")
-                if added > 0 { Label(added == 1 ? "Added" : "\(added) added", systemImage: "checkmark").type(.footnote).foregroundStyle(.secondary) }
+                if added > 0 { Label("\(added == 1 ? "Added" : "\(added) added")\(hidden.isEmpty ? "" : ", hidden \(hidden)")", systemImage: "checkmark").type(.footnote).foregroundStyle(.secondary).lineLimit(1) }
                 Spacer()
                 Button(pasted.isEmpty ? "Add" : "Add \(pasted.count) tasks", action: save).buttonStyle(.borderedProminent).foregroundStyle(isReady(parsed) ? tones.onAccent : tones.muted).disabled(!isReady(parsed)).accessibilityIdentifier("save-task")
             }
@@ -118,7 +122,8 @@ struct QuickAddSheet: View {
     /** What is typed counts for more than what was chosen. */
     private func current(_ parsed: Parsed) -> Schedule {
         if parsed.dueDate != nil { return Schedule(dueDate: parsed.dueDate, dueTime: parsed.dueTime, recurrence: parsed.recurrence) }
-        return schedule ?? Schedule(dueDate: new.dueDate)
+        // One that waits isn’t for the day of the page it was added on.
+        return schedule ?? Schedule(dueDate: parsed.waitUntil == nil && parsed.waitsFor == nil ? new.dueDate : nil)
     }
 
     private func describe(_ parsed: Parsed) -> String {
@@ -155,11 +160,12 @@ struct QuickAddSheet: View {
         var ids: [String] = []
         if pasted.isEmpty { ids = [space.addTask(input(parsed))] } else {
             ids = space.addTasks(pasted.map { line in
-                parsed = parse(line, state.context(projectId: place, subtask: new.parentId != nil))
-                if parsed.content.isEmpty { parsed = parse("", state.context(projectId: place)) }
+                parsed = parse(line, context())
+                if parsed.content.isEmpty { parsed = parse("", context()) }
                 return input(parsed) + (parsed.content.isEmpty ? ["content": .string(line)] : [:])
             })
         }
+        hidden = ids.count == 1 ? state.describeWait(until: parsed.waitUntil, for: parsed.waitsFor) : ""
         if let before = new.before { space.placeBefore(ids, before) }
         // Ready for the next one.
         added += ids.count
@@ -175,6 +181,7 @@ struct QuickAddSheet: View {
 
     private func input(_ parsed: Parsed) -> Fields {
         var input = current(parsed).fields + parsed.fields
+        input["content"] = .string(fitting(parsed.content))
         if let parent = new.parentId { input["parent_id"] = .string(parent) }
         if input["project_id"] == nil, let place {
             input["project_id"] = .string(place)
@@ -189,27 +196,46 @@ struct QuickAddSheet: View {
 
 private func + (a: Fields, b: Fields) -> Fields { a.merging(b) { $1 } }
 
-/** Names of projects, labels, people and sections, for the word that is being typed. */
+/** Names of projects, tasks and such, for what is being typed. */
 struct SuggestionChips: View {
-    @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     @Binding var text: String
+    let parsed: Parsed
+    let ignored: [Span]
     let projectId: String?
     let isSubtask: Bool
+    /** The task that is changed, or what a new one is part of. Those can't wait for each other. */
+    var own: String?
+    var parent: String?
+    @State private var picking = false
+    @State private var date = Date()
 
     var body: some View {
-        let (word, names) = space.state.suggestions(for: text, projectId: projectId, subtask: isSubtask)
-        if !names.isEmpty {
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(names, id: \.self) { name in
-                        Button("\(word.prefix(1))\(name)") { text = "\(text.dropLast(word.count))\(word.prefix(1))\(name) " }
-                            .type(.footnote).padding(.horizontal, 11).padding(.vertical, 7).background(tones.hover, in: .capsule).buttonStyle(.plain)
-                    }
+        let (length, all) = space.state.suggestions(for: text, parsed, ignored: ignored, projectId: projectId, subtask: isSubtask, own: own, parent: parent)
+        Chips(all: all) { chosen in if let word = chosen.insert { insert(word, length) } else { picking = true } }
+            .sheet(isPresented: $picking) {
+                NavigationStack {
+                    DatePicker("Day", selection: $date, in: toDate(day(space.state.today, plus: 1))..., displayedComponents: .date).datePickerStyle(.graphical).padding(.horizontal)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .navigationTitle("Hide until").navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { picking = false } }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") {
+                                    insert(" \(localDate(date)) ", length)
+                                    picking = false
+                                }
+                            }
+                        }
                 }
+                .presentationDetents([.medium])
+                .onAppear { date = toDate(day(space.state.today, plus: 1)) }
             }
-            .scrollIndicators(.hidden)
-        }
+    }
+
+    private func insert(_ word: String, _ length: Int) {
+        let whole = text as NSString
+        text = whole.substring(to: max(0, whole.length - length)) + word
     }
 }
 
@@ -248,6 +274,7 @@ struct MatchChips: View {
         case .section: "rectangle.split.1x2"
         case .label: "tag"
         case .person: "person"
+        case .task: "checkmark.circle"
         }
     }
 }

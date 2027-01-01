@@ -179,11 +179,11 @@ private struct EntryRow: View {
         HStack(alignment: .top, spacing: 12) {
             Avatar(id: entry.user?.id, name: entry.user?.name ?? "?")
             VStack(alignment: .leading, spacing: 2) {
-                if entry.taskId != nil, !several { Text(entry.content).type(.subheadline, .semibold).lineLimit(2) }
+                if entry.taskId != nil, !several { Text(plainOf(entry.content)).type(.subheadline, .semibold).lineLimit(2) }
                 Text("\(state.who(entry)) \(group.text)").type(.footnote)
                 if !several, entry.task == "trash" { Text("In the trash").type(.caption).foregroundStyle(tones.muted) }
-                if several, unfolded { ForEach(group.entries) { each in Button(each.content) { show(each) }.type(.footnote).foregroundStyle(each.task == "gone" ? tones.muted : tones.accent).buttonStyle(.plain).padding(.vertical, 3) } }
-                else if several { Text(group.entries.map(\.content).joined(separator: ", ")).type(.caption).foregroundStyle(tones.muted).lineLimit(1) }
+                if several, unfolded { ForEach(group.entries) { each in Button(plainOf(each.content)) { show(each) }.type(.footnote).foregroundStyle(each.task == "gone" ? tones.muted : tones.accent).buttonStyle(.plain).padding(.vertical, 3) } }
+                else if several { Text(group.entries.map { plainOf($0.content) }.joined(separator: ", ")).type(.caption).foregroundStyle(tones.muted).lineLimit(1) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 2) {
@@ -261,7 +261,7 @@ struct TrashView: View {
         .alert("Delete for good?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { item in
             Button("Delete task", role: .destructive) { remove("/trash/\(item.id)", [item]) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("“\($0.tasks[0].content)” can’t be brought back after this.") }
+        } message: { Text("“\($0.tasks[0].name)” can’t be brought back after this.") }
     }
 
     private func remove(_ path: String, _ items: [Trashed]) { Job { if await space.request("DELETE", path) != nil { withAnimation { removed.formUnion(items.map(\.id)) } } } }
@@ -270,11 +270,11 @@ struct TrashView: View {
         let task = item.tasks[0], below = item.tasks.count - 1
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(task.content).strikethrough(task.isDone).lineLimit(2)
+                TaskName(task.content).strikethrough(task.isDone).lineLimit(2)
                 Text([space.state.project(task.projectId)?.name, below > 0 ? "\(below) \(below == 1 ? "subtask" : "subtasks")" : nil].compactMap { $0 }.joined(separator: " · ")).type(.caption).foregroundStyle(tones.muted)
             }
             Spacer()
-            Button("Restore") { withAnimation { space.restore(item.tasks) } }.type(.subheadline, .medium).foregroundStyle(.tint).buttonStyle(.borderless).accessibilityLabel("Restore \(task.content)")
+            Button("Restore") { withAnimation { space.restore(item.tasks) } }.type(.subheadline, .medium).foregroundStyle(.tint).buttonStyle(.borderless).accessibilityLabel("Restore \(task.name)")
         }
         .swipeActions { Button("Delete for good", systemImage: "trash") { deleting = item }.tint(.red) }
     }
@@ -296,7 +296,7 @@ struct CompletedTaskPage: View {
             if let task = loaded, task.isDone {
                 PageForm {
                     Section {
-                        Text(task.content).type(.title3, .semibold).textSelection(.enabled)
+                        TaskName(task.content).type(.title3, .semibold).textSelection(.enabled)
                         Text((["Completed \(moment(task.completedAt!))", state.project(task.projectId)?.name].compactMap { $0 } + task.labels.map { "@\($0)" }).joined(separator: " · ")).type(.footnote).foregroundStyle(tones.muted)
                         if !task.description.isEmpty { Prose(text: task.description) }
                     }

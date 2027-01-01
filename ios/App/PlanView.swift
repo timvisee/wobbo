@@ -22,7 +22,13 @@ struct PlanView: View {
             PageList {
                 if let current = progress.current {
                     Section {
-                        PlanCard(item: current, count: "\(progress.number) of \(progress.total)").id(current.task.id)
+                        PlanCard(item: current, count: "\(progress.number) of \(progress.total)")
+                            .modifier(Swiped { isRight in
+                                steps += 1
+                                backwards = false
+                                withAnimation(.snappy) { planning.choose(current, ["due_date": .string(isRight ? state.today : day(state.today, plus: 1))]) }
+                            })
+                            .id(current.task.id)
                             .transition(.asymmetric(insertion: .move(edge: backwards ? .leading : .trailing).combined(with: .opacity), removal: .opacity))
                         choices(current)
                         HStack {
@@ -142,6 +148,43 @@ struct PlanView: View {
     }
 }
 
+/** To the right is for today, and to the left for tomorrow. */
+private struct Swiped: ViewModifier {
+    @Environment(\.tones) private var tones
+    let done: (_ isRight: Bool) -> Void
+    @State private var shift: CGFloat = 0
+    @State private var width: CGFloat = 1
+    /** On its way off the screen. */
+    @State private var thrown = false
+    private let reach: CGFloat = 84
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topLeading) { mark("Today", 1) }.overlay(alignment: .topTrailing) { mark("Tomorrow", -1) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
+            .rotationEffect(.degrees(shift / width * 9)).offset(x: shift).opacity(min(1, max(0, 1.5 - abs(shift) / width)))
+            .sensoryFeedback(.impact, trigger: abs(shift) > reach) { !$0 && $1 }
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 18)
+                    .onChanged { drag in if !thrown, shift != 0 || abs(drag.translation.width) > abs(drag.translation.height) { shift = drag.translation.width } }
+                    .onEnded { _ in
+                        guard !thrown else { return }
+                        guard abs(shift) > reach else { return withAnimation(.snappy) { shift = 0 } }
+                        let isRight = shift > 0
+                        thrown = true
+                        withAnimation(.easeIn(duration: 0.18)) { shift = (isRight ? 1.5 : -1.5) * width } completion: { done(isRight) }
+                    }
+            )
+    }
+
+    /** The buttons below say this already. */
+    private func mark(_ text: String, _ direction: CGFloat) -> some View {
+        let isArmed = shift * direction > reach
+        return Text(text).type(.subheadline, .semibold).foregroundStyle(isArmed ? tones.onAccent : tones.text).padding(.horizontal, 14).padding(.vertical, 5)
+            .background(isArmed ? tones.accent : tones.hover, in: .capsule).padding(.horizontal, 14).offset(y: -9).opacity(min(1, max(0, shift * direction / reach))).accessibilityHidden(true)
+    }
+}
+
 extension ToPlan: @retroactive Identifiable { public var id: String { task.id } }
 
 private struct PlanCard: View {
@@ -156,15 +199,15 @@ private struct PlanCard: View {
         Button { open(.task(task.id)) } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    Text(why).type(.footnote, .semibold).foregroundStyle(item.reason == .overdue ? tones.danger : tones.accent)
+                    Text(why).type(.footnote, .semibold).foregroundStyle(item.reason == .overdue ? tones.overdue : tones.accent)
                     Spacer()
                     Text(count).type(.footnote).foregroundStyle(.secondary)
                 }
-                Text(task.content).type(.title2, .semibold).lineLimit(6)
+                Text(task.name).type(.title2, .semibold).lineLimit(6)
                 if !task.description.isEmpty { Text(task.description).foregroundStyle(.secondary).lineLimit(3) }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) { ProjectMark(project: project); Text(project?.name ?? "") }
-                    if let parent = state.task(task.parentId) { Label(parent.content, systemImage: "checklist") }
+                    if let parent = state.task(task.parentId) { Label(parent.name, systemImage: "checklist") }
                     if task.priority < 4 { Label { Text(priorityNames[task.priority]) } icon: { Image(systemName: "flag").foregroundStyle(tones.priority(task.priority)) } }
                     if let time = task.dueTime { Label(formatTime(time, hour12: state.hour12), systemImage: "clock") }
                     if let rule = task.recurrence { Label(describeRule(rule), systemImage: "repeat") }

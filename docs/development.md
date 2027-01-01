@@ -66,7 +66,7 @@ The app is named after the face in its icon. As a figure, Wobbo is drawn in
 `web/src/ui/Mascot.svelte`, in a few moods. `design/mascot` has them as files, for use elsewhere.
 
 The headers of projects are drawn by `design/headers`. Run `node design/headers/make.mjs` after a change there, which
-writes them to `web/src/headers` for both the website and the Android app.
+writes them to `web/src/headers` for both the website and the apps.
 
 Show Wobbo for a greeting, when everything is done, or when something can't be found or reached.
 Not next to people's tasks, as those are what the app is about. An `Empty` with a `mood` does this.

@@ -18,6 +18,7 @@ extension EnvironmentValues {
 /** A tab with its own pages. */
 struct Pages<Content: View>: View {
     @Environment(Selection.self) private var selection: Selection?
+    @Environment(Space.self) private var space
     @Binding var path: [Route]
     @ViewBuilder let content: Content
 
@@ -53,6 +54,12 @@ struct Pages<Content: View>: View {
             }
         }
         .onChange(of: path) { selection?.clear() }
+        // Links to other tasks stay in the app.
+        .environment(\.openURL, OpenURLAction { url in
+            guard let id = space.taskIn(url.absoluteString) else { return .systemAction }
+            if path.last != .task(id) { path.append(.task(id)) }
+            return .handled
+        })
         .environment(\.open) { route in if path.last != route { path.append(route) } }
     }
 }
@@ -90,14 +97,14 @@ struct TaskRow: View {
             if let selection, selection.isOn {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.dotted").font(.title2).foregroundStyle(isSelected ? tones.accent : tones.muted).frame(minWidth: 32, minHeight: 32).accessibilityHidden(true)
             } else { CheckButton(task: task, done: task.isDone || completing, toggle: toggle) }
-            Button { if let selection, selection.isOn { selection.toggle(task.id) } else { open(.task(task.id)) } } label: {
+            Tappable(hasLinks: selection?.isOn != true && hasLinks(task.content)) { if let selection, selection.isOn { selection.toggle(task.id) } else { open(.task(task.id)) } } content: {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(task.content).strikethrough(task.isDone).foregroundStyle(task.isDone ? .secondary : .primary)
+                    TaskName(task.content).strikethrough(task.isDone).foregroundStyle(task.isDone ? .secondary : .primary)
                     if !details.isEmpty { HStack(spacing: 8) { ForEach(details, id: \.text) { $0.view } }.type(.caption).lineLimit(1) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain).accessibilityHint(selection?.isOn == true ? "Selects the task" : "Opens the task").accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityHint(selection?.isOn == true ? "Selects the task" : "Opens the task").accessibilityAddTraits(isSelected ? .isSelected : [])
             if let unfolded, !state.subtasks(of: task.id).isEmpty {
                 Button { withAnimation(.snappy) { unfolded.wrappedValue.toggle() } } label: {
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(tones.muted).rotationEffect(.degrees(unfolded.wrappedValue ? 90 : 0)).frame(width: 30, height: 32).contentShape(Rectangle())
@@ -160,7 +167,7 @@ struct TaskRow: View {
         let late = isOverdue(task, today: state.today)
         if let date = task.dueDate, !task.isFlexible, showDate || late || task.dueTime != nil {
             let text = showDate || late ? state.describe(task.schedule) : formatTime(task.dueTime!, hour12: state.hour12)
-            all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? tones.danger : date == state.today && showDate ? tones.today : nil))
+            all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? tones.overdue : !showDate ? nil : date == state.today ? tones.today : date == day(state.today, plus: 1) ? tones.tomorrow : nil))
         } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", icon: "repeat")) }
         if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: waitIcon)) }
         let below = state.subtasks(of: task.id)
@@ -192,7 +199,7 @@ struct CheckButton: View {
                 .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain).sensoryFeedback(.success, trigger: done) { !$0 && $1 }
-        .accessibilityLabel("\(done ? "Reopen" : "Complete") \(task.content)")
+        .accessibilityLabel("\(done ? "Reopen" : "Complete") \(task.name)")
     }
 }
 
@@ -207,8 +214,8 @@ struct TaskRows: View {
     var onOrder: (([String]) -> Void)?
     var isGrouped = false
 
-    /** Tasks of which the subtasks are shown. */
-    @State private var unfolded = Set<String>()
+    private var folding: Folding { .shared }
+    private func shows(_ task: Task) -> Bool { folding.shows(task, space.state.settings, inProject: !showProject || isGrouped) }
 
     private struct Row: Identifiable {
         let task: Task
@@ -216,7 +223,7 @@ struct TaskRows: View {
         var id: String { task.id }
     }
     private func rows(_ tasks: [Task], _ level: Int = 0) -> [Row] {
-        tasks.flatMap { task in [Row(task: task, level: level)] + (unfolded.contains(task.id) ? rows(space.state.subtasks(of: task.id), level + 1) : []) }
+        tasks.flatMap { task in [Row(task: task, level: level)] + (shows(task) ? rows(space.state.subtasks(of: task.id), level + 1) : []) }
     }
 
     var body: some View {
@@ -224,7 +231,7 @@ struct TaskRows: View {
         ForEach(rows) { row in
             TaskRow(
                 task: row.task, showProject: showProject && row.level == 0, showDate: showDate || row.level > 0, isGrouped: isGrouped, level: row.level,
-                unfolded: Binding(get: { unfolded.contains(row.id) }, set: { if $0 { unfolded.insert(row.id) } else { unfolded.remove(row.id) } })
+                unfolded: Binding(get: { shows(row.task) }, set: { folding.set(row.task, $0) })
             )
             .moveDisabled(row.level > 0)
         }
@@ -244,16 +251,21 @@ struct WaitingHint: View {
     let count: Int
     let page: Page
     var project: Project?
+    /** Left out as they are for someone else. */
+    var others = 0
 
     var body: some View {
-        if count > 0 {
-            Button {
-                var view = space.state.options(page, project)
-                view.waiting = true
-                space.changeView(page, view, project)
-            } label: { Label("\(count) waiting", image: waitIcon) }
-            .type(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
-        }
+        if count > 0 { hint(\.waiting) { Label("\(count) waiting", image: waitIcon) } }
+        if others > 0 { hint(\.others) { Label("\(others) for others", systemImage: "person.2") } }
+    }
+
+    private func hint(_ path: WritableKeyPath<ViewOptions, Bool>, @ViewBuilder label: () -> some View) -> some View {
+        Button {
+            var view = space.state.options(page, project)
+            view[keyPath: path] = true
+            space.changeView(page, view, project)
+        } label: { label() }
+        .type(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
     }
 }
 

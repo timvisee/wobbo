@@ -6,6 +6,7 @@ import WobboCore
 /** Text with links and Markdown. `onToggle` gets the line of a checkbox. */
 struct Prose: View {
     @Environment(\.tones) private var tones
+    @Environment(Space.self) private var space: Space?
     let text: String
     var onToggle: ((Int) -> Void)?
 
@@ -35,33 +36,7 @@ struct Prose: View {
         }
     }
 
-    private func marked(_ text: String) -> Text { Text(attributed(inlineOf(text))) }
-
-    private func attributed(_ parts: [Inline], _ intent: InlinePresentationIntent = []) -> AttributedString {
-        parts.reduce(into: AttributedString()) { all, part in
-            switch part {
-            case .text(let text): all += plain(text, intent)
-            case .code(let text):
-                var code = plain(text, intent.union(.code))
-                code.backgroundColor = tones.hover
-                all += code
-            case .bold(let parts): all += attributed(parts, intent.union(.stronglyEmphasized))
-            case .italic(let parts): all += attributed(parts, intent.union(.emphasized))
-            case .struck(let parts): all += attributed(parts, intent.union(.strikethrough))
-            case .link(let url, let parts):
-                var link = parts.map { attributed($0, intent) } ?? plain(shortUrl(url), intent)
-                link.link = URL(string: url)
-                link.underlineStyle = .single
-                all += link
-            }
-        }
-    }
-
-    private func plain(_ text: String, _ intent: InlinePresentationIntent) -> AttributedString {
-        var all = AttributedString(text)
-        if !intent.isEmpty { all.inlinePresentationIntent = intent }
-        return all
-    }
+    private func marked(_ text: String) -> Text { Text(Marks(tones: tones, space: space).text(inlineOf(text))) }
 }
 
 /** Return starts the next item in a list, or ends the list on an empty one. */
@@ -129,12 +104,15 @@ struct Ago: View {
 struct TextSheet: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
+    /** Whose tasks can be mentioned first. */
+    let task: Task?
     @State var text: String
     let save: (String) -> Void
     @FocusState private var typing: Bool
 
-    init(title: String, text: String, save: @escaping (String) -> Void) {
+    init(title: String, text: String, about task: Task? = nil, save: @escaping (String) -> Void) {
         self.title = title
+        self.task = task
         _text = State(initialValue: text)
         self.save = save
     }
@@ -142,7 +120,10 @@ struct TextSheet: View {
     var body: some View {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         NavigationStack {
-            PageForm { TextField("Text", text: $text, axis: .vertical).lineLimit(4...).focused($typing).continuesLists($text) }
+            PageForm {
+                TextField("Text", text: $text, axis: .vertical).lineLimit(4...).focused($typing).continuesLists($text)
+                if let task { MentionChips(text: $text, projectId: task.projectId, own: task.id) }
+            }
                 .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
                 .onAppear { typing = true }
                 .toolbar {

@@ -28,6 +28,10 @@ struct LookSheet: View {
     @State private var picture: Data?
     @State private var problem = ""
     @State private var other = ""
+    @State private var browsing = false
+
+    /** A few, and the one that is chosen. */
+    private var offered: [Header] { ((look.header.map { someHeaders.contains($0) ? [] : [$0] } ?? []) + someHeaders).compactMap { headers[$0] } }
 
     var body: some View {
         let chosen = picture.flatMap(UIImage.init), tones = theme.page.tinted(look.tint)
@@ -50,7 +54,8 @@ struct LookSheet: View {
                             tile("None", look.header == nil) { look.header = nil } content: { Text("None").type(.footnote).foregroundStyle(.secondary) }
                             PhotosPicker(selection: $picked, matching: .images) { [hover = theme.page.hover] in Image(systemName: "photo.badge.plus").frame(width: 92, height: 54).background(hover, in: .rect(cornerRadius: 10)) }.accessibilityLabel("Choose a picture")
                             if look.image != nil { tile("Your picture", look.header == "image") { look.header = "image" } content: { LookHeader(look: image, project: project, chosen: chosen) } }
-                            ForEach(headers, id: \.name) { each in tile(each.title, look.header == each.name) { look.header = each.name } content: { HeaderArt(name: each.name, color: projectColorHex(look.tint ?? project.color)) } }
+                            Button { browsing = true } label: { Label("More", systemImage: "plus").type(.footnote).foregroundStyle(theme.page.muted).frame(width: 92, height: 54).background(theme.page.hover, in: .rect(cornerRadius: 10)) }.buttonStyle(.plain).accessibilityLabel("More headers")
+                            ForEach(offered) { each in tile(each.title, look.header == each.name) { look.header = each.name } content: { HeaderArt(name: each.name, color: projectColorHex(look.tint ?? project.color)) } }
                         }
                         .padding(2)
                     }
@@ -91,6 +96,7 @@ struct LookSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
             }
         }
+        .sheet(isPresented: $browsing) { HeaderPicker(chosen: look.header, color: projectColorHex(look.tint ?? project.color)) { look.header = $0 } }
         .onAppear {
             look = project.look ?? Look()
             other = look.emoji.flatMap { lookEmoji.contains($0) ? nil : $0 } ?? ""
@@ -127,6 +133,50 @@ struct LookSheet: View {
         let next = look.isPlain ? nil : chosen
         if next != project.look { space.setLook(project, next, picture: look.header == "image" ? picture : nil) }
         dismiss()
+    }
+}
+
+/** All drawings, by what they are about. */
+private struct HeaderPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.tones) private var tones
+    let chosen: String?
+    let color: String
+    let pick: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        let found = allHeaders.filter { $0.fits(text) }
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], alignment: .leading, spacing: 10) {
+                    ForEach(["Places", "Themes", "Patterns"], id: \.self) { group in
+                        let inside = found.filter { $0.group == group }
+                        if !inside.isEmpty { Section { ForEach(inside) { tile($0) } } header: { Heading(group).padding(.top, 6) } }
+                    }
+                }
+                .padding(.horizontal)
+                if found.isEmpty { Footnote("Nothing found. You can also choose a picture of your own.").padding() }
+            }
+            .surface(tones)
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a header, such as “garden”").autocorrectionDisabled()
+            .navigationTitle("Headers").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    private func tile(_ header: Header) -> some View {
+        let isChosen = header.name == chosen, shape = RoundedRectangle(cornerRadius: 10)
+        return Button {
+            pick(header.name)
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HeaderArt(name: header.name, color: color).frame(height: 62).clipShape(shape).overlay { shape.strokeBorder(isChosen ? tones.accent : tones.line, lineWidth: isChosen ? 2.5 : 1) }
+                Footnote(header.title)
+            }
+        }
+        .buttonStyle(.plain).accessibilityLabel(header.title).accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 
@@ -216,6 +266,13 @@ struct AppearanceSettings: View {
             Section {
                 ForEach(colorNames, id: \.key) { each in color(each.key, each.title) }
             } header: { Text("Your own colors") } footer: { Footnote("For \(dark ? "dark" : "light") mode. The other mode follows these, unless you choose its own.") }
+            Section {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 9) { ForEach([(name: "Normal", signals: [:])] + signalSets, id: \.name) { signalSet($0.name, $0.signals) } }.padding(2)
+                }
+                .scrollIndicators(.hidden)
+                ForEach(Array(signalNames.enumerated()), id: \.element.key) { signal($0, $1.key, $1.title) }
+            } header: { Text("Priorities and dates") } footer: { Footnote("The same in light and dark mode, in a shade that is easy to read.") }
             Section("Text") {
                 Picker("Font", selection: choice(\.font, usual: "system")) { ForEach(fonts, id: \.name) { Text($0.title).font(fontNamed($0.name, size: 17) ?? .body).tag($0.name) } }.pickerStyle(.navigationLink)
                 Picker("Text size", selection: choice(\.size, usual: "normal")) { ForEach(sizes, id: \.self) { Text($0.capitalized) } }
@@ -267,7 +324,9 @@ struct AppearanceSettings: View {
     /** Also with what isn't saved yet. */
     private var withChosen: Appearance {
         var next = look
-        if dark { next.dark.merge(choosing) { $1 } } else { next.light.merge(choosing) { $1 } }
+        for (key, color) in choosing {
+            if signalNames.contains(where: { $0.key == key }) { next.signals[key] = color } else if dark { next.dark[key] = color } else { next.light[key] = color }
+        }
         return next
     }
 
@@ -297,6 +356,39 @@ struct AppearanceSettings: View {
 
     private func options(_ title: String, _ path: WritableKeyPath<Appearance, String?>, _ all: [(String, String)], usual: String) -> some View {
         Picker(title, selection: choice(path, usual: usual)) { ForEach(all, id: \.0) { Text($0.1) } }
+    }
+
+    private func signalSet(_ name: String, _ signals: [String: String]) -> some View {
+        var next = look
+        next.signals = signals
+        let colors = palettes(next, dark: dark, accent: space.state.accent).page.signals, isChosen = look.signals == signals, shape = RoundedRectangle(cornerRadius: 10)
+        return Button { save(next) } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) { ForEach(Array(colors.enumerated()), id: \.offset) { Circle().fill(Color(hex: $1)).frame(width: 12, height: 12) } }
+                Text(name).type(.subheadline).foregroundStyle(theme.page.text)
+            }
+            .padding(12).background(isChosen ? theme.page.accentSoft : theme.page.raised, in: shape).overlay { shape.strokeBorder(isChosen ? theme.page.accent : theme.page.line, lineWidth: isChosen ? 2.5 : 1) }
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private func signal(_ index: Int, _ key: String, _ title: String) -> some View {
+        let shown = Color(hex: palettes(withChosen, dark: dark, accent: space.state.accent).page.signals[index])
+        return HStack {
+            Image(systemName: index < 3 ? "flag.fill" : "calendar").foregroundStyle(shown).frame(width: 26).accessibilityHidden(true)
+            Text(title)
+            Spacer()
+            if look.signals[key] != nil {
+                Button("Normal") {
+                    var next = look
+                    choosing[key] = nil
+                    next.signals[key] = nil
+                    save(next)
+                }
+                .type(.footnote).buttonStyle(.borderless).accessibilityLabel("\(title) back to normal")
+            }
+            ColorPicker(title, selection: Binding(get: { choosing[key].map { Color(hex: $0) } ?? shown }, set: { choosing[key] = $0.hex }), supportsOpacity: false).labelsHidden()
+        }
     }
 
     @ViewBuilder private func color(_ key: String, _ title: String) -> some View {
@@ -346,9 +438,9 @@ private struct LookPreview: View {
             .frame(width: 104, alignment: .leading).frame(maxHeight: .infinity, alignment: .top).background(side.background)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Today").type(.headline, .bold).foregroundStyle(page.text).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
-                task("Water the plants", "Every 3 days", 2, theme)
-                task("Book a table", "18:30", 1, theme)
-                task("Plan the garden", nil, 4, theme)
+                task("Water the plants", "Yesterday", 2, theme, \.overdue)
+                task("Book a table", "18:30", 1, theme, \.today)
+                task("Plan the garden", "Tomorrow", 3, theme, \.tomorrow)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(page.background)
         }
@@ -357,13 +449,13 @@ private struct LookPreview: View {
         .allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityLabel("Preview")
     }
 
-    private func task(_ name: String, _ detail: String?, _ priority: Int, _ theme: Theme) -> some View {
+    private func task(_ name: String, _ detail: String, _ priority: Int, _ theme: Theme, _ color: KeyPath<Tones, Color>) -> some View {
         let tones = theme.tasks ?? theme.page, shape = RoundedRectangle(cornerRadius: theme.hasCards ? 9 * theme.round : 0)
         return HStack(spacing: 8) {
             Image(systemName: "circle").fontWeight(priority < 4 ? .bold : .regular).foregroundStyle(tones.priority(priority))
             Text(name).type(.subheadline).foregroundStyle(tones.text)
             Spacer(minLength: 0)
-            if let detail { Text(detail).type(.caption).foregroundStyle(tones.today) }
+            Text(detail).type(.caption).foregroundStyle(tones[keyPath: color])
         }
         .lineLimit(1).padding(.horizontal, theme.hasCards ? 9 : 12).padding(.vertical, theme.rowPadding)
         .background(theme.hasCards && theme.tasks == nil ? tones.raised : theme.tasks == nil ? .clear : tones.background, in: shape)

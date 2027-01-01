@@ -19,6 +19,8 @@ struct Tones: Equatable {
     var onAccent: Color { Color(hex: palette.onAccent) }
     var today: Color { Color(hex: palette.today) }
     var danger: Color { Color(hex: palette.danger) }
+    var overdue: Color { Color(hex: palette.overdue) }
+    var tomorrow: Color { Color(hex: palette.tomorrow) }
     var soon: Color { Color(hex: palette.soon) }
     func priority(_ level: Int) -> Color { Color(hex: palette.priorities[min(4, max(1, level)) - 1]) }
 
@@ -26,7 +28,7 @@ struct Tones: Equatable {
     /** With the background of a project that has one. */
     @MainActor func tinted(_ tint: String?) -> Tones {
         guard let tint else { return self }
-        let key = "\(tint) \(palette.dark) \(palette.background) \(palette.accent)"
+        let key = "\(tint) \(palette.dark) \(palette.background) \(palette.accent) \(palette.signals.joined())"
         if let known = Self.tinted[key] { return known }
         let tones = Tones(palette: palette.tinted(tint))
         if Self.tinted.count > 50 { Self.tinted = [:] }
