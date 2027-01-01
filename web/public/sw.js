@@ -63,6 +63,9 @@ async function file(event) {
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
+  // Requests for data go straight to the server. Those of a page that closes would
+  // get lost on their way through here. Not every browser can do this.
+  event.waitUntil(Promise.resolve(event.addRoutes?.({ condition: { urlPattern: '/api/*' }, source: 'network' })).catch(() => {}))
   event.waitUntil(fetch('/').then(store))
 })
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))

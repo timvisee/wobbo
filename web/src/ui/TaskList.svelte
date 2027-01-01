@@ -10,7 +10,7 @@
   import { tick, untrack } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
-  import { keepTint, startDragging, stopDragging } from '../lib/dragging'
+  import { keepTint, realClicks, startDragging, stopDragging } from '../lib/dragging'
   import { targetsOf } from '../lib/selection.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import type { Task } from '../lib/types'
@@ -91,7 +91,7 @@
 </script>
 
 {#if ondrop}
-  <div class={['list', { card }]} data-ordered={ordered || undefined}
+  <div class={['list', { card }]} data-ordered={ordered || undefined} {@attach realClicks}
     {@attach fromAction(dndzone, () => ({ items, type: 'task', flipDurationMs: 0, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, delayTouchStart: 250, useCursorForDetection: true, transformDraggedElement }))}
     {onconsider} {onfinalize}>
     {#each items as task (task.id)}

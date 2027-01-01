@@ -1,8 +1,10 @@
 <script lang="ts">
   // What had to be done before today, with a quick way to give all of it another day.
+  import { onDestroy, untrack } from 'svelte'
+  import { Rescheduling } from '../lib/rescheduling.svelte'
   import { resumeKeys } from '../lib/keys'
   import { updateTasks } from '../lib/actions'
-  import { schedule, store } from '../lib/store.svelte'
+  import { store } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
   import { isForOther } from '../lib/views'
   import DatePicker from './DatePicker.svelte'
@@ -15,6 +17,11 @@
   /** Others planned theirs, so leave those alone unless there is nothing else. */
   const moving = $derived(mine.length ? mine : tasks)
   const whose = $derived(!mine.length ? 'theirs ' : mine.length < tasks.length ? 'yours ' : '')
+  const NONE = { due_date: null, due_time: null, recurrence: null }
+  const dates = new Rescheduling()
+  let picking = $state(false)
+  $effect(() => { if (!picking) untrack(dates.apply) })
+  onDestroy(() => queueMicrotask(dates.apply))
   function moveToToday(event: MouseEvent) {
     // The second click of a double click would move what is left, which is of others.
     if (event.detail > 1) return
@@ -26,12 +33,12 @@
 <div class="row heading">
   <h2 class="grow">Overdue <span class="muted small">{tasks.length}</span></h2>
   <button type="button" class="link small" onclick={moveToToday}>Move {whose}to today</button>
-  <Popover class="link small">
+  <Popover class="link small" bind:open={picking}>
     {#snippet button()}Other day{/snippet}
     {#snippet children(close)}
       {#if whose}<p class="small muted">{mine.length ? `Only for ${mine.length === 1 ? 'the one that is' : `the ${mine.length} that are`} yours.` : 'These are assigned to others.'}</p>{/if}
-      <DatePicker value={{ due_date: null, due_time: null, recurrence: null }} {close}
-        onchange={(change) => updateTasks(moving, (task) => change(schedule(task)), 'rescheduled')} />
+      <DatePicker value={dates.value ?? NONE} {close}
+        onchange={(change) => dates.pick(moving, NONE, change)} />
     {/snippet}
   </Popover>
 </div>

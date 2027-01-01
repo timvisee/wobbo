@@ -176,6 +176,82 @@ fn shorten(text: &str, max: usize) -> String {
     short.trim_end().to_owned() + "…"
 }
 
+/// Text without the signs of Markdown, as notifications can't show what those mean.
+/// Knows what people use most, see `web/src/lib/prose.ts` for all of it.
+fn plain(text: &str) -> String {
+    // Looking for pairs in a whole book takes too long.
+    if text.len() > 8_000 {
+        return text.to_owned();
+    }
+    let lines = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("```"));
+    let lines = lines.map(|line| {
+        let title = line.trim_start_matches('#');
+        let depth = line.len() - title.len();
+        let line = match title.strip_prefix(' ') {
+            Some(title) if (1..=6).contains(&depth) => title,
+            _ => line.strip_prefix("> ").unwrap_or(line),
+        };
+        plain_line(line)
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn plain_line(line: &str) -> String {
+    let is_letter = |letter: Option<char>| letter.is_some_and(char::is_alphanumeric);
+    let mut out = String::new();
+    let mut rest = line;
+    'next: while let Some(first) = rest.chars().next() {
+        if first == '\\' && rest[1..].starts_with(|next: char| "\\`*_~[]#>+.)-".contains(next)) {
+            out += &rest[1..2];
+            rest = &rest[2..];
+            continue;
+        }
+        if first == '['
+            && let Some((name, after)) = rest[1..].split_once("](")
+            && (after.starts_with("https://") || after.starts_with("http://"))
+            && let Some((_, after)) = after.split_once(')')
+        {
+            out += &plain_line(name);
+            rest = after;
+            continue;
+        }
+        for sign in ["`", "***", "**", "__", "~~", "*", "_"] {
+            let Some(inner) = rest.strip_prefix(sign) else {
+                continue;
+            };
+            // Only these can start and end halfway a word.
+            let anywhere = matches!(sign, "`" | "**" | "~~");
+            let starts = anywhere || !is_letter(out.chars().next_back());
+            let ends = inner.match_indices(sign).map(|(at, _)| at);
+            for end in ends.filter(|&end| starts && end > 0) {
+                let (text, after) = (&inner[..end], &inner[end + sign.len()..]);
+                let tight = !text.starts_with(' ') && !text.ends_with(' ');
+                if sign != "`" && (!tight || !anywhere && is_letter(after.chars().next())) {
+                    continue;
+                }
+                out += &if sign == "`" {
+                    text.to_owned()
+                } else {
+                    plain_line(text)
+                };
+                rest = after;
+                continue 'next;
+            }
+            // Not a pair, so these are what they are. Along with those that follow,
+            // which would look like the start of one.
+            let inner = inner.trim_start_matches(&sign[..1]);
+            out += &rest[..rest.len() - inner.len()];
+            rest = inner;
+            continue 'next;
+        }
+        out.push(first);
+        rest = &rest[first.len_utf8()..];
+    }
+    out
+}
+
 /// Something for the queue.
 struct Entry<'a> {
     user_id: &'a str,
@@ -371,8 +447,9 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
             && !change.completion_undone
             && match before {
                 Some(before) => before.assignee_id.as_deref() != assignee,
-                // Not when it comes back from the trash.
-                None => task.created_at > now() - MINUTE_MS,
+                None if actor.sync.is_some() => task.created_at > now() - 60 * MINUTE_MS,
+                // Made while it was offline too, whatever the time was then.
+                None => !actor.brings_back,
             }
         {
             found.push((to, "assigned", change, None));
@@ -439,7 +516,7 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
         let (title, body) = match comment {
             Some(comment) => (
                 format!("{name} on “{}”", shorten(&task.content, 120)),
-                comment["content"].as_str().unwrap_or_default().to_owned(),
+                plain(comment["content"].as_str().unwrap_or_default()),
             ),
             None if change.completed.is_some() => ("It's your turn".into(), task.content.clone()),
             None => (format!("Assigned to you by {name}"), task.content.clone()),
@@ -891,7 +968,7 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
             "problem" => "/admin",
             _ => "/",
         };
-        if rows.len() > MAX_SEPARATE {
+        if rows.len() > MAX_SEPARATE && !["sync", "problem"].contains(&kind.as_str()) {
             let count = rows.len();
             let later = |row: &Queued| row.due.as_deref().is_some_and(|due| due > now);
             let title = match kind.as_str() {
@@ -1115,6 +1192,14 @@ impl App {
         until: i64,
     ) -> Result<Option<(Target, Vec<Queued>)>> {
         let mut tx = self.db.begin().await?;
+        // First, as others can add more in the meantime.
+        let all: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM notify_queue WHERE target_id = $1 AND next_at <= $2",
+        )
+        .bind(target_id)
+        .bind(until)
+        .fetch_all(&mut *tx)
+        .await?;
         let target: Option<Target> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{SELECT_TARGET} AND n.id = $2"
         )))
@@ -1157,28 +1242,24 @@ impl App {
                     |row: &Queued| row.task_id.as_ref().is_some_and(|id| waiting.contains(id));
                 rows.retain(|row| row.kind != "due" || !is_waiting(row));
             }
-            let problems: Vec<Queued> = sqlx::query_as(
+            let mut problems: Vec<Queued> = sqlx::query_as(
                 "SELECT id, task_id, '' AS content, kind, title, body, due, attempts FROM notify_queue
                  WHERE target_id = $1 AND kind IN ('sync', 'problem') AND next_at <= $2 AND created_at > $3
-                 ORDER BY id DESC LIMIT 1",
+                 ORDER BY id DESC",
             )
             .bind(target_id)
             .bind(until)
             .bind(until - DAY_MS)
             .fetch_all(&mut *tx)
             .await?;
-            rows.extend(problems);
+            // Only the latest of each matters.
+            let mut seen = HashSet::new();
+            problems.retain(|row| seen.insert((row.kind.clone(), row.title.clone())));
+            rows.extend(problems.into_iter().rev());
             rows.extend(read_overview(&mut tx, target, target_id, until, &now).await?);
             rows.retain(|row| wants(&target.settings, &row.kind));
         }
         let keep: HashSet<_> = rows.iter().map(|row| row.id.as_str()).collect();
-        let all: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM notify_queue WHERE target_id = $1 AND next_at <= $2",
-        )
-        .bind(target_id)
-        .bind(until)
-        .fetch_all(&mut *tx)
-        .await?;
         for id in all.iter().filter(|id| !keep.contains(id.as_str())) {
             sqlx::query("DELETE FROM notify_queue WHERE id = $1")
                 .bind(id)
@@ -1441,6 +1522,8 @@ impl App {
                 "due": message.due,
                 "page": message.page,
                 "tag": message.tag,
+                // So that the app can offer to reply.
+                "kind": message.kind,
             });
             let text = text.to_string();
             if text.len() <= push::MAX_TEXT || body.chars().count() <= 1 {
@@ -1939,6 +2022,38 @@ pub async fn delete_push(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn takes_markdown_out() {
+        for (text, expected) in [
+            ("I called **two** of *them*", "I called two of them"),
+            ("# Title\n> quoted _so_\n#tag", "Title\nquoted so\n#tag"),
+            (
+                "See [the **site**](https://a.example/b_c).",
+                "See the site.",
+            ),
+            (
+                "2 * 3 * 4, snake_case_name and 5*6*7",
+                "2 * 3 * 4, snake_case_name and 5*6*7",
+            ),
+            ("~~old~~ `a *b* c` ***both***", "old a *b* c both"),
+            ("```sh\nls\n```\n- [ ] milk", "ls\n- [ ] milk"),
+            (
+                "**not closed, [x](javascript:1)",
+                "**not closed, [x](javascript:1)",
+            ),
+            (r"\*so\* C:\new \", r"*so* C:\new \"),
+            (
+                "foo**bar** my__init__file a*b*",
+                "foobar my__init__file a*b*",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(plain(text), expected);
+        }
+        plain(&"*a ".repeat(2_600));
+        plain(&"[".repeat(7_999));
+    }
 
     #[test]
     fn finds_the_topic() {

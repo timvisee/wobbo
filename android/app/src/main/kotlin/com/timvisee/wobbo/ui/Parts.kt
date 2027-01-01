@@ -2,12 +2,17 @@
 
 package com.timvisee.wobbo.ui
 
+import com.timvisee.wobbo.core.plainOf
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -54,6 +59,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -119,9 +129,16 @@ fun TextLink(text: String, modifier: Modifier = Modifier, color: Color = tones.a
     Text(text, modifier.clip(shapes.small).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp), color, style = style)
 
 @Composable
-fun Heading(text: String, modifier: Modifier = Modifier, count: String = "", style: TextStyle = type.titleMedium) = Row(modifier.semantics(true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-    Text(text, Modifier.weight(1f, false), style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    if (count.isNotEmpty()) Small(count, Modifier.padding(start = 7.dp), maxLines = 1)
+fun Heading(text: String, modifier: Modifier = Modifier, count: String = "", style: TextStyle = type.titleMedium) {
+    val named = modifier.semantics(true) { heading() }
+    // Such as a date, which goes below it when they don't fit next to each other.
+    if (count.length > 5) FlowRow(named, Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Small(count, maxLines = 1)
+    } else Row(named, verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f, false), style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (count.isNotEmpty()) Small(count, Modifier.padding(start = 7.dp), maxLines = 1)
+    }
 }
 
 @Composable
@@ -170,7 +187,7 @@ fun Item(
     val tones = tones
     val ink = if (danger) tones.danger else tones.text
     Row(
-        modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button, onClick = onClick).then(if (chosen) Modifier.semantics { selected = true } else Modifier).padding(horizontal = 20.dp, vertical = 8.dp),
         Arrangement.spacedBy(15.dp), Alignment.CenterVertically,
     ) {
         if (lead != null) lead() else if (icon != null) Icon(icon, color ?: if (danger) ink else tones.muted, 21.dp, fill)
@@ -203,12 +220,12 @@ fun Toggle(title: String, about: String? = null, checked: Boolean, modifier: Mod
 @Composable
 fun <T> Choices(options: List<Pair<T, String>>, value: T, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
     val tones = tones
-    Row(modifier.clip(shapes.medium).background(tones.hover).padding(3.dp)) {
+    Row(modifier.clip(shapes.medium).background(tones.hover).padding(3.dp).height(IntrinsicSize.Min)) {
         for ((option, title) in options) {
             val chosen = option == value
             val background by animateColorAsState(if (chosen) (if (tones.dark) tones.muted.copy(0.35f) else tones.raised) else Color.Transparent, label = "choice")
-            Box(Modifier.weight(1f).heightIn(min = 38.dp).clip(shapes.small).background(background).selectable(chosen, role = Role.RadioButton) { onPick(option) }.padding(horizontal = 6.dp), Alignment.Center) {
-                Text(title, color = if (chosen) tones.text else tones.muted, style = type.labelMedium, fontWeight = if (chosen) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.weight(1f).heightIn(min = 38.dp).fillMaxHeight().clip(shapes.small).background(background).selectable(chosen, role = Role.RadioButton) { onPick(option) }.padding(horizontal = 6.dp), Alignment.Center) {
+                Text(title, color = if (chosen) tones.text else tones.muted, style = type.labelMedium, fontWeight = if (chosen) FontWeight.SemiBold else null, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -360,26 +377,69 @@ fun Linked(text: String, modifier: Modifier = Modifier, color: Color = tones.tex
     Text(shown, modifier, color, style = if (struck) style.copy(textDecoration = TextDecoration.LineThrough) else style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
-/** Text with lists. [onToggle] gets the line of a checkbox. */
+private fun AnnotatedString.Builder.appendInline(parts: List<Inline>, code: SpanStyle, links: TextLinkStyles, open: (String) -> Unit) {
+    fun within(style: SpanStyle, inside: List<Inline>) = withStyle(style) { appendInline(inside, code, links, open) }
+    for (part in parts) when (part) {
+        is Inline.Text -> append(part.text)
+        is Inline.Code -> withStyle(code) { append(part.text) }
+        is Inline.Bold -> within(SpanStyle(fontWeight = FontWeight.Bold), part.parts)
+        is Inline.Italic -> within(SpanStyle(fontStyle = FontStyle.Italic), part.parts)
+        is Inline.Struck -> within(SpanStyle(textDecoration = TextDecoration.LineThrough), part.parts)
+        is Inline.Link -> withLink(LinkAnnotation.Clickable(part.url, links) { open(part.url) }) {
+            if (part.parts == null) append(shortUrl(part.url)) else appendInline(part.parts, code, links, open)
+        }
+    }
+}
+
+/** Text within a line, in which addresses and Markdown work. */
+@Composable
+private fun Marked(text: String, modifier: Modifier = Modifier, color: Color = tones.text, style: TextStyle = LocalTextStyle.current) {
+    val ui = ui
+    val links = linkStyle()
+    val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.92.em, background = tones.hover)
+    Text(remember(text, links, code) { buildAnnotatedString { appendInline(inlineOf(text), code, links, ui::link) } }, modifier, color, style = style)
+}
+
+/** What someone wrote, with links and Markdown. [onToggle] gets the line of a checkbox. */
 @Composable
 fun Prose(text: String, modifier: Modifier = Modifier, onToggle: ((Int) -> Unit)? = null) = Column(modifier, Arrangement.spacedBy(3.dp)) {
     val tones = tones
     for (block in remember(text) { blocksOf(text) }) when (block) {
-        is Block.Text -> Linked(block.text)
+        is Block.Text -> Marked(block.text)
+        is Block.Heading -> Marked(block.text, Modifier.padding(top = 5.dp).semantics { heading() }, style = if (block.level == 1) type.titleLarge else if (block.level == 2) type.titleMedium else type.titleSmall)
+        is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min).padding(vertical = 3.dp), Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(tones.line, CircleShape))
+            Marked(block.text, color = tones.muted)
+        }
+        is Block.Code -> Box(Modifier.padding(vertical = 3.dp).fillMaxWidth().clip(shapes.small).background(tones.hover).horizontalScroll(rememberScrollState()).padding(11.dp, 9.dp)) {
+            Text(block.text, fontFamily = FontFamily.Monospace, softWrap = false, style = type.bodySmall)
+        }
+        is Block.Rule -> Box(Modifier.padding(vertical = 6.dp)) { Line() }
         is Block.Item -> Row(Modifier.padding(start = (block.depth * 18).dp), Arrangement.spacedBy(9.dp)) {
             val done = block.done
             if (done == null) Text(block.marker, color = tones.muted)
             else Box(
                 Modifier.padding(top = 2.dp).size(18.dp).clip(shapes.extraSmall).background(if (done) tones.accent else Color.Transparent).border(1.5.dp, if (done) tones.accent else tones.muted, shapes.extraSmall)
-                    .then(if (onToggle != null) Modifier.toggleable(done, role = Role.Checkbox) { onToggle(block.line) } else Modifier),
+                    .then(if (onToggle != null) Modifier.toggleable(done, role = Role.Checkbox) { onToggle(block.line) }.semantics { contentDescription = plainOf(block.text) } else Modifier.semantics { contentDescription = if (done) "Done" else "Not done" }),
                 Alignment.Center,
             ) { if (done) Icon(Symbol.Check, tones.onAccent, 13.dp) }
-            Linked(block.text, Modifier.weight(1f), color = if (done == true) tones.muted else tones.text)
+            Marked(block.text, Modifier.weight(1f), if (done == true) tones.muted else tones.text, style = if (done == true) LocalTextStyle.current.copy(textDecoration = TextDecoration.LineThrough) else LocalTextStyle.current)
         }
     }
 }
 
 // Pages.
+
+/** What is left at both sides on a tablet, or a phone on its side. Longer lines are hard to follow. */
+@Composable
+fun sides(): Dp = ((LocalConfiguration.current.screenWidthDp - 720) / 2).coerceAtLeast(0).dp
+
+/** Over those [sides] too. */
+fun Modifier.across(sides: Dp) = layout { content, limits ->
+    val extra = sides.roundToPx()
+    val placed = content.measure(limits.copy(minWidth = limits.maxWidth + 2 * extra, maxWidth = limits.maxWidth + 2 * extra))
+    layout(limits.maxWidth, placed.height) { placed.place(-extra, 0) }
+}
 
 /** Something at the top of a page that scrolls along, followed by its content. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -392,6 +452,7 @@ fun PageFrame(
     val tones = tones
     var refreshing by remember { mutableStateOf(false) }
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
+    ToTop(list)
     Column(modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
         TopBar(if (scrolled) name else "", actions = actions)
         if (scrolled) Line()
@@ -403,7 +464,7 @@ fun PageFrame(
                 refreshing = false
             }
         }, Modifier.weight(1f).clipToBounds(), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, Modifier.align(Alignment.TopCenter)) }) {
-            LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = bottom)) {
+            LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), bottom)) {
                 item("title") {
                     Column {
                         header?.invoke()
@@ -416,6 +477,21 @@ fun PageFrame(
                 content()
             }
         }
+    }
+}
+
+private const val NEAR = 8
+
+/** Tapping the tab of the page that is open goes back to the top. */
+@Composable
+fun ToTop(list: LazyListState) {
+    val ui = ui
+    val start = remember { ui.tops }
+    LaunchedEffect(ui.tops) {
+        if (ui.tops == start) return@LaunchedEffect
+        // From far away, only the last part is worth showing.
+        if (list.firstVisibleItemIndex > NEAR) list.scrollToItem(NEAR)
+        list.animateScrollToItem(0)
     }
 }
 
@@ -432,7 +508,7 @@ fun TopBar(title: String = "", onBack: (() -> Unit)? = null, actions: @Composabl
 /** A form or other page that isn't made of tasks. */
 @Composable
 fun FormPage(title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = PageFrame(title, actions = actions, bottom = 40.dp) {
-    item("form") { Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp), content = content) }
+    item("form") { Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp), content = content) }
 }
 
 /** A titled part of a form. */

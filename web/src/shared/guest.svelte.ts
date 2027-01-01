@@ -3,9 +3,11 @@
 // without reception.
 
 import { ApiError, api } from '../lib/api'
-import { toast } from '../lib/toasts.svelte'
+import { copy } from '../lib/clipboard'
+import { dismiss, toast, toasts } from '../lib/toasts.svelte'
 import { newId } from '../lib/id'
-import { remembered } from '../lib/store.svelte'
+import { remembered, store as app } from '../lib/store.svelte'
+import { momentIn } from '../wall/wall'
 import { type Change, type View, applyChanges, toRequest } from './changes'
 
 const token = location.pathname.split('/')[2] ?? ''
@@ -38,9 +40,19 @@ export const guest = $state({
   waiting: [] as Change[],
   /** Sent, but maybe not part of what we have from the server. */
   sent: [] as Change[],
+  /** IDs of tasks that the server didn't want. */
+  refused: [] as string[],
 })
 
-const view = $derived(guest.server && applyChanges(guest.server, [...guest.sent, ...guest.waiting]))
+/** The list may be from another day when there is no connection. */
+function dayOf({ today, timezone }: View): string {
+  // Look again when the day changes here.
+  void app.today
+  if (guest.online || !timezone) return today
+  const { date } = momentIn(timezone, Date.now())
+  return date > today ? date : today
+}
+const view = $derived(guest.server && applyChanges({ ...guest.server, today: dayOf(guest.server) }, [...guest.sent, ...guest.waiting]))
 export const current = () => view
 
 function store(changes: Change[]): boolean {
@@ -111,6 +123,25 @@ function retry() {
   timer = setTimeout(load, Math.min(1000 * 2 ** attempts++, 10_000))
 }
 
+/** What was typed in those that were refused. One message has all of it, as only a few of those fit. */
+let lost: string[] = []
+/** Nothing is lost without saying so: tell what it was, and how to get it back. */
+function refused(change: Change, reason: string) {
+  const known = guest.server?.tasks.find(({ id }) => id === change.id)?.content
+  const input = change.kind === 'add' || change.kind === 'edit' ? change.input : undefined
+  if (change.kind === 'add') guest.refused.push(change.id)
+  const typed = [input?.content, input?.description].filter(Boolean).join('\n')
+  const name = input?.content ?? known
+  const what = name ? `“${name.length > 40 ? `${name.slice(0, 40)}…` : name}”` : 'a change'
+  if (!typed) return toast(`Couldn’t save ${what}: ${reason}`, { error: true })
+  const all = [...lost, typed]
+  for (const { id, keep } of [...toasts]) if (keep) dismiss(id)
+  lost = all
+  toast(`Couldn’t save ${all.length > 1 ? `${all.length} changes` : what}: ${reason}`, {
+    error: true, seconds: 600, action: { label: 'Copy', run: () => void copy(all.join('\n')) }, ongone: () => (lost = []),
+  })
+}
+
 let sending = false
 async function send() {
   if (sending || guest.status !== 'ready') return
@@ -133,7 +164,7 @@ async function send() {
         if (!status || status >= 500 || status === 408 || status === 429 || status === 401) return void failed(error)
         // The link itself may be gone. Then there is no point in going on.
         if (status === 404 && !(await load())) return
-        toast(`${(error as Error).message}, so this wasn’t saved`, { error: true })
+        refused(next, (error as Error).message)
       }
       guest.waiting.shift()
       store(storedChanges().filter(({ key }) => key !== next.key))
@@ -153,12 +184,16 @@ function show(next: View, seen: number) {
   keepView()
 }
 
+let loads = 0
 /** Get everything again. Returns whether the link works. */
 export async function load(): Promise<boolean> {
   clearTimeout(timer)
   const seen = guest.sent.length
+  const mine = ++loads
   try {
     const view = await api<View>('GET', base)
+    // An older answer that took longer.
+    if (mine !== loads) return true
     guest.user = view.user ?? null
     show(view, seen)
   } catch (error) {
@@ -201,9 +236,14 @@ export async function unlock(password: string) {
   await load()
 }
 
+/** With another connection for what happens from now on, as the one before may be broken without telling. */
+function again() {
+  if (guest.status === 'locked') return
+  close()
+  void load()
+}
 // Phones stop pages in the background, so what we have may be old.
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && guest.status !== 'locked') void load()
-})
-addEventListener('online', () => void load())
+document.addEventListener('visibilitychange', () => { if (!document.hidden) again() })
+addEventListener('online', again)
+setInterval(() => { if (!document.hidden && guest.status === 'ready' && guest.online) void load() }, 60_000)
 void load()

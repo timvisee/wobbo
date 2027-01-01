@@ -17,7 +17,8 @@ you close the app, and are sent in order once the server can be reached.
 - When your session ended, changes stay on the device until you sign in again. Someone
   else who signs in there meanwhile doesn't see or send them.
 - When the browser can't store changes, for example because the disk is full, the
-  app says so and asks before it closes.
+  app says so and asks before it closes. The Android app says so too. Keep it open until
+  your changes are sent.
 - A short interruption isn't mentioned. With a poor connection, the app shows how many
   changes it is still sending.
 - Inviting people, changes to your account and signing in or out need a connection.
@@ -29,7 +30,8 @@ Browsers only allow this with HTTPS, or on `localhost`. Without it, a page that 
 open keeps working when the connection is gone, but it can't be opened again.
 
 After an upgrade of the server, an app that is still open moves to the new version by
-itself when you come back after half an hour, unless you were typing something.
+itself when you come back after half an hour, unless you were typing something. While
+you are using it, it only says that there is a new version.
 
 Safari can remove what a website stored after a week without a visit. Add the app
 to the home screen of an iPhone or iPad to prevent that.

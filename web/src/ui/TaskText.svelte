@@ -1,6 +1,8 @@
 <script lang="ts">
   // The name of a task, in which details can be typed too. Recognized words are
   // drawn as labels, and names of projects and such are suggested.
+  import { fold } from '../lib/fold'
+  import { tick } from 'svelte'
   import { flushSync } from 'svelte'
   import { moveIgnored, type Ignored, type Match, type Parsed } from '../lib/quickadd'
   import { partsOf } from '../lib/prose'
@@ -60,7 +62,7 @@
       '/': () => (subtask ? [] : sectionsOf(projectId).map(({ name }) => name)),
     }[word[0]]!()
     const query = word.slice(1).toLowerCase()
-    return names.filter((name) => name.toLowerCase().includes(query) && name.toLowerCase() !== query).slice(0, 50)
+    return names.filter((name) => fold(name).includes(fold(query)) && name.toLowerCase() !== query).slice(0, 50)
   })
   $effect(() => {
     void word
@@ -142,7 +144,9 @@
     const place = () => {
       if (!list.isConnected) return
       const { top, bottom, left } = input.getBoundingClientRect()
-      const below = innerHeight - bottom - 14
+      // Some keyboards on screen cover the page, others make it smaller.
+      const keyboard = parseFloat(getComputedStyle(document.body).getPropertyValue('--keyboard')) || 0
+      const below = innerHeight - keyboard - bottom - 14
       const above = top - 14
       const up = below < Math.min(list.scrollHeight + 2, 240) && above > below
       list.style.maxHeight = `${Math.min(up ? above : below, 420)}px`
@@ -159,8 +163,12 @@
     const onscroll = (event: Event) => event.target !== list && place()
     addEventListener('scroll', onscroll, true)
     addEventListener('resize', place)
+    // After what else listens to the keyboard.
+    const later = () => requestAnimationFrame(place)
+    visualViewport?.addEventListener('resize', later)
     return () => {
       observer.disconnect()
+      visualViewport?.removeEventListener('resize', later)
       removeEventListener('scroll', onscroll, true)
       removeEventListener('resize', place)
     }
@@ -215,10 +223,15 @@
   <textarea rows="1" maxlength="2000" enterkeyhint="done" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"
     aria-autocomplete="list" aria-controls={suggestions.length ? listId : undefined} aria-activedescendant={suggestions.length ? `${listId}-${active}` : undefined}
     {onkeydown} {onpaste} onfocus={() => { editing = true; onfocus?.() }} onblur={() => { editing = false; onblur?.() }} {onclick} oninput={track} onkeyup={track}
-    {@attach (element) => { if (autofocus) element.focus() }}></textarea>
+    {@attach (element) => {
+      if (!autofocus) return
+      element.focus()
+      // Safari starts in front of what is there already, which is only filled in after this.
+      void tick().then(() => element.setSelectionRange(element.value.length, element.value.length))
+    }}></textarea>
   {#if suggestions.length}
     <!-- On top of everything, as a dialog around this would cut it off. -->
-    <div class="menu suggestions" id={listId} role="listbox" aria-label="Suggestions" popover="manual" {@attach show}>
+    <div class="menu suggestions" id={listId} role="listbox" aria-label="Suggestions" popover="manual" ontoggle={(event) => { if (event.newState === 'closed') hidden = word }} {@attach show}>
       {#each suggestions as name, i (name)}
         <button type="button" role="option" id="{listId}-{i}" tabindex="-1" aria-selected={i === active} class={{ active: i === active }} {@attach (element) => { if (i === active) element.scrollIntoView({ block: 'nearest' }) }}
           onmousedown={(event) => { event.preventDefault(); accept(name) }}>

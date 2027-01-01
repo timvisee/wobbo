@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { givesFocusBack } from '../lib/focus'
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { DAY_NAMES, formatTime } from '../lib/dates'
@@ -31,7 +32,9 @@
   import { letterKeys, lettersWork } from '../lib/shortcuts.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
 
-  let { tab }: { tab: string } = $props()
+  let { tab: asked }: { tab: string } = $props()
+  /** Others, such as those that only the Android app has, are the first. */
+  const tab = $derived(TABS.some(({ path }) => path === `/settings/${asked}`) ? asked : '')
 
   const user = $derived(store.user!)
   const current = $derived(settings())
@@ -156,7 +159,7 @@
         <section>
           <h2><Icon name="mail" />Email address</h2>
           <p class="muted">You sign in with it, and others use it to share projects with you.</p>
-          <form onsubmit={saveEmail}>
+          <form onsubmit={saveEmail} {@attach givesFocusBack}>
             <input class="field" type="email" aria-label="Email address" required autocomplete="email" bind:value={email} />
             {#if email !== user.email}
               <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" aria-describedby={emailError ? 'email-error' : undefined} bind:value={emailPassword} /></label>
@@ -170,13 +173,13 @@
         <h2><Icon name="lock" />Password</h2>
         {#if changingPassword}
           <p class="muted">Saving a new password signs out your other devices.</p>
-          <form onsubmit={savePassword}>
+          <form onsubmit={savePassword} {@attach givesFocusBack}>
             <input type="text" hidden autocomplete="username" value={user.email} />
             {#if user.has_password}
               <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" aria-describedby={passwordError ? 'password-error' : undefined} bind:value={currentPassword} {@attach (element) => element.focus()} /></label>
             {/if}
             <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
-            <label class="row small"><input type="checkbox" bind:checked={revokeKeys} />Also remove my API keys, webhooks, ntfy topic, calendar link and wall displays</label>
+            <label class="row small revoke"><input type="checkbox" bind:checked={revokeKeys} />Someone else got in: also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links</label>
             {#if passwordError}<p id="password-error" class="error small" role="alert">{passwordError}</p>{/if}
             <div class="row"><button class="btn primary">Save password</button><button type="button" class="btn" onclick={stopPassword}>Cancel</button></div>
           </form>
@@ -194,7 +197,7 @@
         <h2><Icon name="key" />Single sign-on</h2>
         {#if changingSso}
           <p class="muted">{user.has_sso ? 'From then on you sign in with your password. You can connect it again.' : `You continue at ${auth.sso} to connect your account.`}</p>
-          <form onsubmit={saveSso}>
+          <form onsubmit={saveSso} {@attach givesFocusBack}>
             <input type="text" hidden autocomplete="username" value={user.email} />
             <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" aria-describedby={ssoError ? 'sso-error' : undefined} bind:value={ssoPassword} {@attach (element) => element.focus()} /></label>
             {#if ssoError}<p id="sso-error" class="error small" role="alert">{ssoError}</p>{/if}
@@ -331,6 +334,8 @@
 </div>
 
 <style>
+  .revoke { flex-wrap: nowrap; align-items: flex-start; line-height: 1.4; }
+  .revoke input { flex: none; margin-top: 2px; }
   .page { max-width: 680px; }
   section { margin-bottom: 34px; }
   h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }
@@ -359,6 +364,7 @@
   .choices label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (max-width: 760px) {
     .setting:has(:global([role=radiogroup])) { flex-direction: column; align-items: flex-start; }
-    .setting select.field { width: 190px; }
+    /* As wide as what is chosen from, which leaves the most room for what it's about. */
+    .setting select.field { width: auto; max-width: 55%; }
   }
 </style>

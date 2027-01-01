@@ -12,7 +12,7 @@
   const show = () => { stage.dataset.light = light; root.dataset.season = season; bits = []; wake() }
   setInterval(() => { if (!chosen && light !== lightAt(new Date().getHours())) light = lightAt(new Date().getHours()), show() }, 60_000)
 
-  let bits = [], rockets = [], frame = 0, last = 0, next = 0, slow = 0, W = 0, H = 0, seen = true
+  let bits = [], rockets = [], frame = 0, last = 0, next = 0, slow = 0, less = 0, settled = 0, W = 0, H = 0, seen = true
   const any = (from, to) => from + Math.random() * (to - from)
   const KINDS = {
     winter: { count: 90, colors: ['#fff'], size: [1.4, 4], fall: [28, 75], sway: 16 },
@@ -21,23 +21,30 @@
   }
   const COLORS = ['#ffc94d', '#ff7e67', '#8fd8b8', '#9db4ff', '#e3b3ff', '#fff']
   const bangs = () => party && (light === 'night' || light === 'dusk')
-  const busy = () => seen && !document.hidden && !calm.matches && slow < 12 && stage.classList.contains('ready') && (KINDS[season] || bangs())
-  const wake = () => { if (!frame && busy()) last = 0, frame = requestAnimationFrame(draw) }
+  const shown = () => seen && !document.hidden && air.style.opacity !== '0'
+  const busy = () => shown() && !calm.matches && less < 3 && (KINDS[season] || bangs())
+  // Right away, so that it's there along with the landscape.
+  const wake = () => { if (!frame) last = 0, settled = performance.now() + 1500, draw(performance.now()) }
   function draw(time) {
     frame = 0
-    const step = Math.min(0.04, (time - (last || time)) / 1000), much = Math.min(1.5, devicePixelRatio), kind = KINDS[season]
-    // Leave it out on a device that can't keep up.
-    if (last) slow = Math.max(0, slow + (time - last > 50 ? 1 : -0.25))
+    if (!shown()) return
+    const step = Math.min(0.04, (time - (last || time)) / 1000), much = Math.min(1.5, devicePixelRatio, Math.max(0.75, Math.sqrt(2_000_000 / (stage.clientWidth * stage.clientHeight || 1)))) / (less ? 2 : 1), kind = KINDS[season]
+    // Half of the frames look the same, for half of the work.
+    if (last && time - last < 28) return void (frame = requestAnimationFrame(draw))
+    // Less of it on a device that can't keep up, and in the end it stands still.
+    if (last && time > settled) slow = Math.max(0, slow + (time - last > 50 ? 1 : -0.25))
+    if (slow >= 8) slow = 0, less++
     last = time
     if (air.width !== Math.round(stage.clientWidth * much) || air.height !== Math.round(stage.clientHeight * much)) {
       W = stage.clientWidth; H = stage.clientHeight
       air.width = Math.round(W * much); air.height = Math.round(H * much)
-      bits = []
+      bits = bits.filter(({ x, y }) => x <= W && y <= H)
     }
     pen.setTransform(much, 0, 0, much, 0, 0)
     pen.clearRect(0, 0, W, H)
     if (kind) {
-      const count = Math.round(kind.count * Math.min(1.4, Math.max(0.45, W / 1200)))
+      const count = Math.round(kind.count * Math.min(1.4, Math.max(0.45, W / 1200)) / (less ? 2 : 1))
+      bits.length = Math.min(bits.length, count)
       while (bits.length < count) bits.push({ x: any(0, W), y: any(-20, H), size: any(...kind.size), fall: any(...kind.fall), at: any(0, 7), color: kind.colors[bits.length % kind.colors.length] })
       for (const bit of bits) {
         bit.at += step
@@ -52,7 +59,8 @@
         pen.fill()
       }
     }
-    if (bangs()) {
+    // Snow can hang still in the air, but fireworks can't.
+    if (bangs() && busy()) {
       next -= step
       if (next <= 0) {
         next = any(0.35, 1.1)
@@ -90,7 +98,6 @@
     } else rockets = []
     pen.globalAlpha = 1
     if (busy()) frame = requestAnimationFrame(draw)
-    else if (!KINDS[season] || slow >= 12) pen.clearRect(0, 0, W, H)
   }
   const house = [...stage.querySelectorAll('.land g')].find((part) => part.getAttribute('transform') === 'translate(430 664)')
   house.classList.add('house')
@@ -99,8 +106,11 @@
   house.addEventListener('click', () => { season = pass(SEASONS, season); show() })
   const view = new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; wake() })
   view.observe(stage)
-  const ready = new MutationObserver(wake)
-  ready.observe(stage, { attributeFilter: ['class'] })
+  new MutationObserver(wake).observe(air, { attributeFilter: ['style'] })
   document.addEventListener('visibilitychange', wake)
+  calm.addEventListener('change', wake)
+  // How it is now doesn't have to fade in.
+  stage.classList.add('still')
   show()
+  requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.remove('still')))
 }

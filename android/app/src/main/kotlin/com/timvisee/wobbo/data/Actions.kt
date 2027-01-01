@@ -140,6 +140,17 @@ class Actions(private val space: Space) {
         return all.map { it["id"].text!! }
     }
 
+    /** Move tasks that were just added above another one, those that are in the same place. */
+    fun placeBefore(added: List<String>, other: String) {
+        val next = state.task(other) ?: return
+        val ids = added.filter { id -> state.task(id)?.let { it.projectId == next.projectId && it.sectionId == next.sectionId && it.parentId == next.parentId } == true }
+        if (ids.isEmpty()) return
+        // Without groups, sections are mixed.
+        val mixed = next.parentId == null && state.project(next.projectId)?.let { state.viewOf(Page.Project, it).group } == GroupBy.None
+        val list = state.data.tasks.filter { it.id !in ids && !it.isDone && it.projectId == next.projectId && (mixed || it.sectionId == next.sectionId) && it.parentId == next.parentId }.sortedWith(byPosition)
+        reorder(list.flatMap { if (it.id == other) ids + other else listOf(it.id) })
+    }
+
     fun addTask(input: JsonObject): String = addTasks(listOf(input)).first()
 
     private fun fieldsOf(task: Task) = jsonOf(
@@ -327,7 +338,8 @@ class Actions(private val space: Space) {
     }
 
     /** Order tasks, moving one of them to another section or project if needed. */
-    fun reorder(ids: List<String>, moved: Task? = null, projectId: String? = null, sectionId: String? = null) {
+    fun reorder(shown: List<String>, moved: Task? = null, projectId: String? = null, sectionId: String? = null) {
+        val ids = withHidden(shown, state.data.tasks, moved?.id, sectionId)
         val target = moved?.takeIf { it.projectId != projectId || it.sectionId != sectionId || it.parentId != null }
             ?.let { jsonOf("task_id" to it.id, "project_id" to projectId, "section_id" to sectionId) }
         val body = if (target != null) jsonOf("ids" to ids, "target" to target) else jsonOf("ids" to ids)
@@ -371,6 +383,21 @@ class Actions(private val space: Space) {
     }
 
     fun delete(project: Project) = space.change("DELETE", "/projects/${project.id}") { it.withoutProject(project.id) }
+
+    /** The server only hears about it once it can't be undone anymore. */
+    fun deleteWithUndo(project: Project, onUndone: () -> Unit = {}) {
+        val before = data
+        val sections = before.sections.filter { it.projectId == project.id }
+        val tasks = before.tasks.filter { it.projectId == project.id }
+        val comments = before.comments.filterKeys { id -> tasks.any { it.id == id } }
+        space.changeLater(Step("DELETE", "/projects/${project.id}", name = project.name) { it.withoutProject(project.id) }, "“${project.name}” deleted", onUndone) { data ->
+            if (data.projects.any { it.id == project.id }) data
+            else data.copy(
+                projects = data.projects.toMutableList().apply { add(before.projects.indexOfFirst { it.id == project.id }.coerceIn(0, size), project) },
+                sections = data.sections + sections, tasks = data.tasks + tasks, comments = data.comments + comments,
+            )
+        }
+    }
 
     fun reorderProjects(ids: List<String>) = space.change("POST", "/projects/reorder", jsonOf("ids" to ids)) { data ->
         val places = ids.withIndex().associate { (i, id) -> id to i.toDouble() }
@@ -442,6 +469,12 @@ class Actions(private val space: Space) {
         data.copy(user = data.user?.let { it.copy(settings = it.settings + input) })
     }
 
+    /** Let the server know where someone is, for reminders. Others keep what they know for zones without a name. */
+    fun shareTimezone() {
+        val zone = java.util.TimeZone.getDefault().id
+        if (state.data.user != null && '/' in zone && zone != state.settings.timezone) updateSettings("timezone" to zone)
+    }
+
     fun changeView(page: Page, view: View, project: Project? = null) {
         val changes = changesOf(page, view)
         if (project != null) update(project, jsonOf("view" to changes))
@@ -463,12 +496,25 @@ class Actions(private val space: Space) {
     }
     private fun deleteStep(id: String) = Step("DELETE", "/templates/$id") { data -> data.copy(templates = data.templates.filter { it.id != id }) }
 
-    /** Save a new template, or over the one with this ID. */
-    fun saveTemplate(name: String, template: TemplateData, id: String? = null) {
+    /** Save a new template, or over the one with this ID. Returns whether that is possible. */
+    fun saveTemplate(name: String, template: TemplateData, id: String? = null): Boolean {
         val previous = data.templates.find { it.id == id }
+        fun sizeOf(template: TemplateData) = json.encodeToString(template).toByteArray().size
+        val size = sizeOf(template)
+        // What the server takes, see templates.rs.
+        val problem = when {
+            template.tasks.size > 2000 || size > 500_000 -> "This is too much for a template"
+            size + data.templates.filter { it.id != id }.sumOf { sizeOf(it.data) } > 2_000_000 -> "There is no room for more templates, delete one first"
+            else -> null
+        }
+        if (problem != null) {
+            tell(problem)
+            return false
+        }
         val saved = Template(previous?.id ?: newId(), name, template)
         space.change(listOf(saveStep(saved)))
         tell("Template “$name” ${if (previous != null) "updated" else "saved"}") { space.change(listOf(if (previous != null) saveStep(previous) else deleteStep(saved.id))) }
+        return true
     }
 
     fun deleteTemplate(template: Template) {

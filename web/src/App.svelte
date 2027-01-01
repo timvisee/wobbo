@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { dropUnfinished, findUnfinished, onUnfinished, storeUnfinished } from './lib/unfinished'
   import { takeSsoError } from './lib/sso'
   import { tick, untrack } from 'svelte'
-  import { go, onLinkClick, openTask, route } from './lib/router.svelte'
+  import { go, onLinkClick, openTask, returning, route } from './lib/router.svelte'
   import { inbox, openTasks, project, remembered, serverName, store, waitingTasks } from './lib/store.svelte'
   import { tintOf } from './lib/looks'
   import { keepImages, lookOf } from './lib/looks.svelte'
@@ -12,7 +13,7 @@
   import { openByItself } from './lib/app-link.svelte'
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
-  import { clearSelection } from './lib/selection.svelte'
+  import { clearSelection, isChoosing, selectedCompleted, selectedTasks } from './lib/selection.svelte'
   import { change, connection, start } from './lib/sync.svelte'
   import { colorStatusBar, swipes, type Swipe } from './lib/touch'
   import { ADMIN_TABS, TABS } from './lib/tabs'
@@ -32,6 +33,7 @@
   import ProjectDialog from './ui/ProjectDialog.svelte'
   import Search from './ui/Search.svelte'
   import SelectionBar from './ui/SelectionBar.svelte'
+  import { panel as noticesPanel } from './ui/Notices.svelte'
   import Sidebar from './ui/Sidebar.svelte'
   import TaskDetail from './ui/TaskDetail.svelte'
   import TaskEditor, { type Defaults } from './ui/TaskEditor.svelte'
@@ -81,8 +83,10 @@
 
   let overlay = $state<'add' | 'search' | 'help' | 'project' | null>(null)
   /** What was typed in the search, to add as a task. */
-  let typed = $state('')
-  let typedDescription = $state('')
+  let draft = $state.raw<Defaults>({})
+  /** The project that a task is being added to. */
+  let addingToId = $state('')
+  const addingTo = $derived(project(addingToId))
   let menuOpen = $state(false)
   let editingLabel = $state(false)
   // Whoever opens a task knows about it.
@@ -131,7 +135,7 @@
     const next = page === 'add' ? 'add' : 'search'
     untrack(() => {
       go('/', true)
-      typed = next === 'add' ? text : ''
+      draft = next === 'add' ? { text } : {}
       overlay = next
     })
   })
@@ -182,6 +186,13 @@
   // Browsers tell that another page opened, and start at the top of it. That doesn't
   // happen by itself here.
   let before: string | undefined
+  /** How far each page was scrolled, for going back to it. */
+  const scrolled = new Map<string, number>()
+  $effect.pre(() => {
+    void route.path
+    const main = document.getElementById('content')
+    if (main && before) scrolled.set(before, main.scrollTop)
+  })
   $effect(() => {
     const { path } = route
     if (!store.user) {
@@ -190,6 +201,8 @@
       return
     }
     if (before !== undefined && before !== path) {
+      const main = document.getElementById('content')
+      if (main) main.scrollTop = returning.value ? (scrolled.get(path) ?? 0) : 0
       tick().then(() => {
         announce(document.title.split(' · ')[0])
         // What was clicked on is gone, or behind the closed menu.
@@ -212,7 +225,7 @@
     menuOpen = false
     // Until then it can't get the focus.
     await tick()
-    document.querySelector<HTMLElement>('nav [aria-label="Open menu"]')?.focus()
+    document.querySelector<HTMLElement>('nav [data-menu]')?.focus()
   }
 
   // It's only a menu on a narrow screen.
@@ -233,6 +246,15 @@
     return () => watcher.destroy()
   })
 
+  /** The bell is in the sidebar, so that has to be there. */
+  async function openNotices() {
+    if (narrow.matches) menuOpen = true
+    else sidebar.value = 'shown'
+    // The search has to be gone, as nothing else can get the focus until then.
+    await tick()
+    noticesPanel.open = true
+  }
+
   let chord = 0
   function onkeydown(event: KeyboardEvent) {
     if (!store.user || event.defaultPrevented) return
@@ -245,7 +267,7 @@
       if (!document.querySelector('dialog[open]')) overlay = 'search'
       return
     }
-    const typing = !!(event.target as Element).closest('input, textarea, select, dialog, [popover]:not([role=status])')
+    const typing = !!document.querySelector('dialog[open]') || !!(event.target as Element).closest('input, textarea, select, dialog, [popover]:not([role=status])')
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z' && !typing) {
       if (undoLast()) event.preventDefault()
       return
@@ -257,7 +279,7 @@
     const afterG = Date.now() - chord < 1000
     chord = 0
     const actions: Record<string, () => void> = afterG
-      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming'), ...(uses('plan') && { p: () => go('/plan') }), s: () => go('/settings') }
+      ? { i: () => go('/inbox'), t: () => go('/today'), u: () => go('/upcoming'), ...(uses('plan') && { p: () => go('/plan') }), n: openNotices, s: () => go('/settings') }
       : {
           q: () => (overlay = 'add'),
           '/': () => (overlay = 'search'),
@@ -276,26 +298,39 @@
   const closes = (which: typeof overlay) => () => {
     if (overlay !== which) return
     overlay = null
-    typed = typedDescription = ''
+    draft = {}
   }
   /** What someone was typing when the session ended. */
-  let interrupted: { user?: string; text: string; description: string } | undefined
+  let interrupted: { user?: string; draft: Defaults } | undefined
   let latest: string | undefined
   $effect(() => {
     const id = store.user?.id
     if (!id) return
     latest = id
-    if (!interrupted) return
-    const { user, text, description } = interrupted
+    if (!interrupted) {
+      const stored = findUnfinished(id)
+      if (stored) untrack(() => onunfinished(stored))
+      return
+    }
+    const { user } = interrupted
+    dropUnfinished()
+    draft = user === id ? interrupted.draft : {}
     interrupted = undefined
-    typed = user === id ? text : ''
-    typedDescription = user === id ? description : ''
     overlay = user === id ? 'add' : null
   })
-  const onunfinished = (text: string, description: string) => {
-    if (!store.user) return void (interrupted = { user: latest, text, description })
-    toast('That task wasn’t added', { action: { label: 'Continue', run: () => { typed = text; typedDescription = description; overlay = 'add' } } })
+  // Afterwards, as the one who signed out still is there while what they typed in goes away.
+  const onunfinished = (unfinished: Defaults) => queueMicrotask(() => {
+    if (store.user) offer(unfinished)
+    else interrupted = { user: latest, draft: unfinished }
+    // For when the page is loaded again before it's continued. Signing in can go by another website.
+    if (latest) storeUnfinished(latest, unfinished)
+  })
+  function offer(unfinished: Defaults) {
+    toast('That task wasn’t added', { action: { label: 'Continue', run: () => { draft = unfinished; overlay = 'add' } }, seconds: 20, ongone: dropUnfinished })
   }
+  onUnfinished(onunfinished)
+  // It's about something of who signed out.
+  $effect(() => { if (!store.user) templateDialog.open = null })
 </script>
 
 <svelte:window {onkeydown} />
@@ -313,7 +348,12 @@
 {:else if store.ready && store.user}
   <a href="#content" class="skip btn primary" onclick={(event) => { event.preventDefault(); toContent() }}>Skip to content</a>
   <div class={['app', { wide: sidebar.value === 'hidden' }]}>
-    <aside class={{ open: menuOpen }} style:translate={menuSwipe && menuSwipe.x < 0 ? `${menuSwipe.x}px` : undefined} {@attach swipes(() => menuOpen, (next) => (menuSwipe = next), (right) => right || closeMenu())} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <!-- Also when a link is for the page that is open already. -->
+    <aside class={{ open: menuOpen }} onclick={(event) => {
+      const link = (event.target as Element).closest('a')
+      if (link && menuOpen) link.pathname === route.path ? void closeMenu() : (menuOpen = false)
+    }} style:translate={menuSwipe && menuSwipe.x < 0 ? `${menuSwipe.x}px` : undefined} {@attach swipes(() => menuOpen, (next) => (menuSwipe = next), (right) => right || closeMenu())} {@attach (element) => { if (menuOpen) element.querySelector<HTMLElement>('a.active, a')?.focus() }}>
       <Sidebar onadd={() => { menuOpen = false; overlay = 'add' }} onsearch={() => { menuOpen = false; overlay = 'search' }} onhelp={() => (overlay = 'help')} onhide={toggleSidebar} onleave={() => (menuOpen = false)} />
     </aside>
     {#if menuOpen}<button type="button" class="backdrop" aria-label="Close menu" onclick={closeMenu}></button>{/if}
@@ -380,9 +420,9 @@
   {#if elsewhere}{#key elsewhere}<CompletedTask id={elsewhere} />{/key}{/if}
   {#if templateDialog.open}<Lazy load={TemplateDialogs} dialog onclose={() => (templateDialog.open = null)} />{/if}
   {#if overlay === 'add'}
-    <Modal title="Add task" bare width={560} onclose={closes('add')}><TaskEditor defaults={{ ...defaults, text: typed, description: typedDescription }} onclose={closes('add')} {onunfinished} plain /></Modal>
+    <Modal title="Add task" look={addingTo && lookOf(addingTo)} bare width={560} onclose={closes('add')}>{#key draft}<TaskEditor onplace={(id) => (addingToId = id)} defaults={{ ...defaults, ...draft }} onclose={closes('add')} {onunfinished} plain />{/key}</Modal>
   {:else if overlay === 'search'}
-    <Search onclose={closes('search')} onadd={(text) => { typed = text; overlay = 'add' }} onhelp={() => (overlay = 'help')} onproject={() => (overlay = 'project')} />
+    <Search onclose={closes('search')} onadd={(text) => { draft = { text }; overlay = 'add' }} onhelp={() => (overlay = 'help')} onproject={() => (overlay = 'project')} onnotices={openNotices} />
   {:else if overlay === 'project'}
     <ProjectDialog onclose={closes('project')} />
   {:else if overlay === 'help'}
@@ -394,7 +434,7 @@
   <div class="start"><Loading /></div>
 {/if}
 {#if store.user && connection.closed && !store.user.is_admin}<Maintenance />{/if}
-{#if !dialogs.length}<Toasts />{/if}
+{#if !dialogs.length}<Toasts selecting={selectedTasks().length > 0 || selectedCompleted().length > 0 || isChoosing()} />{/if}
 
 <style>
   .app { display: grid; grid-template-columns: var(--sidebar, 272px) 1fr; height: 100dvh; }

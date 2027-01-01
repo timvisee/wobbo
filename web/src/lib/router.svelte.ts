@@ -11,11 +11,14 @@ const read = () => ({
 })
 
 export const route = $state(read())
+/** Whether the page was there before, so that it can go on where it was. */
+export const returning = { value: false }
 
 const update = () => Object.assign(route, read())
 /** What to do once going back is finished, which takes a moment. */
 let afterBack: (() => void) | undefined
 addEventListener('popstate', () => {
+  returning.value = true
   const next = afterBack
   afterBack = undefined
   if (next) next()
@@ -41,7 +44,10 @@ export function go(path: string, replace = false, state: unknown = null) {
     afterBack = () => go(path, replace, state)
     return
   }
-  history[replace ? 'replaceState' : 'pushState'](state, '', path)
+  // Going to where you are isn't a step to go back from.
+  const same = path === location.pathname + location.search
+  history[replace || same ? 'replaceState' : 'pushState'](same && !replace ? history.state : state, '', path)
+  returning.value = false
   update()
 }
 
@@ -61,5 +67,7 @@ export function onLinkClick(event: MouseEvent) {
   const link = (event.target as Element).closest?.('a')
   if (!link || link.target || link.origin !== location.origin || link.pathname.startsWith('/api/')) return
   event.preventDefault()
+  // The page below the open task.
+  if (route.task !== null && !link.search && link.pathname === route.path) return openTask(null)
   go(link.pathname + link.search)
 }

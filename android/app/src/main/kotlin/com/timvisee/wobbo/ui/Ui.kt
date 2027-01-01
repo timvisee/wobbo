@@ -2,6 +2,8 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.serialization.Serializable
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -39,16 +41,26 @@ val state: State @Composable get() = LocalState.current
 /** Pages that are a tab in the bar at the bottom. */
 val TABS = listOf("/today", "/upcoming", "/search", "/browse")
 
-class SheetEntry(val title: String?, /** Takes all of the height. */ val full: Boolean, val content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+class SheetEntry(val title: String?, /** Takes all of the height. */ val full: Boolean, /** What it's about, to have the same tint. */ val project: () -> String?, val content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var onClosed: () -> Unit = {}
+    /** For a new task, which keeps what is typed. */
+    var adds = false
 }
 class Question(val title: String, val text: String, val button: String, val danger: Boolean, val run: () -> Unit)
-class Toast(val message: Message, val seconds: Int, val action: String? = null, val run: () -> Unit = {})
+class Toast(val message: Message, val seconds: Int, val action: String? = null, val run: () -> Unit = {}) {
+    /** Whether its button was pressed. */
+    var used = false
+}
 
 /** What to start a new task with. */
+@Serializable
 data class Defaults(
     val projectId: String? = null, val sectionId: String? = null, val parentId: String? = null, val dueDate: String? = null, val priority: Int = 4,
     val assigneeId: String? = null, val labels: List<String> = emptyList(), val text: String = "", val description: String = "",
+    /** The task that it goes above. */
+    val before: String? = null,
+    /** Of a list that was shared from another app. */
+    val title: String? = null,
 )
 
 @Stable
@@ -58,6 +70,9 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     val prefs = context.getSharedPreferences("account ${space.id}", Context.MODE_PRIVATE)
     val state get() = space.state.value
     val origins = Origins(this)
+
+    /** The last of what isn't part of the state, by its address. To show right away when going back. */
+    val loaded = object : LinkedHashMap<String, Any>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?) = size > 30 }
     val planning = Planning(this)
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
@@ -75,10 +90,34 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
         else stack += target
     }
     fun openTask(id: String) = open("/task/$id")
+
+    /** The list that a task was opened from, to go on with the next one. */
+    private val around = HashMap<String, List<String>>()
+    fun openTask(id: String, list: List<String>) {
+        // Grouped by label, one can be there more than once.
+        around[id] = list.distinct()
+        openTask(id)
+    }
+    /** Another task in the same list, when that is still there. */
+    fun neighbor(id: String, by: Int): String? {
+        val list = around[id] ?: return null
+        val at = list.indexOf(id)
+        return generateSequence(at + by) { it + by }.takeWhile { at >= 0 && it in list.indices }.map { list[it] }.firstOrNull { state.task(it)?.isDone == false }
+    }
+    /** Go on with another task, in place of this one. */
+    fun replaceTask(id: String, next: String) {
+        if (page != "/task/$id") return
+        around[next] = around[id].orEmpty()
+        stack[stack.lastIndex] = "/task/$next"
+    }
     fun openProject(id: String) = open(if (state.project(id)?.isInbox == true) "/inbox" else "/project/$id")
 
+    /** Changes when the tab that is open is tapped, to go back to the top. */
+    var tops by mutableIntStateOf(0)
+        private set
     fun tab(path: String) {
         clearSelection()
+        if (path == page) tops++
         val home = homeTab
         stack.clear()
         // Back always ends at the start page.
@@ -99,8 +138,8 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     // Things on top.
 
     val sheets = mutableStateListOf<SheetEntry>()
-    fun sheet(title: String? = null, full: Boolean = false, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
-        sheets += SheetEntry(title, full, content)
+    fun sheet(title: String? = null, full: Boolean = false, project: () -> String? = { null }, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+        sheets += SheetEntry(title, full, project, content)
     }
 
     /** After the sheet that was just opened goes away. */
@@ -108,12 +147,28 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
         sheets.last().onClosed = run
     }
 
+    /** For something else that opens, such as from a notification. */
+    fun closeSheets() {
+        question = null
+        val open = sheets.toList()
+        sheets.clear()
+        // Some only do what was chosen once they close.
+        for (entry in open.reversed()) entry.onClosed()
+    }
+
     var question by mutableStateOf<Question?>(null)
     fun ask(title: String, text: String, button: String, danger: Boolean = true, run: () -> Unit) {
         question = Question(title, text, button, danger, run)
     }
 
-    var toast by mutableStateOf<Toast?>(null)
+    private var shownToast by mutableStateOf<Toast?>(null)
+    var toast: Toast?
+        get() = shownToast
+        set(value) {
+            val before = shownToast
+            shownToast = value
+            if (before != null && before !== value && !before.used) before.message.gone()
+        }
     fun show(message: Message) {
         toast = Toast(message, if (message.undo != null || message.error) 8 else 4, if (message.undo != null) "Undo" else null) { message.undo?.invoke() }
     }

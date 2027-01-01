@@ -4,6 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -154,6 +157,24 @@ class PagesTest {
     }
 
     @Test
+    fun `asking for the description goes on typing there`() {
+        open("/today")
+        compose.onNodeWithContentDescription("Add task").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Description").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Description").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasContentDescription("Description")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun `holding a card on a board selects it, without opening it`() {
+        open("/project/trip")
+        waitFor("Hike to the glacier")
+        compose.onNodeWithText("Hike to the glacier").performTouchInput { longClick(durationMillis = 1000) }
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("1 selected").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithContentDescription("Task actions").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun `pulling down looks for changes`() {
         open("/project/home")
         compose.waitUntil(5000) { compose.onAllNodesWithText("Kitchen").fetchSemanticsNodes().isNotEmpty() }
@@ -185,6 +206,9 @@ class PagesTest {
         waitFor("You opened a link to a server")
         compose.onNodeWithText(other.address).assertExists()
         assertTrue(other.received.isEmpty())
+        // Such as from a notification, which is about an account that is there.
+        open("/project/home")
+        waitFor("Kitchen")
     }
 
     @Test
@@ -206,5 +230,42 @@ class PagesTest {
         waitFor("Nice recipe")
         compose.onNodeWithText("Add").assertExists()
         Unit
+    }
+
+    @Test
+    fun `a list that is shared becomes separate tasks`() {
+        start(share("- Milk\n- Bread tomorrow\n\n- Eggs"))
+        waitFor("These are 3 separate tasks")
+        compose.onNodeWithText("Add 3 tasks").performClick()
+        eventually("they are sent") { server.changes.count { "$it".startsWith("POST /tasks") } > 0 }
+        assertTrue(linesIn("Nice recipe\nhttps://example.com/pie").isEmpty())
+        assertTrue(linesIn("Just one").isEmpty())
+    }
+
+    @Test
+    fun `the title of a list that is shared is not a task`() {
+        start(share("- Tea\n- Cake").putExtra(Intent.EXTRA_SUBJECT, "Groceries"))
+        waitFor("These are 2 separate tasks")
+        compose.onNodeWithText("•  Tea").assertExists()
+        Unit
+    }
+
+    @Test
+    fun `goes on with the next task in the list, and adds one above`() {
+        open("/project/home")
+        // Loading what this server has would take the new one away.
+        server.answers += "GET /state" to server.refuse(500, "Not now")
+        compose.onNodeWithText("Take out the bins").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Next task").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Next task").performClick()
+        waitFor("Buy parts")
+        compose.onNodeWithContentDescription("Previous task").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Take out the bins").fetchSemanticsNodes().isNotEmpty() }
+
+        val actions = com.timvisee.wobbo.data.Actions(space)
+        val id = actions.addTask(com.timvisee.wobbo.core.jsonOf("content" to "First", "project_id" to "home"))
+        actions.placeBefore(listOf(id), "bins")
+        val order = space.state.value.data.tasks.filter { it.projectId == "home" && it.sectionId == null }.sortedBy { it.position }.map { it.content }
+        assertTrue("$order", order.indexOf("First") == order.indexOf("Take out the bins") - 1)
     }
 }

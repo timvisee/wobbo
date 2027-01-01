@@ -13,6 +13,8 @@ export interface Change {
   name?: string
   /** When it was changed. */
   at?: number
+  /** Not to be sent before this moment, as it can still be undone. */
+  after?: number
   /** The note that was taken of it, to never store it twice. */
   note?: string
 }
@@ -87,11 +89,17 @@ export const loadValue = <T>(key: string) => transact<T | undefined>('readonly',
 /** Store it without waiting for anything else, so that this also works while the page closes. */
 const finish = ({ transaction }: IDBObjectStore) => transaction.commit?.()
 
-export const saveValue = (key: string, value: unknown) =>
-  transact('readwrite', (values) => {
+/** While signing out, nothing that still arrives may be stored again. */
+let clearing = false
+export const keepAgain = () => void (clearing = false)
+
+export const saveValue = async (key: string, value: unknown) => {
+  if (clearing) return
+  await transact('readwrite', (values) => {
     values.put(value, key)
     finish(values)
   })
+}
 
 /** Remove the values whose key matches. */
 export async function removeValues(matches: (key: string) => boolean) {
@@ -108,12 +116,14 @@ export const isUsable = (data: Data | undefined): data is Data =>
   !!data?.user?.id && [data.projects, data.sections, data.tasks, data.labels].every((list) => Array.isArray(list) && list.every((item) => item && typeof item === 'object')) &&
   data.projects.some((project) => project.is_inbox) && !!data.members && data.tasks.every((task) => typeof task.content === 'string' && Array.isArray(task.labels))
 /** Also remembers when, to tell which changes it doesn't include yet. */
-export const saveData = (data: Stored) =>
-  transact('readwrite', (values) => {
+export const saveData = async (data: Stored) => {
+  if (clearing) return
+  await transact('readwrite', (values) => {
     values.put(data, 'data')
     values.put(Date.now(), 'saved')
     finish(values)
   })
+}
 
 const NOTE = 'change:'
 
@@ -232,4 +242,7 @@ export async function countChanges(): Promise<number> {
 }
 
 /** Forget what the user could see, but keep changes that were not sent yet. */
-export const clearData = () => transact('readwrite', (values) => values.clear())
+export function clearData() {
+  clearing = true
+  return transact('readwrite', (values) => values.clear())
+}

@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { keep } from '../lib/keep'
   import type { Component } from 'svelte'
   import { connection, isReachable } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
@@ -13,7 +14,8 @@
     if (!connection.online || connection.unsaved || Math.abs(Date.now() - last) < 60_000) return false
     // Or the connection is gone, and the page would be as well.
     if (!(await isReachable())) return false
-    sessionStorage.setItem('started-over', `${Date.now()}`)
+    // Or it would go on forever.
+    if (!keep('started-over', `${Date.now()}`, sessionStorage)) return false
     location.reload()
     return true
   }

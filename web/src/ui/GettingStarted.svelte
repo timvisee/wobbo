@@ -25,6 +25,7 @@
 <script lang="ts">
   import { openTasks, person } from '../lib/store.svelte'
   import Icon, { type IconName } from './Icon.svelte'
+  import { givesFocusBack } from '../lib/focus'
   import Mascot from './Mascot.svelte'
   import ProjectDialog from './ProjectDialog.svelte'
 
@@ -63,7 +64,7 @@
   <span class="go"><Icon name="right" size={16} /></span>
 {/snippet}
 
-<section aria-labelledby="getting-started">
+<section aria-labelledby="getting-started" {@attach givesFocusBack}>
   <header class="row">
     <Mascot mood={left ? 'hello' : 'happy'} size={56} />
     <div class="grow">

@@ -44,6 +44,14 @@
   }
   /** The secret and codes shouldn't stay around. */
   const close = () => open(undefined)
+  /** The old codes stop working then, so the new ones have to be seen. */
+  const renewing = $derived(busy && doing === 'codes')
+  function onclose({ target }: Event) {
+    if (renewing) return (target as HTMLDialogElement).showModal()
+    if (step !== 'save' || doing !== 'codes' || saved) return close()
+    error = 'Save these codes first. The ones from before don’t work anymore.'
+    ;(target as HTMLDialogElement).showModal()
+  }
 
   async function ask<T>(method: string, path: string, body: object) {
     busy = true
@@ -101,7 +109,7 @@
 </section>
 
 {#if doing}
-  <Modal title={TITLES[doing]} width={440} onclose={close}>
+  <Modal title={TITLES[doing]} width={440} {onclose}>
     <form onsubmit={submit}>
       {#if step === 'confirm'}
         <input type="text" hidden autocomplete="username" value={user.email} />
@@ -125,7 +133,7 @@
       <div class="row end">
         {#if step === 'save' && doing === 'set-up'}<button type="button" class="btn" onclick={() => (step = 'scan')}>Back</button>
         {:else if step === 'try'}<button type="button" class="btn" onclick={() => { step = 'save'; error = '' }}>Back</button>
-        {:else if step !== 'save'}<button type="button" class="btn" onclick={close}>Cancel</button>{/if}
+        {:else if step !== 'save'}<button type="button" class="btn" disabled={renewing} onclick={close}>Cancel</button>{/if}
         <button class={['btn', doing === 'off' ? 'danger' : 'primary']} disabled={busy || (step === 'save' && !saved)}>{doing === 'off' ? 'Turn off' : step === 'try' ? 'Turn on' : step === 'save' && doing === 'codes' ? 'Done' : step === 'confirm' && doing === 'codes' ? 'Create new codes' : 'Continue'}</button>
       </div>
     </form>

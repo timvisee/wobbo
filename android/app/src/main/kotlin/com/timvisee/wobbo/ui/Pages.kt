@@ -117,24 +117,27 @@ fun State.todaysTasks(from: List<Task> = available, chosen: Set<String> = emptyS
 val State.plannedOrder: List<String>? get() = settings.planned?.takeIf { it.date == today }?.ids
 val State.toPlan: List<ToPlan> get() = toPlan(available, today, me, data.projects.filter { it.ownerId == me }.map { it.id }.toSet())
 
+/** What is on the page of today, and in the widget. */
+class TodayLists(state: State, view: View = state.viewOf(Page.Today)) {
+    private val today = state.today
+    val all = state.forPage(Page.Today, state.open).filter { (it.dueDate != null && it.dueDate <= today) || isGoodTime(it, today) }
+    val shown = if (view.waiting) all else all.filter { !state.isWaiting(it) }
+    val overdue = shown.filter { isOverdue(it, today) }.sortedWith(comparatorOf(view.sort))
+    // By date is the usual way, which includes the order that was planned.
+    val now = state.todaysTasks(shown).let { if (view.sort == Sort.Date) it else it.sortedWith(comparatorOf(view.sort)) }
+    val good = now.map { it.id }.toSet().let { ids -> shown.filter { isGoodTime(it, today) && it.id !in ids }.sortedWith(byRipeness(today)) }
+    /** The first day after today that has something, for when today is done. */
+    val next = if (shown.isNotEmpty()) emptyList() else state.forPage(Page.Today, state.available).filter { it.dueDate != null && it.dueDate > today && !isGoodTime(it, today) }.sortedWith(byDate)
+        .let { ahead -> ahead.takeWhile { it.dueDate == ahead[0].dueDate } }
+}
+
 @Composable
 fun TodayPage() {
     val ui = ui
     val state = state
     val today = state.today
     val view = state.viewOf(Page.Today)
-    class Lists(state: State) {
-        val all = state.forPage(Page.Today, state.open).filter { (it.dueDate != null && it.dueDate <= today) || isGoodTime(it, today) }
-        val shown = if (view.waiting) all else all.filter { !state.isWaiting(it) }
-        val overdue = shown.filter { isOverdue(it, today) }.sortedWith(comparatorOf(view.sort))
-        // By date is the usual way, which includes the order that was planned.
-        val now = state.todaysTasks(shown).let { if (view.sort == Sort.Date) it else it.sortedWith(comparatorOf(view.sort)) }
-        val good = now.map { it.id }.toSet().let { ids -> shown.filter { isGoodTime(it, today) && it.id !in ids }.sortedWith(byRipeness(today)) }
-        /** The first day after today that has something, for when today is done. */
-        val next = if (shown.isNotEmpty()) emptyList() else state.forPage(Page.Today, state.available).filter { it.dueDate != null && it.dueDate > today && !isGoodTime(it, today) }.sortedWith(byDate)
-            .let { ahead -> ahead.takeWhile { it.dueDate == ahead[0].dueDate } }
-    }
-    val lists = remember(state, view) { Lists(state) }
+    val lists = remember(state, view) { TodayLists(state, view) }
     val list = rememberLazyListState()
     val groups = buildList {
         if (view.group != GroupBy.Date) addAll(groupsFor((lists.overdue + lists.now).sortedWith(comparatorOf(view.sort)), view))
@@ -191,16 +194,20 @@ data class Stats(val total: Int = 0, val recent: List<Recent> = emptyList()) {
 
 /** Something from the server that isn't part of the state. Loads again when anything changes. */
 @Composable
-fun <T> loaded(path: String, type: kotlinx.serialization.KSerializer<T>, wait: Long = 0): kotlin.Pair<T?, Boolean> {
+fun <T : Any> loaded(path: String, type: kotlinx.serialization.KSerializer<T>, wait: Long = 0): kotlin.Pair<T?, Boolean> {
     val ui = ui
     val connection by ui.space.connection.collectAsState()
-    var value by remember(path) { mutableStateOf<T?>(null) }
+    @Suppress("UNCHECKED_CAST")
+    var value by remember(path) { mutableStateOf(ui.loaded[path] as T?) }
     var missing by remember(path) { mutableStateOf(false) }
     LaunchedEffect(path, connection.loads, connection.online, connection.waiting) {
         if (value == null) ui.space.remembered(path, type)?.let { value = it }
         delay(wait)
         val result = ui.space.load(path, type)
-        if (result != null) value = result
+        if (result != null) {
+            value = result
+            ui.loaded[path] = result
+        }
         missing = value == null
     }
     return value to missing
@@ -299,20 +306,21 @@ fun UpcomingPage() {
     val overdue = dated.filter { isOverdue(it, today) }
     val later = dated.filter { it.dueDate!! > days.last() }
     val groups = buildList {
-        if (overdue.isNotEmpty()) add(Group("overdue", overdue, true, most = 10, header = { OverdueHeader(overdue) }, drop = { _, _ -> }))
+        if (overdue.isNotEmpty()) add(Group("overdue", overdue, true, most = 10, header = { OverdueHeader(overdue) }, drop = { _, _, _ -> }))
         days.forEachIndexed { i, day ->
             add(Group("day:$day", byDay[day].orEmpty(), true, true, most = 10, header = {
                 GroupHeader(if (i < 2) formatDate(day, today) else format(day, "EEEE"), about = format(day, if (i < 2) "EEEEdMMM" else "dMMM")) {
                     IconButton(Symbol.Plus, "Add task on ${format(day, "EEEEdMMMM")}", size = 19.dp) { ui.addTask(Defaults(dueDate = day)) }
                 }
-            }) { _, moved -> if (dayFor(moved) != day) ui.actions.update(moved, jsonOf("due_date" to day)) })
+            }) { _, moved, others -> (others + moved).filter { dayFor(it) != day }.let { if (it.isNotEmpty()) ui.actions.update(it, null) { jsonOf("due_date" to day) } } })
         }
-        if (later.isNotEmpty()) add(Group("later", later, true, most = 10, header = { GroupHeader("Later", later.size) }, drop = { _, _ -> }))
+        if (later.isNotEmpty()) add(Group("later", later, true, most = 10, header = { GroupHeader("Later", later.size) }, drop = { _, _, _ -> }))
     }
     val list = rememberLazyListState()
     val shown = rememberGroups(list, groups, view.waiting)
     val scope = rememberCoroutineScope()
     val strip = rememberLazyListState()
+    ToTop(list)
     /** The day that is being looked at. */
     val current by remember { derivedStateOf {
         val key = list.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > 12 && (it.key as? String)?.startsWith("day:") == true }?.key as String?
@@ -338,7 +346,7 @@ fun UpcomingPage() {
             }
         }
         Line()
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = 110.dp)) {
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), 110.dp)) {
             groups(shown)
             item("more") { Button("Show two more weeks", Modifier.padding(20.dp)) { count += 14 } }
             waitingHint(all.size - dated.size, Page.Upcoming)
@@ -384,7 +392,7 @@ private val taskList = ListSerializer(Task.serializer())
 fun completedTasks(projectId: String? = null, search: String = ""): Completed {
     val ui = ui
     val state = state
-    var limit by remember { mutableIntStateOf(200) }
+    var limit by rememberSaveable { mutableIntStateOf(200) }
     val query = search.trim()
     val path = "/tasks/completed?limit=$limit" + (projectId?.let { "&project_id=$it" } ?: "") + if (query.isEmpty()) "" else "&search=${URLEncoder.encode(query, "UTF-8")}"
     val (result, missing) = loaded(path, taskList, if (query.isEmpty()) 0 else 250)
@@ -394,9 +402,11 @@ fun completedTasks(projectId: String? = null, search: String = ""): Completed {
     val gone by ui.space.gone.collectAsState()
     val all = result ?: last
     val tasks = remember(all, state, query, gone) {
+        // The same as the server does.
+        val words = fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
         all?.let { loaded ->
             // What was completed on this device may not have reached the server yet.
-            (state.data.tasks + loaded.filter { state.task(it.id) == null }).filter { it.isDone && (projectId == null || it.projectId == projectId) && it.id !in gone && it.content.contains(query, true) }.sortedByDescending { it.completedAt }
+            (state.data.tasks + loaded.filter { state.task(it.id) == null }).filter { it.isDone && (projectId == null || it.projectId == projectId) && it.id !in gone && (words.isEmpty() || fold("${it.content}\n${it.description}").let { text -> words.all { word -> word in text } }) }.sortedByDescending { it.completedAt }
         }
     }
     return Completed(tasks, missing && all == null, result != null && result.size >= limit) { limit += 200 }

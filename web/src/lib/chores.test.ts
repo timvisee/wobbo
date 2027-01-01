@@ -81,5 +81,8 @@ test('takes turns', () => {
   // Someone who doesn't take part did it for once.
   expect(nextTurn({ ...task, assignee_id: 'b' }, members)!.id).toBe('c')
   expect(nextTurn({ ...task, recurrence: null }, members)).toBeUndefined()
+  const all = [...members, { ...members[0], id: 'd', disabled: true as const }, { ...members[0], id: 'e' }]
+  expect(nextTurn({ ...task, turns: ['a', 'd', 'e'], assignee_id: 'd' }, all)!.id).toBe('e')
+  expect(nextTurn({ ...task, turns: ['a', 'd', 'e'], assignee_id: 'a' }, all)!.id).toBe('e')
   expect(nextTurn({ ...task, turns: ['a', 'gone'] }, members)).toBeUndefined()
 })

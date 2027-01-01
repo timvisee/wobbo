@@ -18,6 +18,7 @@ use super::format::{
 use crate::{
     App,
     auth::{clean_text, hash_token},
+    bulk::Bulk,
     changes,
     db::{Conn, DAY_MS, Db, client_id, happened_ever, id_taken, new_id, now},
     error::{Error, Result},
@@ -464,7 +465,7 @@ async fn comments(
 pub async fn apply(
     State(app): State<App>,
     key: Key,
-    Json(input): Json<Send>,
+    Bulk(input, _turn): Bulk<Send>,
 ) -> Result<Json<Sent>> {
     require_on(&app)?;
     key.require_write()?;
@@ -719,7 +720,12 @@ impl Work<'_> {
         if input.content.is_none() {
             return Err(Error::bad("it has no name"));
         }
+        let project = task.project_id.clone();
         input.apply(conn, user_id, &mut task).await?;
+        // With a parent, it goes where that is.
+        if task.project_id != project {
+            self.app.require_room(conn, &task.project_id, 1).await?;
+        }
         tasks::append(conn, &mut task).await?;
         self.touched.insert(task.project_id);
         Ok(id)
@@ -746,9 +752,18 @@ impl Work<'_> {
             }
         }
         let before = json!(task);
+        let project = input.project_id.clone();
+        let project = project.unwrap_or_else(|| task.project_id.clone());
         input.apply(conn, user_id, &mut task).await?;
+        if task.project_id != project {
+            self.app.require_room(conn, &task.project_id, 1).await?;
+        }
         if json!(task) != before {
             tasks::save(conn, &task).await?;
+            // Nobody would find it in one that was completed meanwhile.
+            if task.completed_at.is_none() && set.done != Some(true) {
+                tasks::reopen_above(conn, &task.id).await?;
+            }
         }
         self.touched.insert(task.project_id.clone());
         if set.done == Some(true) && task.completed_at.is_none() {
@@ -779,6 +794,10 @@ impl Work<'_> {
         }
         // The section of a subtask is that of its parent.
         let parent_id = place(&set.parent);
+        if let Some(Some(id)) = &parent_id {
+            // It moves to the project of that one, which the key may not be for.
+            self.find(conn, id).await?;
+        }
         let section_id = place(&set.section).filter(|_| !matches!(parent_id, Some(Some(_))));
         Ok(TaskInput {
             content: set.name.clone(),

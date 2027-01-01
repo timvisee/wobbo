@@ -4,6 +4,7 @@
 
 package com.timvisee.wobbo.notify
 
+import androidx.core.app.RemoteInput
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
@@ -15,6 +16,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -39,7 +41,7 @@ const val LATER_MS = 60 * MINUTE
 
 /** Something to tell, see `Message` in `src/notify.rs`. */
 @Serializable
-data class Push(val title: String, val body: String = "", val task: String? = null, val due: String? = null, val page: String? = null, val tag: String? = null)
+data class Push(val title: String, val body: String = "", val task: String? = null, val due: String? = null, val page: String? = null, val tag: String? = null, val kind: String? = null)
 
 /** When to remind of what. */
 data class Reminder(val at: Long, val task: Task?)
@@ -50,8 +52,11 @@ fun remindersBetween(state: State, from: Long, until: Long, withOverview: Boolea
     if (settings.notifyDue) {
         for (task in state.available) {
             if (task.dueDate == null || task.dueTime == null || isForOther(task, state.me)) continue
-            val at = reminderAt(task.dueDate, task.dueTime, settings.notifyBefore)
-            if (at in from..until) add(Reminder(at, task))
+            // Also at the time itself, for what was planned too late for the one before. It's told only once.
+            for (before in setOf(settings.notifyBefore, 0)) {
+                val at = reminderAt(task.dueDate, task.dueTime, before)
+                if (at in from..until) add(Reminder(at, task))
+            }
         }
     }
     if (withOverview && settings.notifyOverview) {
@@ -103,7 +108,7 @@ class Notifier(private val app: App) {
 
     fun forget(accountId: String) {
         PushReceiver.stop(app, accountId)
-        prefs.edit { for (name in listOf("pushed", "seen", "later")) remove("$name $accountId") }
+        prefs.edit { for (name in listOf("pushed", "seen", "later", "open")) remove("$name $accountId") }
         // Whoever signs in next shouldn't see these.
         for (shown in manager.activeNotifications) if (shown.tag?.startsWith("$accountId ") == true) manager.cancel(shown.tag, shown.id)
         planSoon()
@@ -135,6 +140,7 @@ class Notifier(private val app: App) {
             val space = app.accounts.space(account.id) ?: continue
             space.updateToday()
             val state = space.state.value
+            hideDone(account.id, state)
             val withOverview = !isPushed(account.id)
             for (reminder in remindersBetween(state, last + 1, now, withOverview)) {
                 if (reminder.task != null) remind(account.id, state, reminder.task) else overview(state)?.let { show(account.id, it) }
@@ -142,10 +148,13 @@ class Notifier(private val app: App) {
             remindersBetween(state, now + 1, now + 25 * 60 * MINUTE, withOverview).firstOrNull()?.let { next = minOf(next, it.at) }
             // Those that someone asked to be reminded of again.
             val later = later(account.id)
-            for ((id, at) in later) if (at <= now) state.task(id)?.takeIf { !it.isDone && it.dueTime != null }?.let { remind(account.id, state, it, again = true) }
-            val left = later.filterValues { it > now }
+            // Not when it's done since and comes back another day, or is for someone else now.
+            for ((id, again) in later) if (again.at <= now) {
+                state.available.find { it.id == id && it.dueTime != null && !isForOther(it, state.me) && (again.due == null || again.due == it.due) }?.let { remind(account.id, state, it, again = true) }
+            }
+            val left = later.filterValues { it.at > now }
             if (left.size != later.size) setLater(account.id, left)
-            left.values.minOrNull()?.let { next = minOf(next, it) }
+            left.values.minOfOrNull { it.at }?.let { next = minOf(next, it) }
         }
         prefs.edit { putLong("reminded", now) }
         // Another look every day keeps this going when nothing else does.
@@ -153,10 +162,31 @@ class Notifier(private val app: App) {
     }
 
     private fun remind(accountId: String, state: State, task: Task, again: Boolean = false) {
-        val due = "${task.dueDate}T${task.dueTime}"
+        val due = task.due
         // The server may have been first.
         if (!again && !firstTime("$accountId ${task.id} $due")) return
-        show(accountId, Push(task.content, describeDue(task.dueDate!!, task.dueTime!!, state.today), task.id, due, tag = task.id))
+        show(accountId, Push(task.content, describeDue(task.dueDate!!, task.dueTime!!, state.today), task.id, due, tag = task.id), known = true)
+    }
+
+    private val Task.due get() = "${dueDate}T$dueTime"
+
+    /** What was done in the app or by someone else needs no attention anymore. */
+    private fun hideDone(accountId: String, state: State) {
+        // Those of the server that got here since, as the app can be closed meanwhile.
+        val before = prefs.getStringSet("open $accountId", null).orEmpty()
+        val open = HashSet<String>()
+        for (shown in manager.activeNotifications) {
+            val tag = shown.tag ?: continue
+            if (shown.notification.channelId != DUE || !tag.startsWith("$accountId ")) continue
+            // One that the server told about may not be here yet.
+            val task = state.task(tag.substringAfter(' '))
+            val due = shown.notification.extras.getString("due")
+            // A repeating one moves on to its next time.
+            val movedOn = due != null && task?.dueDate != null && "${task.dueDate}T${task.dueTime ?: "24:00"}" > due
+            if (task?.isDone == false && !movedOn) open += tag
+            else if (task != null || tag in before || shown.notification.extras.getBoolean("known")) hide(tag)
+        }
+        if (open != before) prefs.edit { putStringSet("open $accountId", open) }
     }
 
     private fun firstTime(key: String): Boolean = synchronized(this) {
@@ -166,13 +196,15 @@ class Notifier(private val app: App) {
         true
     }
 
-    private fun later(accountId: String): Map<String, Long> =
-        prefs.getString("later $accountId", "").orEmpty().split('\n').mapNotNull { line -> line.split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1].toLong() } }.toMap()
-    private fun setLater(accountId: String, later: Map<String, Long>) = prefs.edit { putString("later $accountId", later.entries.joinToString("\n") { "${it.key} ${it.value}" }) }
+    /** When to remind again, and of which time that it was due. */
+    private class Again(val at: Long, val due: String?)
+    private fun later(accountId: String): Map<String, Again> =
+        prefs.getString("later $accountId", "").orEmpty().split('\n').mapNotNull { line -> line.split(' ').takeIf { it.size >= 2 }?.let { it[0] to Again(it[1].toLong(), it.getOrNull(2)) } }.toMap()
+    private fun setLater(accountId: String, later: Map<String, Again>) = prefs.edit { putString("later $accountId", later.entries.joinToString("\n") { (id, again) -> listOfNotNull(id, again.at, again.due).joinToString(" ") }) }
 
     /** Remind again in an hour. */
-    suspend fun remindLater(accountId: String, taskId: String) {
-        mutex.withLock { setLater(accountId, later(accountId) + (taskId to System.currentTimeMillis() + LATER_MS)) }
+    suspend fun remindLater(accountId: String, taskId: String, due: String?) {
+        mutex.withLock { setLater(accountId, later(accountId) + (taskId to Again(System.currentTimeMillis() + LATER_MS, due))) }
         remind()
     }
 
@@ -194,7 +226,7 @@ class Notifier(private val app: App) {
     private fun intentFor(accountId: String, page: String) =
         Intent(app, MainActivity::class.java).setAction(MainActivity.OPEN).setData(Uri.fromParts("account", accountId, page)).putExtra("account", accountId).putExtra("page", page)
 
-    fun show(accountId: String, push: Push) {
+    fun show(accountId: String, push: Push, /** Whether the task is on this device. */ known: Boolean = false) {
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && Build.VERSION.SDK_INT >= 33) return
         val page = push.task?.let { "/task/$it" } ?: push.page ?: "/today"
         val tag = "$accountId ${push.tag ?: push.task ?: "message"}"
@@ -205,15 +237,37 @@ class Notifier(private val app: App) {
             .setContentIntent(open).setAutoCancel(true).setCategory(if (push.due != null) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_SOCIAL)
             // Names of tasks are nobody else's business.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .addExtras(Bundle().apply { putString("due", push.due); putBoolean("known", known) })
         val accounts = app.accounts.all.value.orEmpty()
         if (accounts.size > 1) notification.setSubText(accounts.find { it.id == accountId }?.let { account -> if (accounts.count { it.server == account.server } > 1) account.email else Uri.parse(account.server).host })
         if (push.due != null && push.task != null) {
             for ((action, title) in listOf("done" to "Done", "later" to "In an hour")) {
                 val intent = Intent(app, ActionReceiver::class.java).setAction(action).setData(Uri.fromParts("task", accountId, push.task))
-                    .putExtra("account", accountId).putExtra("task", push.task).putExtra("due", push.due).putExtra("tag", tag)
+                    .putExtra("account", accountId).putExtra("task", push.task).putExtra("due", push.due).putExtra("tag", tag).putExtra("title", push.title)
                 notification.addAction(0, title, PendingIntent.getBroadcast(app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             }
         }
+        if (push.kind == "comment" && push.task != null) {
+            // Two comments on one task are two notifications, which Android only tells apart by this address.
+            val intent = Intent(app, ActionReceiver::class.java).setAction("reply").setData(Uri.fromParts("task", accountId, "${push.task} $tag")).putExtra("account", accountId).putExtra("task", push.task).putExtra("tag", tag)
+            // What is typed is added to it, so this one has to be mutable. It can only go to this app.
+            val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            notification.addAction(
+                NotificationCompat.Action.Builder(0, "Reply", PendingIntent.getBroadcast(app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable))
+                    .addRemoteInput(RemoteInput.Builder(REPLY).setLabel("Comment").build()).setAllowGeneratedReplies(false).build(),
+            )
+        }
+        manager.notify(tag, ID, notification.build())
+    }
+
+    /** In place of the one that was replied to, or Android goes on showing that it's busy. */
+    @SuppressLint("MissingPermission")
+    fun replied(accountId: String, taskId: String, tag: String, text: String, /** Nothing is left to do about it. */ brief: Boolean = false) {
+        val open = PendingIntent.getActivity(app, 0, intentFor(accountId, "/task/$taskId"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(app, OTHERS).setSmallIcon(R.drawable.notification).setColor(0xFFFF7E67.toInt())
+            .setContentTitle(text).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(open).setSilent(true).setAutoCancel(true)
+        if (brief) notification.setTimeoutAfter(4000)
         manager.notify(tag, ID, notification.build())
     }
 
@@ -221,6 +275,8 @@ class Notifier(private val app: App) {
 
     companion object {
         private const val ID = 1
+        /** What was typed in a notification. */
+        const val REPLY = "reply"
         const val DUE = "due"
         const val OTHERS = "others"
         const val DAY = "day"

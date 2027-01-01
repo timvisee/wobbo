@@ -2,6 +2,9 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
@@ -32,6 +35,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -46,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.State
 import kotlinx.coroutines.Job
@@ -66,7 +71,7 @@ fun Check(task: Task, checked: Boolean, modifier: Modifier = Modifier, size: Dp 
         modifier.size(44.dp).clickable(remember { MutableInteractionSource() }, ripple(false, 20.dp), role = Role.Checkbox) {
             haptics.performHapticFeedback(if (checked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
             onClick()
-        }.semantics { contentDescription = if (task.isDone) "Reopen ${task.content}" else "Complete ${task.content}" },
+        }.semantics { toggleableState = ToggleableState(checked); contentDescription = if (task.isDone) "Reopen ${task.content}" else "Complete ${task.content}" },
         Alignment.Center,
     ) {
         Box(Modifier.size(size).background(if (task.priority < 4) color.copy(0.13f) else Color.Transparent, CircleShape).border(if (task.priority < 4) 2.dp else 1.7.dp, color, CircleShape), Alignment.Center) {
@@ -90,12 +95,14 @@ private fun Details(task: Task, showProject: Boolean, hideDate: Boolean, card: B
     val children = if (card) state.subtasksOf(task.id) else emptyList()
     val where = if (showProject) state.project(task.projectId) else null
     if (due.isEmpty() && (task.recurrence == null || !hideDate) && ripe == null && children.isEmpty() && task.commentCount == 0 && task.labels.isEmpty() && where == null && until.isEmpty() && held == 0) return
+    // Along with the text.
+    val size = with(LocalDensity.current) { 13.sp.toDp() }
     @Composable
     fun Detail(text: String, color: Color = tones.muted, icon: Symbol? = null, lead: (@Composable () -> Unit)? = null, end: Symbol? = null) = Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (lead != null) lead()
-        if (icon != null) Icon(icon, color, 13.dp)
+        if (icon != null) Icon(icon, color, size)
         if (text.isNotEmpty()) Text(text, color = color, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (end != null) Icon(end, color, 13.dp)
+        if (end != null) Icon(end, color, size)
     }
     FlowRow(Modifier.padding(top = 2.dp), Arrangement.spacedBy(11.dp), Arrangement.spacedBy(2.dp)) {
         if (until.isNotEmpty()) Detail("Waiting $until", icon = Symbol.Wait)
@@ -116,20 +123,23 @@ private fun Details(task: Task, showProject: Boolean, hideDate: Boolean, card: B
 /** How far to swipe before letting go does something. */
 private val SWIPE = 76.dp
 
+/** The tasks that are listed around one, to open the next one from there. */
+val LocalList = staticCompositionLocalOf<() -> List<String>> { { emptyList() } }
+
 @Composable
 fun TaskRow(
     task: Task, modifier: Modifier = Modifier, showProject: Boolean = false, hideDate: Boolean = false, card: Boolean = false, level: Int = 0, unfolded: Boolean? = null, lifted: Boolean = false,
     /** Holding the row does something else already. */
-    holds: Boolean = false, last: Boolean = false,
+    holds: Boolean = false, last: Boolean = false, /** Being held, so letting go isn't a tap. */ held: Boolean = lifted,
 ) {
     val style = LocalStyle.current
     val own = style.tasks
-    if (own != null) Surface(own) { TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, true) }
-    else TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, last || style.taskStyle != null)
+    if (own != null) Surface(own) { TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, true, held) }
+    else TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, last || style.taskStyle != null, held)
 }
 
 @Composable
-private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean, hideDate: Boolean, card: Boolean, level: Int, unfolded: Boolean?, lifted: Boolean, holds: Boolean, noLine: Boolean) {
+private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean, hideDate: Boolean, card: Boolean, level: Int, unfolded: Boolean?, lifted: Boolean, holds: Boolean, noLine: Boolean, held: Boolean) {
     val ui = ui
     val state = state
     val tones = tones
@@ -158,7 +168,8 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
         armed = false
         slide(0f)
     }
-    fun open() = if (ui.selection.isNotEmpty() && !task.isDone) ui.toggleSelected(task.id) else ui.openTask(task.id)
+    val around = LocalList.current
+    fun open() = if (ui.selection.isNotEmpty() && !task.isDone) ui.toggleSelected(task.id) else ui.openTask(task.id, around())
     fun schedule() = ui.schedule(listOf(task))
 
     val fresh by animateFloatAsState(if (task.id in ui.fresh) 1f else 0f, tween(500), label = "fresh")
@@ -205,7 +216,7 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
                     },
                 )
                 .then(
-                    if (holds || task.isDone) Modifier.clickable { open() }
+                    if (holds || task.isDone) Modifier.clickable(!held) { open() }
                     else Modifier.combinedClickable(onLongClickLabel = "Select", onLongClick = { ui.toggleSelected(task.id) }) { open() },
                 )
                 .semantics {
@@ -217,11 +228,13 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
                 }
                 .padding(start = if (framed) 2.dp else 8.dp, end = if (framed) 10.dp else 18.dp).alpha(if (waiting) 0.62f else 1f),
         ) {
-            Check(task, completing || task.isDone, Modifier.padding(top = (style.rowPadding - 9).coerceAtLeast(0).dp).offset(y = (style.rowPadding - 11).coerceAtMost(0).dp)) { ui.toggle(task) }
-            Column(Modifier.weight(1f).padding(vertical = style.rowPadding.dp)) {
+            // The circle goes next to the middle of the capitals on the first line, whatever the size of the text.
+            val middle = with(LocalDensity.current) { (type.bodyLarge.fontSize * 0.355f).roundToPx() }
+            Check(task, completing || task.isDone, Modifier.alignBy { it.measuredHeight / 2 + middle }) { ui.toggle(task) }
+            Column(Modifier.weight(1f).alignBy(FirstBaseline).padding(vertical = style.rowPadding.dp)) {
                 val done = completing || task.isDone
                 Linked(task.content, style = type.bodyLarge, color = if (done) tones.muted else tones.text, maxLines = if (card) 6 else 4, struck = done)
-                val summary = remember(task.description) { blocksOf(task.description.substringBefore('\n')).firstOrNull()?.let { if (it is Block.Item) it.text else (it as Block.Text).text }.orEmpty() }
+                val summary = remember(task.description) { summaryOf(task.description) }
                 if (summary.isNotEmpty()) Linked(summary, color = tones.muted, style = type.bodySmall, maxLines = 1)
                 Details(task, showProject, hideDate, card)
             }
@@ -260,11 +273,21 @@ fun Ui.reschedule(ids: List<String>, change: (Schedule) -> Schedule) {
 
 // Lists that are made of groups. Tasks can be dragged within and between those.
 
-class Group(
-    val key: String, val tasks: List<Task>, val showProject: Boolean = false, val hideDate: Boolean = false, /** Show this many at first. */ val most: Int = Int.MAX_VALUE,
+/** Gets the new order, the task that was dragged, and the rest of the selection that came along. */
+typealias Drop = (ids: List<String>, moved: Task, others: List<Task>) -> Unit
+
+/** The rest of the selection comes along, right below the one that was dragged. */
+fun Drop.withSelected(ui: Ui, ids: List<String>, moved: Task) {
+    val others = if (moved.id !in ui.selection) emptyList() else ui.selected(ui.state).filter { it.id != moved.id }.sortedWith(byPosition)
+    val along = others.filter { it.parentId == moved.parentId }.map { it.id }
+    invoke(ids.filter { it !in along }.flatMap { if (it == moved.id) listOf(it) + along else listOf(it) }, moved, others)
+    if (moved.id in ui.selection) ui.clearSelection()
+}
+
+class Group(    val key: String, val tasks: List<Task>, val showProject: Boolean = false, val hideDate: Boolean = false, /** Show this many at first. */ val most: Int = Int.MAX_VALUE,
     val header: (@Composable () -> Unit)? = null, val footer: (@Composable () -> Unit)? = null,
     /** Gets the new order after a drop in this group. */
-    val drop: ((ids: List<String>, moved: Task) -> Unit)? = null,
+    val drop: Drop? = null,
 )
 
 private sealed interface Row {
@@ -296,11 +319,11 @@ class Groups internal constructor(private val ui: Ui, internal val order: Reorde
         val at = list.indexOfFirst { it is Row.Item && it.level == 0 && it.task.id == id }
         val item = list.getOrNull(at) as? Row.Item ?: return
         val head = list.subList(0, at).lastOrNull { it is Row.Head } as Row.Head?
-        val group = head?.group ?: (list.firstOrNull { it is Row.Item } as Row.Item?)?.group ?: return
+        val group = head?.group ?: (list.firstOrNull { it is Row.Item && it !== item } as Row.Item?)?.group ?: return
         val start = head?.let(list::indexOf) ?: -1
         val within = list.drop(start + 1).takeWhile { it !is Row.Head }.filterIsInstance<Row.Item>().filter { it.level == 0 }.map { it.task.id }
         // With those that aren't shown yet.
-        group.drop?.invoke(within + group.tasks.map { it.id }.filter { it !in within && it != id }, item.task)
+        group.drop?.withSelected(ui, within + group.tasks.map { it.id }.filter { it !in within && it != id }, item.task)
     }
 }
 
@@ -334,8 +357,8 @@ fun rememberGroups(list: LazyListState, groups: List<Group>, showWaiting: Boolea
     val ui = ui
     val state = state
     val haptics = LocalHapticFeedback.current
-    val more = remember { mutableStateMapOf<String, Unit>() }
-    val rows = remember(groups, state, showWaiting, ui.unfolded.toMap(), more.toMap()) { rowsOf(groups, state, ui, showWaiting, more.keys.toSet()) }
+    var more by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val rows = remember(groups, state, showWaiting, ui.unfolded.toMap(), more) { rowsOf(groups, state, ui, showWaiting, more.toSet()) }
     val latest = rememberUpdatedState(rows)
     val dragging = remember { mutableStateOf<List<Any>?>(null) }
     val moved = remember { mutableStateOf(false) }
@@ -353,7 +376,7 @@ fun rememberGroups(list: LazyListState, groups: List<Group>, showWaiting: Boolea
     // The page can go away while something is being held.
     DisposableEffect(Unit) { onDispose { if (dragging.value != null) ui.space.setDragging(false) } }
     @Suppress("UNCHECKED_CAST")
-    return GroupList((dragging.value as List<Row>?) ?: rows, control) { more[it] = Unit }
+    return GroupList((dragging.value as List<Row>?) ?: rows, control) { more += it }
 }
 
 class GroupList internal constructor(private val rows: List<Any>, internal val control: Groups, internal val showMore: (String) -> Unit) {
@@ -363,11 +386,12 @@ class GroupList internal constructor(private val rows: List<Any>, internal val c
     internal fun into(scope: LazyListScope) = with(scope) {
         items(rows.size, { (rows[it] as Row).key }, { rows[it]::class.simpleName }) { index ->
             when (val row = rows[index] as Row) {
-                is Row.Head -> Box(Modifier.animateItem()) { row.group.header!!() }
-                is Row.Foot -> Box(Modifier.animateItem()) { row.group.footer!!() }
+                // Also these, to go to a day or section without any tasks.
+                is Row.Head -> ReorderableItem(control.order, row.key) { row.group.header!!() }
+                is Row.Foot -> ReorderableItem(control.order, row.key) { row.group.footer!!() }
                 is Row.More -> TextLink("${row.count} more", Modifier.animateItem().padding(start = 46.dp)) { showMore(row.group.key) }
                 is Row.Hidden -> Small("${row.count} waiting", Modifier.animateItem().padding(start = (row.level * 24 + 52).dp, top = 5.dp, bottom = 7.dp))
-                is Row.Item -> TaskItem(row)
+                is Row.Item -> CompositionLocalProvider(LocalList provides { rows.filterIsInstance<Row.Item>().map { it.task.id } }) { TaskItem(row) }
             }
         }
     }
@@ -396,7 +420,7 @@ fun LazyListScope.groups(list: GroupList) = list.into(this)
 // What can be done with tasks.
 
 /** The menu of a task, or of all that are selected. */
-fun Ui.taskMenu(task: Task) = sheet(task.content) { close ->
+fun Ui.taskMenu(task: Task) = sheet(task.content, project = { state.task(task.id)?.projectId ?: task.projectId }) { close ->
     val state = state
     val current = state.task(task.id) ?: task
     val next = nextTurn(current, state.membersOf(current.projectId))
@@ -426,6 +450,11 @@ fun TaskMenuItems(task: Task, next: Member?, run: (() -> Unit) -> Unit) {
     if (state.isShared(task.projectId)) Item(if (next != null || state.uses(Feature.Chores)) "Assign or take turns…" else "Assign to…", Symbol.User) { run { ui.assign(task) } }
     if (!task.isDone && (state.uses(Feature.Waiting) || state.isWaiting(task))) Item("Wait until…", Symbol.Wait) { run { ui.pickWait(listOf(task)) } }
     Item("Move to…", Symbol.Move) { run { ui.pickProject(task.projectId, task.sectionId) { project, section -> ui.actions.move(listOf(task), project, section) } } }
+    // Only where the order is their own.
+    val place = state.project(task.projectId)
+    if (!task.isDone && place != null && (task.parentId != null || state.viewOf(Page.Project, place).let { it.sort == Sort.Manual && it.group in listOf(GroupBy.Section, GroupBy.None) })) Item("Add task above", Symbol.Plus) {
+        run { ui.addTask(Defaults(task.projectId, task.sectionId, task.parentId, before = task.id)) }
+    }
     Item("Duplicate", Symbol.Copy) { run { ui.markFresh(listOf(ui.actions.duplicate(task))) } }
     if (task.parentId != null) Item("Make a task of its own", Symbol.Subtasks) { run { ui.actions.update(task, jsonOf("parent_id" to null)) } }
     Item("Copy link", Symbol.Link) { run { ui.copy("${ui.space.account.server}/today?task=${task.id}", "Link copied") } }
@@ -459,7 +488,9 @@ fun SelectionBar(modifier: Modifier = Modifier) {
         }
         IconButton(Symbol.Trash, "Delete", color = tones.text) { finish { ui.delete(tasks) } }
         IconButton(Symbol.More, "More", color = tones.text) {
-            ui.sheet("${tasks.size} selected tasks") { close ->
+            // All that can be done with a task, when it's only one.
+            val single = tasks.singleOrNull()
+            ui.sheet(single?.content ?: "${tasks.size} selected tasks") { close ->
                 val labels = tasks.map { it.labels.toSet() }.reduceOrNull { a, b -> a intersect b }.orEmpty().toList()
                 Item("Labels…", Symbol.Label) {
                     close()
@@ -469,6 +500,14 @@ fun SelectionBar(modifier: Modifier = Modifier) {
                         before = next
                         ui.actions.update(tasks.mapNotNull { ui.state.task(it.id) }) { jsonOf("labels" to ((it.labels + added).distinct() - removed.toSet())) }
                     }
+                }
+                if (single != null) {
+                    val current = state.task(single.id) ?: single
+                    TaskMenuItems(current, nextTurn(current, state.membersOf(current.projectId))) { action ->
+                        close()
+                        finish(action)
+                    }
+                    return@sheet
                 }
                 val project = tasks.map { it.projectId }.distinct().singleOrNull()
                 if (project != null && state.isShared(project)) Item("Assign to…", Symbol.User) { close(); ui.pickPerson(project, null) { id -> finish { ui.actions.update(tasks, "assigned") { jsonOf("assignee_id" to id) } } } }

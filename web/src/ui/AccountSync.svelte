@@ -103,7 +103,11 @@
   const retrieving = $derived(`Retrieving details from ${there === 'there' ? 'the other Wobbo' : there}…`)
   const key = () => (token.trim() ? { token: token.trim(), ...(kind === 'wobbo' && { address: address.trim() }) } : {})
 
+  /** Another dialog may be open by the time that there is an answer. */
+  let opened = 0
   function open(next: typeof step, what: typeof kind = status?.address ? 'wobbo' : 'todoist') {
+    opened++
+    busy = false
     step = next
     kind = what
     address = status?.address ?? ''
@@ -116,7 +120,9 @@
   async function check() {
     error = ''
     busy = true
-    const result = await request<Checked>('POST', '/me/sync/check', { address: address.trim() }, fail)
+    const mine = opened
+    const result = await request<Checked>('POST', '/me/sync/check', { address: address.trim() }, (problem) => { if (mine === opened) fail(problem) })
+    if (mine !== opened) return
     busy = false
     if (!result) error ||= 'There’s no connection with the server right now'
     if (!result || !step) return
@@ -128,7 +134,9 @@
     if (kind === 'wobbo' && step === 'key' && !checked) return check()
     error = ''
     busy = true
-    const result = await request<Found>('POST', '/me/sync/look', key(), fail)
+    const mine = opened
+    const result = await request<Found>('POST', '/me/sync/look', key(), (problem) => { if (mine === opened) fail(problem) })
+    if (mine !== opened) return
     busy = false
     // Without a connection nothing told why.
     if (!result) error ||= 'There’s no connection with the server right now'
@@ -166,8 +174,9 @@
     if (await request('DELETE', '/me/sync')) toast('Syncing stopped')
     refresh()
   }
-  async function link(person: Person, user_id: string | null) {
+  async function link(person: Person, user_id: string | null, field?: HTMLSelectElement) {
     if (await request('PUT', '/me/sync/people', { id: person.id, user_id })) toast(user_id ? `Tasks of ${person.name} are now for the same person on both sides` : `${person.name} isn’t linked anymore`)
+    else if (field) field.value = person.user_id ?? ''
     refresh()
   }
   /** Who is in the same projects here. */
@@ -235,7 +244,7 @@
                   <span class="grow">{person.name}{#if person.email && person.email !== person.name}<span class="muted under">{person.email}</span>{/if}</span>
                   {#if all.length}
                     {#if !person.user_id && person.suggested}<button type="button" class="btn" onclick={() => link(person, person.suggested)}>Link to {all.find(({ id }) => id === person.suggested)?.name ?? 'the same address'}</button>{/if}
-                    <select class="field" aria-label="Who {person.name} is here" value={person.user_id ?? ''} onchange={(event) => link(person, event.currentTarget.value || null)}>
+                    <select class="field" aria-label="Who {person.name} is here" value={person.user_id ?? ''} onchange={(event) => link(person, event.currentTarget.value || null, event.currentTarget)}>
                       <option value="">Not linked</option>
                       {#each all as { id, name } (id)}<option value={id}>{name}</option>{/each}
                     </select>

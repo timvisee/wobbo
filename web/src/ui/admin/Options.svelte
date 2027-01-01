@@ -9,18 +9,23 @@
   type Key = keyof Options
   let shown = $state.raw<ShownOptions>()
   let failed = $state(false)
-  const load = () => void ask<ShownOptions>('GET', '/admin/options').then((result) => { shown = result; failed = !result })
-  load()
+  const load = () => ask<ShownOptions>('GET', '/admin/options').then((result) => { shown = result; failed = !result })
+  void load()
+
+  /** Long texts that couldn't be saved, which nobody wants to type again. */
+  let unsaved = $state<Partial<Record<Key, string>>>({})
 
   /** Null goes back to the default. */
   async function save(key: Key, value: unknown, input?: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
     const result = await ask<ShownOptions>('PATCH', '/admin/options', { [key]: value })
     if (result) {
       shown = result
+      delete unsaved[key]
       toast('Saved')
     } else if (input && shown) {
       // What is on screen is what counts.
       if (input.type === 'checkbox') (input as HTMLInputElement).checked = !!shown.options[key]
+      else if (input.type === 'textarea') unsaved[key] = input.value
       else input.value = `${shown.options[key]}`
     }
   }
@@ -31,20 +36,24 @@
   <span class="about">
     <strong id="option-{key}">{title}</strong>
     <span class="muted small">{text}
+      {#if unsaved[key] !== undefined}
+        <span class="error">This isn’t saved yet.</span>
+        <button type="button" class="link" aria-label="Save {title} again" onclick={(event) => { event.preventDefault(); void save(key, unsaved[key]) }}>Try again</button>
+      {/if}
       {#if shown!.changed.includes(key)}
         <button type="button" class="link" aria-label="Reset {title}" onclick={(event) => { event.preventDefault(); void save(key, null) }}>Reset to {defaultText(shown!.defaults[key])}</button>
       {/if}</span>
   </span>
 {/snippet}
 {#snippet toggle(key: Key, title: string, text: string)}
-  <label class="setting">{@render about(key, title, text)}<input type="checkbox" checked={shown!.options[key] as boolean} onchange={(event) => save(key, event.currentTarget.checked, event.currentTarget)} /></label>
+  <label class="setting" for="set-{key}">{@render about(key, title, text)}<input id="set-{key}" type="checkbox" checked={shown!.options[key] as boolean} onchange={(event) => save(key, event.currentTarget.checked, event.currentTarget)} /></label>
 {/snippet}
 {#snippet number(key: Key, title: string, text: string, min: number, max: number)}
-  <label class="setting">{@render about(key, title, text)}<input class="field" type="number" {min} {max} required value={shown!.options[key]} onchange={(event) => event.currentTarget.reportValidity() && save(key, event.currentTarget.valueAsNumber, event.currentTarget)} /></label>
+  <label class="setting" for="set-{key}">{@render about(key, title, text)}<input id="set-{key}" class="field" type="number" {min} {max} required value={shown!.options[key]} onchange={(event) => event.currentTarget.reportValidity() && save(key, event.currentTarget.valueAsNumber, event.currentTarget)} /></label>
 {/snippet}
 {#snippet choice(key: Key, title: string, text: string, choices: Record<string, string>)}
-  <label class="setting">{@render about(key, title, text)}
-    <select class="field" value={shown!.options[key]} onchange={(event) => save(key, event.currentTarget.value, event.currentTarget)}>
+  <label class="setting" for="set-{key}">{@render about(key, title, text)}
+    <select id="set-{key}" class="field" value={shown!.options[key]} onchange={(event) => save(key, event.currentTarget.value, event.currentTarget)}>
       {#each Object.entries(choices) as [value, name] (value)}<option {value}>{name}</option>{/each}
     </select>
   </label>
@@ -54,12 +63,12 @@
   <p class="muted small intro">Changes are saved right away, and apply to everyone.</p>
   <section>
     <h2><Icon name="edit" />General</h2>
-    <label class="setting">{@render about('name', 'Name', 'Shown on the sign-in page and in the title of the window.')}
-      <input class="field" maxlength="60" required value={shown.options.name} onchange={(event) => event.currentTarget.reportValidity() && save('name', event.currentTarget.value, event.currentTarget)} /></label>
-    <label class="setting tall">{@render about('announcement', 'Announcement', 'Shown at the top to everyone who is signed in, until they dismiss it. Leave it empty for none.')}
-      <textarea class="field" rows="2" maxlength="500" value={shown.options.announcement} onchange={(event) => save('announcement', event.currentTarget.value, event.currentTarget)}></textarea></label>
-    <label class="setting tall">{@render about('sign_in_text', 'Text on the sign-in page', 'For example whose server this is, or who to ask for an account. Everyone who visits can read it. Links work.')}
-      <textarea class="field" rows="3" maxlength="1000" value={shown.options.sign_in_text} onchange={(event) => save('sign_in_text', event.currentTarget.value, event.currentTarget)}></textarea></label>
+    <label class="setting" for="set-name">{@render about('name', 'Name', 'Shown on the sign-in page and in the title of the window.')}
+      <input id="set-name" class="field" maxlength="60" required value={shown.options.name} onchange={(event) => event.currentTarget.reportValidity() && save('name', event.currentTarget.value, event.currentTarget)} /></label>
+    <label class="setting tall" for="set-announcement">{@render about('announcement', 'Announcement', 'Shown at the top to everyone who is signed in, until they dismiss it. Leave it empty for none.')}
+      <textarea id="set-announcement" class="field" rows="2" maxlength="500" value={unsaved.announcement ?? shown.options.announcement} onchange={(event) => save('announcement', event.currentTarget.value, event.currentTarget)}></textarea></label>
+    <label class="setting tall" for="set-sign_in_text">{@render about('sign_in_text', 'Text on the sign-in page', 'For example whose server this is, or who to ask for an account. Everyone who visits can read it. Links work.')}
+      <textarea id="set-sign_in_text" class="field" rows="3" maxlength="1000" value={unsaved.sign_in_text ?? shown.options.sign_in_text} onchange={(event) => save('sign_in_text', event.currentTarget.value, event.currentTarget)}></textarea></label>
   </section>
   <section>
     <h2><Icon name="lock" />Access</h2>
@@ -77,10 +86,10 @@
   </section>
   <section>
     <h2><Icon name="bell" />Problems</h2>
-    {#if !store.server.mail}<p class="muted small">Without a mail server in the configuration, administrators only see problems in the app.</p>{/if}
+    {#if !store.server.mail}<p class="muted small">Without a mail server in the configuration, administrators only see problems in the app and on their devices.</p>{/if}
     {@render toggle('problem_emails', 'Email about problems', 'When a backup fails, the disk is almost full or something else on the server needs attention, and when it’s solved.')}
-    <label class="setting">{@render about('problem_address', 'Send these to', 'Leave it empty to send them to all administrators.')}
-      <input class="field" type="email" maxlength="200" placeholder="All administrators" value={shown.options.problem_address} onchange={(event) => event.currentTarget.reportValidity() && save('problem_address', event.currentTarget.value, event.currentTarget)} /></label>
+    <label class="setting" for="set-problem_address">{@render about('problem_address', 'Send these to', 'Leave it empty to send them to all administrators.')}
+      <input id="set-problem_address" class="field" type="email" maxlength="200" placeholder="All administrators" value={shown.options.problem_address} onchange={(event) => event.currentTarget.reportValidity() && save('problem_address', event.currentTarget.value, event.currentTarget)} /></label>
   </section>
   <section>
     <h2><Icon name="palette" />Appearance</h2>
@@ -107,6 +116,7 @@
 {:else}<Loading {failed} retry={load} />{/if}
 
 <style>
+  .error { color: var(--danger); }
   .intro { margin-bottom: 22px; }
   section { max-width: 720px; margin-bottom: 34px; }
   h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }

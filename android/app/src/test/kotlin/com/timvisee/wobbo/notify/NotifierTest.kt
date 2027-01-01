@@ -1,11 +1,13 @@
 package com.timvisee.wobbo.notify
 
+import android.content.Intent
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationManager
 import com.timvisee.wobbo.FakeServer
 import com.timvisee.wobbo.TestApp
+import com.timvisee.wobbo.eventually
 import com.timvisee.wobbo.core.Data
 import com.timvisee.wobbo.core.Formatting
 import com.timvisee.wobbo.core.Notice
@@ -66,7 +68,7 @@ class NotifierTest {
         )
         assertEquals(listOf("Bins"), remindersBetween(state, noon - minute, noon, false).map { it.task?.id })
         val early = state(task("Bins"), settings = arrayOf("notify_before" to 30))
-        assertEquals(listOf(noon - 30 * minute), remindersBetween(early, noon - 60 * minute, noon, false).map { it.at })
+        assertEquals(listOf(noon - 30 * minute, noon), remindersBetween(early, noon - 60 * minute, noon, false).map { it.at })
         assertTrue(remindersBetween(state(task("Bins"), settings = arrayOf("notify_due" to false)), 0, noon, false).isEmpty())
     }
 
@@ -140,5 +142,134 @@ class NotifierTest {
         app.notifier.remind(noon - minute)
         app.notifier.remind(noon)
         assertTrue(shown.isEmpty())
+    }
+
+    private fun done(account: String, task: String, due: String) {
+        val tag = "$account $task"
+        val intent = Intent(app, ActionReceiver::class.java).setAction("done").putExtra("account", account).putExtra("task", task).putExtra("due", due).putExtra("tag", tag).putExtra("title", task)
+        app.sendBroadcast(intent)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun `completes what the server told about before it was here`(): Unit = runBlocking {
+        val account = signIn(task("Bins"))
+        val data = state(task("Bins"), task("New")).data
+        server.state = com.timvisee.wobbo.core.json.encodeToString(Data.serializer(), data)
+        app.notifier.receive(account, Push("New", task = "New", due = "${today}T12:00"))
+        done(account, "New", "${today}T12:00")
+        eventually("it is completed") { server.changes.any { "$it" == "POST /tasks/New/complete" } }
+        assertTrue(shown.isEmpty())
+    }
+
+    @Test
+    fun `says so when it can't be completed`(): Unit = runBlocking {
+        val account = signIn(task("Bins"))
+        app.notifier.receive(account, Push("New", task = "New", due = "${today}T12:00"))
+        server.isDown = true
+        done(account, "New", "${today}T12:00")
+        eventually("it is shown again") { manager.activeNotifications.any { "can’t be reached" in it.notification.extras.getString(Notification.EXTRA_TEXT).orEmpty() } }
+    }
+
+    @Test
+    fun `hides a reminder once the task is done`(): Unit = runBlocking {
+        val account = signIn(task("Bins"))
+        // One that the app doesn't know yet stays.
+        app.notifier.receive(account, Push("New", task = "New", due = "${today}T12:00"))
+        app.notifier.remind(noon - minute)
+        app.notifier.remind(noon)
+        app.notifier.remind(noon + 1)
+        assertEquals(setOf("Bins", "New"), shown.toSet())
+        val space = app.accounts.space(account)!!
+        com.timvisee.wobbo.data.Actions(space).complete(listOf(space.state.value.task("Bins")!!))
+        app.notifier.remind(noon + 2)
+        assertEquals(listOf("New"), shown)
+    }
+
+    @Test
+    fun `hides a reminder that was only just shown`(): Unit = runBlocking {
+        val account = signIn(task("Bins"))
+        app.notifier.remind(noon - minute)
+        app.notifier.remind(noon)
+        assertEquals(listOf("Bins"), shown)
+        val space = app.accounts.space(account)!!
+        com.timvisee.wobbo.data.Actions(space).complete(listOf(space.state.value.task("Bins")!!))
+        app.notifier.remind(noon + 1)
+        assertEquals(emptyList<String>(), shown)
+    }
+
+    @Test
+    fun `reminds again in an hour, unless it has another time by then`(): Unit = runBlocking {
+        val account = signIn(task("Bins"), task("Pills") { copy(recurrence = "FREQ=DAILY") })
+        app.notifier.remind(noon - minute)
+        app.notifier.remind(noon)
+        manager.cancelAll()
+        val space = app.accounts.space(account)!!
+        for (id in listOf("Bins", "Pills")) app.notifier.remindLater(account, id, "${today}T12:00")
+        com.timvisee.wobbo.data.Actions(space).complete(listOf(space.state.value.task("Pills")!!))
+        app.notifier.remind(System.currentTimeMillis() + LATER_MS + minute)
+        assertEquals(listOf("Bins"), shown)
+    }
+
+    @Test
+    fun `hides a reminder once a repeating task moved on`(): Unit = runBlocking {
+        val account = signIn(task("Plants") { copy(recurrence = "FREQ=DAILY") })
+        app.notifier.remind(noon - minute)
+        app.notifier.remind(noon)
+        app.notifier.remind(noon + 1)
+        assertEquals(listOf("Plants"), shown)
+        val space = app.accounts.space(account)!!
+        com.timvisee.wobbo.data.Actions(space).complete(listOf(space.state.value.task("Plants")!!))
+        app.notifier.remind(noon + 2)
+        assertEquals(emptyList<String>(), shown)
+        // The server can be ahead of what is here.
+        app.notifier.receive(account, Push("Plants", task = "Plants", due = "${addDays(today, 9)}T12:00"))
+        app.notifier.remind(noon + 3)
+        assertEquals(listOf("Plants"), shown)
+    }
+
+    @Test
+    fun `replies to a comment, also about a task that is not here yet`(): Unit = runBlocking {
+        val account = signIn(task("Bins"))
+        for (name in listOf("Bins", "New")) {
+            app.notifier.receive(account, Push("Sam commented", "Which ones?", name, tag = name, kind = "comment"))
+            val action = manager.activeNotifications.single { it.tag == "$account $name" }.notification.actions.single()
+            val answer = Intent()
+            android.app.RemoteInput.addResultsToIntent(action.remoteInputs, answer, android.os.Bundle().apply { putString(Notifier.REPLY, "All of them") })
+            action.actionIntent.send(app, 0, answer)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            eventually("it is sent") { server.changes.any { "$it" == "POST /tasks/$name/comments" && "All of them" in "${it.json}" } }
+            eventually("it says so") { manager.activeNotifications.any { it.tag == "$account $name" && it.notification.extras.getString(Notification.EXTRA_TITLE) == "Comment added" } }
+        }
+    }
+
+    private fun reply(tag: String, text: String) {
+        val action = manager.activeNotifications.single { it.tag == tag }.notification.actions.single()
+        val answer = Intent()
+        android.app.RemoteInput.addResultsToIntent(action.remoteInputs, answer, android.os.Bundle().apply { putString(Notifier.REPLY, text) })
+        action.actionIntent.send(app, 0, answer)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+    private fun titleOf(tag: String) = manager.activeNotifications.single { it.tag == tag }.notification.extras.getString(Notification.EXTRA_TITLE)
+
+    @Test
+    fun `replies to one of two comments on the same task`(): Unit = runBlocking {
+        val account = signIn(task("Bins"))
+        for (name in listOf("first", "second")) app.notifier.receive(account, Push("The $name", "Which ones?", "Bins", tag = name, kind = "comment"))
+        reply("$account first", "All of them")
+        eventually("that one says so") { titleOf("$account first") == "Comment added" }
+        assertEquals("The second", titleOf("$account second"))
+        reply("$account second", "  ")
+        eventually("nothing is sent") { titleOf("$account second") == "Nothing was typed" }
+        assertEquals(1, server.changes.count { "$it" == "POST /tasks/Bins/comments" })
+    }
+
+    @Test
+    fun `says when a reply has to wait`(): Unit = runBlocking {
+        val account = signIn(task("Bins"))
+        app.notifier.receive(account, Push("Sam commented", "Which ones?", "Bins", tag = "one", kind = "comment"))
+        server.isDown = true
+        reply("$account one", "All of them")
+        eventually("it says so") { titleOf("$account one") == "Your comment is sent once there is a connection" }
     }
 }

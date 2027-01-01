@@ -105,6 +105,10 @@ class CoreTest {
         assertEquals(Schedule(TODAY, null, "FREQ=DAILY"), edit(Schedule(), "x every day"))
         assertEquals(friday.copy(recurrence = "FREQ=DAILY"), edit(friday, "x every day"))
         assertEquals(Schedule("2026-01-12", "09:00", "FREQ=WEEKLY;BYDAY=MO"), edit(friday, "x every monday"))
+        assertEquals(friday.copy(recurrence = "FREQ=MONTHLY;BYMONTHDAY=9"), edit(friday, "x every month"))
+        assertEquals(Schedule("2026-01-15", "09:00", "FREQ=MONTHLY;BYMONTHDAY=15"), edit(friday, "x every 15th"))
+        assertEquals(Schedule("2027-01-05", "09:00", "FREQ=YEARLY"), edit(friday, "x every 5 jan"))
+        assertEquals(friday.copy(recurrence = "FREQ=YEARLY;INTERVAL=2"), edit(friday, "x every 2 years"))
         assertEquals(friday.copy(dueTime = "17:00"), edit(friday, "x at 17:00"))
         assertEquals(weekly.copy(dueDate = "2026-01-08"), edit(weekly, "x tomorrow"))
         assertEquals(weekly, edit(weekly, "x p1"))
@@ -130,6 +134,8 @@ class CoreTest {
         assertEquals("c", nextTurn(task.copy(assigneeId = "a"), members)!!.id)
         assertEquals("c", nextTurn(task.copy(assigneeId = "b"), members)!!.id)
         assertNull(nextTurn(task.copy(recurrence = null), members))
+        val all = listOf(Member("a", "a"), Member("d", "d", disabled = true), Member("e", "e"))
+        assertEquals("e", nextTurn(task.copy(turns = listOf("a", "d", "e"), assigneeId = "d"), all)!!.id)
     }
 
     @Test
@@ -274,5 +280,36 @@ class CoreTest {
         assertEquals("scheduled it for tomorrow 09:00, set its priority to urgent and moved it out of its section", describe(entry, TODAY, "me") { null })
         val added = List(5) { Entry("$it", "p", "t$it", Actor("me", "Me"), at = 100L - it, kind = "added") }
         assertEquals(listOf("added 5 tasks"), grouped(added, TODAY, "me") { null }.map { it.text })
+    }
+
+    @Test
+    fun namesWithLettersThatAreTwoInLowerCase() {
+        val context = quickAddContext.copy(projects = listOf(Project("work", name = "İş")))
+        for (text in listOf("Bel #İş", "Bel #İş now", "Bel #iş")) {
+            val parsed = parse(text, context)
+            assertEquals("work", parsed.projectId)
+            assertEquals(3, parsed.matches.single().text.length)
+        }
+    }
+
+    @Test
+    fun repeatsWithoutName() {
+        assertEquals("FREQ=WEEKLY", parseDate("weekly", Context(TODAY)).recurrence)
+        assertEquals("09:00", parseDate("Daily at 9", Context(TODAY)).dueTime)
+        assertEquals(null, parse("weekly", Context(TODAY)).recurrence)
+    }
+
+    @Test
+    fun `tasks that are not on screen keep their place`() {
+        fun task(id: String, position: Int, section: String? = null) = Task(id, projectId = "p", sectionId = section, content = id, position = position.toDouble())
+        val tasks = listOf(task("c", 43), task("a", 41), task("hidden", 42), task("first", 40), task("elsewhere", 42, "s"))
+        assertEquals(listOf("first", "c", "a", "hidden"), withHidden(listOf("c", "a"), tasks))
+        val moved = listOf(task("moved", 1), task("left", 2), task("x", 3, "s"), task("waits", 4, "s"), task("y", 5, "s"))
+        assertEquals(listOf("moved", "x", "waits", "y"), withHidden(listOf("moved", "x", "y"), moved, "moved", "s"))
+    }
+
+    @Test
+    fun `sends only what a look has`() {
+        assertEquals("""{"look":{"header":"hills","emoji":"x"}}""", jsonOf("look" to Look(header = "hills", emoji = "x")).toString())
     }
 }

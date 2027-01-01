@@ -9,16 +9,17 @@
   import { isDrawing } from '../lib/looks'
   import { color } from '../lib/theme.svelte'
   import { go, route } from '../lib/router.svelte'
-  import { addSection, deleteProject, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
+  import { isLost, toContent } from '../lib/focus'
+  import { addSection, deleteProjectWithUndo, deleteSection, removeMember, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
   import { dropPlace, keepTint } from '../lib/dragging'
-  import { targetsOf } from '../lib/selection.svelte'
+  import { clearSelection, targetsOf } from '../lib/selection.svelte'
   import { isShared, isWaiting, membersOf, remembered, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { setDragging } from '../lib/sync.svelte'
-  import { announce } from '../lib/toasts.svelte'
-  import type { Project, Section } from '../lib/types'
+  import { announce, toast } from '../lib/toasts.svelte'
+  import type { Project, Section, Task } from '../lib/types'
   import { COMPARE, changeView, groupsOf, viewOf } from '../lib/view.svelte'
-  import type { TaskGroup } from '../lib/views'
+  import { SORTS, type TaskGroup } from '../lib/views'
   import AddTask from '../ui/AddTask.svelte'
   import Avatar from '../ui/Avatar.svelte'
   import CompletedRows from '../ui/CompletedRows.svelte'
@@ -133,7 +134,7 @@
     run(current)
     if (route.path === path) go('/today')
   }
-  const remove = () => askAndGo({ title: `Delete ${quoted(project.name)}?`, text: `Everything in it is deleted too${isShared(project.id) ? ', for everyone in it' : ''}. This can’t be undone.`, button: 'Delete project', danger: true }, deleteProject)
+  const remove = () => askAndGo({ title: `Delete ${quoted(project.name)}?`, text: `Everything in it is deleted too${isShared(project.id) ? ', for everyone in it' : ''}. You can only undo this right after.`, button: 'Delete project', danger: true }, deleteProjectWithUndo)
   const leave = () => askAndGo({ title: `Leave ${quoted(project.name)}?`, text: 'You need a new invite to get back in.', button: 'Leave project', danger: true }, (project) => removeMember(project, store.user!.id))
 
   function saveSection(event: SubmitEvent, section: Section | null) {
@@ -150,6 +151,7 @@
         const ids = sections.flatMap((other) => (other.id === id ? [] : other.id === addingBefore ? [id, other.id] : [other.id]))
         reorderSections(project, ids)
         addingBefore = null
+        void tick().then(() => focusSection(id))
       }
     } else {
       void closeForm(null)
@@ -174,28 +176,46 @@
   }
   async function confirmDeleteSection(section: Section) {
     const count = all.filter((task) => task.section_id === section.id).length
-    if (count && !(await askFirst({ title: `Delete the section ${quoted(section.name)}?`, text: `${count === 1 ? 'The open task in it goes' : `The ${count} open tasks in it go`} to the trash.`, button: 'Delete section', danger: true }))) return
-    if (store.sections.some(({ id }) => id === section.id)) deleteSection(section)
+    const text = count ? `${count === 1 ? 'The open task in it goes' : `The ${count} open tasks in it go`} to the trash, and so do completed ones.` : 'Completed tasks in it go to the trash.'
+    if (!(await askFirst({ title: `Delete the section ${quoted(section.name)}?`, text, button: 'Delete section', danger: true }))) return
+    if (!store.sections.some(({ id }) => id === section.id)) return
+    deleteSection(section)
+    await tick()
+    // Closing the question is done by then.
+    setTimeout(() => { if (isLost()) toContent() })
   }
-  function drop(ids: string[], id: string, section_id: string | null) {
+  /** The rest of the selection comes along, right below it. */
+  function together(ids: string[], id: string): [ids: string[], others: Task[]] {
     const task = findTask(id)
-    // The rest of the selection comes along, right below it.
     const others = task ? targetsOf(task).filter((other) => other !== task && !other.parent_id).toSorted(COMPARE[view.sort]) : []
+    const moved = others.map((other) => other.id)
+    return [ids.filter((each) => !moved.includes(each)).flatMap((each) => (each === id ? [id, ...moved] : [each])), others]
+  }
+  /** What was done with the selection is done. */
+  const finish = (task?: Task) => { if (task && targetsOf(task).length > 1) clearSelection() }
+  function drop(dropped: string[], id: string, section_id: string | null) {
+    const task = findTask(id)
+    const [ids, others] = together(dropped, id)
     if (others.length) {
-      const moved = others.map((other) => other.id)
-      ids = ids.filter((each) => !moved.includes(each)).flatMap((each) => (each === id ? [id, ...moved] : [each]))
       const elsewhere = others.filter((other) => other.section_id !== section_id)
       if (elsewhere.length) updateTasks(elsewhere, () => ({ project_id: project.id, section_id }))
     }
     if (view.sort === 'manual') reorderTasks(ids, { task_id: id, project_id: project.id, section_id })
     else if (task && task.section_id !== section_id) updateTask(task, { section_id })
+    else if (task && !others.length && dropped.join() !== tasksIn(section_id).map(({ id }) => id).join())
+      // It goes back, which looks like a mistake without saying why.
+      toast(`Tasks here have a fixed order: ${SORTS[view.sort].toLowerCase()}`, { action: { label: 'Sort by hand', run: () => changeView('project', { sort: 'manual' }, project) } })
+    finish(task)
   }
   /** Groups can be moved between, other than those like “later”. */
-  function dropInGroup({ tasks, input }: TaskGroup, id: string) {
+  function dropInGroup({ tasks, input }: TaskGroup, dropped: string[], id: string) {
     const task = findTask(id)
     if (!task || !input) return
     const moved = targetsOf(task).filter((each) => !tasks.includes(each))
-    if (moved.length) updateTasks(moved, () => input)
+    if (moved.length) updateTasks(moved, () => input, input.due_date !== undefined ? 'rescheduled' : 'changed')
+    else if (targetsOf(task).length === 1 && dropped.join() !== tasks.map(({ id }) => id).join())
+      toast('Tasks in these groups have a fixed order', { action: { label: 'Show sections', run: () => changeView('project', { sort: 'manual', group: 'section' }, project) } })
+    finish(task)
   }
   /** Near the side, the library scrolls faster and faster, as it starts over without stopping what
    * it did before. That races past the next column on a phone, so only move a little per frame. */
@@ -330,7 +350,7 @@
     {/if}
     {#if items.length}
       <div class="sections" {onconsider} {onfinalize}
-        {@attach fromAction(dndzone, () => ({ items, type: 'section', flipDurationMs: 0, dragDisabled: !grabbed, useCursorForDetection: true, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, transformDraggedElement: keepTint }))}>
+        {@attach fromAction(dndzone, () => ({ items, type: 'section', flipDurationMs: 0, dragDisabled: !grabbed, useCursorForDetection: true, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, morphDisabled: true, transformDraggedElement: keepTint }))}>
         {#each items as section (section.id)}
           <section>
             {#if section.id === NEW}
@@ -357,7 +377,7 @@
         <div class={['tasks', { column: board, fill: board }]} data-scrolls={board || undefined}>
           <TaskList tasks={group.tasks} card={board} hideDate={group.key === 'today'} showWaiting={view.waiting}
             ordered={view.group === 'none' && view.sort === 'manual'}
-            ondrop={view.group === 'label' ? undefined : view.group === 'none' ? (view.sort === 'manual' ? (ids) => reorderTasks(ids) : undefined) : (_, id) => dropInGroup(group, id)} />
+            ondrop={view.group === 'label' ? undefined : view.group === 'none' ? (view.sort === 'manual' ? (ids, id) => { reorderTasks(together(ids, id)[0]); finish(findTask(id)) } : undefined) : (ids, id) => dropInGroup(group, ids, id)} />
           {#if board && (group.input || view.group === 'none')}<div class="adding"><AddTask defaults={{ project_id: project.id, ...group.input }} /></div>{/if}
         </div>
       </section>

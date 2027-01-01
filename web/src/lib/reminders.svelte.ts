@@ -2,13 +2,14 @@
 // supports that, which also works while the app is closed. Otherwise the app
 // itself reminds of tasks when their time comes, for as long as it is open.
 
+import { keep } from './keep'
 import { completeTasks } from './actions'
 import { api, isUnreachable } from './api'
 import { describeDue, dueBetween, minute, minuteAfter } from './due'
 import { go, openTask } from './router.svelte'
 import { settings } from './settings.svelte'
 import { activeProjects, availableTasks, remembered, store } from './store.svelte'
-import { connection } from './sync.svelte'
+import { connection, synchronize } from './sync.svelte'
 import { toast } from './toasts.svelte'
 import type { Task } from './types'
 
@@ -90,7 +91,7 @@ function firstTime(tasks: Task[]): Task[] {
   const key = (task: Task) => `${task.id} ${task.due_date}T${task.due_time}`
   const known: string[] = JSON.parse(localStorage.getItem('reminded-of') ?? '[]')
   const found = tasks.filter((task) => !known.includes(key(task)))
-  if (found.length) localStorage.setItem('reminded-of', JSON.stringify([...known, ...found.map(key)].slice(-200)))
+  if (found.length) keep('reminded-of', JSON.stringify([...known, ...found.map(key)].slice(-200)))
   return found
 }
 
@@ -102,7 +103,7 @@ function check() {
   const last = localStorage.getItem('reminded')
   const until = minute(now)
   if (last === until) return
-  localStorage.setItem('reminded', until)
+  keep('reminded', until)
   // The server does it, unless that can't reach us either.
   if (!settings().notify_due || (pushed.value === 'on' && connection.online)) return
   const earliest = minute(now - LATE_MS)
@@ -140,13 +141,16 @@ export function startReminders() {
   setInterval(check, CHECK_MS)
   // Timers may be paused in the background.
   document.addEventListener('visibilitychange', check)
-  navigator.serviceWorker?.addEventListener('message', ({ data }) => {
+  navigator.serviceWorker?.addEventListener('message', async ({ data }) => {
     const task = store.tasks.find(({ id }) => id === (data.task ?? data.done))
     // Done from a notification, without a connection.
     if (data.done) {
       if (task && task.completed_at === null && `${task.due_date}T${task.due_time}` === data.due) completeTasks([task])
-    } else if (task) openTask(task.id)
-    else if (!data.task && data.page && data.page !== '/') go(data.page)
+    } else if (data.task) {
+      // One that is new may not be here yet, as this rests in the background.
+      if (!task) await synchronize()
+      openTask(data.task)
+    } else if (data.page && data.page !== '/') go(data.page)
   })
   let wasSignedIn = false
   $effect.root(() => {

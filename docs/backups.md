@@ -1,8 +1,9 @@
 # Backups
 
-A backup is made every day, and the last 7 are kept. It is a single file with everything:
-accounts, tasks, pictures and settings. That goes for PostgreSQL as well as SQLite, and nobody
-has to wait while it's made. Keep your `.env` file and `compose.yaml` too, as those aren't in it.
+A backup is made every day, and the last 7 are kept. It is a single file with everything: accounts, tasks,
+pictures and settings. That goes for PostgreSQL as well as SQLite. Nobody has to wait while it's made with
+PostgreSQL. With SQLite the server answers once it's done, which is a moment for most. Keep your `.env` file
+and `compose.yaml` too, as those aren't in it.
 
 | Server | Where backups are |
 | --- | --- |
@@ -33,7 +34,7 @@ Without containers, run it as the user of the server and in its directory, where
 database and settings. That user must be allowed to write to the place of the backup:
 
 ```sh
-cd /var/lib/wobbo && sudo -u wobbo wobbo backup /var/lib/wobbo/backups/extra.db
+sudo -u wobbo sh -c 'cd /var/lib/wobbo && wobbo backup backups/extra.db'
 ```
 
 Those with a name of your own are never deleted, and aren't in the list of the administration pages.
@@ -96,7 +97,8 @@ add `OWNER wobbo` after `CREATE DATABASE wobbo`.
 
 1. Stop the server.
 2. Move `wobbo.db` out of the way, along with `wobbo.db-wal` and `wobbo.db-shm`
-   if those exist. They belong to the old database, and would damage the new one.
+   if those exist. They belong to the old database, and would damage the new one. Leave `wobbo.db.key` where it is,
+   as it decrypts the keys of other apps.
 3. Copy the backup to `wobbo.db`, owned by the user that runs the server.
 4. Start the server.
 
@@ -105,7 +107,9 @@ With the container from [Set up a server](server.md#with-one-container-and-sqlit
 ```sh
 docker stop wobbo
 docker run --rm -v wobbo:/data docker.io/timvisee/wobbo sh -c '
-  mkdir -p old && mv wobbo.db* old/ && cp backups/backup-wobbo-20270131-030000.db wobbo.db'
+  mkdir -p old && mv wobbo.db old/
+  for file in wobbo.db-wal wobbo.db-shm; do [ ! -e $file ] || mv $file old/; done
+  cp backups/backup-wobbo-20270131-030000.db wobbo.db'
 docker start wobbo
 ```
 

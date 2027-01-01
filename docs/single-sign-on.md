@@ -45,7 +45,7 @@ way. These settings decide who gets in, and how:
 | `WOBBO_PASSWORD_LOGIN=false` | Only allow single sign-on. Let everyone connect their account first. |
 | `WOBBO_OIDC_BUTTON='Sign in with Authelia'` | Changes the text on the button. |
 | `WOBBO_OIDC_AUTO_REDIRECT=true` | Skips the sign-in page. Only without passwords. |
-| `WOBBO_OIDC_AUTO_REGISTER=false` | New people need an invite. |
+| `WOBBO_OIDC_AUTO_REGISTER=false` | New people need an invite, unless everyone can sign up. |
 | `WOBBO_OIDC_LINK_BY_EMAIL=true` | Connects an existing account with the same address, when the provider says it's verified. That removes its password and ends all other access to it, such as API keys, as nobody checked who made it. |
 | `WOBBO_OIDC_ALLOWED_GROUPS=family,friends` | Only lets members of these groups in. |
 | `WOBBO_OIDC_ADMIN_GROUPS=admins` | Members are administrators, others who sign in this way are not. |

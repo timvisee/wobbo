@@ -390,6 +390,20 @@ async fn a_key_limits_what_is_synced() {
     let read = key(&mut other, "read", Value::Null).await;
     assert_eq!(send(&read, change.clone()).await.0, 403);
     assert_eq!(send("nonsense", change).await.0, 401);
+    // Not by putting it in a task elsewhere either, which would move it there.
+    let vault = other
+        .task(json!({ "content": "Vault", "project_id": secret }))
+        .await;
+    let into = json!({ "change": "4", "id": hoe, "type": "task", "set": { "parent": vault } });
+    let (_, sent) = send(&token, into).await;
+    assert!(sent["results"]["4"]["error"].is_string(), "{sent}");
+    let into = json!({ "change": "5", "id": "y", "type": "task", "new": true,
+        "set": { "name": "Sneaky", "project": garden, "parent": vault } });
+    let (_, sent) = send(&token, into).await;
+    assert!(sent["results"]["5"]["error"].is_string(), "{sent}");
+    let hoe = other.find(&hoe).await.unwrap();
+    assert_eq!(hoe["project_id"], garden.as_str());
+    assert!(!other.state().await.to_string().contains("Sneaky"));
     // Types that are newer aren't understood, which only fails for those.
     let change =
         json!({ "change": "2", "id": "x", "type": "file", "new": true, "set": { "a": 1 } });
@@ -851,4 +865,90 @@ async fn both_end_up_the_same() {
         }
         assert_eq!(here.len(), there.len(), "seed {seed}: {}", status["log"]);
     }
+}
+
+#[tokio::test]
+async fn leaves_what_belongs_to_others() {
+    let (home, work) = (place().await, place().await);
+    let mut ben = home.server.register("ben", None).await;
+    let invite = token(&ben.ok("POST", "/invites", json!({})).await);
+    let mut anna = home.server.register("anna", Some(&invite)).await;
+    let mut other = work.server.register("other", None).await;
+    let garden = anna.project("Garden").await;
+    share(&mut anna, &garden, "ben").await;
+    let mow = anna
+        .task(json!({ "content": "Mow", "project_id": garden }))
+        .await;
+    let notes = format!("/tasks/{mow}/comments");
+    anna.ok("POST", &notes, json!({ "content": "From Anna" }))
+        .await;
+    ben.ok("POST", &notes, json!({ "content": "From Ben" }))
+        .await;
+    let token = key(&mut other, "write", Value::Null).await;
+    let input = all(&work, &token, &[], json!({ "here": [garden] }));
+    ben.ok("PUT", "/me/sync", input).await;
+    settle(&home.app).await;
+    assert!(other.find(&mow).await.is_some());
+
+    // Both are from the same person there.
+    sqlx::query("UPDATE comments SET content = content || ', changed'")
+        .execute(&work.app.db)
+        .await
+        .unwrap();
+    let name = json!({ "name": "Renamed" });
+    other
+        .ok("PATCH", &format!("/projects/{garden}"), name)
+        .await;
+    let change = json!({ "content": "Mow it" });
+    other.ok("PATCH", &format!("/tasks/{mow}"), change).await;
+    settle(&home.app).await;
+    assert_eq!(anna.find(&mow).await.unwrap()["content"], "Mow it");
+    let found: Vec<String> = sqlx::query_scalar("SELECT content FROM comments ORDER BY content")
+        .fetch_all(&home.app.db)
+        .await
+        .unwrap();
+    assert_eq!(found, ["From Anna", "From Ben, changed"]);
+    let projects = anna.state().await["projects"].clone();
+    let project =
+        (projects.as_array().unwrap().iter()).find(|project| project["id"] == garden.as_str());
+    assert_eq!(project.unwrap()["name"], "Garden");
+}
+
+#[tokio::test]
+async fn ends_with_all_other_access() {
+    let (home, work) = (place().await, place().await);
+    let mut anna = home.server.register("anna", None).await;
+    let mut other = work.server.register("other", None).await;
+    let garden = anna.project("Garden").await;
+    let token = key(&mut other, "write", Value::Null).await;
+    let input = all(&work, &token, &[], json!({ "here": [garden] }));
+    anna.ok("PUT", "/me/sync", input).await;
+    for (revoke, left) in [(false, 1), (true, 0)] {
+        let change = json!({ "current": "correct horse", "password": "correct horse", "revoke_keys": revoke });
+        anna.ok("POST", "/me/password", change).await;
+        let syncs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM account_syncs")
+            .fetch_one(&home.app.db)
+            .await
+            .unwrap();
+        assert_eq!(syncs, left);
+    }
+    settle(&home.app).await;
+}
+
+#[tokio::test]
+async fn refuses_a_lot_of_nothing() {
+    let work = place().await;
+    let mut other = work.server.register("other", None).await;
+    let token = key(&mut other, "write", Value::Null).await;
+    let changes = vec![json!({}); 400_001];
+    let response = reqwest::Client::new()
+        .post(format!("{}/api/sync/v1/changes", work.url))
+        .bearer_auth(token)
+        .header("content-type", "application/json")
+        .body(json!({ "version": 1, "changes": changes }).to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 400);
+    assert!(response.text().await.unwrap().contains("too much at once"));
 }

@@ -1,5 +1,6 @@
 // Saving and using templates. Like other changes, these work offline.
 
+import { keep } from './keep'
 import { last, newId, newTask } from './actions'
 import { askFirst, quoted } from './question.svelte'
 import { go } from './router.svelte'
@@ -22,17 +23,35 @@ interface Origin {
   editing?: boolean
   given?: Given
 }
-const origins = $state<Record<string, Origin>>(JSON.parse(localStorage.getItem('template-origins') ?? '{}'))
+const ORIGINS = 'template-origins'
+const storedOrigins = (): Record<string, Origin> => {
+  try {
+    return JSON.parse(localStorage.getItem(ORIGINS) ?? '{}')
+  } catch {
+    return {}
+  }
+}
+const origins = $state(storedOrigins())
 const updateDrafts = () => (drafts.projects = Object.keys(origins).filter((id) => origins[id].editing))
 updateDrafts()
-const saveOrigins = () => {
+/** Take over what other tabs did. */
+function readOrigins() {
+  const stored = storedOrigins()
+  for (const id of Object.keys(origins)) if (!(id in stored)) delete origins[id]
+  Object.assign(origins, stored)
   updateDrafts()
-  localStorage.setItem('template-origins', JSON.stringify(origins))
+}
+addEventListener('storage', ({ key }) => { if (key === ORIGINS) readOrigins() })
+function setOrigin(projectId: string, origin?: Origin) {
+  readOrigins()
+  if (origin) origins[projectId] = origin
+  else delete origins[projectId]
+  updateDrafts()
+  keep(ORIGINS, JSON.stringify(origins))
 }
 export const originOf = (projectId: string): Origin | undefined => origins[projectId]
 export function forgetOrigin(projectId: string) {
-  delete origins[projectId]
-  saveOrigins()
+  setOrigin(projectId)
 }
 
 const saveStep = ({ id, name, data }: Template): Step => ({
@@ -51,12 +70,27 @@ const deleteStep = (id: string): Step => ({
 })
 
 /** Save a new template, or over the one with this ID. */
-export function saveTemplate(name: string, data: TemplateData, id?: string) {
+// What the server takes, see templates.rs.
+const MOST_TASKS = 2000
+const MOST_BYTES = 500_000
+const MOST_TOGETHER = 2_000_000
+const sizeOf = (data: TemplateData) => new Blob([JSON.stringify(data)]).size
+
+/** Returns whether that is possible. */
+export function saveTemplate(name: string, data: TemplateData, id?: string): boolean {
+  const size = sizeOf(data)
+  const others = store.templates.filter((template) => template.id !== id).reduce((sum, { data }) => sum + sizeOf(data), 0)
+  const problem = data.tasks.length > MOST_TASKS || size > MOST_BYTES ? 'This is too much for a template' : size + others > MOST_TOGETHER ? 'There is no room for more templates, delete one first' : ''
+  if (problem) {
+    toast(problem, { error: true })
+    return false
+  }
   const previous = findTemplate(id)
   const template = { id: previous?.id ?? newId(), name, data }
   const undo = previous ? saveStep($state.snapshot(previous) as Template) : deleteStep(template.id)
   changeAll([saveStep(template)])
   toast(previous ? `Template “${name}” updated` : `Template “${name}” saved`, { undo: () => changeAll([undo]) })
+  return true
 }
 
 export const renameTemplate = (template: Template, name: string) => changeAll([saveStep({ ...($state.snapshot(template) as Template), name })])
@@ -111,14 +145,9 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
     store.tasks.push(...added)
   }, project?.name ?? data.tasks[0]?.content)
 
-  if (template) {
-    if (project) {
-      const given = editing ? Object.fromEntries(data.tasks.map(({ day, assignee_id, turns }, i) => [inputs[i].id, { day, assignee_id, turns, due_date: inputs[i].due_date }])) : undefined
-      origins[project_id] = { template, day, editing, given }
-    }
-    // Projects can also be deleted elsewhere.
-    for (const id of Object.keys(origins)) if (!findProject(id)) delete origins[id]
-    saveOrigins()
+  if (template && project) {
+    const given = editing ? Object.fromEntries(data.tasks.map(({ day, assignee_id, turns }, i) => [inputs[i].id, { day, assignee_id, turns, due_date: inputs[i].due_date }])) : undefined
+    setOrigin(project_id, { template, day, editing, given })
   }
   const { is_inbox } = findProject(project_id)!
   go(is_inbox ? '/inbox' : `/project/${project_id}`)

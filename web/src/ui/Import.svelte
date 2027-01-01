@@ -67,8 +67,16 @@
   }
   const problems = $derived([...unread, ...selected.flatMap((project) => project.problems)])
 
+  /** Closing a dialog stops what it was doing. */
+  let attempt = 0
+  function stop() {
+    attempt++
+    asking = undefined
+  }
+
   async function read() {
     busy = true
+    const mine = ++attempt
     try {
       const all: Import = { projects: [], labels: [], templates: [], settings: {}, problems: [] }
       for (const file of input.files ?? []) {
@@ -79,10 +87,10 @@
         all.problems.push(...next.problems)
         Object.assign(all.settings, next.settings)
       }
-      await show(all)
+      await show(all, mine)
       if (found) asking = undefined
     } catch (error) {
-      showError(error instanceof ImportError || error instanceof ApiError ? error : new Error("This file can't be read"))
+      if (mine === attempt) showError(error instanceof ImportError || error instanceof ApiError ? error : new Error("This file can't be read"))
     }
     // Allow choosing the same file again.
     input.value = ''
@@ -90,9 +98,10 @@
   }
 
   /** Let someone choose from what was found. */
-  async function show(all: Import) {
+  async function show(all: Import, mine: number) {
     const useful = all.projects.filter((project) => project.tasks.length || (project.sections.length && !project.inbox) || project.key.startsWith('wobbo:') && !project.inbox)
-    const before = await send(useful, true)
+    const before = mine === attempt ? await send(useful, true) : []
+    if (mine !== attempt) return
     known = Object.fromEntries(before.map((project) => [project.id, project]))
     projects = useful
     // What someone chose here stays.
@@ -110,11 +119,12 @@
 
   /** From an account elsewhere. */
   async function showAccount(all: Import) {
+    const mine = ++attempt
     try {
-      await show(all)
-      asking = undefined
+      await show(all, mine)
+      if (mine === attempt) asking = undefined
     } catch (error) {
-      showError(error)
+      if (mine === attempt) showError(error)
     }
   }
 
@@ -186,11 +196,11 @@
   <button type="button" class="btn" disabled={busy} onclick={() => (asking = 'google')}><Icon name="download" size={16} />From Google Tasks…</button>
 </div>
 {#if busy && !found && !asking}<Loading small text="Reading your files…" />{/if}
-{#if asking === 'account'}<ImportAccount onfound={showAccount} onclose={() => (asking = undefined)} />
-{:else if asking === 'wobbo'}<ImportWobbo onfound={showAccount} onclose={() => (asking = undefined)} />
-{:else if asking}<ImportGoogle {busy} onchoose={() => input.click()} onclose={() => (asking = undefined)} />{/if}
+{#if asking === 'account'}<ImportAccount onfound={async (all) => { if (asking) await showAccount(all) }} onclose={stop} />
+{:else if asking === 'wobbo'}<ImportWobbo onfound={async (all) => { if (asking) await showAccount(all) }} onclose={stop} />
+{:else if asking}<ImportGoogle {busy} onchoose={() => input.click()} onclose={stop} />{/if}
 {#if found}
-<Modal title="Choose what to import" width={560} onclose={() => !busy && clear()}>
+<Modal title="Choose what to import" width={560} onclose={(event) => (busy ? (event.target as HTMLDialogElement).showModal() : clear())}>
 <div class="choices">
   {#if projects.length > 3}
     <div class="row all">
@@ -274,7 +284,8 @@
   summary { cursor: pointer; }
   ul { margin: 6px 0 0; padding-left: 20px; max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
   li + li { margin-top: 4px; }
-  .buttons { gap: 8px; flex-wrap: wrap; }
+  .buttons { gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .buttons .btn { margin-top: 0; }
   .label { gap: 10px; flex-wrap: wrap; min-height: 42px; margin-top: 8px; }
   .label > label { padding: 0; }
   .label .about { display: block; margin-top: 2px; }

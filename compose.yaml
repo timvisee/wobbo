@@ -21,7 +21,8 @@ services:
       WOBBO_LISTEN: 0.0.0.0:8080
       WOBBO_DATABASE_URL: postgres://wobbo:${POSTGRES_PASSWORD:?put this in .env}@db/wobbo
 
-      # The address that people use. Signing in only works there.
+      # The address that people use, for links in emails and for signing in.
+      # With https:// that only works over HTTPS.
       WOBBO_PUBLIC_URL: http://localhost:8080
 
       # Let anyone create an account. Otherwise people need an invite.

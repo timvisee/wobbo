@@ -86,6 +86,7 @@ pub async fn save(
     let color = clean_color(&input.color)?;
     let mut tx = app.write().await?;
     if let Some(previous) = input.previous.filter(|previous| *previous != name) {
+        walls::rename_label(&mut tx, &user.id, &previous, &name).await?;
         let sql = format!(
             "INSERT INTO task_labels (task_id, name) SELECT task_id, CAST($3 AS TEXT)
              FROM task_labels WHERE {TASKS} ON CONFLICT DO NOTHING"
@@ -97,7 +98,6 @@ pub async fn save(
             .execute(&mut *tx)
             .await?;
         remove(&mut tx, &user.id, &previous).await?;
-        walls::rename_label(&mut tx, &user.id, &previous, &name).await?;
     }
     sqlx::query(
         "INSERT INTO labels (user_id, name, color, favorite) VALUES ($1, $2, $3, $4)

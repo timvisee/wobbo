@@ -1,5 +1,6 @@
 <script lang="ts">
   // Links that let people without an account use a project.
+  import { givesFocusBack } from '../lib/focus'
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { formatDate, formatMoment, localDate } from '../lib/dates'
@@ -99,8 +100,10 @@
     }
     busy = false
   }
-  async function toggle(link: GuestLink) {
+  async function toggle(link: GuestLink, input: HTMLInputElement) {
     if (await request('PATCH', `/links/${link.id}`, { enabled: !link.enabled })) await load()
+    // Shows how it still is.
+    else input.checked = link.enabled
   }
   async function remove(link: GuestLink) {
     if (!(await askFirst({ title: `Delete the link ${quoted(link.name)}?`, text: 'It stops working for everyone who has it.', button: 'Delete link', danger: true }))) return
@@ -165,14 +168,14 @@
   {#if links.length}
     <ul>
       {#each links as link (link.id)}
-        <li>
+        <li {@attach givesFocusBack}>
             <div class="row">
               <div class={['grow', { off: !link.enabled || expired(link) }]}>
                 <strong class="truncate">{link.name}</strong>
                 <p class="small muted">{allowed(link)}</p>
                 <p class="small muted">{#if !link.enabled}<b>Turned off</b> · {/if}{details(link)}</p>
               </div>
-              <input type="checkbox" role="switch" aria-label="{link.name} works" title={link.enabled ? 'Turn off' : 'Turn on'} checked={link.enabled} onchange={() => toggle(link)} />
+              <input type="checkbox" role="switch" aria-label="{link.name} works" title={link.enabled ? 'Turn off' : 'Turn on'} checked={link.enabled} onchange={(event) => toggle(link, event.currentTarget)} />
               <button type="button" class="icon-btn" title="Edit" aria-label="Edit {link.name}" onclick={() => edit(link)}><Icon name="edit" size={17} /></button>
               <button type="button" class="icon-btn" title="Delete" aria-label="Delete {link.name}" onclick={() => remove(link)}><Icon name="trash" size={17} /></button>
             </div>
@@ -201,7 +204,7 @@
   [type='checkbox'] { width: 18px; height: 18px; flex: none; margin: 0; }
   form { display: grid; gap: 17px; padding: 10px 18px 18px; }
   .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .presets button { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; }
+  .presets button { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: center; align-content: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; }
   .presets button > span { grid-column: 2; }
   .presets button :global(svg) { color: var(--accent); }
   .presets strong { font-size: 14px; }

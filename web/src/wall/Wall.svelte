@@ -19,6 +19,7 @@
   // notices when the connection silently broke, which wifi tends to do.
 
   let events: EventSource | undefined
+  let failures = 0
   function show(next: WallView) {
     // After an update of the server, get the new page as well.
     if (view && next.version !== view.version) return location.reload()
@@ -43,13 +44,16 @@
   function listen() {
     if (events && events.readyState !== EventSource.CLOSED) return
     events = new EventSource(`/api${base}/events`)
-    events.onmessage = ({ data }) => show(JSON.parse(data))
+    events.onmessage = ({ data }) => {
+      failures = 0
+      show(JSON.parse(data))
+    }
     events.addEventListener('ended', () => void load())
     events.onerror = () => {
       events?.close()
       events = undefined
-      // Not right away, in case events never work but the rest does.
-      setTimeout(() => void load(), 2000)
+      // Longer each time, in case events never work but the rest does.
+      setTimeout(() => void load(), Math.min(2000 * 2 ** failures++, 60_000))
     }
   }
   void load()
@@ -70,7 +74,7 @@
     if (!document.hidden) void load()
   })
   // Some only after a touch.
-  addEventListener('pointerdown', () => void stayAwake())
+  addEventListener('click', () => void stayAwake())
   void stayAwake()
 
   const at = $derived(momentIn(view?.timezone ?? '', now))
@@ -86,7 +90,9 @@
 
   const people = $derived(view ? columns(view, today) : [])
   const left = $derived(people.reduce((sum, { overdue, today }) => sum + overdue.length + today.length, 0))
-  const finished = $derived(new Set(people.flatMap(({ done }) => done.map(({ id }) => id))).size)
+  const isToday = (at: number) => momentIn(view!.timezone, at).date === today
+  const repeated = $derived(view?.tasks.filter((task) => task.recurrence && !task.completed_at && task.last_done_at && isToday(task.last_done_at)).length ?? 0)
+  const finished = $derived(new Set(people.flatMap(({ done }) => done.map(({ id }) => id))).size + repeated)
   const fr = (sizes: number[]) => sizes.map((size) => `minmax(0, ${size.toFixed(2)}fr)`).join(' ')
   const days = $derived(view ? coming(view, today) : [])
   const all = $derived(view ? groups(view) : [])
@@ -96,6 +102,7 @@
 
   // Moves everything a little now and then, so nothing burns in.
   const shift = $derived([[0, 0], [4, 2], [6, 6], [2, 8], [-3, 6], [-6, 2], [-5, -3], [-1, -6]][Math.floor(minute / 3) % 8])
+  const moved = $derived(`${shift[0]}px ${shift[1]}px`)
 
   $effect(() => {
     const root = document.documentElement
@@ -142,7 +149,14 @@
         const done = list.querySelectorAll('.done').length
         let left = items.length
         say(list, 1, done)
-        while (left > 0 && !fits(list)) items[--left].hidden = true
+        // By halves, as there can be hundreds and each try takes a while on a slow tablet.
+        for (let high = items.length, low = (left = 0); low < high; ) {
+          const middle = Math.ceil((low + high) / 2)
+          for (const [i, item] of items.entries()) item.hidden = i >= middle
+          if (fits(list)) left = low = middle
+          else high = middle - 1
+        }
+        for (const [i, item] of items.entries()) item.hidden = i >= left
         say(list, items.length - left, done)
       }
     }
@@ -173,13 +187,13 @@
 {/snippet}
 
 {#if gone && !view}
-  <main class="message"><h1>This display doesn’t exist</h1><p class="muted">It may have been deleted. Create a new one in the settings, under Your data.</p></main>
+  <main class="message" style:translate={moved}><h1>This display doesn’t exist</h1><p class="muted">It may have been deleted. Create a new one in the settings, under Your data.</p></main>
 {:else if gone}
-  <main class="message"><h1>{time}</h1><p class="muted">This display was deleted in the settings.</p></main>
+  <main class="message" style:translate={moved}><h1>{time}</h1><p class="muted">This display was deleted in the settings.</p></main>
 {:else if !view}
-  <main class="message"><Loading text={online ? 'Loading…' : 'Waiting for a connection…'} /></main>
+  <main class="message" style:translate={moved}><Loading text={online ? 'Loading…' : 'Waiting for a connection…'} /></main>
 {:else}
-  <div class={['wall', { night }]} style:translate="{shift[0]}px {shift[1]}px">
+  <div class={['wall', { night }]} style:translate={moved}>
     <header>
       <h1 class="visually-hidden">Wall display</h1>
       <time class="clock">{splitTime(time)[0]}{#if splitTime(time)[1]}<small>{splitTime(time)[1]}</small>{/if}</time>

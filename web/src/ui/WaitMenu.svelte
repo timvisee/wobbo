@@ -1,7 +1,9 @@
 <script lang="ts">
   // Pick what tasks wait for: a day, another task in the project, or both.
+  import { onDestroy } from 'svelte'
   import { waitTasks } from '../lib/actions'
   import { addDays, addMonths, format, formatDate, weekday } from '../lib/dates'
+  import { fold } from '../lib/fold'
   import { parse } from '../lib/quickadd'
   import { byPosition, store, task as findTask } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
@@ -10,6 +12,7 @@
 
   let { tasks, close }: { tasks: Task[]; close: () => void } = $props()
 
+  let menu = $state<HTMLElement>()
   let text = $state('')
   const { today } = store
   const typed = $derived(parse(text, { today }))
@@ -25,17 +28,32 @@
           ['Weekend', addDays(today, 7 - ((weekday(today) + 2) % 7)), 'weekend'],
           ['Next week', addDays(today, 7 - weekday(today)), 'week'],
           ['Next month', addMonths(`${today.slice(0, 8)}01`, 1), 'calendar'],
-        ] as [string, string, IconName][]).filter(([name, date], i, all) => name.toLowerCase().includes(text.trim().toLowerCase()) && all.findIndex((each) => each[1] === date) === i).sort((a, b) => a[1].localeCompare(b[1])),
+        ] as [string, string, IconName][]).filter(([name, date], i, all) => fold(name).includes(fold(text.trim())) && all.findIndex((each) => each[1] === date) === i).sort((a, b) => a[1].localeCompare(b[1])),
   )
   const others = $derived(
     single
-      ? candidates(store.tasks, single).filter(({ id, content }) => id !== single.waits_for && content.toLowerCase().includes(text.trim().toLowerCase())).sort(byPosition).slice(0, 30)
+      ? candidates(store.tasks, single).filter(({ id, content }) => id !== single.waits_for && fold(content).includes(fold(text.trim()))).sort(byPosition).slice(0, 30)
       : [],
   )
 
+  let picked = false
+  /** Clicking something else here, so not on the date that was typed. */
+  let pressing = false
+  /** A date that was typed before that. It still counts when nothing else is chosen. */
+  let skipped = ''
+  onDestroy(() => {
+    if (picked || !skipped) return
+    const [chosen, wait_until] = [tasks, skipped]
+    queueMicrotask(() => waitTasks(chosen, { wait_until }))
+  })
   function pick(input: Partial<Pick<Task, 'wait_until' | 'waits_for'>>) {
+    // Closing moves the focus away from the date, which also picks.
+    if (picked) return
+    picked = true
+    // That can also undo the selection.
+    const chosen = tasks
     close()
-    waitTasks(tasks, input)
+    waitTasks(chosen, input)
   }
   function first() {
     if (dates.length) pick({ wait_until: dates[0][1] })
@@ -43,7 +61,10 @@
   }
 </script>
 
-<div class="menu">
+<svelte:window onpointerup={() => (pressing = false)} onpointercancel={() => (pressing = false)} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="menu" bind:this={menu} onpointerdown={() => (pressing = true)} onkeydown={({ key }) => { if (key === 'Escape') skipped = '' }}>
   <p class="small muted intro">{tasks.length > 1 ? `Hide ${tasks.length} tasks` : 'Hide this task'} until…</p>
   {#if until || other}
     {#if until}<button type="button" onclick={() => pick({ wait_until: null })} aria-label="Stop waiting until {formatDate(until, today)}"><Icon name="wait" size={16} /><span class="grow truncate">{formatDate(until, today)}</span><span class="end"><Icon name="close" size={15} /></span></button>{/if}
@@ -51,8 +72,8 @@
     <hr />
   {/if}
   <input class="field" data-autofocus placeholder={single ? 'Type a date or find a task' : 'Type a date'} aria-label={single ? 'Type a date or find a task' : 'Type a date'} bind:value={text}
-    onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (text.trim()) first() } }}
-    {@attach (element) => element.focus({ preventScroll: true })} />
+    onkeydown={(event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); if (text.trim()) first() } }}
+    {@attach (element) => { if (!matchMedia('(hover: none)').matches) element.focus({ preventScroll: true }) }} />
   <div class="options">
     {#each dates as [name, date, icon] (date)}
       <button type="button" onclick={() => pick({ wait_until: date })}><Icon name={icon} size={16} />{name}<span class="when muted small">{format(date, { weekday: 'short', day: 'numeric', month: 'short' })}</span></button>
@@ -68,8 +89,8 @@
   </div>
   <label class="date small muted">Another day
     <input class="field" type="date" min={addDays(today, 1)} value={until ?? ''}
-      onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (event.currentTarget.value > today) pick({ wait_until: event.currentTarget.value }) } }}
-      onblur={(event) => { const { value } = event.currentTarget; if (value > today && value !== until) pick({ wait_until: value }) }} />
+      onkeydown={(event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); if (event.currentTarget.value > today) pick({ wait_until: event.currentTarget.value }) } }}
+      onblur={(event) => { const { value } = event.currentTarget; const valid = value > today && value !== until; if (pressing || menu?.contains(event.relatedTarget as Node | null)) return void (skipped = valid ? value : ''); if (valid) pick({ wait_until: value }) }} />
   </label>
 </div>
 

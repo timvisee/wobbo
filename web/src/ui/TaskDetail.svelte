@@ -2,22 +2,23 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { ago } from '../lib/activity'
   import { draftOf, keepDraft } from '../lib/drafts'
-  import { describeRipeness, nextTurn, ripeness } from '../lib/chores'
-  import { describeRule, formatMoment, formatSchedule, inText } from '../lib/dates'
+  import { ago as daysAgo, describeRipeness, nextTurn, ripeness } from '../lib/chores'
+  import { describeRule, formatMoment, formatSchedule, inText, localDate } from '../lib/dates'
   import { neighborsOf, onTaskOpened, onTasksClosed } from '../lib/neighbors'
-  import { onListEnter, toggleBox } from '../lib/prose'
+  import { onListEnter, styles, toggleBox } from '../lib/prose'
   import { askFirst, quoted } from '../lib/question.svelte'
-  import { openTask, route } from '../lib/router.svelte'
+  import { go, openTask, route } from '../lib/router.svelte'
   import { addComment, completeForever, completeTask, deleteComment, deleteTask, duplicateTask, moveTasks, reopenTask, reorderTasks, setTurns, skipTurn, updateComment, updateTask, updateTasks, type TaskInput } from '../lib/actions'
   import { parse, recognized, reschedule, type Ignored } from '../lib/quickadd'
   import { toggleSelected } from '../lib/selection.svelte'
   import { ancestorsOf, isShared, isWaiting, membersOf, parseContext, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { connection, loadComments, onSignedOut } from '../lib/sync.svelte'
+  import { lookOf } from '../lib/looks.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
   import { copy } from '../lib/clipboard'
-  import { uses } from '../lib/settings.svelte'
+  import { settings, uses } from '../lib/settings.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
-  import { announce, toast } from '../lib/toasts.svelte'
+  import { announce, toast, undoLast } from '../lib/toasts.svelte'
   import { MAX_LEVELS, type Task } from '../lib/types'
   import { formatWait } from '../lib/waiting'
   import AddTask from './AddTask.svelte'
@@ -59,7 +60,6 @@
   let content = $state(untrack(() => task.content))
   let ignored = $state.raw<Ignored[]>(untrack(() => recognized(task.content, context)))
   const parsed = $derived(parse(content, { ...context, ignored }))
-  let name: TaskText
   let description = $state(untrack(() => task.description))
   let focused = $state<'content' | 'description' | null>(null)
   /** What was there before typing, as someone else may change it meanwhile. */
@@ -79,6 +79,9 @@
   })
 
   const where = $derived(project(task.project_id))
+  const home = $derived(where?.is_inbox ? '/inbox' : `/project/${task.project_id}`)
+  /** The start page has two addresses. */
+  const isHere = $derived(route.path === home || (route.path === '/' && home === `/${settings().home}`))
   const section = $derived(store.sections.find(({ id }) => id === task.section_id))
   const assignee = $derived(task.assignee_id ? person(task.project_id, task.assignee_id) : undefined)
   const next = $derived(nextTurn(task, membersOf(task.project_id)))
@@ -95,10 +98,10 @@
     content = text
     ignored = recognized(text, context)
   }
+  // Also once someone else completed it, which takes it off the page. The server still has it then.
   function saveContent() {
     if (focused !== 'content') return
     focused = null
-    if (!findTask(taskId)) return
     if (content === original) return showContent(task.content)
     const { content: next, matches, priority, labels, project_id, section_id, assignee_id, wait_until } = parsed
     const input: TaskInput = {}
@@ -114,11 +117,25 @@
     else if (Object.keys(input).length) updateTask(task, input)
     showContent(next || task.content)
   }
+  /** The page can go away without leaving the field, or stay after all. */
+  function saveTyped() {
+    const what = focused
+    if (what === 'content') saveContent()
+    if (what === 'description') saveDescription()
+    if (what) edit(what)
+    keepEdited()
+    keepDraft(taskId, comment)
+  }
+  $effect(() => {
+    // Before the warning about changes that aren't stored yet, which has to know about these.
+    addEventListener('beforeunload', saveTyped, true)
+    return () => removeEventListener('beforeunload', saveTyped, true)
+  })
   function saveDescription() {
     if (focused !== 'description') return
     focused = null
     if (description === original) description = task.description
-    else if (findTask(taskId) && description.trim() !== task.description) updateTask(task, { description: description.trim() })
+    else if (description.trim() !== task.description) updateTask(task, { description: description.trim() })
   }
   const moveToEnd = (element: HTMLTextAreaElement) => {
     element.focus()
@@ -145,10 +162,17 @@
     // Others would see it, so it's only sent when that is asked for.
     return keepDraft(taskId, comment)
   }
-  onSignedOut.add(saveAll)
+  // Nothing is left to do after that.
+  let signedOut = false
+  const onsignedout = () => {
+    saveAll()
+    signedOut = true
+  }
+  onSignedOut.add(onsignedout)
   // However it closes, also with the back button or because the task is gone.
   onDestroy(() => {
-    onSignedOut.delete(saveAll)
+    onSignedOut.delete(onsignedout)
+    if (signedOut) return
     const unsent = saveAll() && comment.trim()
     const from = $state.snapshot(task)
     // Until it's gone, the route and the tasks still are what they were.
@@ -194,13 +218,32 @@
   }
 
   let dates: HTMLElement
+  /** What it was when choosing a date started. Each choice is saved right away. */
+  let scheduled: { task: Task; before: ReturnType<typeof schedule> } | undefined
+  let choosingDate = $state(false)
+  $effect(() => {
+    if (choosingDate) return untrack(() => { scheduled = { task, before: { ...schedule(task) } } })
+    untrack(() => {
+      const from = scheduled
+      scheduled = undefined
+      const now = from && findTask(from.task.id)
+      if (!now || JSON.stringify(schedule(now)) === JSON.stringify(from.before)) return
+      toast('Task rescheduled', { undo: () => updateTask(now, from.before) })
+    })
+  })
   let detail: HTMLElement
   /** The same keys as in a list. */
   function onkeydown(event: KeyboardEvent) {
     const target = event.target as Element
+    const inText = !!target.closest('input, textarea, select, [contenteditable], [popover]:not([role=status])')
+    // The same as the button in the message, which is on top of this.
+    if (event.key.toLowerCase() === 'z' && !inText && !event.defaultPrevented && !event.shiftKey && !event.altKey && !event.repeat && dialogs.length === 1 && (event.ctrlKey || event.metaKey || !isOff(event))) {
+      if (undoLast()) event.preventDefault()
+      return
+    }
     if (isOff(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return
     // Not when something else is on top of this.
-    if (target.closest('input, textarea, select, [popover]') || dialogs.length > 1 || !target.closest('dialog')?.contains(detail)) return
+    if (target.closest('input, textarea, select, [popover]') || dialogs.length > 1 || (target !== document.body && !target.closest('dialog')?.contains(detail))) return
     const { key } = event
     if (key === 'j' || key === 'k') {
       const id = key === 'j' ? neighbors.next : neighbors.previous
@@ -211,6 +254,8 @@
     else return
     event.preventDefault()
   }
+  /** Saves it. Stays in the dialog, or the keys would be for the page behind it. */
+  const leaveField = () => detail.focus({ preventScroll: true })
   const select = () => {
     close()
     toggleSelected(taskId)
@@ -241,6 +286,12 @@
     const before = comments.find((comment) => comment.id === id)
     if (before && text.trim() && text.trim() !== before.content) updateComment(task, id, text.trim())
   }
+  /** Saves it, and leaves it open. */
+  function keepEdited() {
+    const open = editing
+    saveComment()
+    editing = open
+  }
   /** Whether Enter is for sending. A touch screen has no other way to start a new line. */
   const sends = (event: KeyboardEvent) =>
     event.key === 'Enter' && !event.isComposing && (event.ctrlKey || event.metaKey || (!event.shiftKey && !matchMedia('(hover: none)').matches))
@@ -256,10 +307,10 @@
   }
 </script>
 
-<svelte:window {onkeydown} onpagehide={() => keepDraft(taskId, comment)} />
-<Modal title={task.content} bare full width={820} onclose={close}>
+<svelte:window {onkeydown} onpagehide={saveTyped} />
+<Modal title={task.content} look={where && lookOf(where)} bare full width={820} onclose={close}>
   <div class="app">{#if linked}<AppBar />{/if}</div>
-  <div class="detail" bind:this={detail} {@attach calm}>
+  <div class="detail" tabindex="-1" bind:this={detail} {@attach calm}>
     <div class="head">
       {#if above.length}
         <nav class="above small" aria-label="Part of">
@@ -269,8 +320,8 @@
       <div class="title">
         <button type="button" class={['check', { done: task.completed_at, waiting: isWaiting(task) }]} style:--color={priorityColor(task.priority)}
           aria-label={task.completed_at ? 'Reopen task' : 'Complete task'} onclick={complete}><Icon name="check" size={15} /></button>
-        <TaskText bind:this={name} bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} links
-          onfocus={() => edit('content')} onblur={saveContent} onsubmit={() => name.blur()} />
+        <TaskText bind:value={content} bind:ignored {parsed} projectId={parsed.project_id ?? task.project_id} subtask={!!task.parent_id} links
+          onfocus={() => edit('content')} onblur={saveContent} onsubmit={leaveField} />
       </div>
       {#if isWaiting(task)}
         <div class="waits" role="note">
@@ -287,10 +338,10 @@
       {/if}
       <div class="indent">
         {#if focused === 'description' || !description}
-          <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description}
+          <textarea class="description" rows="2" maxlength="20000" placeholder="Description" aria-label="Description" bind:value={description} {@attach styles}
             {@attach (element) => { if (untrack(() => focused) === 'description') moveToEnd(element) }}
             onfocus={() => edit('description')} onblur={saveDescription}
-            onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) event.currentTarget.blur(); else if (!event.shiftKey) onListEnter(event) }}></textarea>
+            onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) leaveField(); else if (!event.shiftKey) onListEnter(event) }}></textarea>
         {:else}
           <!-- Shown as text so that links work, turns into an editor on click. -->
           <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
@@ -318,7 +369,7 @@
             <div class="grow">
               <strong>{user_name ?? 'Former user'}</strong> <time class="small muted" datetime={new Date(created_at).toISOString()} title={formatMoment(created_at)}>{ago(created_at, Date.now(), store.today)}</time>
               {#if editing?.id === id}
-                <textarea class="field" rows="1" maxlength="20000" aria-label="Edit comment" bind:value={editing.text} {@attach moveToEnd}
+                <textarea class="field" rows="1" maxlength="20000" aria-label="Edit comment" bind:value={editing.text} {@attach styles} {@attach moveToEnd}
                   onkeydown={(event) => {
                     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = { id, text: '' }; void stopEditing() }
                     else if (sends(event)) { event.preventDefault(); void stopEditing() } else onListEnter(event)
@@ -334,7 +385,7 @@
           </div>
         {/each}
         <form class="new-comment" onsubmit={sendComment}>
-          <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" bind:this={field} bind:value={comment}
+          <textarea class="field" rows="1" maxlength="20000" placeholder="Comment" aria-label="Comment" bind:this={field} bind:value={comment} {@attach styles}
             onkeydown={(event) => {
               if (sends(event)) { event.preventDefault(); sendComment() } else onListEnter(event)
             }}></textarea>
@@ -360,6 +411,7 @@
             {#if choosingWait}<WaitMenu tasks={[task]} {close} />{:else}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <div class="menu" onclick={close}>
+              {#if where && !isHere}<button type="button" onclick={() => go(home)}><Icon name={where.is_inbox ? 'inbox' : 'list'} size={16} />Go to {where.is_inbox ? 'the inbox' : 'project'}</button>{/if}
               <button type="button" onclick={copyLink}><Icon name="link" size={16} />Copy link</button>
               <button type="button" onclick={duplicate}><Icon name="copy" size={16} />Duplicate</button>
               {#if task.recurrence && !task.completed_at}<button type="button" title="It won’t repeat after this" onclick={() => { completeForever(task); if (!task.parent_id) openTask(null) }}><Icon name="done" size={16} />Complete for good</button>{/if}
@@ -390,11 +442,11 @@
       </div>
       <div bind:this={dates}>
         <h3>Date</h3>
-        <Popover class="value">
+        <Popover class="value" bind:open={choosingDate}>
           {#snippet button()}{@render named('Date')}
             <Icon name="calendar" size={16} />
             {#if ripe}<span class="ripe"><span>{describeRipeness(task, store.today)}</span><Ripeness {...ripe} /><span class="muted small">{describeRule(task.recurrence!)}, around {formatSchedule(task, store.today)}</span></span>
-            {:else if task.due_date}<span>{formatSchedule(task, store.today)}{#if task.recurrence}<br /><span class="muted small">{describeRule(task.recurrence)}</span>{/if}</span>{:else}<span class="muted">Add date</span>{/if}
+            {:else if task.due_date}<span>{formatSchedule(task, store.today)}{#if task.recurrence}<br /><span class="muted small">{describeRule(task.recurrence)}{#if task.last_done_at}, last done {daysAgo(localDate(task.last_done_at), store.today)}{/if}</span>{/if}</span>{:else}<span class="muted">Add date</span>{/if}
           {/snippet}
           {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTask(task, change(schedule(task)))} {close} />{/snippet}
         </Popover>
@@ -447,6 +499,7 @@
 </Modal>
 
 <style>
+  .detail:focus { outline: none; }
   .detail { display: grid; grid-template: 'head side' auto 'rest side' 1fr / 1fr 240px; min-height: 440px; background: linear-gradient(to left, var(--bg-side) 240px, transparent 240px); }
   :global(dialog.still.still), :global(dialog.still.still)::backdrop { animation: none; }
   .head { grid-area: head; padding: 20px 18px 0; min-width: 0; }
@@ -508,7 +561,7 @@
     /* Below those in the corner. */
     .app:has(:global(div)) { padding-top: 48px; }
     .app:has(:global(div)) + .detail { padding-top: 12px; }
-    .corner { position: fixed; z-index: 1; inset: 0 0 auto; margin: 0; padding: 5px 8px; background: var(--bg-raised); }
+    .corner { position: fixed; z-index: 1; inset: 0 0 auto; margin: 0; padding: 5px 8px; background: var(--bg-dialog); }
     .neighbors { margin-left: 0; }
     .corner :global(.icon-btn) { width: 38px; height: 38px; }
     .description { min-height: 24px; }

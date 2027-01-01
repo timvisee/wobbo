@@ -39,9 +39,17 @@ pub struct Look {
     /// The picture to use as header.
     image: Option<String>,
     /// Which part of the picture to show, from 0 for the top to 100.
+    #[serde(deserialize_with = "or_zero")]
     position: i64,
     /// Shown instead of the dot.
     emoji: Option<String>,
+}
+
+/// The first Android app sends null without a picture.
+fn or_zero<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<i64, D::Error> {
+    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
 }
 
 impl Look {

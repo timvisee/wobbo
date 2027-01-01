@@ -39,8 +39,7 @@
   function submit(event: SubmitEvent) {
     event.preventDefault()
     if (!name.trim()) return
-    saveTemplate(name.trim(), data, replaces || undefined)
-    onclose()
+    if (saveTemplate(name.trim(), data, replaces || undefined)) onclose()
   }
   const choose = () => (name = findTemplate(replaces)?.name ?? name)
 </script>

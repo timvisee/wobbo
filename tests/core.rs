@@ -204,6 +204,12 @@ async fn searching_what_is_done_ignores_case_in_any_language() {
         let found = anna.ok("GET", &path, Value::Null).await;
         assert_eq!(found.as_array().unwrap().len(), 1, "{text}");
     }
+    // Also without accents, in any order, but only with all of the words.
+    for (text, count) in [("uberweisung", 1), ("anne%20fur", 1), ("anne%20tom", 0)] {
+        let path = format!("/tasks/completed?search={text}");
+        let found = anna.ok("GET", &path, Value::Null).await;
+        assert_eq!(found.as_array().unwrap().len(), count, "{text}");
+    }
 }
 
 #[tokio::test]

@@ -165,14 +165,38 @@ async fn save(conn: &mut Conn, display: &mut Display, input: DisplayInput) -> Re
 
 /// Keep showing the same tasks after renaming a label. Deleted labels stay, as
 /// the display would show everything without any.
+/// Goes before the tasks get the new one, which tells whose displays show them.
 pub async fn rename_label(conn: &mut Conn, user_id: &str, from: &str, to: &str) -> Result<()> {
-    let displays: Vec<Display> = sqlx::query_as("SELECT * FROM wall_displays WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_all(&mut *conn)
-        .await?;
+    // Those of others only when they show one of these tasks. And not when that
+    // would also show tasks with the new label that this person can't see.
+    let displays: Vec<Display> = sqlx::query_as(
+        "SELECT * FROM wall_displays d WHERE d.user_id = $1 OR (EXISTS (
+             SELECT 1 FROM task_labels l JOIN tasks t ON t.id = l.task_id
+             JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+             JOIN project_members o ON o.project_id = t.project_id AND o.user_id = d.user_id
+             WHERE l.name = $2 AND (d.all_projects = 1 OR EXISTS (SELECT 1 FROM wall_display_projects p
+                 WHERE p.display_id = d.id AND p.project_id = t.project_id))
+         ) AND NOT EXISTS (
+             SELECT 1 FROM task_labels l JOIN tasks t ON t.id = l.task_id
+             JOIN project_members o ON o.project_id = t.project_id AND o.user_id = d.user_id
+             WHERE l.name = $3 AND NOT EXISTS (SELECT 1 FROM project_members m
+                 WHERE m.project_id = t.project_id AND m.user_id = $1)
+         ))",
+    )
+    .bind(user_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut *conn)
+    .await?;
     for display in displays {
         let mut labels = display.labels()?;
-        if labels.remove(from) {
+        if labels.contains(from) {
+            // Others can still have the old one, in projects of their own.
+            if display.user_id == user_id {
+                labels.remove(from);
+            } else if labels.len() >= MAX_LABELS {
+                continue;
+            }
             labels.insert(to.to_owned());
             sqlx::query("UPDATE wall_displays SET labels = $1 WHERE id = $2")
                 .bind(json!(labels).to_string())
@@ -370,7 +394,7 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
             Some(json!({
                 "id": task.id, "content": task.content, "person": person, "priority": task.priority,
                 "due_date": task.due_date, "due_time": task.due_time, "recurrence": task.recurrence,
-                "completed_at": task.completed_at, "project": place,
+                "completed_at": task.completed_at, "last_done_at": task.last_done_at, "project": place,
                 "labels": task.labels.iter().filter(shows).collect::<Vec<_>>(),
             }))
         })

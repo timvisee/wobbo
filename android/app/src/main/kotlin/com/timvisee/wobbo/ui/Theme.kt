@@ -1,5 +1,6 @@
 package com.timvisee.wobbo.ui
 
+import android.content.Context
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
@@ -110,18 +111,20 @@ fun deviceAccent(dark: Boolean): Color {
 fun paletteFor(look: Appearance, dark: Boolean, accent: String, device: FromDevice): Palettes {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    return remember(look, dark, accent, device, configuration) {
-        if (device == FromDevice.Nothing || !hasDeviceColors) return@remember palettes(look, dark, accent)
-        val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        val own = mapOf("accent" to scheme.primary.toHex())
-        val both = when {
-            device == FromDevice.Everything -> (own + ("background" to scheme.surface.toHex())).let { if (dark) look.copy(light = emptyMap(), dark = it) else look.copy(light = it, dark = emptyMap()) }
-            // The other colors are still those of the look.
-            dark -> look.copy(dark = look.dark + own)
-            else -> look.copy(light = look.light + own)
-        }
-        palettes(both, dark, accent)
+    return remember(look, dark, accent, device, configuration) { palettesFor(context, look, dark, accent, device) }
+}
+
+fun palettesFor(context: Context, look: Appearance, dark: Boolean, accent: String, device: FromDevice): Palettes {
+    if (device == FromDevice.Nothing || !hasDeviceColors) return palettes(look, dark, accent)
+    val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val own = mapOf("accent" to scheme.primary.toHex())
+    val both = when {
+        device == FromDevice.Everything -> (own + ("background" to scheme.surface.toHex())).let { if (dark) look.copy(light = emptyMap(), dark = it) else look.copy(light = it, dark = emptyMap()) }
+        // The other colors are still those of the look.
+        dark -> look.copy(dark = look.dark + own)
+        else -> look.copy(light = look.light + own)
     }
+    return palettes(both, dark, accent)
 }
 
 @Composable

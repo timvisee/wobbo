@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Wobbo</string>
+    <string name="today">Today</string>
+    <string name="add_task">Add task</string>
+    <string name="add_to">Add to Wobbo</string>
+    <string name="search">Search</string>
+    <string name="list">List</string>
+    <string name="widget_list_about">A project, label or other list of your choice</string>
+    <string name="widget_add_about">Add a task right away</string>
+    <string name="widget_about">What to do today, to check off right away</string>
 </resources>

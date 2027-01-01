@@ -127,6 +127,8 @@ pub struct Actor {
     pub ip: String,
     /// The sync with another app that makes these changes, if one does.
     pub sync: Option<String>,
+    /// Whether tasks that appear aren't new, such as from the trash or an import.
+    pub brings_back: bool,
 }
 
 tokio::task_local! {
@@ -178,6 +180,11 @@ pub fn set_actor(user_id: &str) {
 /// Changes from here on come from another app, through this sync.
 pub fn set_sync(sync_id: &str) {
     let _ = ACTOR.try_with(|actor| actor.borrow_mut().sync = Some(sync_id.to_owned()));
+}
+
+/// Tasks that appear from here on were there before.
+pub fn set_brings_back() {
+    let _ = ACTOR.try_with(|actor| actor.borrow_mut().brings_back = true);
 }
 
 /// Changes from here on are made by someone without an account.
@@ -389,14 +396,13 @@ async fn queue(
     for (project_id, ids) in &by_project {
         if ids.len() > webhooks::MAX_EVENTS {
             queue.add_summary(conn, project_id, ids.len()).await?;
-            summarized.extend(ids);
+            summarized.insert(project_id);
         }
     }
     let each: BTreeSet<&str> = by_project.values().flatten().copied().collect();
     for change in changes {
-        let id = change.id.as_str();
-        if each.contains(id) && !summarized.contains(id) {
-            queue.add(conn, change).await?;
+        if each.contains(change.id.as_str()) {
+            queue.add(conn, change, &summarized).await?;
         }
     }
     Ok(())

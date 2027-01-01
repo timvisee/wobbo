@@ -3,6 +3,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -79,8 +80,12 @@ class Planning(private val ui: Ui) {
     private fun decide(item: ToPlan, completed: (() -> Unit)? = null, today: Boolean = false) {
         decisions = decisions.filter { it.id != item.task.id } + Decision(item.task.id, item.reason, item.task, completed, today)
     }
-    private fun proceed() {
-        if (progress(ui.state).current == null) finish()
+    /**
+     * Finish once every task had its turn. Not while the latest tasks are still on their
+     * way, as what this device remembers may not be all of it.
+     */
+    fun finishWhenDone(latest: Boolean) {
+        if (latest && !finished && decisions.isNotEmpty() && progress(ui.state).current == null) finish()
     }
 
     /** Change the date of a task, or keep what it has. */
@@ -88,8 +93,10 @@ class Planning(private val ui: Ui) {
         val today = input["due_date"].text == ui.state.today
         decide(item, today = today)
         // Now is as good a time as its date, which tells how long it has been.
-        if (input.isNotEmpty() && !(today && item.task.isFlexible)) ui.actions.update(item.task, input)
-        proceed()
+        val task = item.task
+        val now = jsonOf("due_date" to task.dueDate, "due_time" to task.dueTime, "recurrence" to task.recurrence, "wait_until" to task.waitUntil)
+        val changes = JsonObject(input.filter { (key, value) -> value != now[key] && !(today && task.isFlexible && key == "due_date") })
+        if (changes.isNotEmpty()) ui.actions.update(task, changes)
     }
 
     fun skipTo(task: Task) = if (task.recurrence != null && task.dueDate != null) nextOccurrence(task.recurrence, task.dueDate, ui.state.today) else null
@@ -104,7 +111,6 @@ class Planning(private val ui: Ui) {
 
     fun complete(item: ToPlan) {
         decide(item, ui.actions.complete(listOf(item.task)))
-        proceed()
     }
 
     fun goBack() {
@@ -140,7 +146,8 @@ fun PlanPage() {
     val state = state
     val tones = tones
     val planning = ui.planning
-    remember {
+    // Also when the next day starts while this is open.
+    remember(state.today) {
         planning.open()
         true
     }
@@ -148,6 +155,9 @@ fun PlanPage() {
     val hour = hourNow()
     val progress = planning.progress(state)
     val current = progress.current
+    val connection by ui.space.connection.collectAsState()
+    val latest = connection.loaded || !connection.online
+    LaunchedEffect(current == null, latest, progress.number) { planning.finishWhenDone(latest) }
     var backwards by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     fun act(back: Boolean = false, run: () -> Unit) {
@@ -163,21 +173,26 @@ fun PlanPage() {
     val fullness = describeDay(planned, done, pace)
     val day = planning.myDay(state)
     val list = rememberLazyListState()
-    val groups = rememberGroups(list, if (current == null) listOf(Group("day", day, true, true, drop = { ids, _ -> planning.saveOrder(ids) })) else emptyList())
+    val groups = rememberGroups(list, if (current == null) listOf(Group("day", day, true, true, drop = { ids, _, _ -> planning.saveOrder(ids) })) else emptyList())
 
     Column(Modifier.fillMaxSize().background(tones.background)) {
         Box(Modifier.fillMaxWidth()) {
             Landscape(hour, true, Modifier.matchParentSize())
             val ink = Light.at(hour).ink
+            StatusBarOn(Light.at(hour))
+            val screen = LocalConfiguration.current
+            // Next to the house, and with less of the hills when there is little height.
+            val beside = if (screen.screenWidthDp > 600) (screen.screenWidthDp * 0.48f).dp else 0.dp
+            val hills = if (screen.screenHeightDp < 480) 34.dp else 118.dp
             Column(Modifier.statusBarsPadding()) {
                 IconButton(Symbol.Left, "Back", Modifier.padding(4.dp), ink) { ui.back() }
                 val greeting = if (hour < 5) "Still up" else if (hour < 12) "Good morning" else if (hour < 18) "Good afternoon" else "Good evening"
-                Text(if (current != null) "$greeting, ${state.user?.name?.substringBefore(' ')}" else "Your day", Modifier.padding(horizontal = 20.dp), ink, style = type.headlineMedium)
+                Text(if (current != null) "$greeting, ${state.user?.name?.substringBefore(' ')}" else "Your day", Modifier.padding(start = beside).padding(horizontal = 20.dp), ink, style = type.headlineMedium)
                 // Below it is for the hills, however large the text is.
-                Text(format(today, "EEEEdMMMM"), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 118.dp), ink)
+                Text(format(today, "EEEEdMMMM"), Modifier.padding(start = beside).padding(start = 20.dp, end = 20.dp, bottom = hills), ink)
             }
         }
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(top = 14.dp, bottom = 30.dp)) {
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(sides(), 14.dp, sides(), 30.dp)) {
             if (current != null) item("card") {
                 AnimatedContent(
                     current, Modifier.padding(horizontal = 18.dp), contentKey = { it.task.id },
@@ -189,10 +204,9 @@ fun PlanPage() {
             }
             if (current != null) item("choices") { Choices(current, planning) { act(run = it) } }
             if (current != null) item("quiet") {
-                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.SpaceBetween) {
                     Button("Back", kind = Weight.Quiet, icon = Symbol.Left, enabled = progress.canGoBack) { act(true) { planning.goBack() } }
                     Button("Already done", kind = Weight.Quiet, icon = Symbol.Check) { act { planning.complete(current) } }
-                    Spacer(Modifier.weight(1f))
                     Button("That’s enough", kind = Weight.Quiet) { act { planning.finish() } }
                 }
             }
@@ -202,10 +216,12 @@ fun PlanPage() {
                 item("add") { AddRow("Add task") { ui.addTask(Defaults(dueDate = today)) } }
                 if (day.size > 1) item("tip") { Small("Hold a task to drag it into the order you want to do them. Those with a time follow the clock.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
                 item("end") {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Below each other with large text.
+                    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.SpaceBetween, Arrangement.spacedBy(6.dp)) {
                         if (progress.canGoBack) Button("Back", kind = Weight.Quiet, icon = Symbol.Left) { act(true) { planning.goBack() } }
-                        else Button("Go through it again", kind = Weight.Quiet, icon = Symbol.Repeat) { act { planning.again() } }
-                        Spacer(Modifier.weight(1f))
+                        else if (state.toPlan.isNotEmpty()) Button("Go through it again", kind = Weight.Quiet, icon = Symbol.Repeat) { act { planning.again() } }
+                        // Keeps the other one at the end.
+                        else Spacer(Modifier)
                         Button("Start my day", kind = Weight.Primary) {
                             planning.finish()
                             ui.tab("/today")
@@ -305,9 +321,8 @@ private fun Choices(item: ToPlan, planning: Planning, act: (() -> Unit) -> Unit)
     }
 }
 
-/** Gives the date once the picker closes, if it changed. */
-private fun Ui.pickDateOnce(value: Schedule, done: (JsonObject) -> Unit) {
-    var latest = value
-    pickDate(value, removable = false) { latest = it(latest) }
-    onSheetClosed { if (latest != value) done(toJson(latest) as JsonObject) }
+/** Gives the date if it changed. */
+private fun Ui.pickDateOnce(value: Schedule, done: (JsonObject) -> Unit) = pickDate(value, removable = false) { change ->
+    val latest = change(value)
+    if (latest != value) done(toJson(latest) as JsonObject)
 }

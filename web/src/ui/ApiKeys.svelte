@@ -1,7 +1,8 @@
 <script lang="ts">
   // Keys for the public API, and an overview of what it can do.
+  import { givesFocusBack } from '../lib/focus'
   import { api } from '../lib/api'
-  import { formatDate, localDate } from '../lib/dates'
+  import { formatDate, formatMoment, localDate } from '../lib/dates'
   import { askFirst, quoted } from '../lib/question.svelte'
   import { activeProjects, project, store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
@@ -30,7 +31,8 @@
     read: ['Read', 'Can look, but can’t change anything'],
     write: ['Read and write', 'Can also change and delete'],
   }
-  const DAY_MS = 86_400_000
+  const HOUR_MS = 3_600_000
+  const DAY = 24
 
   let keys = $state<Key[]>()
   let loading = $state(true)
@@ -41,7 +43,8 @@
   let adding = $state(false)
   let name = $state('')
   let access = $state<Access>('add')
-  let days = $state(90)
+  /** In hours, or zero for never. */
+  let lasts = $state(90 * DAY)
   let limited = $state(false)
   let chosen = $state<string[]>([])
   // Another Wobbo links here, for a key to sync or import with: ?add-key=sync&for=todo.example.com
@@ -53,21 +56,26 @@
     adding = true
     name = syncing ? `Sync with ${other}` : `Import to ${other}`
     access = syncing ? 'write' : 'read'
-    days = syncing ? 0 : 1
+    // An import only needs it for a moment.
+    lasts = syncing ? 0 : 1
     history.replaceState(history.state, '', location.pathname)
   }
   /** Only known right after creating it. */
   let token = $state('')
+  let creating = $state(false)
 
   async function create(event: SubmitEvent) {
     event.preventDefault()
     if (limited && !chosen.length) return toast('Choose at least one project', { error: true })
+    if (creating) return
+    creating = true
     const created = await request<{ token: string }>('POST', '/me/keys', {
       name,
       access,
       project_ids: limited ? chosen : null,
-      expires_at: days ? Date.now() + days * DAY_MS : null,
+      expires_at: lasts ? Date.now() + lasts * HOUR_MS : null,
     })
+    creating = false
     if (!created) return
     token = created.token
     adding = limited = false
@@ -112,12 +120,12 @@
   {#if keys?.length}
     <ul>
       {#each keys as key (key.id)}
-        <li>
+        <li {@attach givesFocusBack}>
           <div class="grow">
             <strong>{key.name}</strong>
             <p class="small muted">{ACCESS[key.access][0]} · {scope(key)}</p>
             <p class="small muted">
-              {#if key.expires_at}<span class={{ expired: expired(key) }}>{expired(key) ? 'Expired' : 'Expires'} {day(key.expires_at)}</span>{:else}Never expires{/if}
+              {#if key.expires_at}<span class={{ expired: expired(key) }}>{expired(key) ? 'Expired' : 'Expires'} {Math.abs(key.expires_at - Date.now()) < DAY * HOUR_MS ? formatMoment(key.expires_at) : day(key.expires_at)}</span>{:else}Never expires{/if}
               · {key.last_used_at ? `Last used ${day(key.last_used_at)}` : 'Not used yet'}
             </p>
           </div>
@@ -128,7 +136,7 @@
   {:else if loading}<Loading small />{/if}
   {#if error}<p class="muted" role="alert">Your keys couldn’t be loaded: {error}</p>{/if}
   {#if adding}
-    <form onsubmit={create}>
+    <form onsubmit={create} {@attach givesFocusBack}>
       <label class="stack">Name<input class="field" required maxlength="100" placeholder="What is it for?" bind:value={name} {@attach (element) => element.focus()} /></label>
       <fieldset>
         <legend>What it can do</legend>
@@ -147,11 +155,11 @@
         {/if}
       </fieldset>
       <label class="stack">Expires
-        <select class="field" bind:value={days}>
-          <option value={1}>In a day</option><option value={7}>In 7 days</option><option value={30}>In 30 days</option><option value={90}>In 90 days</option><option value={365}>In a year</option><option value={0}>Never</option>
+        <select class="field" bind:value={lasts}>
+          <option value={0.5}>In 30 minutes</option><option value={1}>In an hour</option><option value={DAY}>In a day</option><option value={7 * DAY}>In 7 days</option><option value={30 * DAY}>In 30 days</option><option value={90 * DAY}>In 90 days</option><option value={365 * DAY}>In a year</option><option value={0}>Never</option>
         </select>
       </label>
-      <div class="row buttons"><button class="btn primary">Create key</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>
+      <div class="row buttons"><button class="btn primary" disabled={creating}>Create key</button><button type="button" class="btn" onclick={() => (adding = false)}>Cancel</button></div>
     </form>
   {:else}
     <button type="button" class="btn" onclick={() => { adding = true; token = '' }}><Icon name="plus" size={16} />New key</button>
@@ -163,7 +171,8 @@
 <section>
   <h2><Icon name="list" />Reference</h2>
   <p class="muted">For example, to add a task to your inbox:</p>
-  <pre>{example}</pre>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <pre tabindex="0">{example}</pre>
   <p class="muted">Dates, times, repeats, priorities and labels in <code>content</code> are recognized, as when typing a task. Use <code>title</code> instead to keep the text exactly as it is.</p>
   {#if operations.length}
     <details>

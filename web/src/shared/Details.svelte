@@ -22,7 +22,7 @@
   const section = $derived(view.sections.find(({ id }) => id === task.section_id))
 </script>
 
-<Modal title={task.content} {onclose}>
+<Modal title={task.content} look={view.look} {onclose}>
   <div class="details">
     {#if task.description}<p class="note"><Linkify text={task.description} /></p>{/if}
     <dl>

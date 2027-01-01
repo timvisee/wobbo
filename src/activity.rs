@@ -60,7 +60,8 @@ impl<'a> Entry<'a> {
     }
 }
 
-fn completed(change: &Change) -> bool {
+/// Whether someone completed it, by itself or along with what it is part of.
+pub fn completed(change: &Change) -> bool {
     let is_done = |task: &Option<Task>| task.as_ref().is_some_and(|t| t.completed_at.is_some());
     change.after.is_some()
         && (change.completed.is_some() || (is_done(&change.after) && !is_done(&change.before)))

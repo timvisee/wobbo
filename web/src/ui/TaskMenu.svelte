@@ -63,7 +63,7 @@
     <TurnsMenu {task} onpick={(assignee_id) => update({ assignee_id })} onturns={(turns, repeat) => run(() => setTurns(task, turns, repeat))} onskip={() => run(() => skipTurn(task))} {close} />
   {/if}
 {:else if waiting}
-  <WaitMenu tasks={targets} close={() => { close(); clearSelection() }} />
+  <WaitMenu tasks={targets} close={() => { close(); clearSelection(); void resumeKeys() }} />
 {:else}
   <div class="menu">
     {#if several}

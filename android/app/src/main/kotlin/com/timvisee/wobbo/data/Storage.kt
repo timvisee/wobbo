@@ -3,6 +3,7 @@
 
 package com.timvisee.wobbo.data
 
+import android.database.sqlite.SQLiteException
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -15,6 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /** Someone on a server. Without a [session] they have to sign in again. */
 data class Account(val id: String, val server: String, val userId: String, val name: String, val email: String, val session: String?)
@@ -60,43 +62,119 @@ class Database(context: Context, private val vault: Vault) : SQLiteOpenHelper(co
         }
     }
 
-    fun delete(accountId: String) = transaction {
-        for (table in listOf("changes", "problems")) delete(table, "account = ?", arrayOf(accountId))
-        delete("accounts", "id = ?", arrayOf(accountId))
+    fun delete(accountId: String) {
+        try {
+            transaction {
+                for (table in listOf("changes", "problems")) delete(table, "account = ?", arrayOf(accountId))
+                delete("accounts", "id = ?", arrayOf(accountId))
+            }
+        } catch (_: SQLiteException) {
+            // A full device can't even do that. After starting again it's there, and asks to sign in.
+        }
+        synchronized(unstored) {
+            unstored.remove(accountId)
+            unstoredProblems.remove(accountId)
+        }
     }
 
     fun changes(accountId: String): List<Change> = read("SELECT id, method, path, body, name, at FROM changes WHERE account = ? ORDER BY id", accountId) {
         Change(it.getLong(0), it.getString(1), it.getString(2), it.getString(3)?.let(json::parseToJsonElement), it.getString(4), it.getLong(5))
+    }.filter { it.id !in finished } + unstoredOf(accountId)
+
+    fun countChanges(accountId: String): Int = read("SELECT id FROM changes WHERE account = ?", accountId) { it.getLong(0) }.count { it !in finished } + unstoredOf(accountId).size
+
+    /** Whether changes would be lost when the app is closed now. */
+    fun isFull(accountId: String) = unstoredOf(accountId).isNotEmpty()
+
+    /**
+     * Changes of each account that didn't fit on the device. Those are sent like the others, but
+     * are lost when the app is closed before that. Their IDs are below zero.
+     *
+     * Never lock this within a transaction, as adding does it the other way around.
+     */
+    private val unstored = HashMap<String, List<Change>>()
+    private var lastUnstored = 0L
+    /** The IDs of those that were stored after all, as they may be on their way to the server. */
+    private val moved = HashMap<Long, Long>()
+    /** Dealt with, but still there as a full device can't even remove them. Or they would be sent again and again. */
+    private val finished = ConcurrentHashMap.newKeySet<Long>()
+    private val unstoredProblems = HashMap<String, List<Problem>>()
+    private fun idOf(change: Change) = synchronized(unstored) { moved[change.id] ?: change.id }
+    private fun unstoredOf(accountId: String) = synchronized(unstored) { unstored[accountId].orEmpty() }
+
+    /** Returns whether they are stored, and not only kept while the app is open. */
+    fun add(accountId: String, changes: List<Change>): Boolean = synchronized(unstored) {
+        // With the earlier ones, as the order matters. There may be room again.
+        val all = unstored[accountId].orEmpty() + changes
+        try {
+            store(accountId, all)
+            unstored.remove(accountId)
+            true
+        } catch (error: SQLiteException) {
+            unstored[accountId] = all.map { if (it.id < 0) it else it.copy(id = --lastUnstored) }
+            false
+        }
     }
 
-    fun countChanges(accountId: String): Int = read("SELECT count(*) FROM changes WHERE account = ?", accountId) { it.getInt(0) }.single()
-
-    fun add(accountId: String, changes: List<Change>) = transaction {
-        for (change in changes) insertOrThrow("changes", null, ContentValues().apply {
-            put("account", accountId)
-            put("method", change.method)
-            put("path", change.path)
-            put("body", change.body?.toString())
-            put("name", change.name)
-            put("at", change.at)
-        })
+    private fun store(accountId: String, changes: List<Change>) {
+        val ids = HashMap<Long, Long>()
+        transaction {
+            for (change in changes) {
+                val id = insertOrThrow("changes", null, ContentValues().apply {
+                    put("account", accountId)
+                    put("method", change.method)
+                    put("path", change.path)
+                    put("body", change.body?.toString())
+                    put("name", change.name)
+                    put("at", change.at)
+                })
+                if (change.id < 0) ids[change.id] = id
+            }
+        }
+        moved += ids
     }
 
-    fun remove(change: Change) = writableDatabase.delete("changes", "id = ?", arrayOf("${change.id}"))
+    fun remove(change: Change) {
+        val id = idOf(change)
+        if (id >= 0) {
+            finished += id
+            try {
+                for (each in finished.toList()) {
+                    writableDatabase.delete("changes", "id = ?", arrayOf("$each"))
+                    finished -= each
+                }
+            } catch (_: SQLiteException) {
+                // Along with the next one.
+            }
+        } else synchronized(unstored) { for ((account, changes) in unstored.toMap()) unstored[account] = changes.filter { it.id != id } }
+    }
 
-    fun problems(accountId: String): List<Problem> = read("SELECT id, text, content FROM problems WHERE account = ? ORDER BY id", accountId) { Problem(it.getLong(0), it.getString(1), it.getString(2)) }
+    fun problems(accountId: String): List<Problem> = read("SELECT id, text, content FROM problems WHERE account = ? ORDER BY id", accountId) { Problem(it.getLong(0), it.getString(1), it.getString(2)) } +
+        synchronized(unstored) { unstoredProblems[accountId].orEmpty() }
 
     /** Deals with a change that can't be saved, along with telling about it. Never only one of those. */
-    fun giveUp(accountId: String, change: Change, text: String, content: String?) = transaction {
-        insertOrThrow("problems", null, ContentValues().apply {
-            put("account", accountId)
-            put("text", text)
-            put("content", content)
-        })
-        delete("changes", "id = ?", arrayOf("${change.id}"))
+    fun giveUp(accountId: String, change: Change, text: String, content: String?) {
+        val id = idOf(change)
+        try {
+            transaction {
+                insertOrThrow("problems", null, ContentValues().apply {
+                    put("account", accountId)
+                    put("text", text)
+                    put("content", content)
+                })
+                delete("changes", "id = ?", arrayOf("$id"))
+            }
+            if (id < 0) remove(change)
+        } catch (_: SQLiteException) {
+            synchronized(unstored) { unstoredProblems[accountId] = unstoredProblems[accountId].orEmpty() + Problem(--lastUnstored, text, content) }
+            remove(change)
+        }
     }
 
-    fun dismiss(problem: Problem) = writableDatabase.delete("problems", "id = ?", arrayOf("${problem.id}"))
+    fun dismiss(problem: Problem) {
+        if (problem.id >= 0) writableDatabase.delete("problems", "id = ?", arrayOf("${problem.id}"))
+        else synchronized(unstored) { for ((account, problems) in unstoredProblems.toMap()) unstoredProblems[account] = problems.filter { it.id != problem.id } }
+    }
 
     private fun transaction(run: SQLiteDatabase.() -> Unit) = with(writableDatabase) {
         beginTransaction()

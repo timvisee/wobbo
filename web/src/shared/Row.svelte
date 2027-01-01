@@ -41,7 +41,10 @@
     target = undefined
     checking = false
     if (!checked) return
-    // It moves away along with the focus, so continue with the next one.
+    moveAway(checked)
+  }
+  /** That goes along with the focus, so continue with the next one. */
+  function moveAway(checked: GuestTask) {
     const checks = document.activeElement === circle ? [...document.querySelectorAll<HTMLElement>('main .check')] : []
     ontoggle(checked)
     if (!checks.length) return
@@ -58,7 +61,7 @@
     else finish()
   }
   function toggle() {
-    if (done) return ontoggle(task)
+    if (done) return moveAway(task)
     if (checking) {
       clearTimeout(timer)
       target = undefined
@@ -70,7 +73,10 @@
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
     else timer = setTimeout(settle, 420)
   }
-  onDestroy(finish)
+  // Afterwards, as state has its old value again while this goes away.
+  onDestroy(() => {
+    if (target) queueMicrotask(finish)
+  })
 
   const opens = $derived(`${can.change && !done ? 'Change' : 'Show'} ${task.content}`)
   // The whole row opens it. Only the circle checks it off, so that never happens
@@ -136,7 +142,7 @@
   /* The rest shows when opening it. */
   .description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
   .meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; }
-  .meta span { display: inline-flex; align-items: center; gap: 4px; }
+  .meta span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
   .meta .overdue { color: var(--danger); }
   .meta .today { color: var(--today); font-weight: 600; }
   .meta .label { color: var(--accent); }

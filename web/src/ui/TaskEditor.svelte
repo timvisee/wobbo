@@ -1,4 +1,21 @@
 <script lang="ts" module>
+  import { linesOf } from '../lib/lines'
+  import type { Ignored } from '../lib/quickadd'
+  import type { Schedule } from '../lib/types'
+
+  /** Choices made with the buttons, which win over what was typed. */
+  export interface Picked {
+    schedule?: Schedule
+    priority?: number
+    location?: { project_id: string; section_id: string | null }
+    /** The place that was typed when picking one, which that wins over until it's another one. */
+    over?: string
+    assignee?: { id: string | null }
+    turns?: string[]
+    labels?: string[]
+    /** Labels in the text that were taken off. */
+    unlabeled?: string[]
+  }
   export interface Defaults {
     project_id?: string
     section_id?: string | null
@@ -10,6 +27,12 @@
     /** Text to start with. */
     text?: string
     description?: string
+    /** A list that was pasted, as separate tasks, and how many lines were too many. */
+    pasted?: string[]
+    left?: number
+    /** The rest of a task that wasn't finished. */
+    picked?: Picked
+    ignored?: Ignored[]
   }
 </script>
 
@@ -18,14 +41,15 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { nextTurn, repeating, turnsOf, type Repeat } from '../lib/chores'
   import { describeRule, formatSchedule, inText } from '../lib/dates'
-  import { onListEnter } from '../lib/prose'
-  import { parse, type Ignored } from '../lib/quickadd'
+  import { onListEnter, styles } from '../lib/prose'
+  import { parse } from '../lib/quickadd'
   import { addTask, addTasks } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
   import { inbox, isShared, membersOf, parseContext, person, project, store } from '../lib/store.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
   import { PRIORITY_NAMES, color, priorityColor } from '../lib/theme.svelte'
-  import type { Schedule, Task } from '../lib/types'
+  import type { Task } from '../lib/types'
+  import { dropUnfinished, storeUnfinished } from '../lib/unfinished'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
   import Icon from './Icon.svelte'
@@ -39,36 +63,38 @@
   interface Props {
     defaults?: Defaults
     onclose: () => void
-    onadded?: (task: Task) => void
+    onadded?: (tasks: Task[]) => void
     /** Called when it closes with text that wasn't added. */
-    onunfinished?: (text: string, description: string) => void
+    onunfinished?: (draft: Defaults) => void
+    /** Called with the project that it goes to, also when that changes. */
+    onplace?: (projectId: string) => void
     /** Without a border, for when it has a window of its own. */
     plain?: boolean
   }
-  let { defaults = {}, onclose, onadded, onunfinished, plain = false }: Props = $props()
+  let { defaults = {}, onclose, onadded, onunfinished, onplace, plain = false }: Props = $props()
 
   let text = $state(untrack(() => defaults.text ?? ''))
   let description = $state(untrack(() => defaults.description ?? ''))
-  let ignored = $state.raw<Ignored[]>([])
+  let ignored = $state.raw<Ignored[]>(untrack(() => defaults.ignored ?? []))
   let field: TaskText
   let about: HTMLTextAreaElement
   let form = $state<HTMLElement>()
 
-  // Choices made with the buttons, which win over what was typed.
-  let picked = $state<{
-    schedule?: Schedule
-    priority?: number
-    location?: { project_id: string; section_id: string | null }
-    assignee?: { id: string | null }
-    turns?: string[]
-    labels?: string[]
-  }>({})
+  let picked = $state<Picked>(untrack(() => defaults.picked ?? {}))
 
-  const base = $derived(picked.location ?? { project_id: defaults.project_id ?? inbox().id, section_id: defaults.section_id ?? null })
+  /** An unfinished task can be from before its project or section was deleted. */
+  const exists = ({ project_id, section_id }: { project_id?: string; section_id?: string | null }) =>
+    !!project_id && !!project(project_id) && (!section_id || store.sections.some(({ id }) => id === section_id))
+  const pickedPlace = $derived(picked.location && exists(picked.location) ? picked.location : undefined)
+  const base = $derived(pickedPlace ?? (exists(defaults) ? { project_id: defaults.project_id!, section_id: defaults.section_id ?? null } : { project_id: inbox().id, section_id: null }))
+  /** Nor is “today” still the day that it was started. */
+  const day = $derived(defaults.due_date && defaults.due_date < store.today ? store.today : defaults.due_date)
   const parsed = $derived(
     parse(text, { ...parseContext(base.project_id, !!defaults.parent_id), ignored }),
   )
+  const typedPlace = $derived(`${parsed.project_id ?? ''}/${parsed.section_id ?? ''}`)
   const location = $derived.by(() => {
+    if (pickedPlace && picked.over === typedPlace) return pickedPlace
     const project_id = parsed.project_id ?? base.project_id
     const inherited = project_id === base.project_id ? base.section_id : null
     return { project_id, section_id: parsed.section_id ?? inherited }
@@ -76,7 +102,7 @@
   const when = $derived<Schedule>(
     picked.schedule ?? {
       // Not today, as on that page, when it waits until later.
-      due_date: parsed.due_date ?? (parsed.wait_until ? null : defaults.due_date) ?? null,
+      due_date: parsed.due_date ?? (parsed.wait_until ? null : day) ?? null,
       due_time: parsed.due_time ?? null,
       recurrence: parsed.recurrence ?? null,
     },
@@ -97,13 +123,27 @@
     if (ids.length && !ids.includes(assignee?.id ?? '')) picked.assignee = { id: ids[0] }
     if (repeat) picked.schedule = repeating(when, repeat, store.today)
   }
-  const labels = $derived([...new Set([...(picked.labels ?? defaults.labels ?? []), ...parsed.labels])])
+  const labels = $derived([...new Set([...(picked.labels ?? defaults.labels ?? []), ...parsed.labels.filter((label) => !picked.unlabeled?.includes(label))])])
+  function relabel(next: string[]) {
+    picked.labels = next
+    picked.unlabeled = parsed.labels.filter((label) => !next.includes(label))
+  }
   const where = $derived(project(location.project_id))
   const section = $derived(store.sections.find(({ id }) => id === location.section_id))
 
+  $effect.pre(() => onplace?.(location.project_id))
+
   onDestroy(() => {
-    if (text.trim() || description.trim()) onunfinished?.(text, description)
+    const draft = unfinished()
+    if (draft) onunfinished?.(draft)
   })
+  /** Just now. State has its old value again while this goes away, which can be because of what was added. */
+  let added = false
+  const unfinished = (): Defaults | undefined => (!added && (text.trim() || description.trim()) ? { ...$state.snapshot(defaults), text, description, ignored, picked: $state.snapshot(picked), ...(pasted.length && text === pastedText ? { pasted: $state.snapshot(pasted), left } : { pasted: undefined, left: undefined }) } : undefined)
+  function onpagehide() {
+    const draft = store.user && unfinished()
+    if (draft) storeUnfinished(store.user!.id, draft)
+  }
 
   /** The task as it is now. */
   const input = () => ({
@@ -118,6 +158,8 @@
       ...(defaults.parent_id ? { parent_id: defaults.parent_id } : location),
   })
   function reset() {
+    added = true
+    void tick().then(() => (added = false))
     // Stay open for the next one.
     text = description = ''
     ignored = []
@@ -131,7 +173,7 @@
     if (separate) return addPasted()
     if (!parsed.content) return
     const task = addTask(input())
-    onadded?.(task)
+    onadded?.([task])
     // A subtask lights up right above this, which says enough.
     if (!defaults.parent_id) {
       // Say where it went when that isn't obvious.
@@ -142,20 +184,30 @@
     reset()
   }
 
+  function escape(event: KeyboardEvent) {
+    // Not when it closes something on top of this.
+    if (event.key !== 'Escape' || event.defaultPrevented || (event.target as Element).closest('[popover]')) return
+    event.preventDefault()
+    onclose()
+  }
+  /** Clicking between the fields doesn't leave the one that is in use. */
+  function keepFocus(event: MouseEvent) {
+    if (!(event.target as Element).closest('button, a, input, textarea, select, label, [popover]') && form?.contains(document.activeElement)) event.preventDefault()
+  }
+
   // Pasting a list offers to add every line as a task.
 
   const MAX_PASTED = 500
-  let pasted = $state<string[]>([])
-  let pastedText = $state('')
+  let pasted = $state<string[]>(untrack(() => defaults.pasted ?? []))
+  /** Lines that were too many. */
+  let left = $state(untrack(() => defaults.left ?? 0))
+  let pastedText = $state(untrack(() => (defaults.pasted ? (defaults.text ?? '') : '')))
   /** Whether to add them one by one, as long as the text wasn't changed since. */
   const separate = $derived(pasted.length > 0 && text === pastedText)
   function onpaste(event: ClipboardEvent) {
-    const lines = (event.clipboardData?.getData('text/plain') ?? '')
-      .split('\n')
-      // Without bullets, numbers and checkboxes.
-      .map((line) => line.replace(/^\s*(?:(?:[-*•]|\d+[.)])\s+)?(?:\[[ x]?\]\s+)?/i, '').trim())
-      .filter(Boolean)
+    const lines = linesOf(event.clipboardData?.getData('text/plain') ?? '')
     pasted = lines.length > 1 && !text.trim() ? lines.slice(0, MAX_PASTED) : []
+    left = Math.max(0, lines.length - MAX_PASTED)
     // Once the browser has put it in the field, which is after this.
     setTimeout(() => (pastedText = text))
   }
@@ -167,9 +219,10 @@
       const task = input()
       // Such as a line that is only a date.
       if (!task.content) task.content = line
-      return task.content.length > 2000 ? { ...task, content: `${task.content.slice(0, 1990)}…`, description: task.content } : task
+      return task.content.length > 2000 ? { ...task, content: `${task.content.slice(0, 1990)}…`, description: [task.content, task.description].filter(Boolean).join('\n\n').slice(0, 20_000) } : task
     })
-    addTasks(inputs)
+    const tasks = addTasks(inputs)
+    onadded?.(tasks)
     reset()
     toast(`${inputs.length} tasks added`, { icon: 'plus' })
   }
@@ -178,23 +231,29 @@
 <!-- What a button is for, once it shows what was chosen. -->
 {#snippet named(name: string)}<span class="visually-hidden">{name}: </span>{/snippet}
 
-<form class={['editor', { plain }]} bind:this={form} {@attach (element) => { if (!plain) element.scrollIntoView({ block: 'nearest' }) }} onsubmit={(event) => { event.preventDefault(); submit() }}>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="body" onkeydown={(event) => {
-    // Not when it closes something on top of this.
-    if (event.key === 'Escape' && !event.defaultPrevented && !(event.target as Element).closest('[popover]')) { event.preventDefault(); onclose() }
-  }}>
+<!-- The browser may show the page again as it was. -->
+<svelte:window {onpagehide} onpageshow={dropUnfinished} onkeydown={(event) => {
+  // The focus can be lost, such as by clicking next to a field. Not when something else is in use.
+  if (event.key !== 'Escape' || event.defaultPrevented || plain || form?.closest('dialog') || form?.contains(event.target as Node)) return
+  if ((event.target as Element).closest?.('input, textarea, select') || document.querySelector('dialog[open], [popover]:popover-open:not([role=status])')) return
+  event.preventDefault()
+  onclose()
+}} />
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<form class={['editor', { plain }]} bind:this={form} onkeydown={escape} onmousedown={keepFocus} {@attach (element) => { if (!plain) element.scrollIntoView({ block: 'nearest' }) }} onsubmit={(event) => { event.preventDefault(); submit() }}>
+  <div class="body">
     <div class="name">
       <TaskText bind:this={field} bind:value={text} bind:ignored {parsed} projectId={location.project_id} subtask={!!defaults.parent_id}
         placeholder={defaults.parent_id ? 'Subtask' : 'Task, “Water plants every Sunday @home p2”'} autofocus onsubmit={() => submit()} onleave={() => about.focus()} {onpaste} />
     </div>
     {#if separate}
       <p class="pasted small">
-        <span class="grow">These are {pasted.length} separate tasks.</span>
+        <span class="grow">{left ? `These are the first ${pasted.length} tasks. The other ${left} don’t fit, so paste those after this.` : `These are ${pasted.length} separate tasks.`}</span>
         <button type="button" class="link" onclick={() => { pasted = []; field.focus() }}>Keep as one</button>
       </p>
     {/if}
-    <textarea class="description" rows="1" bind:this={about} maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description"
+    <textarea class="description" rows="1" bind:this={about} maxlength="20000" bind:value={description} placeholder="Description" aria-label="Description" {@attach styles}
       onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit() } else if (event.key === 'ArrowUp' && !event.shiftKey && !about.selectionEnd) { event.preventDefault(); field.focus() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
     <div class="pills">
       <Popover class="pill {when.due_date ? 'set' : ''}">
@@ -213,7 +272,7 @@
       </Popover>
       <Popover class="pill {labels.length ? 'set' : ''}">
         {#snippet button()}<Icon name="label" size={15} /><span class="truncate">{#if labels.length}{@render named('Labels')}{/if}{labels.length ? labels.join(', ') : 'Labels'}</span>{/snippet}
-        {#snippet children()}<LabelMenu value={labels} onchange={(labels) => (picked.labels = labels)} />{/snippet}
+        {#snippet children()}<LabelMenu value={labels} onchange={relabel} />{/snippet}
       </Popover>
       {#if isShared(location.project_id)}
         <Popover class="pill {assignee ? 'set' : ''}">
@@ -235,7 +294,7 @@
         {/snippet}
         {#snippet children(close)}
           <ProjectMenu projectId={location.project_id} sectionId={location.section_id}
-            onpick={(project_id, section_id) => { picked.location = { project_id, section_id }; close() }} />
+            onpick={(project_id, section_id) => { picked.over = typedPlace === '/' ? undefined : typedPlace; picked.location = { project_id, section_id }; close() }} />
         {/snippet}
       </Popover>
     {/if}
@@ -249,7 +308,7 @@
 <style>
   /* Clear of the bar at the bottom of a phone. */
   .editor { scroll-margin-bottom: 90px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-raised); }
-  .plain { border: 0; }
+  .plain { border: 0; background: none; }
   /* Within an open task, tell it apart from the task itself. */
   :global(dialog) .editor:not(.plain) { background: var(--bg-row); }
   .editor:focus-within { border-color: var(--muted); }

@@ -22,6 +22,8 @@ export interface View {
   can: { view: boolean; add: boolean; change: boolean; complete: boolean; clear?: boolean; done?: boolean }
   /** For the owner, who may be in another time zone. */
   today: string
+  /** Theirs, to know the day without a connection. Not in what older versions stored. */
+  timezone?: string
   accent: string | null
   /** The look of the project, without its picture. */
   look?: Look | null

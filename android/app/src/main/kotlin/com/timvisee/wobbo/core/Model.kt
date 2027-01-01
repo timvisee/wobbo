@@ -172,7 +172,8 @@ fun toJson(value: Any?): JsonElement = when (value) {
     is Boolean -> JsonPrimitive(value)
     is List<*> -> kotlinx.serialization.json.JsonArray(value.map(::toJson))
     is Schedule -> json.encodeToJsonElement(value)
-    is Look -> json.encodeToJsonElement(value)
+    // The first version of the server doesn't take a position that is null.
+    is Look -> JsonObject((json.encodeToJsonElement(value) as JsonObject).filterValues { it != JsonNull })
     is TemplateData -> json.encodeToJsonElement(value)
     else -> error("Can't send $value")
 }

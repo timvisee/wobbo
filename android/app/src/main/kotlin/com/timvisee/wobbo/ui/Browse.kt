@@ -84,7 +84,7 @@ fun BrowsePage() {
             haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
         }
     }
-    LazyColumn(Modifier.fillMaxSize().background(tones.background).statusBarsPadding(), list, contentPadding = PaddingValues(bottom = 110.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(tones.background).statusBarsPadding(), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), 110.dp)) {
         item("account") {
             Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clip(shapes.medium).clickable(onClickLabel = "Accounts") { ui.accountSheet() }.padding(8.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
@@ -178,6 +178,7 @@ fun SearchPage() {
     // Prepared once, as it takes long for thousands of tasks.
     val texts = remember(state) { state.open.map { it to fold("${it.content} ${it.description} ${it.labels.joinToString(" ") { label -> "@$label" }}") } }
     val places = remember(state) { ui.places(state) }
+    val list = rememberLazyListState()
     val results = remember(query, state) {
         val words = fold(query).split(Regex("[\\s/]+")).filter { it.isNotEmpty() }
         fun matches(text: String) = fold(text).let { folded -> words.all { it in folded } }
@@ -193,8 +194,12 @@ fun SearchPage() {
             Found("completed", "Find “$text” in completed tasks", Symbol.Search) { ui.open("/completed/${android.net.Uri.encode(text)}") }
     }
     Column(Modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
-        Field(query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), hint = "Find tasks, projects, settings and more", icon = Symbol.Search, focus = query.isEmpty(), action = androidx.compose.ui.text.input.ImeAction.Go, sentences = false) { results.firstOrNull()?.run?.invoke() }
-        LazyColumn(Modifier.weight(1f).imePadding(), contentPadding = PaddingValues(bottom = 110.dp)) {
+        Field(query, {
+            query = it
+            // It would stay at what was on top, while better ones come above that.
+            list.requestScrollToItem(0)
+        }, Modifier.padding(horizontal = sides()).padding(horizontal = 16.dp, vertical = 10.dp), hint = "Find tasks, projects, settings and more", icon = Symbol.Search, focus = query.isEmpty(), action = androidx.compose.ui.text.input.ImeAction.Go, sentences = false) { results.firstOrNull()?.run?.invoke() }
+        LazyColumn(Modifier.weight(1f).imePadding(), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), 110.dp)) {
             if (query.isBlank()) {
                 item("start") {
                     Column {
@@ -238,7 +243,7 @@ private fun Ui.places(state: State): List<Found> = buildList {
 class Feed<T>(val items: List<T>?, val missing: Boolean, val more: (() -> Unit)?)
 
 @Composable
-fun <P, T> feed(path: String, type: KSerializer<P>, parts: (P) -> kotlin.Pair<List<T>, String?>, id: (T) -> String): Feed<T> {
+fun <P : Any, T> feed(path: String, type: KSerializer<P>, parts: (P) -> kotlin.Pair<List<T>, String?>, id: (T) -> String): Feed<T> {
     val ui = ui
     val (first, missing) = loaded(path, type)
     var older by remember(path) { mutableStateOf<List<T>>(emptyList()) }
@@ -331,7 +336,11 @@ fun ActivityPage(startAt: String?) {
     PageFrame("Activity") {
         item("filters") {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Select("Project", listOf<Pair<String?, String>>(null to "All projects") + state.data.projects.map { it.id to it.name }, projectId) { projectId = it }
+                Select("Project", listOf<Pair<String?, String>>(null to "All projects") + state.data.projects.map { it.id to it.name }, projectId) { next ->
+                    projectId = next
+                    // Or nothing is found, without showing why.
+                    if (next != null && state.membersOf(next).none { it.id == person }) person = null
+                }
                 if (people.size > 1) Select("Person", listOf<Pair<String?, String>>(null to "Everyone") + people.map { it.id to if (it.id == state.me) "${it.name} (you)" else it.name }, person) { person = it }
                 if (!connection.online && feed.items != null) Small("From when you were last connected.")
             }
@@ -399,7 +408,7 @@ fun TrashPage() {
                     }
                     TextLink("Restore") {
                         ui.actions.restore(item.tasks)
-                        ui.tell("Restored to ${state.project(task.projectId)?.name ?: "its project"}")
+                        ui.tell("Restored to ${state.project(task.projectId)?.name ?: "its project"}", "Open") { ui.openTask(task.id) }
                     }
                     IconButton(Symbol.Trash, "Delete ${task.content} for good", size = 18.dp) {
                         ui.ask("Delete ${quoted(task.content)} for good?", "This can’t be undone.", "Delete task") { ui.ask("DELETE", "/trash/${item.id}") { removed = removed + item.id } }

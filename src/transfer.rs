@@ -16,6 +16,8 @@ use crate::db::{self, Conn, Db};
 const TRANSIENT: &str = "task_changes";
 /// How many rows to add at once. Databases limit the values in a query.
 const ROWS: usize = 100;
+/// The same for pictures, as all of these are in memory.
+const PICTURES: usize = 5;
 
 struct Table {
     name: String,
@@ -292,7 +294,10 @@ async fn copy_table(source: &mut Conn, target: &mut Conn, table: &Table) -> Resu
     let insert = format!("INSERT INTO {} ({names})", table.name);
     let mut rows = sqlx::query(AssertSqlSafe(sql))
         .fetch(&mut *source)
-        .try_chunks(ROWS);
+        .try_chunks(match table.name.as_str() {
+            "project_images" => PICTURES,
+            _ => ROWS,
+        });
     let mut count = 0;
     while let Some(rows) = rows.try_next().await? {
         count += rows.len() as i64;

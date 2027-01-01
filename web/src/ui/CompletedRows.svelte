@@ -44,7 +44,7 @@
     <li class={['row', { selected }]} data-completed={task.id} {@attach completedRow(task)} {onmousedowncapture} onclickcapture={(event) => onclickcapture(event, task)}>
       <button type="button" class="reopen" title={isChoosing() ? 'Select' : 'Reopen'} aria-label="{isChoosing() ? 'Select' : 'Reopen'} {task.content}" aria-pressed={isChoosing() ? selected : undefined} onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)); void resumeKeys() }}><Icon name="check" size={12} /></button>
       <button type="button" class="open grow muted" data-open onclick={() => { clearSelection(); openTask(task.id) }}>{#if selected}<span class="visually-hidden">Selected:</span> {/if}{task.content}</button>
-      {#if showProject}<span class="muted small">{project(task.project_id)?.name}</span>{/if}
+      {#if showProject}<span class="muted small truncate where">{project(task.project_id)?.name}</span>{/if}
       <button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {task.content}" onclick={() => { deleteTasks([$state.snapshot(task)]); void resumeKeys() }}><Icon name="trash" size={16} /></button>
     </li>
   {/each}
@@ -53,7 +53,7 @@
 
 <style>
   .delete { margin: -5px 0; color: var(--muted); }
-  @media (hover: hover) { .delete { opacity: 0; } li:hover .delete, .delete:focus-visible { opacity: 1; } }
+  @media (hover: hover) { .delete { opacity: 0; pointer-events: none; } li:hover .delete, .delete:focus-visible { opacity: 1; pointer-events: auto; } }
   /* As wide as other tasks, with the circles and text below each other. */
   ul { --side: 8px; margin: 0 -6px; }
   ul.card { --side: 11px; margin: 0; }
@@ -72,5 +72,6 @@
   [data-open]:focus-visible { outline: none; }
   .open:hover { color: var(--text); }
   .grow { overflow-wrap: anywhere; }
+  .where { flex: none; max-width: 35%; }
   .more { padding: 8px 2px; }
 </style>

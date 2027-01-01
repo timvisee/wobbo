@@ -1,7 +1,7 @@
 import http from 'node:http'
 import type { Socket } from 'node:net'
 import type { Page } from '@playwright/test'
-import { App, expect, newPerson, test as base } from './app'
+import { App, expect, newPerson, takePort, test as base } from './app'
 
 /** Sits between browser and server, to break the connection in several ways. */
 class Proxy {
@@ -66,8 +66,18 @@ class Proxy {
     })
     this.server.on('connection', (socket) => { this.sockets.add(socket); socket.on('close', () => this.sockets.delete(socket)) })
   }
-  start = () => new Promise<void>((done) => this.server.listen(0, '127.0.0.1', () => { this.url = `http://localhost:${(this.server.address() as { port: number }).port}`; done() }))
-  stop = () => { this.server.closeAllConnections(); this.server.close() }
+  private release = async () => {}
+  async start() {
+    const { port, release } = await takePort()
+    this.release = release
+    await new Promise<void>((done) => this.server.listen(port, '127.0.0.1', done))
+    this.url = `http://localhost:${port}`
+  }
+  stop() {
+    this.server.closeAllConnections()
+    this.server.close()
+    return this.release()
+  }
   set(mode: Proxy['mode']) {
     this.mode = mode
     if (mode !== 'up') for (const socket of this.sockets) socket.destroy()
@@ -79,7 +89,7 @@ const test = base.extend<{ connection: Proxy; app: App }>({
     const proxy = new Proxy(server.url)
     await proxy.start()
     await use(proxy)
-    proxy.stop()
+    await proxy.stop()
   },
   app: async ({ page, connection }, use) => {
     const app = new App(page, connection.url)
@@ -465,6 +475,7 @@ test('keeps new tasks in their project when only the section or task they were i
   const parent = await app.addTask('Prune roses', { project_id: project.id })
   await app.open('/project/' + project.id, 'Garden')
   await expect(page.getByText('Beds')).toBeVisible()
+  await expect(app.row('Prune roses')).toBeVisible()
   connection.set('dead')
   await isOffline(app)
   await app.quickAdd('Plant tulips /Beds')
@@ -727,4 +738,30 @@ test('sends what several tabs changed without a connection, once and in order', 
     await isOnline(each)
     await expect(each.page.locator('main [data-task]')).toHaveCount(3)
   }
+})
+
+test('a deleted project never takes along what was moved out of it', async ({ app, connection }) => {
+  const { page } = app
+  const { id } = await app.api('POST', '/projects', { name: 'Garden', color: 'teal', layout: 'list' })
+  await app.addTask('Weeds', { project_id: id })
+  await app.open(`/project/${id}`, 'Garden')
+  // Moving it doesn't arrive for now.
+  connection.refuse = /project_id/
+  await app.nameOf('Weeds').click({ button: 'right' })
+  await page.getByRole('button', { name: 'Move to…' }).click()
+  await page.locator('.menu:visible').last().getByRole('button', { name: 'Inbox' }).click()
+  await expect(app.row('Weeds')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Project actions' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await app.sure('Delete project')
+  // Undoing the move would put it back in there.
+  await expect(page.getByText('“Garden” deleted')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(1)
+  await page.goto(`${app.url}/healthz`)
+  await page.waitForTimeout(1000)
+  expect((await app.task('Weeds'))?.project_id).toBe(id)
+  connection.refuse = undefined
+  await app.open('/inbox', 'Inbox')
+  await app.saved((state) => state.projects.some((project) => project.id === id)).toBe(false)
+  await app.savedTask('Weeds').not.toBeNull()
 })

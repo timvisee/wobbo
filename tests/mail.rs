@@ -22,6 +22,8 @@ enum Kind {
     Plain,
     Login,
     Refuses,
+    /// Its password changed.
+    Locked,
     Slow,
 }
 
@@ -42,7 +44,8 @@ async fn mail_server(kind: Kind) -> (SmtpConfig, Inbox) {
         host: "127.0.0.1".into(),
         port,
         security: Security::None,
-        login: (kind == Kind::Login).then(|| ("robot".to_owned(), "secret word".to_owned()).into()),
+        login: matches!(kind, Kind::Login | Kind::Locked)
+            .then(|| ("robot".to_owned(), "secret word".to_owned()).into()),
         from: "Tasks <todo@example.com>".parse().unwrap(),
         timeout: Duration::from_millis(if kind == Kind::Slow { 300 } else { 10_000 }),
     };
@@ -57,8 +60,11 @@ async fn talk(stream: tokio::net::TcpStream, kind: Kind, inbox: Inbox) {
     while let Ok(Some(line)) = lines.next_line().await {
         said += &format!("{line}\n");
         let answer = match line.split(' ').next().unwrap() {
-            "EHLO" if kind == Kind::Login => "250-test\r\n250 AUTH PLAIN\r\n",
+            "EHLO" if matches!(kind, Kind::Login | Kind::Locked) => {
+                "250-test\r\n250 AUTH PLAIN\r\n"
+            }
             "EHLO" => "250 test\r\n",
+            "AUTH" if kind == Kind::Locked => "535 Wrong password\r\n",
             "AUTH" => "235 welcome\r\n",
             "RCPT" if kind == Kind::Refuses => "550 No such person here\r\n",
             "DATA" if kind == Kind::Slow => {
@@ -205,6 +211,44 @@ async fn everything_works_without_email() {
     anna.err("POST", "/auth/forgot", input.clone(), 400).await;
     anna.err("POST", "/invites", input, 400).await;
     anna.ok("POST", "/invites", NONE).await;
+}
+
+/// An administrator can correct the password meanwhile. An address stays wrong.
+#[tokio::test]
+async fn emails_wait_while_the_password_is_wrong() {
+    for (kind, left) in [(Kind::Locked, 1), (Kind::Refuses, 0)] {
+        let (smtp, _) = mail_server(kind).await;
+        let app = app_with(|config| config.smtp = Some(smtp)).await;
+        tokio::spawn(app.clone().send_notifications());
+        let server = Server(app.clone().router());
+        let mut anna = server.register("anna", None).await;
+        let project = anna.project("Home").await;
+        let path = format!("/projects/{project}/invites");
+        let invite = anna
+            .ok("POST", &path, json!({ "allow_signup": true }))
+            .await;
+        let mut bob = server.register("bob", Some(&token(&invite))).await;
+        let bob_id = id(&bob.state().await["user"]);
+        bob.ok("PUT", "/me/notifications/email", NONE).await;
+        let settings = json!({ "settings": { "notify_assigned": true } });
+        bob.ok("PATCH", "/me", settings).await;
+        let task = json!({ "content": "Paint", "project_id": project, "assignee_id": bob_id });
+        anna.task(task).await;
+        let count = async |sql: &'static str| -> i64 {
+            sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
+        };
+        assert_eq!(count("SELECT COUNT(*) FROM notify_queue").await, 1);
+        hurry(&app).await;
+        // It's sent in the background.
+        for _ in 0..100 {
+            let tried = "SELECT COUNT(*) FROM notify_queue WHERE next_at = 0";
+            if count(tried).await == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(count("SELECT COUNT(*) FROM notify_queue").await, left);
+    }
 }
 
 /// Skip the wait that combines emails.

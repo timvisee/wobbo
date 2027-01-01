@@ -74,10 +74,11 @@ fun turnsOf(task: Task, members: List<Member>): List<Member> {
     return task.turns.mapNotNull { id -> members.find { it.id == id } }.takeIf { it.size > 1 } ?: emptyList()
 }
 
+/** Whose turn it is after the current one. Skips who can’t sign in, they keep their place. */
 fun nextTurn(task: Task, members: List<Member>): Member? {
-    val people = turnsOf(task, members).filter { !it.disabled }
-    if (people.isEmpty()) return null
-    return people[(people.indexOfFirst { it.id == task.assigneeId } + 1) % people.size]
+    val people = turnsOf(task, members)
+    val from = people.indexOfFirst { it.id == task.assigneeId } + 1
+    return (people.drop(from) + people.take(from)).find { !it.disabled }
 }
 
 enum class Repeat(val title: String) { Day("every day"), Week("every week"), Fortnight("every 2 weeks"), Month("every month") }

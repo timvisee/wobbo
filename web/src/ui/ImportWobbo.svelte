@@ -54,7 +54,7 @@
   <form onsubmit={next}>
     <p class="muted">Get your projects from another server, with completed tasks, comments and labels. You choose the projects in the next step.</p>
     <OtherWobbo purpose="import" bind:address bind:checked bind:token bind:error {busy}>
-      <p class="small muted">It’s only used now and isn’t saved here. <em>Read</em> is enough, and the key expires by itself after a day.</p>
+      <p class="small muted">It’s only used now and isn’t saved here. <em>Read</em> is enough, and the key expires by itself after an hour.</p>
     </OtherWobbo>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if progress}<div role="status"><Loading small text={progress} /></div>{/if}

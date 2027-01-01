@@ -28,12 +28,12 @@
   })
   function load() {
     const wanted = query
-    void ask<Page>('GET', `/admin/log?${wanted}`).then((result) => { if (wanted !== query) return
+    return ask<Page>('GET', `/admin/log?${wanted}`).then((result) => { if (wanted !== query) return
       page = result ?? page
       failed = !page
     })
   }
-  $effect(load)
+  $effect(() => void load())
   async function more() {
     const wanted = query
     busy = true
@@ -77,6 +77,7 @@
   .filters { flex-wrap: wrap; margin: 14px 0 6px; }
   .filters .grow { min-width: 190px; }
   .filters select { width: auto; }
+  @media (max-width: 760px) { .filters .grow { flex-basis: 100%; } .filters select, .filters :global(.picker-btn) { flex: 1; max-width: none; font-size: 16px; } }
   table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.4; }
   th { text-align: left; font-size: 13px; color: var(--muted); }
   th, td { padding: 8px 18px 8px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; overflow-wrap: anywhere; }

@@ -192,3 +192,17 @@ async fn new_projects_can_come_with_a_look() {
         assert_eq!(look["image"], NONE);
     }
 }
+
+#[tokio::test]
+async fn the_first_android_app_sends_null_for_what_a_look_does_not_have() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let id = new_id();
+    let look_in =
+        json!({ "tint": "blue", "header": null, "image": null, "position": null, "emoji": "🎉" });
+    let project =
+        json!({ "id": id, "name": "Trip", "color": "blue", "layout": "list", "look": look_in });
+    let body = json!({ "project": project, "sections": [], "tasks": [] });
+    anna.ok("POST", "/templates/use", body).await;
+    assert_eq!(look(&mut anna, &id).await["emoji"], "🎉");
+}

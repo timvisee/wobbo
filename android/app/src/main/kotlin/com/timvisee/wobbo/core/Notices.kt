@@ -58,7 +58,7 @@ fun describeNotice(notice: Notice, today: String): String {
     return when (notice.kind) {
         "assigned" -> "$who assigned this to you"
         "turn" -> "It’s your turn"
-        "comment" -> "$who: ${notice.body}"
+        "comment" -> "$who: ${plainOf(notice.body)}"
         "joined" -> "$who joined this project"
         "sync", "sync_off" -> notice.body
         // After the title.

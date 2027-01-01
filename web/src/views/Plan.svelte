@@ -6,11 +6,11 @@
   import { addDays, describeRule, format, formatDate, formatTime, localDate } from '../lib/dates'
   import { isLost, toContent } from '../lib/focus'
   import { describeDay, isSuggestion, usualPace } from '../lib/plan'
-  import { choose, chosen, completeNow, finishPlan, finishWhenDone, goBack, letGo, myDay, openPlan, planAgain, progress, saveOrder, skipTo } from '../lib/plan.svelte'
+  import { candidates, choose, chosen, completeNow, finishPlan, finishWhenDone, goBack, letGo, myDay, openPlan, planAgain, progress, saveOrder, skipTo } from '../lib/plan.svelte'
   import { go, openTask } from '../lib/router.svelte'
   import { hint as shortcut, isOff, lettersWork } from '../lib/shortcuts.svelte'
   import { isShared, membersOf, project, schedule, store, subtasksOf, task as findTask } from '../lib/store.svelte'
-  import { load } from '../lib/sync.svelte'
+  import { connection, load } from '../lib/sync.svelte'
   import { color, labelColor, PRIORITY_NAMES, priorityColor } from '../lib/theme.svelte'
   import { announce } from '../lib/toasts.svelte'
   import type { Schedule } from '../lib/types'
@@ -20,7 +20,7 @@
   import Landscape, { inkOf, lightAt } from '../ui/Landscape.svelte'
   import Weather from '../ui/Weather.svelte'
   import { seasonAt } from '../lib/season'
-  import Links from '../ui/Links.svelte'
+  import Linkify from '../ui/Linkify.svelte'
   import Popover from '../ui/Popover.svelte'
   import TaskList from '../ui/TaskList.svelte'
 
@@ -46,6 +46,8 @@
   let completed = $state.raw<string[]>([])
   $effect(() => {
     void number
+    // And once the server knows about it.
+    void connection.loads
     // The pace looks back eight weeks, and this loads again after every choice.
     load<{ recent: { at: number }[] }>('/stats?days=70').then((stats) => (completed = (stats?.recent ?? []).map(({ at }) => localDate(at)))).catch(() => {})
   })
@@ -109,7 +111,7 @@
 
   let later = $state<HTMLElement>()
   function onkeydown(event: KeyboardEvent) {
-    if (isOff(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
+    if (isOff(event) || document.querySelector('dialog[open]') || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
     if ((event.target as Element).closest('input, textarea, select, dialog, [popover], [data-task]')) return
     const { key } = event
     const actions: Record<string, (() => void) | undefined> = {
@@ -170,7 +172,7 @@
           <article aria-label="Task {number} of {total}" in:arrive|global out:leave>
             <p class="top"><span class={['why', current!.reason]}>{why}</span><span class="muted count">{number} of {total}</span></p>
             <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{task.content}</button></h2>
-            {#if task.description}<p class="description muted"><Links text={task.description} /></p>{/if}
+            {#if task.description}<p class="description muted"><Linkify text={task.description} /></p>{/if}
             <p class="details muted">
               <span><i class="dot" style:background={color(project(task.project_id)?.color ?? '')}></i>{project(task.project_id)?.name}</span>
               {#if task.parent_id && findTask(task.parent_id)}<span><Icon name="subtasks" size={15} />{findTask(task.parent_id)!.content}</span>{/if}
@@ -224,7 +226,7 @@
       {#if day.length > 1}<p class="small muted tip">Drag tasks into the order you want to do them. Those with a time follow the clock.</p>{/if}
       <div class="row end">
         {#if canGoBack}<button type="button" class="quiet" onclick={() => act(goBack, true)}><Icon name="left" size={16} />Back</button>
-        {:else}<button type="button" class="quiet" onclick={planAgain}><Icon name="repeat" size={16} />Go through it again</button>{/if}
+        {:else if candidates().length}<button type="button" class="quiet" onclick={planAgain}><Icon name="repeat" size={16} />Go through it again</button>{/if}
         <span class="grow"></span>
         <button type="button" class="btn primary" onclick={() => { finishPlan(); go('/today') }}>Start my day<Icon name="right" size={16} /></button>
       </div>
@@ -272,7 +274,8 @@
 
   .choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   .choices > button, .later > :global(button) { position: relative; display: grid; justify-items: center; gap: 1px; width: 100%; min-width: 0; padding: 14px 8px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-raised); text-align: center; transition: transform 0.12s, border-color 0.12s; }
-  .choices > button:hover, .later > :global(button:hover) { border-color: var(--accent); transform: translateY(-2px); }
+  /* On a phone this would stay, as if it's the answer for the next task too. */
+  @media (hover: hover) { .choices > button:hover, .later > :global(button:hover) { border-color: var(--accent); transform: translateY(-2px); } }
   .choices > button > :global(svg), .later > :global(button > svg) { margin-bottom: 5px; color: var(--accent); }
   .main { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent); }
   .main :global(svg), .main .hint, .main kbd { color: inherit !important; }

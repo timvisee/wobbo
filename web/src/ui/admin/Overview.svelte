@@ -28,17 +28,19 @@
   let failed = $state(false)
   let kind = $state<Kind | 'all'>(DEFAULT_KIND)
 
-  $effect(() => {
+  function loadCounts() {
     const midnight = new Date(`${store.today}T00:00`).getTime()
-    void ask<Statistics>('GET', `/admin/statistics?today=${midnight}`).then((result) => { statistics = result ?? statistics; failed = !statistics })
-  })
+    return ask<Statistics>('GET', `/admin/statistics?today=${midnight}`).then((result) => { statistics = result ?? statistics; failed = !statistics })
+  }
+  $effect(() => void loadCounts())
   // The page waits for these, or the rest would move down a moment later.
   let ready = $state(false)
-  void Promise.all([ask<typeof jobs>('GET', '/admin/jobs'), ask<ShownOptions>('GET', '/admin/options')]).then(([work, shown]) => {
+  const load = () => Promise.all([ask<typeof jobs>('GET', '/admin/jobs'), ask<ShownOptions>('GET', '/admin/options')]).then(([work, shown]) => {
     jobs = work
     options = shown?.options
     ready = true
   })
+  void load()
   $effect(() => {
     const wanted = who?.id ?? ''
     void ask<typeof activity>('GET', `/admin/activity?user=${wanted}`).then((result) => { if (wanted === (who?.id ?? '')) activity = result })
@@ -99,7 +101,7 @@
       <div><dt>Webhooks</dt><dd>{server.webhooks ? `${count.webhooks.toLocaleString()} on, ${many(count.waiting_deliveries, 'event')} waiting` : 'Turned off'}</dd></div>
     </dl>
   </section>
-{:else}<Loading {failed} retry={() => location.reload()} />{/if}
+{:else}<Loading {failed} retry={() => Promise.all([loadCounts(), load()])} />{/if}
 
 <style>
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 22px 28px; margin: 4px 0 34px; }

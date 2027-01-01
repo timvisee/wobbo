@@ -11,7 +11,7 @@
   const pick = (keys: (string[] | false)[]) => keys.filter((key) => !!key)
   const keys = pick([
     on && ['q', 'Add a task'], [on ? '/ or Ctrl K' : 'Ctrl K', 'Search and jump to'], on && ['g then i', 'Go to inbox'], on && ['g then t', 'Go to today'],
-    on && ['g then u', 'Go to upcoming'], on && uses('plan') && ['g then p', 'Plan my day'], on && ['g then s', 'Go to settings'], on && ['m', 'Show or hide the sidebar'],
+    on && ['g then u', 'Go to upcoming'], on && uses('plan') && ['g then p', 'Plan my day'], on && ['g then n', 'See notifications'], on && ['g then s', 'Go to settings'], on && ['m', 'Show or hide the sidebar'],
     [on ? 'z or Ctrl Z' : 'Ctrl Z', 'Undo what you just did'], ['Esc', 'Close'], on && ['?', 'Show this help'],
   ])
   const taskKeys = pick([
@@ -31,6 +31,10 @@
     uses('waiting') && ['wait until monday', 'Hide it until then'],
     ['#project /section', 'Where it goes'], ['@label', 'Label'], ['+name', 'Assign'], ['p1, p2, p3', 'Priority'],
   ])
+  const styles = [
+    ['**bold**, *italic*, ~~gone~~', 'Bold, italic and crossed out'], ['- item, 1. item', 'A list'], ['- [ ] item', 'A box to check off'],
+    ['# title, > quote, `code`', 'Titles, quotes and code'], ['[name](https://…)', 'A link with a name'],
+  ]
 </script>
 
 <Modal title="Tips and shortcuts" {onclose} width={540}>
@@ -44,6 +48,9 @@
     <dl>{#each examples as [text, meaning]}<dt><code>{text}</code></dt><dd>{meaning}</dd>{/each}</dl>
     <p class="small muted">Recognized words light up. Click on one to keep it as plain text.</p>
     <p class="small muted">Paste a list to add every line as a task.{' '}<span class="mouse">Right-click a task for more actions.</span></p>
+    <h3>In descriptions and comments</h3>
+    <dl>{#each styles as [text, meaning]}<dt><code>{text}</code></dt><dd>{meaning}</dd>{/each}</dl>
+    <p class="small muted mouse">Ctrl B and Ctrl I do that too. Paste an address over a few words to make those a link.</p>
     <div class="mouse">
       <h3>Tasks on screen</h3>
       <dl>{#each taskKeys as [key, meaning]}<dt><kbd>{key}</kbd></dt><dd>{meaning}</dd>{/each}</dl>

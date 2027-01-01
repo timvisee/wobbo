@@ -1,7 +1,6 @@
 <script lang="ts">
   // Assign a task, or let people take turns. That needs a task that repeats, so
   // it's offered to make it do so.
-  import { untrack } from 'svelte'
   import { REPEATS, nextTurn, turnsOf, type Repeat } from '../lib/chores'
   import { MANY, findPeople } from '../lib/people'
   import { uses } from '../lib/settings.svelte'
@@ -32,7 +31,10 @@
 
   /** Who take part, in order, while setting it up. */
   let chosen = $state<string[]>()
+  /** Only the first time, not while searching. */
+  let began = false
   function setUp() {
+    began = false
     // In a small group most likely everyone, starting with who does it now.
     const everyone = members.map(({ id }) => id).sort((a, b) => Number(b === task.assignee_id) - Number(a === task.assignee_id))
     chosen = turns.length ? turns.map(({ id }) => id) : members.length > MANY ? everyone.slice(0, 1) : everyone
@@ -53,7 +55,7 @@
     <div class="menu">
       {#each found.shown as { id, name }, i (id)}
         <button type="button" aria-pressed={placeOf(id) > 0} aria-label={placeOf(id) ? `${name}, number ${placeOf(id)}` : name} onclick={() => toggle(id)}
-          {@attach (element) => { if (i === 0 && untrack(() => !query)) element.focus() }}>
+          {@attach (element) => { if (i === 0 && !began) { began = true; element.focus() } }}>
           <Avatar {id} {name} /><span class="truncate">{name}</span>
           <span class={['place', { on: placeOf(id) }]}>{placeOf(id) || ''}</span>
         </button>

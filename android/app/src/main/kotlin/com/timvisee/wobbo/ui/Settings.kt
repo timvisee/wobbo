@@ -2,6 +2,8 @@
 
 package com.timvisee.wobbo.ui
 
+import android.provider.DocumentsContract
+import androidx.compose.runtime.DisposableEffect
 import android.Manifest
 import android.app.AlarmManager
 import android.content.Context
@@ -37,6 +39,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.timvisee.wobbo.widget.AddWidget
+import com.timvisee.wobbo.widget.ListWidget
+import com.timvisee.wobbo.widget.TodayWidget
+import com.timvisee.wobbo.widget.Widgets
 import com.timvisee.wobbo.BuildConfig
 import com.timvisee.wobbo.app
 import com.timvisee.wobbo.core.*
@@ -68,10 +74,12 @@ object Device {
     fun chooseTheme(context: Context, value: String) {
         theme = value
         prefs(context).edit().putString("theme", value).apply()
+        Widgets.updateSoon(context)
     }
     fun chooseColors(context: Context, value: FromDevice) {
         colors = value
         prefs(context).edit().putString("colors", value.name).apply()
+        Widgets.updateSoon(context)
     }
 }
 
@@ -140,6 +148,20 @@ private fun GeneralSettings() = FormPage("General") {
     Part("Projects", Symbol.List) {
         Toggle("Show the look of projects", "Their backgrounds, headers and emoji. Turn it off for a calmer view, just for you.", settings.looks) { ui.actions.updateSettings("looks" to it) }
         Select("Completed tasks in projects", listOf("section" to "In their section", "below" to "Below everything"), settings.completedIn, about = "Where to show them, once turned on under View") { ui.actions.updateSettings("completed_in" to it) }
+    }
+    // Not every home screen can do this, and then it's in its own list of widgets.
+    if (Widgets.canPlace(ui.context)) Part("Widgets on your home screen", Symbol.Today) {
+        for ((title, about, widget) in listOf(
+            Triple("Today", "What to do today, to check off right away", TodayWidget::class.java),
+            Triple("List", "A project, label or other list of your choice", ListWidget::class.java),
+            Triple("Add task", "A button to add a task right away", AddWidget::class.java),
+        )) Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(title, style = type.bodyLarge)
+                Small(about)
+            }
+            TextLink("Add", Modifier.semantics { contentDescription = "Add the widget $title" }) { Widgets.place(ui.context, widget) }
+        }
     }
 }
 
@@ -310,12 +332,13 @@ private fun ReminderSettings() = FormPage("Reminders") {
     fun usePush() {
         val choices = PushReceiver.distributors(ui.context)
         fun start(name: String) = ui.launch {
-            if (!PushReceiver.start(ui.context, ui.space, name)) ui.space.tell("Your server can’t send notifications right now", error = true)
+            if (!PushReceiver.start(ui.context, ui.space, name)) return@launch ui.space.tell("Your server can’t send notifications right now", error = true)
             // The address arrives a moment later.
             repeat(6) {
                 kotlinx.coroutines.delay(1000)
                 times++
             }
+            if (!notifier.isPushed(ui.space.id)) ui.space.tell("${appName(ui.context, name)} didn’t set that up. Open it to see whether it works, and try again", error = true)
             status.reload()
         }
         if (choices.size == 1) start(choices[0]) else if (choices.isNotEmpty()) ui.sheet("Get them through") { close -> for (name in choices) Item(appName(ui.context, name)) { close(); start(name) } }
@@ -570,7 +593,7 @@ private fun Ui.changePassword(has: Boolean) = sheet("Password") { close ->
         Field(password, { password = it }, label = "New password", secret = true, max = 256)
         Small("A few random words work well, like “lamp tulip orbit”.")
         Field(again, { again = it }, label = "New password, again", secret = true, max = 256)
-        Toggle("Also remove my API keys, webhooks, ntfy topic, calendar link and wall displays", checked = revoke) { revoke = it }
+        Toggle("Someone else got in: also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links", checked = revoke) { revoke = it }
         ErrorText(if (again.isNotEmpty() && again.length >= password.length && again != password) "These are not the same" else error)
         Button("Save password", Modifier.fillMaxWidth(), Weight.Primary, enabled = password.isNotEmpty() && again == password && (!has || current.isNotEmpty())) {
             error = ""
@@ -613,7 +636,17 @@ private fun Ui.confirmTwoStep(title: String, text: String, button: String, path:
 }
 private fun codesIn(result: JsonObject) = (result["codes"] as? JsonArray)?.mapNotNull { it.text }.orEmpty()
 
-private fun Ui.showCodes(codes: List<String>, button: String = "Done", next: () -> Unit = {}) = sheet("Backup codes", full = true) { close -> Codes(codes, button) { close(); next() } }
+private fun Ui.showCodes(codes: List<String>, button: String = "Done", next: () -> Unit = {}) {
+    var saved = false
+    sheet("Backup codes", full = true) { close -> Codes(codes, button) { saved = true; close(); next() } }
+    onSheetClosed {
+        // The ones from before don't work anymore, so these can't be lost by swiping them away.
+        if (!saved) {
+            showCodes(codes, button, next)
+            tell("Save these codes first. The ones from before don’t work anymore.")
+        }
+    }
+}
 
 @Composable
 private fun Codes(codes: List<String>, button: String, done: () -> Unit) {
@@ -726,13 +759,17 @@ private fun DataSettings() = FormPage("Import, export and calendar") {
     Part("Export", Symbol.Download, "Save all projects, tasks and comments you have access to, including completed tasks, as a JSON file.") {
         val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) ui.launch {
+                // Android made the file already, and an empty one looks like a backup.
+                suspend fun discard() = withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(ui.context.contentResolver, uri) } }
                 try {
                     val text = ui.space.api.send("GET", "/export").body
                     withContext(Dispatchers.IO) { ui.context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text) } }
                     ui.tell("Export saved")
                 } catch (error: ApiError) {
+                    discard()
                     ui.space.tell(error.message.ifEmpty { "This isn’t possible while offline" }, error = true)
                 } catch (error: java.io.IOException) {
+                    discard()
                     ui.space.tell("The file couldn’t be saved", error = true)
                 }
             }
@@ -743,13 +780,19 @@ private fun DataSettings() = FormPage("Import, export and calendar") {
         // Only known right after creating it.
         var link by remember { mutableStateOf("") }
         val has = state.user?.hasCalendar == true
-        fun create() = ui.ask("POST", "/me/calendar") { link = ui.space.account.server + it["path"].text.orEmpty() }
+        var busy by remember { mutableStateOf(false) }
+        fun create() {
+            // A second tap can come before the button knows.
+            if (busy) return
+            busy = true
+            ui.ask("POST", "/me/calendar") { link = ui.space.account.server + it["path"].text.orEmpty() }.invokeOnCompletion { busy = false }
+        }
         if (link.isNotEmpty()) {
             LinkRow(link, "Calendar link")
             Small("Copy it now, it won’t be shown again.")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Button(if (has) "Create a new link" else "Create link") { if (has) ui.ask("Create a new calendar link?", "Calendars that use the current one stop updating.", "Create new link") { create() } else create() }
+            Button(if (has) "Create a new link" else "Create link", busy = busy) { if (has) ui.ask("Create a new calendar link?", "Calendars that use the current one stop updating.", "Create new link") { create() } else create() }
             if (has) Button("Remove link") { ui.ask("Remove the calendar link?", "Calendars that use it stop updating.", "Remove calendar link") { ui.ask("DELETE", "/me/calendar") { link = ""; ui.tell("Calendar link removed") } } }
         }
     }
@@ -757,6 +800,7 @@ private fun DataSettings() = FormPage("Import, export and calendar") {
 
 @Composable
 private fun Tips() = FormPage("Tips") {
+    val ui = ui
     val state = state
     @Composable
     fun Tip(what: String, meaning: String) = Column(Modifier.padding(vertical = 5.dp)) {
@@ -772,6 +816,11 @@ private fun Tips() = FormPage("Tips") {
         Tip("Hold and drag", "Move it to another place, section or day")
         Tip("Pull down", "Check for changes")
     }
+    Part("Without opening the app") {
+        Tip("Hold the icon of Wobbo", "Add a task, search or go to today")
+        if (Widgets.canPlace(ui.context)) Tip("Widgets", "See your lists on the home screen and check things off. Add them under Settings, General.")
+        Tip("Share something to Wobbo", "Add it as a task, such as a page or a message")
+    }
     Part("Type these when adding a task", about = "Recognized words light up. Tap one to keep it as plain text.") {
         Tip("tomorrow 17:00, next friday, 5 jan, in 2 weeks", "Date and time")
         Tip("every day, every 2 weeks on mon, every last day", "Repeat")
@@ -783,6 +832,13 @@ private fun Tips() = FormPage("Tips") {
         Tip("+name", "Assign")
         Tip("p1, p2, p3", "Priority")
         Small("Paste a list to add every line as a task.")
+    }
+    Part("In descriptions and comments") {
+        Tip("**bold**, *italic*, ~~gone~~", "Bold, italic and crossed out")
+        Tip("- item, 1. item", "A list")
+        Tip("- [ ] item", "A box to check off")
+        Tip("# title, > quote, `code`", "Titles, quotes and code")
+        Tip("[name](https://…)", "A link with a name")
     }
 }
 

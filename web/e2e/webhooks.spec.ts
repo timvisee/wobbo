@@ -54,7 +54,7 @@ test('tells other services what happens', async ({ app, service }) => {
   await expect(deliveries.first()).toContainText('Delivered')
 
   await page.getByLabel('Home Assistant is on').uncheck()
-  await expect(page.getByText('Off', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Home Assistant is on')).not.toBeChecked()
   await app.addTask('Silent')
   await page.getByRole('button', { name: 'Edit Home Assistant' }).click()
   await expect(page.getByLabel('Task changed')).not.toBeChecked()

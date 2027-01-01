@@ -5,7 +5,7 @@ import { completeTasks, deleteTasks, reorderTasks, updateTasks } from './actions
 import { clearSelection, completedRows, isChoosing, selectCompletedRange, selectRange, selectedCompleted, selectedTasks, taskOfRow, taskRows, toggleCompleted, toggleSelected } from './selection.svelte'
 import { isLost, toContent } from './focus'
 import { announce } from './toasts.svelte'
-import { subtasksOf, task as findTask } from './store.svelte'
+import { descendantsOf, subtasksOf, task as findTask } from './store.svelte'
 
 /** The last task that had the focus, to continue there when it goes away. */
 let last: { id: string; index: number; path: string } | undefined
@@ -52,19 +52,24 @@ export function moveTask(row: HTMLElement, by: number): boolean {
   const task = findTask(row.dataset.task!)
   if (!task || !by) return false
   let ids: string[]
+  /** Those on the page. Completed ones and such can be in between. */
+  let visible: string[]
   const list = row.closest('[data-ordered]')
   if (task.parent_id && row.parentElement?.parentElement?.classList.contains('children')) {
     ids = subtasksOf(task.parent_id).map(({ id }) => id)
+    visible = [...row.parentElement.parentElement.querySelectorAll<HTMLElement>(':scope > .collapse > [data-task]')].map((row) => row.dataset.task!)
   } else {
     if (!list) return false
     ids = [...list.querySelectorAll<HTMLElement>(':scope > .item > .collapse > [data-task]')].map((row) => row.dataset.task!)
+    visible = ids
   }
-  const index = ids.indexOf(task.id)
+  const index = visible.indexOf(task.id)
   const to = index + by
-  if (to >= 0 && to < ids.length) {
-    ids.splice(to, 0, ...ids.splice(index, 1))
-    reorderTasks(ids)
-    announce(`Moved to ${to + 1} of ${ids.length}`)
+  if (to >= 0 && to < visible.length) {
+    const others = ids.filter((id) => id !== task.id)
+    others.splice(others.indexOf(visible[to]) + (by > 0 ? 1 : 0), 0, task.id)
+    reorderTasks(others)
+    announce(`Moved to ${to + 1} of ${visible.length}`)
   } else announce(by < 0 ? 'Already at the top' : 'Already at the bottom')
   // Moving it takes the focus away.
   const page = row.closest('dialog, main')
@@ -104,6 +109,7 @@ function onCompletedKey(event: KeyboardEvent): boolean {
     clearSelection()
   } else {
     const task = row && taskOfRow(row)
+    if (event.repeat && ['s', 'Delete'].includes(key)) return true
     if (key === 's' && task) {
       toggleCompleted(task)
       announceCompleted()
@@ -147,7 +153,7 @@ export function onTaskKey(event: KeyboardEvent): boolean {
     }
     const next = all[Math.max(0, Math.min(to, all.length - 1))]
     if (event.shiftKey) {
-      selectRange(next.dataset.task!, { from: row?.dataset.task })
+      selectRange(next, { from: row })
       announceSelection()
     }
     focus(next)
@@ -158,16 +164,20 @@ export function onTaskKey(event: KeyboardEvent): boolean {
     const task = findTask(row?.dataset.task ?? null)
     const tasks = selection.length ? selection : task ? [task] : []
     if (!tasks.length) return false
+    // Holding a key down would do it to one task after another.
+    if (event.repeat && ['s', 'e', 'x', 'Delete'].includes(key)) return true
     /** Do something that takes the tasks away, and continue with the next one. */
     const remove = (action: () => void) => {
-      const gone = new Set(tasks.map(({ id }) => id))
+      // What is part of them goes along.
+      const gone = new Set(tasks.flatMap(({ id }) => [id, ...descendantsOf(id).map((below) => below.id)]))
       const stays = (row: HTMLElement) => !gone.has(row.dataset.task!)
       focus(all.slice(index + 1).find(stays) ?? all.slice(0, Math.max(index, 0)).findLast(stays))
       action()
       clearSelection()
+      void resume()
     }
     if (key === 's' && task) {
-      toggleSelected(task.id)
+      toggleSelected(task.id, row)
       announceSelection()
     } else if (key === 'e' || key === 'x') remove(() => completeTasks(tasks))
     else if (key === 'Delete') remove(() => deleteTasks(tasks))
@@ -176,6 +186,8 @@ export function onTaskKey(event: KeyboardEvent): boolean {
       place?.querySelector<HTMLElement>('button[aria-label=Date]')?.click()
     } else if (key >= '1' && key <= '4') {
       updateTasks(tasks, () => ({ priority: Number(key) }), selection.length ? 'changed' : undefined)
+      // It can have another place now, which takes the focus away.
+      void resume()
     } else return false
   }
   event.preventDefault()

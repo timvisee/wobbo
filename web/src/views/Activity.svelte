@@ -25,6 +25,10 @@
     const members = projectId ? (store.members[projectId] ?? []) : Object.values(store.members).flat()
     return [...new Map(members.map(({ id, name }) => [id, name]))].sort(([, a], [, b]) => a.localeCompare(b))
   })
+  // Someone who isn't in the project that is picked next can't be chosen anymore.
+  $effect(() => {
+    if (person && !people.some(([id]) => id === person)) person = ''
+  })
   const context = $derived({ today: store.today, me: store.user?.id, projectName: (id: string) => project(id)?.name })
   const days = $derived(Object.entries(Object.groupBy(loaded?.items ?? [], ({ at }) => localDate(at))).map(([day, entries]) => ({ day, groups: grouped(entries ?? [], context) })))
   /** Groups that show all of their tasks. */

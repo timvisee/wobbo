@@ -16,7 +16,8 @@
 
 1. You check off a task. The app changes its own copy, so you see it right away.
 2. The change goes in a queue that is kept on the device. It stays there until the
-   server has it, also when you're offline or close the app.
+   server has it, also when you're offline or close the app. Deleting a project waits there
+   for up to half a minute, so that it can be undone.
 3. The server checks whether you may do this, saves it, and tells the devices of everyone in the
    project that something changed.
 4. Those load the new state. Webhooks for the project are sent.
@@ -46,6 +47,7 @@ that is still open during an upgrade.
 - Recurrence is calculated in `src/recurrence.rs`, and predicted while offline by
   `web/src/lib/recurrence.ts`. Both are tested with `tests/recurrence.json`. Typed text is understood by
   `web/src/lib/quickadd.ts` and `src/quickadd.rs`, tested with `tests/quickadd.json`.
+  Markdown is understood by `web/src/lib/prose.ts` and the Android app, tested with `tests/markdown.json`.
 - Handlers that write start with `app.write()`, which lets one change run at a time.
   That keeps read, check and write together on PostgreSQL too.
 - Triggers notice every change to a task, for webhooks. `src/changes.rs` turns those into events when

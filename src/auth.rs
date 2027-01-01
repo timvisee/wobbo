@@ -26,7 +26,7 @@ use crate::{
     audit::{self, Area},
     db::{Conn, DAY_MS, Flag, new_id, now},
     error::{Error, Result},
-    invites,
+    invites, notices,
     options::Current,
     password,
     two_step::{self, Passed},
@@ -872,6 +872,16 @@ pub async fn change_password(
         .hash(&input.password, &[&user.name, &user.email])
         .await?;
     let mut tx = app.write().await?;
+    // This device gets another session, which has its notifications from then on.
+    let session = cookie(&headers, "session").map(|token| hash_token(&token));
+    let targets: Vec<String> = sqlx::query_scalar(
+        "UPDATE notify_targets SET session_hash = NULL WHERE user_id = $1 AND session_hash = $2
+         RETURNING id",
+    )
+    .bind(&user.id)
+    .bind(session)
+    .fetch_all(&mut *tx)
+    .await?;
     set_password(&mut tx, &user.id, &hash).await?;
     if input.revoke_keys {
         revoke_keys(&mut tx, &user.id).await?;
@@ -882,6 +892,17 @@ pub async fn change_password(
     };
     audit::record(&mut tx, Area::Accounts, &user.id, action).await?;
     let cookie = start_session(&app, &mut tx, &headers, &user.id).await?;
+    for target in targets {
+        // It's the only session now.
+        sqlx::query(
+            "UPDATE notify_targets SET session_hash =
+                (SELECT token_hash FROM sessions WHERE user_id = $1) WHERE id = $2",
+        )
+        .bind(&user.id)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response())
@@ -889,27 +910,24 @@ pub async fn change_password(
 
 /// End access that doesn't use the password.
 async fn revoke_keys(conn: &mut Conn, user_id: &str) -> Result<()> {
-    sqlx::query("DELETE FROM api_keys WHERE user_id = $1")
-        .bind(user_id)
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query("DELETE FROM webhooks WHERE user_id = $1")
-        .bind(user_id)
-        .execute(&mut *conn)
-        .await?;
-    // Browsers go along with their session.
-    sqlx::query("DELETE FROM notify_targets WHERE user_id = $1 AND kind = 'ntfy'")
-        .bind(user_id)
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query("DELETE FROM wall_displays WHERE user_id = $1")
-        .bind(user_id)
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query("UPDATE users SET calendar_token_hash = NULL WHERE id = $1")
-        .bind(user_id)
-        .execute(&mut *conn)
-        .await?;
+    for sql in [
+        "DELETE FROM api_keys WHERE user_id = $1",
+        "DELETE FROM webhooks WHERE user_id = $1",
+        // Browsers go along with their session.
+        "DELETE FROM notify_targets WHERE user_id = $1 AND kind = 'ntfy'",
+        "DELETE FROM wall_displays WHERE user_id = $1",
+        "UPDATE users SET calendar_token_hash = NULL WHERE id = $1",
+        // It can copy everything to an account of someone else.
+        "DELETE FROM account_syncs WHERE user_id = $1",
+        "DELETE FROM invites WHERE created_by = $1",
+        // These can be turned on again.
+        "UPDATE guest_links SET enabled = 0 WHERE created_by = $1",
+    ] {
+        sqlx::query(sql).bind(user_id).execute(&mut *conn).await?;
+    }
+    for problem in ["sync", "sync_off"] {
+        notices::solved(conn, user_id, problem).await?;
+    }
     Ok(())
 }
 
@@ -921,6 +939,7 @@ pub async fn end_access(conn: &mut Conn, user_id: &str) -> Result<()> {
         "DELETE FROM sessions WHERE user_id = $1",
         "DELETE FROM password_resets WHERE user_id = $1",
         "DELETE FROM two_step WHERE user_id = $1",
+        "DELETE FROM oidc_flows WHERE link_user_id = $1",
     ] {
         sqlx::query(sql).bind(user_id).execute(&mut *conn).await?;
     }
@@ -939,6 +958,11 @@ async fn set_password(conn: &mut Conn, user_id: &str, hash: &str) -> Result<()> 
         .execute(&mut *conn)
         .await?;
     sqlx::query("DELETE FROM password_resets WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    // Connecting to single sign-on was started with the old one.
+    sqlx::query("DELETE FROM oidc_flows WHERE link_user_id = $1")
         .bind(user_id)
         .execute(conn)
         .await?;
@@ -1053,6 +1077,9 @@ pub struct Reset {
     password: String,
     /// For two-step sign-in, which a link is no way around.
     code: Option<String>,
+    /// Also end access with anything else.
+    #[serde(default)]
+    revoke_keys: bool,
 }
 
 /// The ID, name and email address of who a link to choose a new password is for.
@@ -1102,7 +1129,13 @@ pub async fn reset_password(
     }
     set_password(&mut tx, &user_id, &hash).await?;
     let cookie = start_session(&app, &mut tx, &headers, &user_id).await?;
-    let action = "Chose a new password with a reset link";
+    if input.revoke_keys {
+        revoke_keys(&mut tx, &user_id).await?;
+    }
+    let action = match input.revoke_keys {
+        true => "Chose a new password with a reset link, and ended other access",
+        false => "Chose a new password with a reset link",
+    };
     audit::record(&mut tx, Area::Accounts, &user_id, action).await?;
     tx.commit().await?;
     // Makes other devices notice right away that they are signed out.

@@ -9,20 +9,26 @@
   import { pullsDown } from '../lib/touch'
   import { tick, untrack, type Snippet } from 'svelte'
   import { isLost, toContent } from '../lib/focus'
+  import { tintOf, type Look } from '../lib/looks'
   import Icon from './Icon.svelte'
   import Toasts from './Toasts.svelte'
 
   interface Props {
-    onclose: () => void
+    /** Afterwards, with `showModal` of its target to open it again. */
+    onclose: (event: Event) => void
     title: string
     width?: number
     /** Leave out the header. The title is still read to screen readers. */
     bare?: boolean
     /** Fill the screen on phones. */
     full?: boolean
+    /** Of the project that this is about, to have the same tint. */
+    look?: Look | null
     children: Snippet
   }
-  let { onclose, title, width = 460, bare = false, full = false, children }: Props = $props()
+  let { onclose, title, width = 460, bare = false, full = false, look, children }: Props = $props()
+
+  const tint = $derived(tintOf(look))
 
   let dialog: HTMLDialogElement
   let pressedOutside = false
@@ -69,9 +75,10 @@
   aria-label={title}
   tabindex="-1"
   class={{ full }}
-  style:--width="{width}px"
+  data-tint={tint['data-tint']}
+  style="--width: {width}px; {tint.style ?? ''}"
   {onclose}
-  onmousedown={(event) => (pressedOutside = event.target === dialog)}
+  onmousedown={(event) => (pressedOutside = event.target === dialog && !document.querySelector('[popover=auto]:popover-open'))}
   onclick={(event) => event.target === dialog && pressedOutside && dialog.close()}
   {@attach show}
 >
@@ -101,7 +108,7 @@
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 12px;
-    background: var(--bg-raised);
+    background: var(--bg-dialog);
     color: var(--text);
     box-shadow: var(--shadow);
     outline: none;
@@ -110,7 +117,7 @@
   dialog::backdrop { background: var(--backdrop); animation: fade 0.14s; }
   @keyframes appear { from { opacity: 0; transform: translateY(-10px); } }
   @keyframes fade { from { opacity: 0; } }
-  header { position: sticky; top: 0; z-index: 1; background: var(--bg-raised); display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 4px 18px; }
+  header { position: sticky; top: 0; z-index: 1; background: var(--bg-dialog); display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 4px 18px; }
   h2 { min-width: 0; font-size: 17px; overflow-wrap: anywhere; }
   .grip { display: none; }
   @media (max-width: 760px) {

@@ -41,7 +41,7 @@
   <div class="scroll" {@attach toEnd}>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="chart" role="img" aria-label="{title}. {total.toLocaleString()} in the past year. Use the arrow keys to read days, or open the table below." tabindex="0"
-      {onkeydown} onfocus={() => (active ??= days.at(-1))} onblur={() => (active = undefined)} onpointerover={onpointer} onpointerdown={onpointer} onpointerleave={() => (active = undefined)}>
+      {onkeydown} onfocus={() => (active ??= days.at(-1))} onblur={() => (active = undefined)} onpointerover={onpointer} onpointerdown={onpointer} onpointerleave={(event) => { if (event.pointerType !== 'touch') active = undefined }} onpointercancel={() => (active = undefined)}>
       <div class="names">
         {#each { length: 7 }, row (row)}<span>{row % 2 === 0 ? DAY_NAMES[(row + settings().week_start) % 7].slice(0, 3) : ''}</span>{/each}
       </div>

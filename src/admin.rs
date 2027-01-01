@@ -542,6 +542,7 @@ async fn describe_server(app: &App) -> Result<Value> {
         "password_login": config.password_login,
         "sso": config.oidc.as_ref().map(|oidc| &oidc.name),
         "webhooks": app.options().webhooks != Webhooks::Off,
+        "secret_key": crate::sync::secret_key(config),
         "mail": app.mail.health(),
     }))
 }

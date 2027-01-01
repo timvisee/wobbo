@@ -54,6 +54,21 @@ fun changesOf(page: Page, view: View): JsonObject {
 }
 
 /** Whether it's up to someone else. Without anyone assigned it's for everyone. */
+/**
+ * An order from the screen, with the tasks that aren't on it put back after the one
+ * they followed. Such as those that wait, which would end up last otherwise.
+ */
+fun withHidden(ids: List<String>, tasks: List<Task>, movedId: String? = null, sectionId: String? = null): List<String> {
+    val shown = ids.toSet()
+    val listed = tasks.filter { it.id in shown && it.id != movedId }
+    val first = listed.firstOrNull() ?: return ids
+    val sections = listed.map { it.sectionId }.toSet() + if (movedId != null) setOf(sectionId) else emptySet()
+    val before = tasks.filter { it.id != movedId && it.projectId == first.projectId && it.parentId == first.parentId && it.sectionId in sections }.sortedBy { it.position }
+    val order = ids.toMutableList()
+    before.forEachIndexed { i, task -> if (task.id !in shown) order.add(if (i > 0) order.indexOf(before[i - 1].id) + 1 else 0, task.id) }
+    return order
+}
+
 fun isForOther(task: Task, me: String?) = task.assigneeId != null && task.assigneeId != me
 
 data class TaskGroup(
@@ -86,7 +101,7 @@ fun groupTasks(tasks: List<Task>, by: GroupBy, today: String, people: List<Membe
         }
         GroupBy.Person -> people.map { person -> group(person.id, person.name, jsonOf("assignee_id" to person.id)) { it.assigneeId == person.id } } +
             group("none", "Nobody", jsonOf("assignee_id" to null)) { it.assigneeId == null }
-        GroupBy.Label -> tasks.flatMap { it.labels }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER).map { label -> group("@$label", "@$label") { label in it.labels } } +
+        GroupBy.Label -> tasks.flatMap { it.labels }.distinct().sortedWith(natural).map { label -> group("@$label", "@$label") { label in it.labels } } +
             group("none", "No label") { it.labels.isEmpty() }
         GroupBy.Project -> projects.map { project -> group(project.id, project.name) { it.projectId == project.id } }
         GroupBy.None, GroupBy.Section -> return listOf(TaskGroup("all", "", tasks))
@@ -99,7 +114,10 @@ val byPosition: Comparator<Task> = compareBy<Task> { it.position }.thenBy { it.c
 val byDate: Comparator<Task> = compareBy<Task> { it.dueDate ?: "9999" }.thenBy { it.dueTime ?: "99" }.thenBy { it.priority }.then(byPosition)
 
 /** Such as “Step 2” before “Step 10”. */
-val natural = Comparator<String> { a, b ->
+val natural = Comparator<String> { a, b -> Formatting.names.compare(a, b) }
+
+/** Without the help of Android. */
+val simpleOrder = Comparator<String> { a, b ->
     var i = 0
     var j = 0
     while (i < a.length && j < b.length) {

@@ -20,7 +20,7 @@
   <a href="/upcoming" class={{ active: path === '/upcoming' }} aria-current={path === '/upcoming' ? 'page' : undefined}><Icon name="upcoming" size={22} />Upcoming</a>
   <button type="button" class="add" aria-label="Add task" onclick={onadd}><Icon name="plus" size={26} /></button>
   <button type="button" onclick={onsearch}><Icon name="search" size={22} />Search</button>
-  <button type="button" aria-label={store.unread?.length ? 'Open menu, with unread notifications' : 'Open menu'} aria-expanded={menuOpen} onclick={onmenu}><span class="icon"><Icon name="menu" size={22} />{#if store.unread?.length}<span class="new"></span>{/if}</span>Browse</button>
+  <button type="button" data-menu aria-label={store.unread?.length ? 'Browse, open menu, with unread notifications' : 'Browse, open menu'} aria-expanded={menuOpen} onclick={onmenu}><span class="icon"><Icon name="menu" size={22} />{#if store.unread?.length}<span class="new"></span>{/if}</span>Browse</button>
 </nav>
 
 <style>

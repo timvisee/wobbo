@@ -404,9 +404,12 @@ impl Sender {
 }
 
 /// Whether trying again is of no use, such as for an address that doesn't exist.
+/// A wrong password is not: an administrator can correct that meanwhile.
 pub fn is_final(error: &anyhow::Error) -> bool {
-    let error = error.downcast_ref::<SmtpError>();
-    error.is_some_and(SmtpError::is_permanent)
+    let smtp = error.downcast_ref::<SmtpError>();
+    let code = smtp.and_then(SmtpError::status).map(u16::from);
+    smtp.is_some_and(SmtpError::is_permanent)
+        && !code.is_some_and(|code| matches!(code, 530 | 534 | 535 | 538))
 }
 
 /// Whether the server answered something about an address, like 450 and 550. Not

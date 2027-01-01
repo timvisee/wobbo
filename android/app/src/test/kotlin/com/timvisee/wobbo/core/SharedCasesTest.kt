@@ -35,6 +35,38 @@ class SharedCasesTest {
         }
         assertEquals("${wrong.size} of ${cases.size}:\n${wrong.take(20).joinToString("\n")}", 0, wrong.size)
     }
+
+    @Test
+    fun markdown() {
+        fun inline(parts: List<Inline>): String = parts.joinToString("") { part ->
+            when (part) {
+                is Inline.Text -> part.text
+                is Inline.Code -> "<code>${part.text}</code>"
+                is Inline.Bold -> "<b>${inline(part.parts)}</b>"
+                is Inline.Italic -> "<i>${inline(part.parts)}</i>"
+                is Inline.Struck -> "<s>${inline(part.parts)}</s>"
+                is Inline.Link -> "<a ${part.url}>${part.parts?.let(::inline) ?: part.url}</a>"
+            }
+        }
+        fun show(text: String) = inline(inlineOf(text))
+        for ((text, expected) in cases("markdown.json")) {
+            val actual = blocksOf(text.text!!).joinToString("") { block ->
+                when (block) {
+                    is Block.Text -> show(block.text)
+                    is Block.Quote -> "<quote>${show(block.text)}</quote>"
+                    is Block.Heading -> "<h${block.level}>${show(block.text)}</h${block.level}>"
+                    is Block.Item -> "<li>${show(block.text)}</li>"
+                    is Block.Code -> "<pre>${block.text}</pre>"
+                    is Block.Rule -> "<hr>"
+                }
+            }
+            assertEquals(text.text, expected.text, actual)
+        }
+        assertEquals("Big plans", summaryOf("---\n\n## **Big** [plans](https://example.com)\nmore"))
+        // Text that never ends what it starts can't take forever.
+        for (size in listOf(1_900, 30_000)) inlineOf("[a](https://a.example/${"x".repeat(size)})")
+        for (piece in listOf("**a ", "*a ", "`a ", "[a", "_a ", "~~a ")) inlineOf(piece.repeat(5000))
+    }
 }
 
 val quickAddContext = Context(

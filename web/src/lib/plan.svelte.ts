@@ -83,7 +83,10 @@ export function choose(task: Task, reason: Reason, to: Partial<Choice> = {}) {
   const today = to.due_date === store.today
   decide(task, reason, { today })
   // Now is as good a time as its date, which tells how long it has been.
-  if (today && isFlexible(task)) to = {}
+  if (today && isFlexible(task)) {
+    const { due_date: _, ...rest } = to
+    to = rest
+  }
   const changed = (Object.keys(to) as (keyof Choice)[]).some((key) => to[key] !== task[key])
   if (changed) updateTask(task, to)
 }

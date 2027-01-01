@@ -1,5 +1,6 @@
 <script lang="ts">
   // Screens that show who does what, for the settings.
+  import { givesFocusBack } from '../lib/focus'
   import { api } from '../lib/api'
   import { formatDate, localDate } from '../lib/dates'
   import { askFirst, quoted } from '../lib/question.svelte'
@@ -57,12 +58,18 @@
     before = [...labels]
     chosen = display?.project_ids?.filter((id) => project(id)) ?? []
   }
+  let saving = $state(false)
+  /** Also archived ones that were chosen before. */
+  const choices = $derived([...activeProjects(), ...chosen.map(project).filter((one) => one !== undefined && one.archived).map((one) => one!)])
   async function save(event: SubmitEvent) {
     event.preventDefault()
     if (limited && !chosen.length) return toast('Choose at least one project', { error: true })
     if (labeled && !labels.length) return toast('Choose at least one label', { error: true })
     const input = { name: name.trim() || 'Kitchen', theme, clock, project_ids: limited ? chosen : null, group_by: grouping, labels: labeled ? labels : [] }
+    if (saving) return
+    saving = true
     const saved = editing === 'new' ? await request('POST', '/me/walls', input) : await request('PUT', `/me/walls/${editing}`, input)
+    saving = false
     if (!saved) return
     editing = null
     await load()
@@ -78,14 +85,14 @@
 </script>
 
 {#snippet form()}
-  <form onsubmit={save}>
+  <form onsubmit={save} {@attach givesFocusBack}>
     <label class="stack">Name<input class="field" maxlength="100" placeholder="Kitchen" bind:value={name} {@attach (element) => element.focus()} /></label>
     <fieldset>
       <legend>Projects</legend>
       <label class="row"><input type="radio" name="wall-scope" value={false} bind:group={limited} />All projects, also new ones</label>
       <label class="row"><input type="radio" name="wall-scope" value={true} bind:group={limited} />Only these</label>
       {#if limited}
-        <div class="projects">{#each activeProjects() as { id, name } (id)}<label class="row"><input type="checkbox" value={id} bind:group={chosen} />{name}</label>{/each}</div>
+        <div class="projects">{#each choices as { id, name } (id)}<label class="row"><input type="checkbox" value={id} bind:group={chosen} />{name}</label>{/each}</div>
       {/if}
     </fieldset>
     <fieldset>
@@ -107,7 +114,7 @@
         <select class="field" bind:value={clock}><option value="auto">Automatic</option><option value="24">24 hours</option><option value="12">12 hours</option></select>
       </label>
     </div>
-    <div class="row"><button class="btn primary">{editing === 'new' ? 'Create display' : 'Save'}</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
+    <div class="row"><button class="btn primary" disabled={saving}>{editing === 'new' ? 'Create display' : 'Save'}</button><button type="button" class="btn" onclick={() => (editing = null)}>Cancel</button></div>
   </form>
 {/snippet}
 
@@ -119,7 +126,7 @@
   {#if displays.length}
     <ul>
       {#each displays as display (display.id)}
-        <li>
+        <li {@attach givesFocusBack}>
           {#if editing === display.id}
             {@render form()}
           {:else}

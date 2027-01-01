@@ -1,9 +1,10 @@
 <script lang="ts">
   // What can be done with the selected tasks.
+  import { onDestroy, untrack } from 'svelte'
   import { completeTasks, deleteTasks, moveTasks, updateTasks } from '../lib/actions'
   import { resume } from '../lib/keys'
   import { clearSelection, isChoosing, selectedCompleted, selectedTasks } from '../lib/selection.svelte'
-  import { schedule as scheduleOf } from '../lib/store.svelte'
+  import { Rescheduling } from '../lib/rescheduling.svelte'
   import { hint } from '../lib/shortcuts.svelte'
   import type { Schedule, Task } from '../lib/types'
   import DatePicker from './DatePicker.svelte'
@@ -12,6 +13,7 @@
   import Popover from './Popover.svelte'
   import PriorityMenu from './PriorityMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
+  import TaskMenu from './TaskMenu.svelte'
 
   const tasks = $derived(selectedTasks())
   const completed = $derived(selectedCompleted())
@@ -21,11 +23,14 @@
   const schedule = $derived<Schedule>({ due_date: common('due_date'), due_time: common('due_time'), recurrence: common('recurrence') })
   const labels = $derived(tasks.length ? tasks[0].labels.filter((label) => tasks.every((task) => task.labels.includes(label))) : [])
 
-  const reschedule = (change: (current: Schedule) => Schedule) => updateTasks(tasks, (task) => change(scheduleOf(task)), 'rescheduled')
+  const dates = new Rescheduling()
+  let picking = $state(false)
+  $effect(() => { if (!picking) untrack(dates.apply) })
+  onDestroy(() => queueMicrotask(dates.apply))
   function relabel(next: string[]) {
     const added = next.filter((label) => !labels.includes(label))
     const removed = labels.filter((label) => !next.includes(label))
-    updateTasks(tasks, (task) => ({ labels: [...new Set([...task.labels, ...added])].filter((label) => !removed.includes(label)) }))
+    updateTasks(tasks, (task) => ({ labels: [...new Set([...task.labels, ...added])].filter((label) => !removed.includes(label)) }), 'changed')
   }
   /** Afterwards, tasks may not be on screen anymore. Never keep those selected. */
   function finish(action: () => void) {
@@ -39,11 +44,11 @@
   <div class="bar" role="toolbar" aria-label="Selected tasks">
     <strong role="status">{tasks.length} <span>selected</span></strong>
     <button type="button" class="icon-btn" aria-label="Complete" title={hint('Complete', 'e')} onclick={() => finish(() => completeTasks(tasks))}><Icon name="check" /></button>
-    <Popover label="Date">
+    <Popover label="Date" bind:open={picking}>
       {#snippet button()}<Icon name="calendar" />{/snippet}
-      {#snippet children(close)}<DatePicker value={schedule} onchange={reschedule} removable={tasks.some((task) => task.due_date)} close={() => { close(); finish(() => {}) }} />{/snippet}
+      {#snippet children(close)}<DatePicker value={dates.value ?? schedule} onchange={(change) => dates.pick(tasks, schedule, change)} removable={tasks.some((task) => task.due_date)} close={() => { close(); finish(dates.apply) }} />{/snippet}
     </Popover>
-    <Popover label="Priority">
+    <Popover class="icon-btn priority" label="Priority">
       {#snippet button()}<Icon name="flag" />{/snippet}
       {#snippet children(close)}
         <PriorityMenu value={common('priority') ?? 0} onpick={(priority) => { close(); finish(() => updateTasks(tasks, () => ({ priority }), 'changed')) }} />
@@ -61,6 +66,11 @@
       {/snippet}
     </Popover>
     <button type="button" class="icon-btn" aria-label="Delete" title="Delete (Delete)" onclick={() => finish(() => deleteTasks(tasks))}><Icon name="trash" /></button>
+    <!-- Where there is no right click. -->
+    <Popover class="icon-btn others" label="More actions">
+      {#snippet button()}<Icon name="more" />{/snippet}
+      {#snippet children(close)}<TaskMenu task={tasks[0]} {close} />{/snippet}
+    </Popover>
     <span class="line"></span>
     {@render clear()}
   </div>
@@ -99,5 +109,8 @@
     strong span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     strong { margin-right: 8px; }
   }
+  @media (hover: hover) { .bar :global(.others) { display: none; } }
+  /* It's in the menu as well. */
+  @media (hover: none) and (max-width: 350px) { .bar :global(.priority) { display: none; } }
   @keyframes arrive { from { opacity: 0; transform: translateY(12px); } }
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // An "Add task" button that turns into an editor in place.
-  import { tick } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
+  import { offerUnfinished } from '../lib/unfinished'
   import Icon from './Icon.svelte'
   import TaskEditor, { type Defaults } from './TaskEditor.svelte'
 
@@ -18,6 +19,13 @@
     await tick()
     button?.focus({ preventScroll: true })
   }
+  let gone = false
+  onDestroy(() => (gone = true))
+  function onunfinished(draft: Defaults) {
+    unfinished = draft
+    // Such as by going to another page, after which there is nothing to open again.
+    queueMicrotask(() => gone && offerUnfinished(draft))
+  }
   /** Tasks that are added push it down. Keep it in view, also when it opens. */
   function follow(element: HTMLElement) {
     const list = (element.parentElement!.closest('.adding') ?? element).previousElementSibling
@@ -29,7 +37,7 @@
 </script>
 
 {#if open}
-  <div class="editor" {@attach follow}><TaskEditor defaults={{ ...defaults, ...unfinished }} onclose={close} onunfinished={(text, description) => (unfinished = { text, description })} /></div>
+  <div class="editor" {@attach follow}><TaskEditor defaults={{ ...defaults, ...unfinished }} onclose={close} {onunfinished} /></div>
 {:else}
   <button type="button" class={{ small }} bind:this={button} onclick={() => (open = true)}><Icon name="plus" size={small ? 15 : 18} />{label}</button>
 {/if}

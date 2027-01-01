@@ -10,10 +10,11 @@
   const found = $derived(findPeople(members, query))
 </script>
 
-{#if members.length > MANY}<div class="find"><input class="field" type="search" data-autofocus placeholder="Find someone" aria-label="Find someone" bind:value={query} /></div>{/if}
+{#if members.length > MANY}<div class="find"><input class="field" type="search" data-autofocus placeholder="Find someone" aria-label="Find someone" bind:value={query}
+  onkeydown={(event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); if (query.trim() && found.shown.length) onpick(found.shown[0].id) } }} /></div>{/if}
 <div class="menu">
-  {#each found.shown as member (member.id)}
-    <button type="button" aria-pressed={member.id === value} onclick={() => onpick(member.id)}>
+  {#each found.shown as member, i (member.id)}
+    <button type="button" class={{ active: query.trim() && i === 0 }} aria-pressed={member.id === value} onclick={() => onpick(member.id)}>
       <Avatar id={member.id} name={member.name} /><span class="truncate">{member.name}</span>
       {#if member.id === value}<span class="end"><Icon name="check" size={16} /></span>{/if}
     </button>

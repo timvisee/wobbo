@@ -80,3 +80,25 @@ export function stopDragging(task?: Task) {
   if (tasks.length > 1) clearSelection()
   return true
 }
+
+/**
+ * For lists that are dragged in after holding for a moment. The library adds a click of its own
+ * to a tap there, next to that of the browser, so everything would happen twice.
+ */
+export const realClicks = (list: HTMLElement) => {
+  const check = (event: Event) => {
+    if (event instanceof MouseEvent) return
+    event.stopPropagation()
+    // Safari would follow a link, by loading the page again.
+    event.preventDefault()
+  }
+  list.addEventListener('click', check, true)
+  return () => list.removeEventListener('click', check, true)
+}
+
+/** What a phone does when holding something, such as the menu of a link, shouldn't leave a drag hanging. */
+export function endDrags() {
+  addEventListener('contextmenu', (event) => { if (document.getElementById('dnd-action-dragged-el')) event.preventDefault() }, true)
+  // The library only knows about letting go.
+  addEventListener('touchcancel', ({ target }) => target?.dispatchEvent(new Event('touchend', { bubbles: true })))
+}

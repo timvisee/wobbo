@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { givesFocusBack } from '../lib/focus'
   import { resumeKeys } from '../lib/keys'
   import { restoreTask } from '../lib/actions'
   import { formatPastDay, localDate } from '../lib/dates'
   import { askFirst, quoted } from '../lib/question.svelte'
+  import { openTask } from '../lib/router.svelte'
   import { project, store } from '../lib/store.svelte'
   import { connection, load, request } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
@@ -46,7 +48,7 @@
 
   function restore({ tasks }: Trashed) {
     restoreTask(tasks)
-    toast(`Restored to ${project(tasks[0].project_id)?.name ?? 'its project'}`)
+    toast(`Restored to ${project(tasks[0].project_id)?.name ?? 'its project'}`, { action: { label: 'Open', run: () => openTask(tasks[0].id) } })
   }
   async function remove({ id, tasks }: Trashed) {
     if (!(await askFirst({ title: `Delete ${quoted(tasks[0].content)} for good?`, text: 'This can’t be undone.', button: 'Delete task', danger: true }))) return
@@ -82,7 +84,7 @@
 </div>
 
 {#snippet row({ task, subtasks, where, ...item }: NonNullable<typeof trash>[number])}
-  <li class="row">
+  <li class="row" {@attach givesFocusBack}>
     <div class="grow">
       <span class={['content', { done: task.completed_at }]}><Links text={task.content} /></span>
       <span class="small muted meta">

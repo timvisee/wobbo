@@ -823,6 +823,90 @@ async fn two_people_share_a_project() {
 }
 
 #[tokio::test]
+async fn someone_else_takes_over_when_the_first_one_stops() {
+    let (app, server, other) = start(&["Rake"]).await;
+    let mut anna = server.register("anna", None).await;
+    let only = json!({ "projects": ["p"] });
+    set_up(&mut anna, only.clone()).await;
+    settle(&app).await;
+    let garden = task(&mut anna, "Rake").await["project_id"].clone();
+    let garden = garden.as_str().unwrap();
+    let path = format!("/projects/{garden}/invites");
+    let invite = anna.ok("POST", &path, json!({})).await;
+    let mut ben = server.register("ben", invite["token"].as_str()).await;
+    let token = invite["token"].as_str().unwrap();
+    ben.call("POST", &format!("/invites/{token}/accept"), json!({}))
+        .await;
+    set_up(&mut ben, only).await;
+    settle(&app).await;
+
+    anna.ok("PATCH", "/me/sync", json!({ "action": "pause" }))
+        .await;
+    let new = json!({ "content": "Paused", "project_id": garden });
+    ben.ok("POST", "/tasks", new).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["Paused", "Rake"]);
+    // Not again once she continues.
+    anna.ok("PATCH", "/me/sync", json!({ "action": "resume" }))
+        .await;
+    settle(&app).await;
+    let new = json!({ "content": "Together", "project_id": garden });
+    ben.ok("POST", "/tasks", new).await;
+    settle(&app).await;
+    settle(&app).await;
+    assert_eq!(other.names(), ["Paused", "Rake", "Together"]);
+    assert_eq!(tasks(&mut ben).await.len(), 3);
+
+    // What she didn't send yet isn't lost when her sync stops. That was queued for both, and
+    // his looks first.
+    let new = json!({ "content": "Just before", "project_id": garden });
+    ben.ok("POST", "/tasks", new).await;
+    for sql in [
+        "UPDATE sync_queue SET at = 0",
+        "UPDATE account_syncs SET next_at = 0 WHERE user_id = (SELECT id FROM users WHERE email LIKE 'ben%')",
+        "UPDATE account_syncs SET next_at = 9000000000000000 WHERE user_id <> (SELECT id FROM users WHERE email LIKE 'ben%')",
+    ] {
+        sqlx::query(sql).execute(&app.db).await.unwrap();
+    }
+    app.sync_now().await.unwrap();
+    assert_eq!(other.names(), ["Paused", "Rake", "Together"]);
+    for state in ["failed", "held"] {
+        sqlx::query("UPDATE account_syncs SET state = $1 WHERE user_id = (SELECT id FROM users WHERE email LIKE 'anna%')")
+            .bind(state)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        settle(&app).await;
+        let names = ["Just before", "Paused", "Rake", "Together"];
+        assert_eq!(other.names(), names);
+    }
+    sqlx::query("UPDATE account_syncs SET state = 'on'")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    settle(&app).await;
+    let names = ["Just before", "Paused", "Rake", "Together"];
+    assert_eq!(other.names(), names);
+
+    // She isn't part of the project anymore.
+    let me = anna.ok("GET", "/state", Value::Null).await["user"]["id"].clone();
+    let owner = "UPDATE projects SET owner_id = (SELECT id FROM users WHERE email LIKE 'ben%')
+        WHERE id = $1";
+    sqlx::query(owner)
+        .bind(garden)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let path = format!("/projects/{garden}/members/{}", me.as_str().unwrap());
+    anna.ok("DELETE", &path, Value::Null).await;
+    let new = json!({ "content": "Without her", "project_id": garden });
+    ben.ok("POST", "/tasks", new).await;
+    settle(&app).await;
+    let names = ["Just before", "Paused", "Rake", "Together", "Without her"];
+    assert_eq!(other.names(), names);
+}
+
+#[tokio::test]
 async fn administrators_can_turn_it_off() {
     let (app, server, other) = start(&["Rake"]).await;
     let mut anna = server.register("anna", None).await;

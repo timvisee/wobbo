@@ -586,8 +586,19 @@ async fn pushes_to_browsers() {
     let status = anna.ok("GET", "/me/notifications", NONE).await;
     assert_eq!(status["browsers"], 0);
 
-    // Someone else uses the same browser from now on.
+    // A new password signs out the others, and this one goes on.
     anna.ok("PUT", path, browser("a")).await;
+    phone.ok("POST", "/auth/login", sign_in).await;
+    phone.ok("PUT", path, browser("b")).await;
+    let change = json!({ "current": "correct horse", "password": "battery staple 2" });
+    anna.ok("POST", "/me/password", change).await;
+    let status = anna.ok("GET", "/me/notifications", NONE).await;
+    assert_eq!(status["browsers"], 1);
+    anna.task(ago("Cake", 1, UTC)).await;
+    check(&app, 5).await;
+    assert_eq!(to.take(1).await[0].0, "/a");
+
+    // Someone else uses the same browser from now on.
     let invite = token(&anna.ok("POST", "/invites", NONE).await);
     let mut bob = server.register("bob", Some(&invite)).await;
     bob.ok("PUT", path, browser("a")).await;
@@ -661,11 +672,14 @@ async fn reminds_some_time_before() {
     assert!(to.is_quiet().await);
 
     settings(&mut anna, json!({ "notify_before": 1440 })).await;
-    anna.task(ago("Birthday", -1439, UTC)).await;
+    let birthday = ago("Birthday", -1439, UTC);
+    // Still the same day in the first minute of it.
+    let is_today = birthday["due_date"] == ago("", 0, UTC)["due_date"];
+    anna.task(birthday).await;
     check(&app, 5).await;
     let (title, text) = to.texts(1).await.remove(0);
     assert_eq!(title, "Birthday");
-    assert!(text.starts_with("Tomorrow at "), "{text}");
+    assert_eq!(text.starts_with("Tomorrow at "), !is_today, "{text}");
 }
 
 fn due_of(task: &Value) -> String {
@@ -812,4 +826,34 @@ async fn long_texts_fit_in_a_push_message() {
     check(&app, 5).await;
     let got = to.take(1).await;
     assert!(got[0].2.len() < 4096);
+}
+
+#[tokio::test]
+async fn tells_everything_that_is_wrong() {
+    let app = app_with(|config| {
+        config.webhooks = Webhooks::Everyone;
+        config.backup_dir = Some(std::env::temp_dir());
+    })
+    .await;
+    tokio::spawn(app.clone().send_notifications());
+    let server = Server(app.clone().router());
+    let to = Receiver::start().await;
+    let mut anna = server.register("anna", None).await;
+    ntfy(&mut anna, &to).await;
+    for name in ["backup", "clean-up"] {
+        sqlx::query(
+            "INSERT INTO jobs (name, started_at, finished_at, failed, message)
+             VALUES ($1, 1, 2, 1, 'no luck')",
+        )
+        .bind(name)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    }
+    app.check_problems().await.unwrap();
+    hurry(&app).await;
+    let titles: std::collections::BTreeSet<_> = (to.take(2).await.iter())
+        .map(|(_, _, body)| String::from_utf8_lossy(body).into_owned())
+        .collect();
+    assert_eq!(titles.len(), 2, "{titles:?}");
 }

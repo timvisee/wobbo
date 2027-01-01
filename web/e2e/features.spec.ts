@@ -13,7 +13,7 @@ test('features can be turned off, and on again', async ({ app }) => {
     await expect(page.getByRole('option', { name: /^Add task/ })).toBeVisible()
     await expect(page.getByRole('option', { name })).toHaveCount(count)
     await page.keyboard.press('Escape')
-    await expect(app.dialog).toHaveCount(0)
+    await app.closed()
   }
   await app.addTask('Plain', { due_date: await day(app, 0) })
   await app.addTask('Sweep', { due_date: await day(app, 0), recurrence: FLEX })
@@ -62,6 +62,8 @@ test('features can be turned off, and on again', async ({ app }) => {
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(app.dialog).toHaveCount(0)
+  // Closing it goes back, which would stop the next page from opening.
+  await expect(page).not.toHaveURL(/task=/)
   await app.open('/waiting', 'Waiting')
   menu = await menuOf('Later')
   await expect(menu.getByRole('button', { name: 'Wait until…' })).toBeVisible()

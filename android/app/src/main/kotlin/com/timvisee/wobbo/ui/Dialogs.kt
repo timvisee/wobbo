@@ -49,7 +49,7 @@ import java.io.ByteArrayOutputStream
 
 private val formPadding = Modifier.padding(sheetPadding).padding(bottom = 18.dp)
 
-fun Ui.editProject(project: Project? = null) = sheet(if (project != null) "Edit project" else "New project") { close ->
+fun Ui.editProject(project: Project? = null) = sheet(if (project != null) "Edit project" else "New project", project = { project?.id }) { close ->
     var name by remember { mutableStateOf(project?.name.orEmpty()) }
     var color by remember { mutableStateOf(project?.color ?: COLORS.keys.drop(1).random()) }
     var layout by remember { mutableStateOf(project?.layout ?: "list") }
@@ -76,9 +76,14 @@ fun Ui.editLabel(previous: String? = null) = sheet(if (previous != null) "Edit l
     var color by remember { mutableStateOf(saved?.color ?: "gray") }
     var favorite by remember { mutableStateOf(saved?.favorite ?: false) }
     val clean = cleanLabel(name)
+    val exists = previous == null && state.data.labels.any { it.name == clean }
+    // The server puts both together then.
+    val joins = previous != null && clean != previous && clean in state.labels
     fun save() {
-        if (clean.isEmpty()) return
-        actions.saveLabel(Label(clean, color, favorite), previous)
+        if (clean.isEmpty() || exists) return
+        // Those of the other one stay.
+        val other = state.label(clean).takeIf { joins }
+        actions.saveLabel(Label(clean, other?.color ?: color, other?.favorite ?: favorite), previous)
         close()
         if (previous != null && page == labelPath(previous) && clean != previous) {
             stack[stack.lastIndex] = labelPath(clean)
@@ -86,10 +91,15 @@ fun Ui.editLabel(previous: String? = null) = sheet(if (previous != null) "Edit l
     }
     Column(formPadding, Arrangement.spacedBy(14.dp)) {
         Field(name, { name = it }, label = "Name", max = 60, focus = previous == null, sentences = false, onDone = ::save)
-        if (previous != null && clean != previous) Small("Renames it on all tasks, also for others in projects you share.")
-        ColorPicker(color) { color = it ?: "gray" }
-        Toggle("Show in favorites", checked = favorite) { favorite = it }
-        Button(if (previous != null) "Save" else "Create label", Modifier.fillMaxWidth(), Weight.Primary, enabled = clean.isNotEmpty(), onClick = ::save)
+        if (exists) ErrorText("You have a label with this name already")
+        if (joins) Text("You already have “$clean”. All tasks with “$previous” get that label instead, also for others in projects you share. This can’t be undone.")
+        else if (previous != null && clean != previous) Small("Renames it on all tasks, also for others in projects you share.")
+        // The other one keeps its own.
+        if (!joins) {
+            ColorPicker(color) { color = it ?: "gray" }
+            Toggle("Show in favorites", checked = favorite) { favorite = it }
+        }
+        Button(if (joins) "Join labels" else if (previous != null) "Save" else "Create label", Modifier.fillMaxWidth(), Weight.Primary, enabled = clean.isNotEmpty() && !exists, onClick = ::save)
         if (previous != null) Button("Delete label", Modifier.fillMaxWidth(), Weight.Danger, Symbol.Trash) { close(); askDeleteLabel(previous) }
     }
 }
@@ -133,7 +143,7 @@ private fun Ui.shrink(uri: Uri): ByteArray? = runCatching {
 }.getOrNull()
 
 @OptIn(ExperimentalLayoutApi::class)
-fun Ui.editLook(id: String) = sheet("Look", full = true) { close ->
+fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { close ->
     val project = state.project(id) ?: return@sheet close()
     var look by remember { mutableStateOf(project.look ?: Look()) }
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -247,7 +257,7 @@ fun Ui.ask(method: String, path: String, body: JsonObject? = null, refused: ((St
     if (result != null) done(result as? JsonObject ?: JsonObject(emptyMap()))
 }
 
-fun Ui.shareProject(id: String) = sheet(state.project(id)?.let { "Share “${it.name}”" }, full = true) { close ->
+fun Ui.shareProject(id: String) = sheet(state.project(id)?.let { "Share “${it.name}”" }, full = true, project = { id }) { close ->
     val state = state
     val project = state.project(id) ?: return@sheet close()
     val owner = project.ownerId == state.me
@@ -309,6 +319,7 @@ private fun Invites(path: String) {
     val state = state
     val list = remote(path, invites)
     var adding by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var period by remember { mutableLongStateOf(7 * DAY_MS) }
     var uses by remember { mutableStateOf("1") }
     var email by remember { mutableStateOf("") }
@@ -319,15 +330,18 @@ private fun Invites(path: String) {
         Field(uses, { uses = it }, label = "Number of uses", max = 4, type = KeyboardType.Number, clean = { it.filter(Char::isDigit) })
         if (state.data.server.mail) Field(email, { email = it }, label = "Send it by email", hint = "Optional, you can also share the link", type = KeyboardType.Email)
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Button(if (email.isNotBlank()) "Create and send link" else "Create link", kind = Weight.Primary, enabled = (uses.toIntOrNull() ?: 0) in 1..1000) {
+            Button(if (email.isNotBlank()) "Create and send link" else "Create link", kind = Weight.Primary, enabled = (uses.toIntOrNull() ?: 0) in 1..1000, busy = busy) {
+                // A second tap can come before the button knows.
+                if (busy) return@Button
                 val to = email.trim()
+                busy = true
                 ui.ask("POST", path, jsonOf("expires_at" to System.currentTimeMillis() + period, "max_uses" to uses.toInt()) + if (to.isNotEmpty()) jsonOf("email" to to) else JsonObject(emptyMap())) { made ->
                     val problem = made["mail_error"].text
                     if (problem != null) ui.space.tell("The link is ready, but the email wasn’t sent. $problem", error = true) else if (to.isNotEmpty()) ui.tell("Sent to $to")
                     adding = false
                     email = ""
                     list.reload()
-                }
+                }.invokeOnCompletion { busy = false }
             }
             Button("Cancel", kind = Weight.Quiet) { adding = false }
         }
@@ -398,7 +412,7 @@ private fun GuestLinks(project: Project) {
     else Small("Guest links are turned off on this server, so these don’t work now.")
 }
 
-private fun Ui.editGuestLink(project: Project, link: GuestLink?, done: () -> Unit) = sheet(if (link != null) "Edit “${link.name}”" else "New guest link", full = true) { close ->
+private fun Ui.editGuestLink(project: Project, link: GuestLink?, done: () -> Unit) = sheet(if (link != null) "Edit “${link.name}”" else "New guest link", full = true, project = { project.id }) { close ->
     var can by remember { mutableStateOf(link?.can ?: LINK_PRESETS[1].can) }
     var name by remember { mutableStateOf(link?.name.orEmpty()) }
     var period by remember { mutableLongStateOf(if (link?.expiresAt != null) -1 else 0) }
@@ -432,6 +446,8 @@ private fun Ui.editGuestLink(project: Project, link: GuestLink?, done: () -> Uni
         if (protect) Field(password, { password = it }, label = "Password of the link", hint = if (link?.hasPassword == true) "Unchanged" else "Something easy to tell", max = 256, sentences = false)
         val ready = (can.view || can.add) && (!protect || password.length >= 4 || (password.isEmpty() && link?.hasPassword == true))
         Button(if (link != null) "Save" else "Create guest link", Modifier.fillMaxWidth().padding(top = 6.dp), Weight.Primary, enabled = ready, busy = busy) {
+            // A second tap can come before the button knows.
+            if (busy) return@Button
             var input = (json.encodeToJsonElement(Can.serializer(), can) as JsonObject) + jsonOf("name" to name.trim().ifEmpty { preset?.name ?: "Guest link" })
             if (period >= 0) input += jsonOf("expires_at" to if (period > 0) System.currentTimeMillis() + period else null)
             if (!protect) input += jsonOf("password" to null) else if (password.isNotEmpty()) input += jsonOf("password" to password)
@@ -462,11 +478,12 @@ fun TemplateBanner(project: Project) {
         ui.origins[project.id] = null
         ui.leave("/project/${project.id}")
     }
-    fun save(): Template {
+    /** Returns the template, or nothing when it can't be saved. Then the project stays. */
+    fun save(): Template? {
         val tasks = state.data.tasks.filter { it.projectId == project.id && !it.isDone }
         val next = snapshot(project, state.data.sectionsOf(project.id), tasks, origin.day, origin.given).copy(kind = template.data.kind)
+        if (next != template.data && !ui.actions.saveTemplate(template.name, next, template.id)) return null
         done()
-        if (next != template.data) ui.actions.saveTemplate(template.name, next, template.id)
         return template.copy(data = next)
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(shapes.large).background(tones.accentSoft).padding(14.dp), Arrangement.spacedBy(9.dp)) {
@@ -474,7 +491,7 @@ fun TemplateBanner(project: Project) {
         Text("Change this project as you like, then save it.${if (template.data.hasDates) " Dates count from ${format(origin.day, "EEEEdMMMM")}." else ""}")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button("Save", kind = Weight.Primary) { save() }
-            Button("Use") { ui.useTemplate(save()) }
+            Button("Use") { save()?.let { ui.useTemplate(it) } }
             Button("Cancel", kind = Weight.Quiet) { ui.ask("Stop editing ${quoted(template.name)}?", "Your changes to the template will be lost.", "Stop editing") { done() } }
         }
     }
@@ -483,7 +500,7 @@ fun TemplateBanner(project: Project) {
 private val taskList = ListSerializer(Task.serializer())
 
 /** Save a project, or a task with its subtasks, as a template. */
-fun Ui.saveTemplate(project: Project? = null, task: Task? = null) = sheet("Save as template") { close ->
+fun Ui.saveTemplate(project: Project? = null, task: Task? = null) = sheet("Save as template", project = { project?.id ?: task?.projectId }) { close ->
     val state = state
     val within = project ?: state.project(task!!.projectId) ?: return@sheet close()
     val origin = remember { if (task == null) origins[within.id] else null }
@@ -523,8 +540,7 @@ fun Ui.saveTemplate(project: Project? = null, task: Task? = null) = sheet("Save 
             if (dated.size > 6) Small("and ${dated.size - 6} more, up to ${formatDate(dated.last().dueDate!!, state.today)}")
         }
         Button(if (replaces != null) "Update template" else "Save template", Modifier.fillMaxWidth(), Weight.Primary, enabled = name.isNotBlank()) {
-            close()
-            actions.saveTemplate(name.trim(), data, replaces)
+            if (actions.saveTemplate(name.trim(), data, replaces)) close()
         }
     }
 }
@@ -567,7 +583,7 @@ fun Ui.useTemplate(template: Template? = null, into: String? = null) {
 @Composable
 fun TemplateItem(template: Template, onClick: () -> Unit) = Item(template.name, about = describe(template.data), lead = { Box(Modifier.width(20.dp), Alignment.Center) { Dot(colorNamed(template.data.color)) } }, onClick = onClick)
 
-private fun Ui.applyTemplate(template: Template, into: String?) = sheet(template.name, full = true) { close ->
+private fun Ui.applyTemplate(template: Template, into: String?) = sheet(template.name, full = true, project = { into }) { close ->
     val state = state
     val today = state.today
     val data = template.data

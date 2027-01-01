@@ -105,7 +105,13 @@ impl<'a> Queue<'a> {
         })
     }
 
-    pub async fn add(&mut self, conn: &mut Conn, change: &Change) -> Result<()> {
+    /// Not for those who get a summary of one of its projects already.
+    pub async fn add(
+        &mut self,
+        conn: &mut Conn,
+        change: &Change,
+        summarized: &BTreeSet<&str>,
+    ) -> Result<()> {
         let sees = |task: &Option<Task>, id: &str| {
             let project = task.as_ref().map(|task| &task.project_id);
             let watchers = project.and_then(|id| self.watched.get(id));
@@ -121,7 +127,11 @@ impl<'a> Queue<'a> {
             .filter_map(|id| self.watched.get(*id))
             .flatten()
         {
-            if watchers.iter().all(|(id, ..)| *id != watcher.id) {
+            let knows = projects.iter().any(|id| {
+                let watches = |all: &Vec<Watcher>| all.iter().any(|w| w.id == watcher.id);
+                summarized.contains(id.as_str()) && self.watched.get(*id).is_some_and(watches)
+            });
+            if !knows && watchers.iter().all(|(id, ..)| *id != watcher.id) {
                 let before = sees(&change.before, &watcher.id);
                 let after = sees(&change.after, &watcher.id);
                 watchers.push((watcher.id.clone(), watcher.events.clone(), before, after));

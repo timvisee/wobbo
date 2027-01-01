@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fold } from '../lib/fold'
   import { allLabels } from '../lib/store.svelte'
   import { labelColor } from '../lib/theme.svelte'
   import { announce } from '../lib/toasts.svelte'
@@ -16,19 +17,20 @@
 
   let text = $state('')
   const typed = $derived(text.trim().replace(/^@/, '').replace(/\s+/g, '-'))
+  const wanted = $derived(fold(typed))
   const options = $derived(
-    [...new Set([...value, ...(known ?? allLabels())])].filter((label) => label.toLowerCase().includes(typed.toLowerCase())),
+    [...new Set([...value, ...(known ?? allLabels())])].filter((label) => fold(label).includes(wanted)),
   )
-  const same = $derived(options.find((label) => label.toLowerCase() === typed.toLowerCase()))
+  const same = $derived(options.find((label) => label.toLowerCase() === typed.toLowerCase()) ?? options.find((label) => fold(label) === wanted))
   /** What Enter picks. One that exists already is more likely than another that looks like it. */
-  const first = $derived(typed ? (same ?? options.find((label) => label.toLowerCase().startsWith(typed.toLowerCase())) ?? options[0]) : undefined)
+  const first = $derived(typed ? (same ?? options.find((label) => fold(label).startsWith(wanted)) ?? options[0]) : undefined)
   function toggle(label: string) {
     announce(`${label} ${value.includes(label) ? 'removed' : 'added'}`)
     onchange(value.includes(label) ? value.filter((other) => other !== label) : [...value, label])
     text = ''
   }
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== 'Enter') return
+    if (event.key !== 'Enter' || event.isComposing) return
     event.preventDefault()
     if (typed && (first || create)) toggle(first ?? typed)
   }

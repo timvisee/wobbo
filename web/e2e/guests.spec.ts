@@ -331,3 +331,66 @@ test('the mascot is in the middle when nothing is left', async ({ app, browser }
   await guest.goto(`${app.url}/shared/nothing-here`)
   await centered('This link doesn’t work anymore')
 })
+
+test('asks a guest before leaving changes behind, and keeps them when someone completes the task', async ({ app, browser }) => {
+  const { project, url } = await share(app, { view: true, change: true, done: true })
+  const { id } = await app.addTask('Milk', { project_id: project })
+  const guest = await visit(browser, app, url)
+  await guest.getByRole('button', { name: 'Change Milk' }).click()
+  const dialog = guest.getByRole('dialog', { name: 'Change task' })
+  // Nothing changed, so there is nothing to ask.
+  await guest.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await guest.getByRole('button', { name: 'Change Milk' }).click()
+  await dialog.getByLabel('Name').fill('Oat milk')
+  await guest.keyboard.press('Escape')
+  await guest.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog.getByLabel('Name')).toHaveValue('Oat milk')
+  await app.api('POST', `/tasks/${id}/complete`, { today: await day(app, 0) })
+  await guest.waitForTimeout(1500)
+  await expect(dialog.getByLabel('Name')).toHaveValue('Oat milk')
+  await guest.keyboard.press('Escape')
+  await guest.getByRole('button', { name: 'Leave', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('what could not be sent can be copied, whether the link ended or not', async ({ app, browser }) => {
+  const { link, url } = await share(app, { view: true, add: true })
+  // Safari's engine doesn't let tests hold back requests that go past a service worker.
+  const guest = await visit(browser, app, url, { serviceWorkers: 'block' })
+  const add = async (...names: string[]) => {
+    for (const name of names) {
+      await guest.getByLabel('Task name').fill(name)
+      await guest.getByRole('button', { name: 'Add', exact: true }).click()
+    }
+  }
+  await expect(guest.getByLabel('Task name')).toBeVisible()
+  // No connection for a while, in which adding isn't allowed anymore.
+  await guest.route('**/api/shared/**', (route) => route.abort())
+  await add('One', 'Two', 'Three', 'Four', 'Five')
+  await expect(guest.getByText('5 changes are waiting')).toBeVisible()
+  await app.api('PATCH', `/links/${link}`, { add: false })
+  await guest.unroute('**/api/shared/**')
+  const lost = guest.locator('.toast', { hasText: 'Couldn’t save 5 changes' })
+  await expect(lost.getByRole('button', { name: 'Copy' })).toBeVisible({ timeout: 15_000 })
+
+  await app.api('PATCH', `/links/${link}`, { add: true })
+  await guest.reload()
+  await expect(guest.getByLabel('Task name')).toBeVisible()
+  await guest.route('**/api/shared/**', (route) => route.abort())
+  await add('Six', 'Seven')
+  await app.api('PATCH', `/links/${link}`, { enabled: false })
+  await guest.unroute('**/api/shared/**')
+  await expect(guest.getByText('This link doesn’t work anymore')).toBeVisible({ timeout: 15_000 })
+  await expect(guest.getByRole('listitem').filter({ hasText: /^(Six|Seven)$/ })).toHaveCount(2)
+  await guest.context().close()
+})
+
+test('a list that a guest pastes becomes separate tasks', async ({ app, browser }) => {
+  const { project, url } = await share(app, { view: true, add: true })
+  const guest = await visit(browser, app, url)
+  await guest.getByLabel('Task name').fill('- Milk\n- [ ] Eggs\n3. Bread')
+  await guest.getByRole('button', { name: 'Add', exact: true }).click()
+  await app.saved((state) => state.tasks.filter(({ project_id }) => project_id === project).map(({ content }) => content).sort()).toEqual(['Bread', 'Eggs', 'Milk'])
+  await guest.context().close()
+})

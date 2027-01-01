@@ -137,12 +137,12 @@ export function ago(at: number, now: number, today: string): string {
 }
 
 /** Put the latest page before what was loaded already. */
-export function merge(loaded: Page | undefined, latest: Page): Page {
+export function merge<T extends { items: { id: string }[]; next_cursor: string | null }>(loaded: T | undefined, latest: T): T {
   const last = latest.items.at(-1)
   // Without overlap there would be a gap.
   if (!loaded || !last || !latest.next_cursor || !loaded.items.some(({ id }) => id === last.id)) return latest
   const older = loaded.items.slice(loaded.items.findIndex(({ id }) => id === last.id) + 1)
-  return older.length ? { items: [...latest.items, ...older], next_cursor: loaded.next_cursor } : latest
+  return older.length ? { ...latest, items: [...latest.items, ...older], next_cursor: loaded.next_cursor } : latest
 }
 
 /** The same thing that someone did to several tasks after each other. */

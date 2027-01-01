@@ -16,6 +16,9 @@ val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "
 
 /** How to write dates and times. Android sets these, as it knows what is usual where. */
 object Formatting {
+    /** The order of names, with accents next to their letter. Numbers in them count as such. */
+    var names: Comparator<String> = simpleOrder
+
     /** The app is in English, so dates are too. */
     var locale: Locale = Locale.getDefault().takeIf { it.language == "en" } ?: Locale.UK
 

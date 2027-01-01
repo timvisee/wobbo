@@ -304,6 +304,9 @@ function without(text: string, pieces: Range[]): string {
   return pieces.length && !end.trim() ? rest.trimEnd().replace(/[,;:]+$/, '') : rest + end
 }
 
+/** When there is no name in front of it, where “weekly” can only be a repeat. */
+export const parseDate = (text: string, context: Context) => parse(/^\s*(?:daily|weekly|monthly|yearly|annually)\b/i.test(text) ? `- ${text}` : text, context)
+
 export function parse(text: string, context: Context): Parsed {
   const matches: Match[] = []
   const parsed: Parsed = { content: text, labels: [], matches }
@@ -441,13 +444,14 @@ export function parse(text: string, context: Context): Parsed {
   /** Find the last name after a symbol. Names may contain spaces, the longest wins. */
   const named = <T extends Named>(kind: Kind, symbol: string, options: T[], names: (option: T) => string[]) => {
     const candidates = options
-      .flatMap((option) => names(option).map((name) => ({ option, name: name.toLowerCase() })))
+      .flatMap((option) => names(option).map((name) => ({ option, name })))
       .filter(({ name }) => name)
       .sort((a, b) => b.name.length - a.name.length)
     for (let at = text.lastIndexOf(symbol); at >= 0; at = at ? text.lastIndexOf(symbol, at - 1) : -1) {
       if (at > 0 && !/\s/.test(text[at - 1])) continue
-      const rest = text.slice(at + 1).toLowerCase()
-      const found = candidates.find(({ name }) => rest.startsWith(name) && ends.test(rest.slice(name.length)))
+      // Not in lower case first, as some letters are two then.
+      const rest = text.slice(at + 1)
+      const found = candidates.find(({ name }) => rest.slice(0, name.length).toLowerCase() === name.toLowerCase() && ends.test(rest.slice(name.length)))
       if (found && claim(kind, at, at + 1 + found.name.length)) return found.option
     }
   }
@@ -506,12 +510,20 @@ export function moveIgnored(ignored: Ignored[], before: string, after: string, c
 /** The schedule of an existing task after typing something. */
 export function reschedule(current: Schedule, parsed: Parsed, today: string): Schedule {
   const typed = new Set(parsed.matches.map(({ kind }) => kind))
-  const recurrence = parsed.recurrence ?? current.recurrence
+  let recurrence = parsed.recurrence ?? current.recurrence
   const due_time = parsed.due_time ?? current.due_time
   let due_date = typed.has('date') || typed.has('repeat') || typed.has('time') ? (parsed.due_date ?? null) : current.due_date
+  // “Every month” is on the day of the date, as opposed to “every 15th”.
+  const repeat = parsed.matches.find(({ kind }) => kind === 'repeat')?.text ?? ''
+  const monthly = /FREQ=MONTHLY.*BYMONTHDAY=\d/.test(parsed.recurrence ?? '') && !OWN_DAY.test(repeat)
+  // “Every 5 jan” has a date too, as opposed to “every 2 years”.
+  const yearly = parsed.recurrence === 'FREQ=YEARLY' && /\d/.test(repeat) && !/year|annual/i.test(repeat)
   // A time says nothing about the date, and neither does something like "every
   // day", as opposed to "every Friday".
-  const vague = !typed.has('date') && (!typed.has('repeat') || !/BY/.test(parsed.recurrence!))
-  if (vague && current.due_date && (!typed.has('repeat') || current.due_date >= today)) due_date = current.due_date
+  const vague = !typed.has('date') && (!typed.has('repeat') || monthly || (!yearly && !/BY/.test(parsed.recurrence!)))
+  if (vague && current.due_date && (!typed.has('repeat') || current.due_date >= today)) {
+    due_date = current.due_date
+    if (monthly) recurrence = recurrence!.replace(/BYMONTHDAY=\d+/, `BYMONTHDAY=${Number(due_date.slice(8))}`)
+  }
   return { due_date, due_time, recurrence }
 }

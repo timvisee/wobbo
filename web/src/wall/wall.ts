@@ -16,6 +16,8 @@ export interface WallTask {
   due_time: string | null
   recurrence: string | null
   completed_at: number | null
+  /** For those that repeat, which go on to their next date instead. */
+  last_done_at?: number | null
   /** Position in the list of projects. */
   project: number
   /** Leaves out those that the display isn't about. */
@@ -97,7 +99,7 @@ export function groups(view: WallView): Group[] {
       return [{ key: '', name: 'Today', color: 'var(--accent)', sign: '', has: () => true }]
     default:
       return [
-        ...view.people.map((name, i) => ({ key: `${i}`, name, color: color(SHADES[i % SHADES.length]), sign: name.slice(0, 1).toUpperCase(), has: (task: WallTask) => task.person === i })),
+        ...view.people.map((name, i) => ({ key: `${i}`, name, color: color(SHADES[i % SHADES.length]), sign: ([...name][0] ?? '').toUpperCase(), has: (task: WallTask) => task.person === i })),
         { key: '', name: 'Anyone', color: color('gray'), sign: '?', has: (task) => task.person === null },
       ]
   }

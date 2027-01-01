@@ -11,9 +11,11 @@ import { formatDate } from './dates'
 import { newId } from './id'
 import { nextOccurrence, ruleAfter } from './recurrence'
 import { formatWait, movedAlong } from './waiting'
+import { withHidden } from './order'
 import { ancestorsOf, descendantsOf, inbox, isShared, membersOf, person, sectionsOf, store, subtasksOf, task as findTask } from './store.svelte'
-import { change, changeAll, type Step } from './sync.svelte'
-import { toast } from './toasts.svelte'
+import { HOLD_SECONDS, change, changeAll, deleteLater, type Step } from './sync.svelte'
+import { go } from './router.svelte'
+import { dismissUndo, toast } from './toasts.svelte'
 import type { Label, Project, Section, Task } from './types'
 
 export { newId }
@@ -384,6 +386,7 @@ export function reopenTask(task: Task, others: Task[] = []) {
 
 /** Order tasks, moving one of them to another section or project if needed. */
 export function reorderTasks(ids: string[], moved?: { task_id: string; project_id: string; section_id: string | null }) {
+  ids = withHidden(ids, store.tasks, moved)
   const from = moved && findTask(moved.task_id)
   const stays = from && from.project_id === moved.project_id && from.section_id === moved.section_id
   const target = stays ? undefined : moved
@@ -444,6 +447,27 @@ function forgetProject(id: string) {
 
 export const deleteProject = ({ id }: Project) =>
   change('DELETE', `/projects/${id}`, undefined, () => forgetProject(id))
+
+/** Shows a message to undo it. The server only hears about it once that is gone. */
+export function deleteProjectWithUndo({ id, name }: Project) {
+  // That could put tasks back in this project, right before it's deleted.
+  dismissUndo()
+  const index = store.projects.findIndex((project) => project.id === id)
+  const gone = { project: store.projects[index], sections: sectionsOf(id), tasks: store.tasks.filter((task) => task.project_id === id) }
+  const deletion = deleteLater(`/projects/${id}`, name, () => forgetProject(id), () => {
+    if (store.projects.some((project) => project.id === id)) return
+    store.projects.splice(index, 0, gone.project)
+    store.sections.push(...gone.sections)
+    store.tasks.push(...gone.tasks)
+  })
+  const undo = async () => {
+    if (await deletion.undo()) go(`/project/${id}`)
+    else toast('It’s too late to undo that', { error: true })
+  }
+  // Undoing it starts before the message goes away, which would send it.
+  let undoing = false
+  toast(`“${name}” deleted`, { undo: () => { undoing = true; void undo() }, ongone: () => undoing || deletion.send(), seconds: 10, most: HOLD_SECONDS - 5 })
+}
 
 export function reorderProjects(projects: Project[]) {
   const ids = projects.map(({ id }) => id)

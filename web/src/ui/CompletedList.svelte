@@ -16,8 +16,11 @@
 
   let search = $state('')
   // Continues from the search of everything.
+  let taken: string | undefined
   $effect(() => {
-    if (route.find && !projectId) search = route.find
+    // Not again when a task closes, as someone may look for something else by then.
+    if (!route.find || projectId || route.find === taken) return
+    search = taken = route.find
   })
   // Those that aren't on screen anymore can't stay selected.
   $effect(() => {
@@ -48,7 +51,8 @@
   <CompletedRows tasks={list ?? []} showProject={!projectId} />
 {:else}
   {#if completed.missing}<Empty icon="offline" title="Not available right now" text="Completed tasks can be seen offline once you have opened this page before." />
-  {:else if tasks && search.trim()}<Empty mood="puzzled" title="Nothing found" />
+  {:else if completed.searching}<Loading />
+  {:else if tasks && search.trim()}<Empty mood="puzzled" title="Nothing found" text="Try fewer words. Tasks that repeat aren’t here, as they move on to their next date. Open one to see when it was last done." />
   {:else if tasks}<Empty icon="done" title="Nothing completed yet" text="Tasks you complete show up here, and can be brought back." />
   {:else}<Loading />{/if}
 {/each}

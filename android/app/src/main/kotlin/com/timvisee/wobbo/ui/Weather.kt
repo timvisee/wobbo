@@ -146,5 +146,9 @@ fun Weather(season: Season, fireworks: Boolean, modifier: Modifier = Modifier) {
         }
     }
     // A layer of its own, so that the hills aren't drawn again for every flake.
-    Canvas(modifier.graphicsLayer { clip = true }) { if (frame != 0L) with(sky) { draw() } }
+    Canvas(modifier.graphicsLayer { clip = true }) {
+        // Only to draw again with every frame. The first is there along with the hills.
+        frame
+        with(sky) { draw() }
+    }
 }

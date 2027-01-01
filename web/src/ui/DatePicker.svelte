@@ -4,7 +4,7 @@
   } from '../lib/dates'
   import { uses } from '../lib/settings.svelte'
   import { flexibleRule, isFlexible, strictRule } from '../lib/chores'
-  import { parse, reschedule } from '../lib/quickadd'
+  import { parseDate, reschedule } from '../lib/quickadd'
   import { endOf, withEnd } from '../lib/recurrence'
   import { store } from '../lib/store.svelte'
   import type { Schedule } from '../lib/types'
@@ -26,7 +26,7 @@
   const end = $derived(value.recurrence && endOf(value.recurrence))
   const setEnd = (date: string | null) => onchange((current) => ({ ...current, recurrence: current.recurrence && withEnd(current.recurrence, date) }))
   let text = $state('')
-  const typed = $derived(parse(text, { today, now: new Date().toTimeString().slice(0, 5), flexible: isFlexible(value) || uses('chores') }))
+  const typed = $derived(parseDate(text, { today, now: new Date().toTimeString().slice(0, 5), flexible: isFlexible(value) || uses('chores') }))
 
   const repeats = $derived.by(() => {
     const date = value.due_date ?? today
@@ -72,7 +72,7 @@
 
 <div class="picker">
   <form onsubmit={submit}>
-    <input class="field" data-autofocus bind:value={text} placeholder="Type a date, “every Friday 9:00”" aria-label="Type a date" />
+    <input class="field" data-autofocus bind:value={text} placeholder="Like “every Friday 9:00”" aria-label="Type a date" />
     {#if text}
       <p class="small muted">
         {#if typed.due_date}
@@ -106,7 +106,11 @@
       <div class="time">
         <label>
           <span>Until</span>
-          <input class="field" type="date" min={value.due_date} title="The last day that it can be due" value={end ?? ''} onchange={(event) => setEnd(event.currentTarget.value || null)} />
+          <input class="field" type="date" min={value.due_date} title="The last day that it can be due" value={end ?? ''} onchange={(event) => {
+            const date = event.currentTarget.value || null
+            // Halfway typing a year, it's the year 2 or 20.
+            if (!date || date >= (value.due_date ?? today)) setEnd(date)
+          }} />
         </label>
         {#if end}<button type="button" class="icon-btn" aria-label="Repeat without an end" title="Without an end" onclick={() => setEnd(null)}><Icon name="close" size={15} /></button>{/if}
       </div>

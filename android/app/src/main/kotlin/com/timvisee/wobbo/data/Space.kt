@@ -36,6 +36,9 @@ import kotlinx.serialization.json.JsonObject
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
+/** How long something can be undone at most, that can't be on the server. */
+private const val HOLD_MS = 30_000L
+private const val MINUTE_MS = 60_000L
 private const val RETRY_MS = 5_000L
 private const val MAX_RETRY_MS = 60_000L
 private const val CLOSED_RETRY_MS = 15_000L
@@ -44,6 +47,8 @@ data class Connection(
     val online: Boolean = true,
     /** Number of changes that were not sent yet. */
     val waiting: Int = 0,
+    /** How many of those can still be undone, which is why they wait. */
+    val held: Int = 0,
     /** Whether the latest state was loaded since opening the app. */
     val loaded: Boolean = false,
     /** Increases when something may have changed elsewhere, for what isn't part of the state. */
@@ -59,7 +64,7 @@ data class Connection(
 data class Stuck(val change: Change, val attempts: Int)
 
 /** Something to tell for a moment. */
-class Message(val text: String, val undo: (() -> Unit)? = null, val error: Boolean = false, val done: Boolean = false)
+class Message(val text: String, val undo: (() -> Unit)? = null, val error: Boolean = false, val done: Boolean = false, /** Called when it goes away, other than to undo it. */ val gone: () -> Unit = {})
 
 /** A change for the server, and how to make the same one here. */
 class Step(val method: String, val path: String, val body: JsonElement? = null, val name: String? = null, val apply: (Data) -> Data)
@@ -134,6 +139,19 @@ class Space(
 
     fun close() = scope.cancel()
 
+    /** Another one continues with this account, so this may not change anything about it anymore. */
+    fun replaced() {
+        removed = true
+        // The page that it was on can still store something while it closes.
+        scope.launch {
+            delay(1000)
+            close()
+        }
+    }
+
+    /** Whether changes would be lost when the app is closed now. */
+    suspend fun isFull() = withContext(writer) { database.isFull(id) }
+
     fun tell(text: String, undo: (() -> Unit)? = null, error: Boolean = false, done: Boolean = false) {
         messages.tryEmit(Message(text, undo, error, done))
     }
@@ -160,7 +178,8 @@ class Space(
             connections.update { it.copy(waiting = it.waiting + steps.size) }
             scope.launch(writer) {
                 try {
-                    database.add(id, steps.map { Change(0, it.method, it.path, it.body, it.name, at) })
+                    val stored = database.add(id, steps.map { Change(0, it.method, it.path, it.body, it.name, at) })
+                    if (!stored) tell("This device is full. Keep Wobbo open until your changes are sent", error = true)
                 } finally {
                     synchronized(lock) { saving -= steps.size }
                 }
@@ -169,6 +188,61 @@ class Space(
         }
         saveSoon()
         onChanged(this)
+    }
+
+    // Changes that can't be undone on the server wait for a moment. When the app is
+    // closed before that is over, they are sent once it opens again.
+
+    /** One that is being taken back isn't sent anymore, however long that takes. */
+    private class Hold(var undoing: Boolean = false)
+    private val held = HashMap<String, Hold>()
+
+    /** Send them now, or only [one]. */
+    fun release() = release(null)
+    private fun release(one: Hold?) {
+        val any = synchronized(lock) {
+            held.values.removeAll { !it.undoing && (one == null || it === one) }.also { connections.update { it.copy(held = held.size) } }
+        }
+        if (any) scope.launch { synchronize() }
+    }
+
+    /** Make a change, but only tell the server once the [text] about it is gone. */
+    fun changeLater(step: Step, text: String, onUndone: () -> Unit = {}, restore: (Data) -> Data) {
+        val hold = Hold()
+        synchronized(lock) {
+            held[step.path] = hold
+            connections.update { it.copy(held = held.size) }
+        }
+        change(listOf(step))
+        scope.launch {
+            delay(HOLD_MS)
+            release(hold)
+        }
+        messages.tryEmit(Message(text, {
+            val inTime = synchronized(lock) { (held[step.path] === hold).also { if (it) hold.undoing = true } }
+            if (!inTime) tell("It’s too late to undo that", error = true)
+            else scope.launch {
+                takeBack(step, restore)
+                withContext(Dispatchers.Main) { onUndone() }
+            }
+        }, gone = { release(hold) }))
+    }
+
+    private suspend fun takeBack(step: Step, restore: (Data) -> Data) {
+        // Not while it's being sent.
+        mutex.withLock {
+            withContext(writer) { database.changes(id).filter { it.path == step.path && it.method == step.method }.forEach(database::remove) }
+            synchronized(lock) {
+                held.remove(step.path)
+                revision++
+                states.update { State(restore(it.data), it.today, it.drafts) }
+                connections.update { it.copy(held = held.size) }
+            }
+        }
+        countWaiting()
+        saveSoon()
+        onChanged(this)
+        synchronize()
     }
 
     // Storing the state takes a while when there is a lot, so it is done once for
@@ -190,7 +264,7 @@ class Space(
         // From before the data, so that a change in between is made again.
         val at = System.currentTimeMillis()
         val (data, tag) = synchronized(lock) { state.value.data to tag }
-        if (data.user == null || account.session == null) return@withContext
+        if (data.user == null || account.session == null || removed) return@withContext
         // Without space it still works while it is open.
         runCatching { files.saveState(Stored(data, tag, at)) }
     }
@@ -209,6 +283,7 @@ class Space(
      */
     suspend fun request(method: String, path: String, body: JsonElement? = null, refused: (String) -> Unit = { tell(it, error = true) }): JsonElement? {
         // It may build on earlier changes.
+        release()
         synchronize()
         val before = connection.value
         try {
@@ -233,7 +308,7 @@ class Space(
         try {
             val answer = api.send("GET", path, user = account.userId)
             val result = Api.decode(answer.text, type)
-            if (keep && account.session != null) withContext(writer) { runCatching { files.save(path, answer.body) } }
+            if (keep) withContext(writer) { if (account.session != null && !removed) runCatching { files.save(path, answer.body) } }
             return result
         } catch (error: ApiError) {
             when {
@@ -255,13 +330,13 @@ class Space(
     suspend fun picture(projectId: String, image: String): ByteArray? = withContext(Dispatchers.IO) {
         val name = "image:$image"
         files.load(name) ?: try {
-            api.send("GET", "/projects/$projectId/images/$image").body.also { runCatching { files.save(name, it) } }
+            api.send("GET", "/projects/$projectId/images/$image").body.also { keepPicture(image, it) }
         } catch (error: ApiError) {
             null
         }
     }
 
-    suspend fun keepPicture(image: String, bytes: ByteArray) = withContext(writer) { runCatching { files.save("image:$image", bytes) } }
+    suspend fun keepPicture(image: String, bytes: ByteArray) = withContext(writer) { if (!removed) runCatching { files.save("image:$image", bytes) } }
 
     // Synchronizing.
 
@@ -274,7 +349,7 @@ class Space(
         val mine = wanted.incrementAndGet()
         mutex.withLock {
             // Someone else did it since.
-            if (finished >= mine || account.session == null) return
+            if (finished >= mine || account.session == null || removed) return
             val upTo = wanted.get()
             try {
                 sendChanges()
@@ -303,7 +378,10 @@ class Space(
     }
 
     private suspend fun sendChanges() {
-        var changes = withContext(writer) { database.changes(id) }
+        // In this order, as one can be added in the meantime.
+        val stored = withContext(writer) { database.changes(id) }
+        val waiting = synchronized(lock) { held.keys.toSet() }
+        var changes = stored.filter { it.path !in waiting }
         if (changes.none { it.id == connection.value.stuck?.change?.id }) connections.update { it.copy(stuck = null) }
         while (changes.isNotEmpty()) {
             if (!send(changes[0])) break
@@ -377,7 +455,7 @@ class Space(
 
     fun dismiss(problem: Problem) {
         problemList.update { list -> list.filter { it.id != problem.id } }
-        scope.launch(writer) { database.dismiss(problem) }
+        scope.launch(writer) { runCatching { database.dismiss(problem) } }
     }
 
     /** Give up on the change that the server fails to save, to get on with the rest. */
@@ -464,8 +542,10 @@ class Space(
     }
 
     /** Load the comments of a task, unless there are local changes. */
-    suspend fun loadComments(taskId: String) = replaceComments { all ->
-        all + (taskId to api.get("/tasks/$taskId/comments", ListSerializer(Comment.serializer())))
+    suspend fun loadComments(taskId: String) = replaceComments {
+        val comments = api.get("/tasks/$taskId/comments", ListSerializer(Comment.serializer()));
+        // To those of now, as others can have arrived meanwhile.
+        { all -> all + (taskId to comments) }
     }
 
     /** Have all comments at hand, for when the connection goes away. */
@@ -474,16 +554,19 @@ class Space(
         val missing = data.tasks.filter { it.commentCount != data.comments[it.id].orEmpty().size }
         if (missing.isEmpty()) return
         if (missing.size < 5) return missing.forEach { loadComments(it.id) }
-        replaceComments { api.get("/comments", MapSerializer(String.serializer(), ListSerializer(Comment.serializer()))) }
+        replaceComments {
+            val comments = api.get("/comments", MapSerializer(String.serializer(), ListSerializer(Comment.serializer())));
+            { comments }
+        }
     }
 
-    private suspend fun replaceComments(load: suspend (Map<String, List<Comment>>) -> Map<String, List<Comment>>) {
+    private suspend fun replaceComments(load: suspend () -> (Map<String, List<Comment>>) -> Map<String, List<Comment>>) {
         val started = synchronized(lock) { if (connection.value.waiting > 0) return else revision }
         try {
-            val comments = load(state.value.data.comments)
+            val apply = load()
             synchronized(lock) {
                 if (started != revision) return
-                states.update { state -> State(state.data.copy(comments = comments.filterKeys { state.task(it) != null }), state.today, state.drafts) }
+                states.update { state -> State(state.data.copy(comments = apply(state.data.comments).filterKeys { state.task(it) != null }), state.today, state.drafts) }
             }
             saveSoon()
         } catch (error: ApiError) {
@@ -524,12 +607,17 @@ class Space(
 
     private fun connected() = connections.update { it.copy(online = true, blocked = false, closed = null) }
 
+    /** Nothing may be stored again after that. */
+    @Volatile private var removed = false
+
     private suspend fun signedOut() {
+        if (removed) return
         connections.update { it.copy(loaded = false, stuck = null) }
         account = account.copy(session = null)
         withContext(writer) {
-            database.save(account)
+            // First, as that makes room on a full device.
             files.clear()
+            runCatching { database.save(account) }
         }
         synchronized(lock) {
             revision++
@@ -548,11 +636,18 @@ class Space(
     /** Hear about changes from now on, for as long as the app is open. */
     fun listen() {
         synchronized(lock) {
-            if (listening) return
-            listening = true
             updateToday()
+            // The device may have slept in between, and then a lot can be missed.
+            if (listening) return synchronizeSoon()
+            listening = true
             listener = scope.launch {
                 scope.launch { synchronize() }
+                launch {
+                    while (true) {
+                        delay(MINUTE_MS - System.currentTimeMillis() % MINUTE_MS)
+                        updateToday()
+                    }
+                }
                 var failures = 0
                 while (true) {
                     var opened = false
@@ -585,7 +680,8 @@ class Space(
                         }
                     }
                     ensureActive()
-                    if (opened) synchronizeSoon()
+                    // Also when it never opens, such as with a proxy that holds it back.
+                    if (account.session != null) synchronizeSoon()
                     delay((2_000L shl failures).coerceAtMost(MAX_RETRY_MS))
                     if (failures < 5) failures++
                 }
@@ -610,11 +706,13 @@ class Space(
 
     /** End the session, also on the server if it can be reached. */
     suspend fun signOut() {
+        removed = true
         runCatching { api.send("POST", "/auth/logout", quick = true) }
         close()
-        withContext(Dispatchers.IO) {
-            database.delete(id)
+        // After what is being stored.
+        withContext(writer) {
             files.clear()
+            database.delete(id)
         }
     }
 }

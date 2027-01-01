@@ -20,7 +20,6 @@
   let jobs = $state.raw<{ jobs: Job[]; backups: Backup[] }>()
   let failed = $state(false)
   async function load() {
-    failed = false
     const [shown, counted, work] = await Promise.all([
       ask<ShownOptions>('GET', '/admin/options'),
       ask<typeof statistics>('GET', `/admin/statistics?today=${new Date(`${store.today}T00:00`).getTime()}`),

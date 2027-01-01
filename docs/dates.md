@@ -15,7 +15,8 @@ this list stays in the name of the task.
 | `day after tomorrow` | In two days |
 | `friday`, `fri`, `this friday`, `on friday` | The first Friday after today |
 | `next friday`, `friday next week`, `next week on friday` | Friday next week |
-| `weekend`, `this weekend`, `next weekend` | Saturday |
+| `weekend`, `this weekend` | Saturday |
+| `next weekend` | Saturday of next week |
 | `next week` | Monday next week |
 | `next month`, `next year` | The first day of it |
 | `end of week` | Friday |
@@ -38,7 +39,8 @@ You can write `on`, `by`, `due`, `from` or `starting` before a date.
 | `tonight at 8`, `friday evening at 8` | 20:00 |
 | `in 20 minutes`, `in half an hour`, `in 2 hours`, `in 3h` | Counting from now |
 
-A time without a date is for today, or for tomorrow if it has passed. A time has no timezone: 9:00 is 9:00 wherever
+A time without a date is for today, or for tomorrow if it has passed. `today at 9` is 21:00 once it's past 9:00, unless
+you write `9:00` or `9am`. A time has no timezone: 9:00 is 9:00 wherever
 you are.
 
 ## Repeats
@@ -59,6 +61,9 @@ Start with `every` or `each`. The date moves on when you complete the task.
 | `every quarter` | Every three months |
 | `every 15 apr`, `every april 15th`, `every year on apr 15` | Every year on that day |
 | `every year`, `yearly`, `every month`, `monthly`, `every week`, `weekly` | On the same day as the first time |
+
+`daily`, `weekly`, `monthly` and `yearly` only count after the name of the task, at the end or before something else
+that you type, as in `Water plants daily at 9`. A “weekly report” stays a name.
 
 Two of these may surprise you: `every 5th day` is the 5th of every month, unlike `every 5 days`. And
 `every second friday` is every other Friday, unlike `every 2nd friday`, which is the second one of the month.

@@ -27,6 +27,8 @@
     history = [...history, saved]
     updateSettings({ look: clean })
   }
+  /** As the button goes away. */
+  const toColor = (key: string) => document.getElementById(`look-${key}`)?.focus()
   function undo() {
     preview.look = undefined
     updateSettings({ look: history.at(-1)! })
@@ -96,9 +98,9 @@
       <div><strong>{title}</strong>{#if follows || HINTS[key]}<p class="muted small">{follows ? `Follows ${other} mode` : HINTS[key]}</p>{/if}</div>
       <div class="row">
         {#if chosen || follows}
-          <button type="button" class="link small" aria-label="Back to normal: {title}" onclick={() => save(without(key))}>Back to normal</button>
+          <button type="button" class="link small" aria-label="Back to normal: {title}" onclick={() => { save(without(key)); toColor(key) }}>Back to normal</button>
         {/if}
-        <input type="color" class={{ chosen }} aria-label="{title} color" value={shown[key]}
+        <input type="color" id="look-{key}" class={{ chosen }} aria-label="{title} color" value={shown[key]}
           oninput={(event) => (preview.look = withColor(key, event.currentTarget.value))}
           onchange={(event) => save(withColor(key, event.currentTarget.value))} onblur={() => (preview.look = undefined)} />
       </div>
@@ -108,7 +110,7 @@
     {#each problems(look, mode, accent) as problem (problem.key)}
       <div class="problem">
         <p>{problem.key === 'text' ? 'This text color' : 'This accent color'} is hard to read on this background{problem.replaced ? ', so a clearer shade is shown instead' : ''}.</p>
-        <button type="button" onclick={() => save(withColor(problem.key, problem.fix))}>Use a clearer shade</button>
+        <button type="button" onclick={() => { save(withColor(problem.key, problem.fix)); toColor(problem.key) }}>Use a clearer shade</button>
       </div>
     {/each}
   </div>

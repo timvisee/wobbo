@@ -4,6 +4,7 @@
   import { addProject, updateProject } from '../lib/actions'
   import { uses } from '../lib/settings.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
+  import { lookOf } from '../lib/looks.svelte'
   import { COLORS } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
   import ColorPicker from './ColorPicker.svelte'
@@ -31,7 +32,7 @@
   }
 </script>
 
-<Modal title={project ? 'Edit project' : 'New project'} {onclose} width={430}>
+<Modal title={project ? 'Edit project' : 'New project'} look={project && lookOf(project)} {onclose} width={430}>
   <form onsubmit={submit}>
     <label class="stack">Name<input class="field" data-autofocus required maxlength="120" bind:value={input.name} /></label>
     <ColorPicker bind:value={input.color} />

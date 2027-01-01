@@ -3,11 +3,13 @@ import App from './App.svelte'
 import './app.css'
 import './fonts.css'
 import { applyTheme } from './lib/theme.svelte'
+import { endDrags } from './lib/dragging'
 import { colorStatusBar, followKeyboard } from './lib/touch'
-import { keepUpdated } from './lib/update'
+import { keepUpdated } from './lib/update.svelte'
 
 applyTheme()
 followKeyboard()
+endDrags()
 colorStatusBar()
 // The theme and colors are all set there.
 new MutationObserver(colorStatusBar).observe(document.documentElement, { attributes: true })

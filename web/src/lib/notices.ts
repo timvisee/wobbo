@@ -1,6 +1,7 @@
 // The panel with notifications: what others did that is about you, and what is due.
 
 import { formatTime, inText } from './dates'
+import { plainOf } from './prose'
 
 export interface Notice {
   id: string
@@ -66,7 +67,7 @@ export function describeNotice({ kind, actor, body, due }: Notice, today: string
   switch (kind) {
     case 'assigned': return `${who} assigned this to you`
     case 'turn': return 'It’s your turn'
-    case 'comment': return `${who}: ${body}`
+    case 'comment': return `${who}: ${plainOf(body)}`
     case 'sync': case 'sync_off': return body
     // After the title.
     case 'problem': return body.slice(body.indexOf('\n') + 1)

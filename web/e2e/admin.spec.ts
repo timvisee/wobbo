@@ -132,9 +132,11 @@ test('loads again after the connection was gone', async ({ app }) => {
   await page.context().setOffline(true)
   await page.getByRole('link', { name: 'Settings', exact: true }).last().click()
   await expect(page.getByText('This couldn’t be loaded')).toBeVisible()
-  await page.context().setOffline(false)
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByLabel(/^Announcement/)).toBeVisible()
+  await expect(page.getByText('This couldn’t be loaded')).toBeVisible()
+  // By itself.
+  await page.context().setOffline(false)
+  await expect(page.getByLabel(/^Announcement/)).toBeVisible({ timeout: 12_000 })
 })
 
 test('makes backups and shows how much happens', async ({ app }) => {

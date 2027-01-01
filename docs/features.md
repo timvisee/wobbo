@@ -11,11 +11,14 @@
 - [Templates](#templates)
 - [Guest links](#guest-links)
 - [Wall display](#wall-display)
+- [Notifications](#notifications)
 - [Reminders and calendar](#reminders-and-calendar)
 - [Activity](#activity)
 - [Import and export](#import-and-export)
+- [Keep in sync with another app](#keep-in-sync-with-another-app)
 - [Turn features off](#turn-features-off)
 - [Your own look](#your-own-look)
+- [Two-step sign-in](#two-step-sign-in)
 - [On a phone](#on-a-phone)
 - [Keyboard and mouse](#keyboard-and-mouse)
 
@@ -50,25 +53,26 @@ name of a task.
 
 [Dates, times and repeats](dates.md) has the full list of what you can type about time.
 
-Paste several lines to add a task for each. If you close the window by accident,
-*Continue* brings back what you typed.
+Paste several lines to add a task for each, up to 500 at once. If you close the window by accident, go to
+another page or load the page again, *Continue* brings back what you typed and chose.
 
 ## Tasks
 
 - **Subtasks** go up to five levels deep.
-- **Comments** and a description, in which links work. Start lines with `- ` or `1. ` for a list, or
-  with `- [ ] ` for boxes that you can check off. *Enter* starts the next item. You can
-  change and delete your own comments.
+- **Comments** and a description, in which links and [Markdown](#text-with-markdown) work. You can change and delete
+  your own comments.
 - **Previous and next**: the arrows at the top of an open task, or `k` and `j`, go through the tasks of
   the page behind it.
 - **Labels** have a color, and can be a favorite. Change them under *Settings,
   Labels*. Colors and favorites are personal. Renaming or deleting one counts for
-  everyone in your shared projects.
+  everyone in your shared projects. Renaming one to a label that you have already puts them together, which
+  can't be undone.
   The sidebar lists those with open tasks, and the others under *Show unused*.
-- **Undo** is in the message after completing, reopening, deleting and most other changes.
+- **Undo** is in the message after completing, reopening, deleting and most other changes. For a project that you
+  delete that's the only way to get it back, as those don't go to the trash.
 - **Trash** keeps deleted tasks for 30 days, unless the administrator chose otherwise.
-- The **⋯ menu** of an open task can copy a link to it, duplicate it, or turn a subtask into a
-  task of its own.
+- The **⋯ menu** of an open task can go to its project, copy a link to it, duplicate it, or turn a
+  subtask into a task of its own.
 
 ## Projects
 
@@ -79,10 +83,32 @@ selected tasks, all of them come along. *Move to* on a task
 and the menu of a section do that without dragging. That menu also adds a section in front of it. The menu of a task adds others above it, in lists that you put in order yourself. Projects can be a favorite,
 and be archived when you're done with them.
 
+### Text with Markdown
+
+Descriptions and comments can have:
+
+| Type | For |
+| --- | --- |
+| `- ` or `1. ` before a line | A list. *Enter* starts the next item, and two spaces before it put it below another. |
+| `- [ ] ` before a line | Boxes that you can check off |
+| `# `, `## ` or `### ` before a line | Titles |
+| `> ` before a line | A quote |
+| `**bold**`, `*italic*`, `~~gone~~` | **Bold**, *italic* and ~~crossed out~~ words |
+| `` `code` ``, or lines between ` ``` ` | Code, which is shown as it is |
+| `[name](https://example.com)` | A link with a name. Other addresses are links by themselves. |
+| `---` | A line |
+
+A picture becomes a link. Anything else, such as tables, stays as you typed it. Put a `\` before a sign to keep that as it is too.
+Names of tasks are plain text.
+
+On the website, `Ctrl B` and `Ctrl I` make what you selected bold or italic, and pasting an address over a few words
+makes those a link.
+
 ### The look of a project
 
 The owner of a project can choose *Look…* in its menu, to give it a background,
-a drawing or picture at the top, and an emoji. Everyone in the project sees it.
+a drawing or picture at the top, and an emoji. Everyone in the project sees it, and tasks
+that you open from it have the same background.
 You can turn this off for yourself in the settings.
 
 Pictures are made smaller in the browser, which also removes details such as
@@ -113,7 +139,8 @@ an account there are [guest links](#guest-links).
 - **Statistics**: completed tasks by day, week, month and project, with a daily goal
   and a streak.
 - **Search** (`/`) finds tasks, projects, labels, templates and settings, also without typing accents.
-  It starts things too, such as a new project or dark mode, and continues in the completed tasks.
+  It starts things too, such as a new project or dark mode, and continues in the names and descriptions of
+  completed tasks.
 
 ## Plan my day
 
@@ -144,8 +171,8 @@ all of them, and a task shows which others wait for it. A repeating task hides a
 for as long before its next date. Anything that waits for a repeating task
 comes back when that is completed once.
 
-**View**, at the top of a page, sorts and groups tasks and shows those that wait.
-This is personal, and the same on all of your devices.
+**View**, at the top of a page, sorts and groups tasks and shows those that wait. In a project it can show
+completed tasks too. This is personal, and the same on all of your devices.
 
 ## Templates
 
@@ -206,7 +233,7 @@ Turn on *My day starts* to get an overview in the morning, or at any other time 
 what is due today and what is overdue, and isn't sent when there is nothing to do. The email has a button to plan
 your day, unless you did that already or turned *Plan my day* off.
 
-In most browsers a reminder has buttons, which also work while Wobbo is closed. *Done* completes the task, and
+In most browsers and the Android app a reminder has buttons, which also work while Wobbo is closed. *Done* completes the task, and
 *In an hour* reminds you again without changing it. iPhones, iPads and Safari don't show these.
 
 You can also be told when someone else assigns a task to
@@ -243,7 +270,7 @@ and labels, and then which projects. Your browser gets everything straight from 
 token is never sent to the server that Wobbo runs on, and it's forgotten once everything is loaded.
 
 *From another Wobbo* gets everything from another server. Enter its address, and follow the link to make an API key
-there. The form is filled in already: the key can only read, and expires after a day. With a key for only some projects,
+there. The form is filled in already: the key can only read, and expires after an hour. With a key for only some projects,
 you get just those. The server that you import to gets everything from the other one, and doesn't keep the key.
 
 *From Google Tasks* explains how to get a file with all your lists from Google Takeout, including completed tasks and
@@ -305,8 +332,8 @@ and choose which projects to sync and in which direction:
 
 - **Both ways**: what changes on one side also changes on the other. If you rename a task here and change its date
   there, both get both. If the same thing changes on both sides at once, the other app wins.
-- **To Wobbo**: nothing changes there. What you change here stays, until the same thing changes there.
-- **From Wobbo**: nothing changes here.
+- **From the other app to Wobbo**: nothing changes there. What you change here stays, until the same thing changes there.
+- **From Wobbo to the other app**: nothing changes here.
 
 What goes along: adding, changing, moving, completing, reopening and deleting tasks, subtasks, new sections and new
 comments.
@@ -344,9 +371,10 @@ When a project is shared with the same people here and there, each of them can s
 same project if it was shared here first, so nothing is added twice. Otherwise everyone gets a project of their own.
 
 What doesn't go along, in either direction: completed tasks from before (an import can get those), files, filters,
-durations, location reminders, the order of tasks, and changed or deleted comments. New names of projects and sections only come here. A deadline there goes in the description. So
-does a repeat that Wobbo doesn't know, and then the date still follows. Repeats that the other app doesn't know, such as
-`every ~2 weeks`, only send their date.
+durations, location reminders, the order of tasks, and deleted comments. Changes to your own comments, and new names
+of sections and of your own projects, only come here. A deadline there goes in the description. So does a repeat that
+Wobbo doesn't know, and then the date still follows. Repeats that the other app doesn't know, such as `every ~2 weeks`,
+only send their date.
 
 ### Between two Wobbo servers
 
@@ -406,7 +434,10 @@ app. This needs HTTPS.
 - **Share** a page or text from another app to Wobbo to add it as a task, and hold the icon of the app
   to add a task or search right away. Android has both, iPhones and iPads don't.
 
-There is no pulling to refresh, as changes show up by themselves.
+The [app for Android](android.md) also has widgets for your home screen.
+
+There is no pulling to refresh, as changes show up by themselves. After an upgrade of the server, Wobbo refreshes itself
+once you were away for half an hour. While you are using it, it only says that there is a new version.
 
 ## Keyboard and mouse
 
@@ -416,7 +447,7 @@ Press `?` in the app for this list.
 | --- | --- |
 | `q` | Add a task |
 | `/` or `Ctrl K` | Search |
-| `g` then `i`, `t`, `u`, `p` or `s` | Go to inbox, today, upcoming, plan my day or settings |
+| `g` then `i`, `t`, `u`, `p`, `n` or `s` | Go to inbox, today, upcoming, plan my day, notifications or settings |
 | `m` | Show or hide the sidebar |
 | `↑` `↓` or `j` `k` | Go to a task, or on to the next one after completing it |
 | `Enter`, `e` or `x`, `d`, `1` to `4`, `Delete` | Open it, complete it, change its date, its priority, or delete it |
@@ -426,10 +457,13 @@ Press `?` in the app for this list.
 | `Shift` click, `Shift ↑` `Shift ↓` | Select a range |
 | `Menu` or `Shift F10` | More actions for a task |
 | `z` or `Ctrl Z` | Undo what you just did, as long as *Undo* is on screen |
+| `Ctrl Space` | While typing, turn a word that lights up into plain text |
+| `1` to `4`, `e`, `o`, `Backspace` in *Plan my day* | Choose a day, complete it, open it, or go back |
 | `Esc` | Close, or clear the selection |
 
 A right click opens the menu of a task. On a touch screen, choose *Select* in the
-⋯ menu of a task to select several.
+⋯ menu of a task, and then tap others to select several. The ⋯ at the end of the bar has more to do with those, such as
+assigning them.
 
 Completed tasks can be selected the same way, to delete many of them at once. The
 *Select* button above the list does this without holding a key.

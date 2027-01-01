@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { lookOf } from '../lib/looks.svelte'
   import { removeMember } from '../lib/actions'
   import { MANY, findPeople } from '../lib/people'
   import { askFirst, quoted } from '../lib/question.svelte'
@@ -28,16 +29,21 @@
     for (const { id } of members) others.delete(id)
     return [...others.values()].slice(0, 6)
   })
-  async function addKnown(member: { name: string; email: string }) {
-    if (await request('POST', `/projects/${project.id}/members`, { email: member.email })) toast(`Shared with ${member.name}`)
+  let adding = $state(false)
+  async function share(address: string, name = address) {
+    if (adding) return false
+    adding = true
+    const done = await request('POST', `/projects/${project.id}/members`, { email: address })
+    adding = false
+    if (done) toast(`Shared with ${name}`)
+    return !!done
   }
 
   async function add(event: SubmitEvent) {
     event.preventDefault()
-    if (await request('POST', `/projects/${project.id}/members`, { email })) {
-      toast(`Shared with ${email}`)
-      email = ''
-    }
+    const sent = email
+    // Someone may be typing the next one already.
+    if ((await share(sent)) && email === sent) email = ''
   }
 
   async function remove({ id, name }: { id: string; name: string }) {
@@ -47,7 +53,7 @@
   }
 </script>
 
-<Modal title="Share “{project.name}”" {onclose}>
+<Modal title="Share “{project.name}”" look={lookOf(project)} {onclose}>
   {#if owner}
     <div class="tabs" role="group" aria-label="Share with">
       <button type="button" aria-pressed={tab === 'people'} onclick={() => (tab = 'people')}><Icon name="users" size={17} />People</button>
@@ -59,12 +65,12 @@
     {#if owner}
       <form class="row" onsubmit={add}>
         <input class="field" type="email" required data-autofocus placeholder="Email address of someone here" aria-label="Email address" bind:value={email} />
-        <button class="btn primary">Add</button>
+        <button class="btn primary" disabled={adding}>Add</button>
       </form>
       {#if known.length}
         <div class="known" role="group" aria-label="People from your other projects">
           {#each known as member (member.id)}
-            <button type="button" title={member.email} aria-label="Add {member.name}" onclick={() => addKnown(member)}><Avatar id={member.id} name={member.name} size={22} /><span class="truncate">{member.name}</span><Icon name="plus" size={15} /></button>
+            <button type="button" title={member.email} aria-label="Add {member.name}" disabled={adding} onclick={() => share(member.email, member.name)}><Avatar id={member.id} name={member.name} size={22} /><span class="truncate">{member.name}</span><Icon name="plus" size={15} /></button>
           {/each}
         </div>
       {/if}

@@ -218,6 +218,9 @@ async fn skips_who_cannot_sign_in() {
     let mut body = daily(&project, &[a, b, c]);
     body["assignee_id"] = task["assignee_id"].clone();
     let task = anna.task(body).await;
+    let mut body = daily(&project, &[a, b, c]);
+    body["assignee_id"] = json!(b);
+    let other = anna.task(body).await;
     let path = format!("/admin/users/{b}");
     anna.ok("PATCH", &path, json!({ "disabled": true })).await;
     let members = anna.state().await["members"][&project].clone();
@@ -240,4 +243,9 @@ async fn skips_who_cannot_sign_in() {
     assert_eq!(after["assignee_id"], *c);
     // Bob may come back.
     assert_eq!(after["turns"], json!([a, b, c]));
+    // Also when it was Bob's turn already.
+    let done = complete("2027-01-05");
+    anna.ok("POST", &format!("/tasks/{other}/complete"), done)
+        .await;
+    assert_eq!(anna.find(&other).await.unwrap()["assignee_id"], *c);
 }

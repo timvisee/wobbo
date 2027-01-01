@@ -30,6 +30,25 @@ itself, also when it's offline. For comments and assigned tasks there are two wa
 - Right away, with an app that passes on notifications through [UnifiedPush](https://unifiedpush.org), such as ntfy.
 - About every 15 minutes without one, when Android allows it.
 
+Reply to a comment right from its notification. Without a connection, it's sent later.
+
+Reminders can be up to an hour late if Android doesn't let Wobbo use exact times. The page says so then, with a button
+to allow it.
+
+## On your home screen
+
+There are three widgets. Add them under **Settings, General**, or from the widgets of your home screen.
+
+- **Today** shows what is for today, and what is overdue. It's for the account that you used last.
+- **List** shows a project, a label or another list that you choose, sorted and grouped like in the app. Add as many as
+  you like, also for different accounts. On most home screens you can pick another list later by holding the widget.
+- **Add task** is only a button to add one.
+
+Tap a circle to complete a task, tap it again within a few seconds to take that back, and tap a name to open the task.
+Widgets have the colors that you chose for the app, or those of the project.
+
+Hold the icon of the app to add a task, search or go to today right away.
+
 ## Open links in the app
 
 Android only lets an app open addresses that are built into it, which can't work for your own server.
@@ -41,14 +60,15 @@ There are two other ways:
   **Never**. That's also where to turn it on when
   you signed in to the app with another browser.
 - **By sharing.** Share the address of a page to Wobbo from any app. Anything else that you share becomes
-  a new task.
+  a new task, or several when it's a list. You can also select text anywhere and choose **Add to Wobbo** in the menu.
 
 The app opens a link in the account that it belongs to. For a server that you're not signed in to, it
 asks before connecting.
 
 ## What opens the website
 
-The administration, API keys, webhooks, imports, wall displays and connecting single sign-on.
+The administration, API keys, webhooks, imports, keeping in sync with another app, wall displays and
+connecting single sign-on.
 
 ## Build it
 
@@ -85,5 +105,5 @@ Without these secrets, releases are published without the app.
 
 ## Versions
 
-The version is that of the server in `Cargo.toml`. What typing a date means is tested with the same
-cases as the website, in `tests/`.
+The version is that of the server in `Cargo.toml`. What typing a date means and how Markdown
+looks are tested with the same cases as the website, in `tests/`.

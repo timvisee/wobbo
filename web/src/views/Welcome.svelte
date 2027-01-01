@@ -1,5 +1,6 @@
 <script lang="ts">
   // Everything for visitors: sign in, first setup, invites and password resets.
+  import { keep } from '../lib/keep'
   import { takeSsoError } from '../lib/sso'
   import { untrack } from 'svelte'
   import { ApiError, api, isUnreachable } from '../lib/api'
@@ -43,6 +44,7 @@
   /** Who a link to choose a new password is for. */
   let resetting = $state<{ name: string; email: string; two_step: boolean }>()
   /** Until we know what the link is for. */
+  let revokeKeys = $state(false)
   let opening = $state(untrack(() => isInvite || isReset))
   /** The link doesn't work anymore. Other trouble goes away by trying again. */
   let expired = $state(false)
@@ -132,7 +134,7 @@
   const signedOut = sessionStorage.getItem('signed-out')
   const leaving = untrack(() => {
     if (signedOut === 'sso' && auth.sso_logout) {
-      sessionStorage.setItem('signed-out', 'yes')
+      keep('signed-out', 'yes', sessionStorage)
       return auth.sso_logout
     }
     if (auth.sso_auto && !signedOut && !error && !location.search.includes('sso_error') && !isInvite && !isReset) return ssoLink(location.pathname + location.search)
@@ -149,7 +151,7 @@
       type Joined = { project_id: string | null; setup?: boolean }
       let joined: Joined | undefined
       if (choosing) {
-        await api('POST', '/auth/reset', { token, password, code })
+        await api('POST', '/auth/reset', { token, password, code, revoke_keys: revokeKeys })
         toast('Your new password is saved')
       }
       else if (register) joined = await api<Joined>('POST', '/auth/register', { email, name, password, invite: invite && token })
@@ -168,7 +170,8 @@
         // Continues there, whatever the way to sign in was.
       } else if (joined?.project_id) go(`/project/${joined.project_id}`, true)
       else if (joined?.setup) go('/setup', true)
-      else if (register || !isInvite) go('/', true)
+      // Otherwise they continue at what they opened, such as a link to a task.
+      else if (register || choosing || (signedOut && !isInvite)) go('/', true)
       await start()
       if (!store.user) {
         const { protocol, host } = location
@@ -246,6 +249,7 @@
         {#if register || choosing}
           <NewPassword label={choosing ? 'New password' : 'Password'} personal={choosing ? [resetting!.name, resetting!.email] : [name, email]} bind:value={password} bind:this={newPassword} />
           {#if choosing && resetting!.two_step}<label class="stack">Code from your authenticator app, or a backup code<input class="field" name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" bind:value={code} /></label>{/if}
+          {#if choosing}<label class="revoke small"><input type="checkbox" bind:checked={revokeKeys} />Someone else got in: also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links</label>{/if}
         {:else if !asking && !askingCode}
           <label class="stack">Password<input class="field" type="password" required autocomplete="current-password" bind:value={password} /></label>
         {/if}
@@ -259,7 +263,7 @@
     {/if}
     {#if auth.sso && !isReset && !leaving && !asking && !askingCode}
       {#if auth.password_login}<p class="or muted small">or</p>{/if}
-      <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(isInvite ? route.path : isApp ? location.pathname + location.search : '/')}>{auth.sso_button}</a>
+      <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(signedOut && !isInvite && !isApp ? '/' : location.pathname + location.search + location.hash)}>{auth.sso_button}</a>
     {/if}
     {#if isReset && !opening && !choosing}
       <a class={['link small', { btn: expired && !auth.forgot_password }]} href="/">{store.user ? 'Go to your tasks' : 'Go to the sign-in page'}</a>
@@ -278,6 +282,8 @@
 </div>
 
 <style>
+  .revoke { display: flex; align-items: flex-start; gap: 9px; line-height: 1.4; }
+  .revoke input { flex: none; margin-top: 2px; }
   .first { display: flex; gap: 11px; padding: 11px 13px; border-radius: 11px; background: var(--accent-soft); font-size: 14.5px; line-height: 1.45; }
   .first :global(svg) { flex: none; margin-top: 1px; color: var(--accent); }
   /* Keeps the form close to the view on very wide screens. */
@@ -309,6 +315,16 @@
   @media (min-width: 540px) and (max-width: 860px) {
     .greeting { padding: 56px 48px 0; }
     main { padding: 40px 38px 38px; margin-bottom: 56px; border-radius: 24px; }
+  }
+  /* A phone on its side has no room for the form below the view. */
+  @media (min-width: 560px) and (max-width: 960px) and (max-height: 500px) {
+    .welcome { grid-template: auto / 1fr minmax(300px, 380px); gap: 24px; padding: 16px max(20px, env(safe-area-inset-right)) 16px max(24px, env(safe-area-inset-left)); }
+    /* Behind all of it. */
+    .view { position: static; }
+    .greeting { padding: 12px 0 0; }
+    main { gap: 12px; margin: 0; padding: 14px 24px 20px; border-radius: 20px; }
+    main > :global(.mascot) { zoom: 0.6; }
+    form { gap: 12px; }
   }
   .error { color: var(--danger); font-weight: 600; }
 </style>

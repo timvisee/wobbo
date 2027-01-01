@@ -2,6 +2,7 @@
   // Pick a template, and add what is in it.
   import { untrack } from 'svelte'
   import { formatDate, formatTime } from '../lib/dates'
+  import { fold } from '../lib/fold'
   import { route } from '../lib/router.svelte'
   import { activeProjects, inbox, store } from '../lib/store.svelte'
   import { applyTemplate, editTemplate, findTemplate } from '../lib/template-actions.svelte'
@@ -17,10 +18,10 @@
 
   let search = $state('')
   const found = (list: readonly Choice[]) => {
-    const words = search.toLowerCase().split(/\s+/).filter(Boolean)
+    const words = fold(search).split(/\s+/).filter(Boolean)
     // Also by what is in it.
     return list.filter(({ name, data }) => {
-      const text = [name, ...data.tasks.map(({ content }) => content)].join(' ').toLowerCase()
+      const text = fold([name, ...data.tasks.map(({ content }) => content)].join(' '))
       return words.every((word) => text.includes(word))
     })
   }
@@ -140,7 +141,7 @@
   .find .field { width: 100%; }
   form > * { min-width: 0; }
   /* Always in reach, also when the rest doesn't fit. */
-  .end { position: sticky; bottom: 0; z-index: 1; margin: -10px -18px -18px; padding: 10px 18px 18px; background: var(--bg-raised); }
+  .end { position: sticky; bottom: 0; z-index: 1; margin: -10px -18px -18px; padding: 10px 18px 18px; background: var(--bg-dialog); }
   .row .primary { flex: 1; justify-content: center; }
   .field { height: 40px; }
   .when { display: grid; gap: 8px; }

@@ -7,6 +7,7 @@ test('tells right away that a link for a new password does not work', async ({ a
   const { token } = await app.api('POST', '/invites')
   const ben = await newPerson(browser, app.url)
   await ben.signUp('Ben', 'ben@example.com', `/invite/${token}`)
+  await ben.api('POST', '/me/keys', { name: 'Script', access: 'read' })
   const { users } = await app.api('GET', '/admin/users')
   const reset = await app.api('POST', `/admin/users/${users.find(({ name }: { name: string }) => name === 'Ben').id}/reset`)
 
@@ -15,9 +16,12 @@ test('tells right away that a link for a new password does not work', async ({ a
   await expect(page.getByText('For your account ben@example.com.')).toBeVisible()
   await expect(page.getByLabel('New password')).toBeFocused()
   await page.keyboard.type('a better horse')
+  await page.getByLabel('Someone else got in').check()
+  await page.getByLabel('New password').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByText('Your new password is saved')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  expect(await page.evaluate(async () => (await fetch('/api/me/keys')).json())).toEqual([])
 
   // It was used now. Without email there is nothing to fill in.
   await page.goto(`${app.url}/reset/${reset.token}`)

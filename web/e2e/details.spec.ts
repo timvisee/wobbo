@@ -96,8 +96,10 @@ test('a time for several tasks keeps their dates, and dates can be removed', asy
   await select()
   await page.getByRole('toolbar').getByRole('button', { name: 'Date', exact: true }).click()
   await page.getByLabel('Time').fill('09:00')
-  await page.getByLabel('Time').blur()
+  // Once the picker closes, which takes care of every step at once.
+  await page.keyboard.press('Escape')
   await app.saved((state) => state.tasks.map((task) => [task.due_date, task.due_time])).toEqual([[setDate(3), '09:00'], [setDate(6), '09:00']])
+  await page.getByRole('toolbar').getByRole('button', { name: 'Date', exact: true }).click()
   await page.getByRole('button', { name: 'Remove date' }).click()
   await app.saved((state) => state.tasks.map((task) => task.due_date)).toEqual([null, null])
 })

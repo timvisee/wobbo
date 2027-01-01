@@ -1,6 +1,7 @@
 // Opening pages in the Android app. Browsers don't tell whether it is there, so
 // this remembers it from signing in to the app, which goes through here.
 
+import { keep } from './keep'
 import { appLink } from './app-link'
 import { route } from './router.svelte'
 import { remembered, store } from './store.svelte'
@@ -21,7 +22,7 @@ const STAY = 'app-stay'
 const visit = $state({ stay: sessionStorage.getItem(STAY) !== null })
 function stay() {
   visit.stay = true
-  sessionStorage.setItem(STAY, '')
+  keep(STAY, '', sessionStorage)
 }
 const query = new URLSearchParams(location.search)
 if (query.get('from') === 'app') {

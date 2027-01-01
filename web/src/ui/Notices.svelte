@@ -1,13 +1,18 @@
 <script lang="ts" module>
   import type { NoticePage } from '../lib/notices'
 
+  /** Whether it's open. It can be opened from elsewhere, such as the search. */
+  export const panel = $state({ open: false })
+
   /** Shown right away the next time that it opens. */
   let last = $state.raw<{ user: string; page: NoticePage }>()
 </script>
 
 <script lang="ts">
   // The bell with what others did, and what is due.
+  import { onDestroy, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
+  import { merge } from '../lib/activity'
   import { api } from '../lib/api'
   import { formatDate, formatMoment, formatTime, localDate } from '../lib/dates'
   import { PROBLEMS, describeNotice, groupNotices, titleOf, without, type Notice, type NoticeGroup } from '../lib/notices'
@@ -25,7 +30,8 @@
 
   const count = $derived(store.unread?.length ?? 0)
   const label = $derived(count ? `Notifications, ${count > 99 ? 'more than 99' : count} unread` : 'Notifications')
-  let open = $state(false)
+  // Such as when the session ends, or it would open again by itself.
+  onDestroy(() => (panel.open = false))
   let missing = $state(false)
   let loadingMore = $state(false)
   /** Read here, which the server may not know yet. */
@@ -35,7 +41,7 @@
   const groups = $derived(groupNotices(page?.items ?? [], isRead))
 
   $effect(() => {
-    if (!open) return
+    if (!panel.open) return
     // Load again whenever anything changes.
     void store.unread
     void connection.loads
@@ -44,7 +50,8 @@
     load<NoticePage>('/notices')
       .then((latest) => {
         missing = !latest && !page
-        if (latest) last = { user, page: latest }
+        // Older ones that are shown stay.
+        if (latest) last = { user, page: merge(untrack(() => page), latest) }
       })
       .catch(showError)
   })
@@ -92,7 +99,7 @@
   }
 </script>
 
-<Popover {label} bind:open>
+<Popover {label} bind:open={panel.open}>
   {#snippet button()}<span class="bell"><Icon name="bell" />{#if count}<span class="badge">{count > 99 ? '99+' : count}</span>{/if}</span>{/snippet}
   {#snippet children(close)}
     <div class="notices">

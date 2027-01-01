@@ -1,5 +1,10 @@
 package com.timvisee.wobbo.data
 
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertNotEquals
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
 import android.content.Context
 import com.timvisee.wobbo.FakeServer
 import com.timvisee.wobbo.OpenVault
@@ -7,6 +12,8 @@ import com.timvisee.wobbo.TestApp
 import com.timvisee.wobbo.core.jsonOf
 import com.timvisee.wobbo.core.text
 import com.timvisee.wobbo.eventually
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -49,6 +56,8 @@ class SpaceTest {
     private fun open() = Space(database.accounts().single(), database, Files(context, "one"), { signedOut++ }).also { opened += it }
     private fun Space.contents() = state.value.data.tasks.filter { it.completedAt == null }.map { it.content }.sorted()
     private fun Space.add(name: String) = Actions(this).addTask(jsonOf("content" to name, "project_id" to "inbox"))
+    /** Too long for what is left in the file. */
+    private fun Space.addBig(name: String) = Actions(this).addTask(jsonOf("content" to name, "project_id" to "inbox", "description" to "x".repeat(60_000)))
     private fun Space.waitForSync() = eventually("everything is sent") { connection.value.waiting == 0 && connection.value.online }
 
     @Test
@@ -149,6 +158,112 @@ class SpaceTest {
     }
 
     @Test
+    fun `a full device keeps what changes until it's sent`(): Unit = runBlocking {
+        val space = open()
+        space.synchronize()
+        server.isDown = true
+        val sql = database.writableDatabase
+        val room = sql.maximumSize
+        // On the connection that writes, as there are several.
+        fun limit(size: Long) {
+            sql.beginTransaction()
+            try { sql.maximumSize = size } finally { sql.endTransaction() }
+        }
+        // No more than it has now.
+        limit(1)
+        val told = async(start = CoroutineStart.UNDISPATCHED) { space.messages.first { "full" in it.text } }
+        space.addBig("Bread")
+        space.addBig("Butter")
+        withTimeout(5000) { told.await() }
+        eventually("both wait") { space.connection.value.waiting == 2 }
+        assertEquals(3, space.contents().size)
+        // There is room again, so that they are stored along with the next one, in order.
+        limit(room)
+        space.add("Cheese")
+        eventually("all are stored") { database.changes("one").let { all -> all.size == 3 && all.all { it.id > 0 } } }
+        assertEquals(listOf("Bread", "Butter", "Cheese"), database.changes("one").map { "${(it.body as kotlinx.serialization.json.JsonObject)["content"]}".trim('"').substringBefore(' ') })
+
+        limit(1)
+        space.addBig("Jam")
+        eventually("it waits") { space.connection.value.waiting == 4 }
+        server.isDown = false
+        server.received.clear()
+        space.synchronize()
+        space.waitForSync()
+        assertEquals(4, server.changes.count { "$it" == "POST /tasks" })
+        assertTrue(database.changes("one").isEmpty())
+    }
+
+    @Test
+    fun `a change that can't be removed from a full device is sent once`(): Unit = runBlocking {
+        val space = open()
+        space.synchronize()
+        server.isDown = true
+        space.add("Bread")
+        space.add("Butter")
+        space.settle()
+        // Neither can telling about one that was refused.
+        for ((name, what) in listOf("a" to "DELETE ON changes", "b" to "INSERT ON problems")) {
+            database.writableDatabase.execSQL("CREATE TRIGGER $name BEFORE $what BEGIN SELECT RAISE(ABORT, 'full'); END")
+        }
+        server.isDown = false
+        server.received.clear()
+        space.synchronize()
+        space.synchronize()
+        assertEquals(2, server.changes.count { "$it" == "POST /tasks" })
+        assertEquals(0, space.connection.value.waiting)
+
+        server.answers = mapOf("POST /tasks" to server.refuse(400, "No"))
+        space.add("Jam")
+        space.waitForSync()
+        eventually("it's told") { space.problems.value.size == 1 }
+        assertEquals("Jam", space.problems.value.single().content)
+        space.dismiss(space.problems.value.single())
+        space.settle()
+        assertTrue(database.problems("one").isEmpty())
+
+        // There is room again, so that they all go.
+        for (name in listOf("a", "b")) database.writableDatabase.execSQL("DROP TRIGGER $name")
+        server.answers = emptyMap()
+        space.add("Cheese")
+        space.waitForSync()
+        database.readableDatabase.rawQuery("SELECT count(*) FROM changes", null).use { it.moveToNext(); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test
+    fun `being signed out and removing an account work on a full device`(): Unit = runBlocking {
+        val space = open()
+        space.synchronize()
+        for (what in listOf("DELETE ON changes", "DELETE ON accounts", "UPDATE ON accounts")) {
+            database.writableDatabase.execSQL("CREATE TRIGGER ${what.replace(" ", "")} BEFORE $what BEGIN SELECT RAISE(ABORT, 'full'); END")
+        }
+        space.add("Bread")
+        space.waitForSync()
+        server.answers = mapOf("GET /state" to server.refuse(401, "Sign in"))
+        space.synchronize()
+        assertEquals(null, space.account.session)
+        assertTrue(space.isEmpty)
+        space.signOut()
+    }
+
+    @Test
+    fun `a server that got HTTPS keeps the account and its changes`(): Unit = runBlocking {
+        val accounts = (context as TestApp).accounts
+        val data = Api(server.address) { "secret" }.get("/state", com.timvisee.wobbo.core.Data.serializer())
+        val before = accounts.add(SignedIn("http://todo.example.com", "secret", data))
+        before.add("Bread")
+        before.settle()
+        val after = accounts.add(SignedIn("https://todo.example.com", "new", data))
+        assertEquals(before.id, after.id)
+        assertEquals("https://todo.example.com", after.account.server)
+        assertEquals("https://todo.example.com", after.api.server)
+        assertEquals(1, accounts.all.value!!.count { it.server.endsWith("todo.example.com") })
+        assertEquals(1, after.connection.value.waiting)
+        // Never back to one without.
+        assertNotEquals(after.id, accounts.add(SignedIn("http://todo.example.com", "secret", data)).id)
+    }
+
+    @Test
     fun `changes wait for signing in again`(): Unit = runBlocking {
         val space = open()
         space.synchronize()
@@ -166,5 +281,33 @@ class SpaceTest {
         space.signedIn(space.account.copy(session = "new"), data)
         assertEquals(listOf("Bread", "Milk"), space.contents())
         eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" && it.cookie == "session=new" } }
+    }
+
+    @Test
+    fun `a deleted project waits until that can't be undone anymore`(): Unit = runBlocking {
+        val space = open()
+        space.synchronize()
+        val project = space.state.value.data.projects.first()
+        val before = space.contents()
+        val messages = java.util.concurrent.CopyOnWriteArrayList<Message>()
+        val listening = launch(Dispatchers.Default) { space.messages.collect(messages::add) }
+        eventually("it listens") { space.messages.subscriptionCount.value > 0 }
+        Actions(space).deleteWithUndo(project)
+        assertEquals(null, space.state.value.project(project.id))
+        eventually("it says so") { messages.isNotEmpty() }
+        space.synchronize()
+        assertTrue(server.changes.isEmpty())
+        messages.single().undo!!()
+        // Such as when the time is over, or something else is asked from the server.
+        space.release()
+        eventually("it is back") { space.state.value.project(project.id) != null && space.connection.value.waiting == 0 }
+        assertEquals(before, space.contents())
+        assertTrue(server.changes.isEmpty() && database.changes("one").isEmpty())
+
+        Actions(space).deleteWithUndo(project)
+        eventually("it says so again") { messages.size == 2 }
+        messages[1].gone()
+        eventually("it is sent") { server.changes.any { "$it" == "DELETE /projects/${project.id}" } }
+        listening.cancel()
     }
 }

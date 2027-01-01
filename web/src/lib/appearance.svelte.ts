@@ -1,5 +1,6 @@
 // Applies the look of the app to the page, see appearance.ts.
 
+import { keep } from './keep'
 import { applied, cleanLook, type Look, type Mode } from './appearance'
 import { store } from './store.svelte'
 import { theme } from './theme.svelte'
@@ -29,5 +30,5 @@ export function applyLook(accent: string) {
   // For public/look.js, which applies this before the page shows the next time.
   if (preview.look || preview.mode) return
   const both = JSON.stringify({ light: applied(look, 'light', accent), dark: applied(look, 'dark', accent) })
-  if (localStorage.getItem('look') !== both) localStorage.setItem('look', both)
+  if (localStorage.getItem('look') !== both) keep('look', both)
 }

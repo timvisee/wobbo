@@ -50,7 +50,33 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- In the menu of selected text. -->
+            <intent-filter android:label="@string/add_to">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
+
+        <receiver android:name=".widget.TodayWidget" android:exported="false" android:label="@string/today">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today" />
+        </receiver>
+        <receiver android:name=".widget.ListWidget" android:exported="false" android:label="@string/list">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_list" />
+        </receiver>
+        <receiver android:name=".widget.AddWidget" android:exported="false" android:label="@string/add_task">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_add" />
+        </receiver>
+        <!-- Home screens start this one. -->
+        <activity android:name=".widget.ChooseActivity" android:excludeFromRecents="true" android:exported="true" android:taskAffinity="" android:theme="@style/Theme.Wobbo">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <service android:name=".widget.RowService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <!-- Never shows. All of the rows in a widget have to start the same thing, which then does what the row is for. -->
+        <activity android:name=".widget.TapActivity" android:excludeFromRecents="true" android:exported="false" android:noHistory="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay" />
 
         <receiver android:name=".notify.AlarmReceiver" android:exported="false" />
         <receiver android:name=".notify.ActionReceiver" android:exported="false" />

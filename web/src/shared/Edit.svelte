@@ -1,20 +1,24 @@
 <script lang="ts">
   // Everything about a task that a guest can change. Uses the fields of the
   // browser, which work well on phones and keep this page small.
-  import { untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import { describeRule } from '../lib/dates'
   import { PRIORITY_NAMES } from '../lib/theme.svelte'
+  import { askFirst } from '../lib/question.svelte'
   import Modal from '../ui/Modal.svelte'
   import type { Details, GuestTask, View } from './changes'
 
   interface Props {
     task: GuestTask
     sections: View['sections']
+    look: View['look']
     today: string
     onsave: (input: Details) => void
     onclose: () => void
+    /** Whether something was changed that isn't saved. */
+    changed?: boolean
   }
-  let { task, sections, onsave, onclose }: Props = $props()
+  let { task, sections, look, onsave, onclose, changed = $bindable(false) }: Props = $props()
 
   // As it was when opened. Only what is different gets sent, so that others can
   // change something else in the meantime.
@@ -22,6 +26,12 @@
     content: task.content, description: task.description, due_date: task.due_date ?? '', due_time: task.due_time ?? '', priority: task.priority, section_id: task.section_id ?? '',
   }))
   let after = $state({ ...before })
+  $effect(() => { changed = JSON.stringify(after) !== JSON.stringify(before) })
+  onDestroy(() => (changed = false))
+  async function leave({ target }: Event) {
+    if (!changed || (await askFirst({ title: 'Leave without saving?', text: 'What you changed is lost then.', button: 'Leave', danger: true }))) onclose()
+    else (target as HTMLDialogElement).showModal()
+  }
 
   function save(event: SubmitEvent) {
     event.preventDefault()
@@ -38,7 +48,7 @@
   }
 </script>
 
-<Modal title="Change task" {onclose}>
+<Modal title="Change task" {look} onclose={leave}>
   <form onsubmit={save}>
     <label class="stack">Name<input class="field" required maxlength="500" bind:value={after.content} /></label>
     <label class="stack">Note<textarea class="field" rows="3" maxlength="5000" bind:value={after.description}></textarea></label>

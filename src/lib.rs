@@ -49,6 +49,8 @@ mod waiting;
 mod walls;
 mod webhooks;
 
+pub use sync::secret_file;
+
 use std::{path::Path, sync::Arc, time::Duration};
 
 use anyhow::Context;

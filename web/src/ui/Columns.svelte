@@ -35,7 +35,7 @@
 <figure>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div class="chart" role="img" aria-label="{title}. Use the arrow keys to read values, or open the table below." tabindex="0"
-    {onkeydown} onfocus={() => (active ??= columns.length - 1)} onblur={() => (active = undefined)} onpointerleave={() => (active = undefined)}>
+    {onkeydown} onfocus={() => (active ??= columns.length - 1)} onblur={() => (active = undefined)} onpointerleave={(event) => { if (event.pointerType !== 'touch') active = undefined }} onpointercancel={() => (active = undefined)}>
     <div class="ticks" style:height="{HEIGHT}px">
       {#each ticks as tick (tick)}<span style:bottom="{y(tick)}px">{tick}</span>{/each}
     </div>

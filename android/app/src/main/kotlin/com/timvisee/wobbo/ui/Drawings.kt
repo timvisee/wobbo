@@ -3,6 +3,12 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.LinearEasing
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -33,6 +39,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.core.Season
 import com.timvisee.wobbo.core.isNewYear
@@ -63,17 +70,29 @@ enum class Mood(val title: String) { Hello("Says hello"), Calm("All is well"), H
 
 @Composable
 fun Mascot(mood: Mood, size: Dp = 112.dp, modifier: Modifier = Modifier) {
-    // Rocks a bit, like a toy that tips over and comes back up.
-    val tilt = remember { Animatable(if (mood == Mood.Sleepy) 0f else -9f) }
-    androidx.compose.runtime.LaunchedEffect(mood) { tilt.animateTo(0f, spring(dampingRatio = 0.22f, stiffness = 60f)) }
-    val wave = if (mood != Mood.Hello) null else rememberInfiniteTransition(label = "wave").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "wave",
-    )
+    // How much of each mood there is, as one turns into the other.
+    val shares = remember { Mood.entries.map { Animatable(if (it == mood) 1f else 0f) } }
+    // Rocks a bit, like a toy that tips over and comes back up. Everything starts and ends at rest.
+    val tilt = remember { Animatable(0f) }
+    val wave = remember { Animatable(0f) }
+    LaunchedEffect(mood) {
+        for (each in Mood.entries) launch { shares[each.ordinal].animateTo(if (each == mood) 1f else 0f, tween(320, easing = LinearEasing)) }
+        launch {
+            if (mood != Mood.Sleepy) tilt.animateTo(-9f, tween(240, easing = FastOutSlowInEasing))
+            tilt.animateTo(0f, spring(dampingRatio = 0.22f, stiffness = 60f))
+        }
+        launch {
+            if (mood == Mood.Hello) repeat(3) {
+                wave.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+                wave.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
+            } else wave.animateTo(0f, tween(200))
+        }
+    }
     Canvas(modifier.size(size)) {
         scale(this.size.width / 120, this.size.height / 120, Offset.Zero) {
             drawOval(ink, Offset(33f, 102f), Size(54f, 8f), 0.13f)
-            rotate(tilt.value, Offset(60f, 104f)) { body(mood, wave?.value ?: 0f) }
-            bits(mood)
+            rotate(tilt.value, Offset(60f, 104f)) { body({ shares[it.ordinal].value }, wave.value) }
+            for (each in Mood.entries) shares[each.ordinal].value.let { if (it > 0) bits(each, it) }
         }
     }
 }
@@ -105,62 +124,77 @@ private val ink = Color(0xFF3A1420)
 private val coral = Color(0xFFFF7E67)
 private val shade = Color(0xFFEC6250)
 
-private fun DrawScope.body(mood: Mood, wave: Float) {
-    if (mood == Mood.Happy) {
-        line("M28 60Q15 53 13 38M92 60q13-7 15-22", shade, 8f)
-    } else {
-        line("M27 70q-11 4-13 14", shade, 8f)
-        when (mood) {
-            Mood.Hello -> rotate(-14 * wave, Offset(92f, 64f)) { line("M92 64q13-5 16-20", shade, 8f) }
-            Mood.Puzzled -> line("M92 72q15 2 15-13", shade, 8f)
-            else -> line("M93 70q11 4 13 14", shade, 8f)
-        }
+/** Where an arm starts, the point that it bends towards, and where it ends. */
+private class Arm(vararg val points: Float)
+private val left = Arm(27f, 70f, 16f, 74f, 14f, 84f)
+private val leftUp = Arm(28f, 60f, 15f, 53f, 13f, 38f)
+private fun rightOf(mood: Mood) = when (mood) {
+    Mood.Happy -> Arm(92f, 60f, 105f, 53f, 107f, 38f)
+    Mood.Hello -> Arm(92f, 64f, 105f, 59f, 108f, 44f)
+    Mood.Puzzled -> Arm(92f, 72f, 107f, 74f, 107f, 59f)
+    else -> Arm(93f, 70f, 104f, 74f, 106f, 84f)
+}
+private val rights = Mood.entries.map(::rightOf)
+
+/** An arm between those of all moods, by how much there is of each. */
+private fun DrawScope.arm(share: (Mood) -> Float, of: (Mood) -> Arm) {
+    fun at(i: Int) = Mood.entries.fold(0f) { sum, mood -> sum + of(mood).points[i] * share(mood) }
+    val path = Path().apply {
+        moveTo(at(0), at(1))
+        quadraticTo(at(2), at(3), at(4), at(5))
     }
+    drawPath(path, shade, style = Stroke(8f, cap = StrokeCap.Round))
+}
+
+private fun DrawScope.body(share: (Mood) -> Float, wave: Float) {
+    arm(share) { if (it == Mood.Happy) leftUp else left }
+    rotate(-14 * wave, Offset(92f, 64f)) { arm(share) { rights[it.ordinal] } }
     fill("M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z", coral)
     fill("M22.3 70C25 93 39 105 60 105S95 93 97.7 70C92 88 78 96 60 96S28 88 22.3 70Z", shade, 0.55f)
     for (x in listOf(35f, 85f)) drawOval(Color(0xFFF4543F), Offset(x - 5.5f, 67.2f), Size(11f, 7.6f), 0.35f)
-    when (mood) {
-        Mood.Sleepy -> line("M39 57q6 5 12 0M69 57q6 5 12 0M55 77q5 3 10 0", ink, 5f)
-        Mood.Puzzled -> {
-            line("M73 43q6-5 12-1", ink, 4.5f)
-            line("M50 79q5-6 10-1t10-2", ink, 5f)
-        }
-        Mood.Happy -> {
-            line("M64 56l5.6 5.6L81 49", ink, 6.2f)
-            fill("M44 71h32c0 12-7 18-16 18s-16-6-16-18Z", ink)
-            line("M44 71h32c0 12-7 18-16 18s-16-6-16-18Z", ink, 4f)
-            line("M54 85q6-5 12 0", coral, 5f)
-        }
-        else -> {
-            if (mood != Mood.Working) line("M64 56l5.6 5.6L81 49", ink, 6.2f)
-            line("M43 74c8 12 26 12 34 0", ink, 6.2f)
-        }
+    // What moods have in common stays, instead of fading out and in.
+    fun of(vararg moods: Mood) = moods.fold(0f) { sum, mood -> sum + share(mood) }.coerceIn(0f, 1f)
+    val asleep = of(Mood.Sleepy)
+    val puzzled = of(Mood.Puzzled)
+    val happy = of(Mood.Happy)
+    val working = of(Mood.Working)
+    if (asleep > 0) line("M39 57q6 5 12 0M69 57q6 5 12 0M55 77q5 3 10 0", ink, 5f, asleep)
+    if (puzzled > 0) {
+        line("M73 43q6-5 12-1", ink, 4.5f, puzzled)
+        line("M50 79q5-6 10-1t10-2", ink, 5f, puzzled)
     }
-    if (mood != Mood.Sleepy) dot(46f, 56f, 5.6f, ink)
-    if (mood == Mood.Puzzled || mood == Mood.Working) dot(76f, 56f, 5.6f, ink)
-    if (mood == Mood.Working) {
-        fill("M29 37C31 19 43 12 60 12s29 7 31 25Z", Color(0xFFFFC94D))
-        line("M23 38h74M60 13v17", Color(0xFFF0A92E), 7f)
+    if (happy > 0) {
+        fill("M44 71h32c0 12-7 18-16 18s-16-6-16-18Z", ink, happy)
+        line("M44 71h32c0 12-7 18-16 18s-16-6-16-18Z", ink, 4f, happy)
+        line("M54 85q6-5 12 0", coral, 5f, happy)
+    }
+    of(Mood.Hello, Mood.Calm, Mood.Happy).let { if (it > 0) line("M64 56l5.6 5.6L81 49", ink, 6.2f, it) }
+    of(Mood.Hello, Mood.Calm, Mood.Working).let { if (it > 0) line("M43 74c8 12 26 12 34 0", ink, 6.2f, it) }
+    if (asleep < 1) dot(46f, 56f, 5.6f, ink, 1 - asleep)
+    of(Mood.Puzzled, Mood.Working).let { if (it > 0) dot(76f, 56f, 5.6f, ink, it) }
+    if (working > 0) {
+        fill("M29 37C31 19 43 12 60 12s29 7 31 25Z", Color(0xFFFFC94D), working)
+        line("M23 38h74M60 13v17", Color(0xFFF0A92E), 7f, working)
     }
 }
 
-private fun DrawScope.bits(mood: Mood) {
+private fun DrawScope.bits(mood: Mood, alpha: Float) {
     val gray = Color(0xFF8E9BB3)
     when (mood) {
         Mood.Happy -> {
-            line("M27 17l3 5", Color(0xFFFFC94D), 5f)
-            line("M60 5v5", Color(0xFF4FB286), 5f)
-            line("M93 17l-3 5", Color(0xFF6C8CF5), 5f)
-            dot(8f, 24f, 2.5f, coral)
-            dot(112f, 24f, 2.5f, coral)
+            line("M27 17l3 5", Color(0xFFFFC94D), 5f, alpha)
+            line("M60 5v5", Color(0xFF4FB286), 5f, alpha)
+            line("M93 17l-3 5", Color(0xFF6C8CF5), 5f, alpha)
+            dot(8f, 24f, 2.5f, coral, alpha)
+            dot(112f, 24f, 2.5f, coral, alpha)
         }
         Mood.Sleepy -> {
-            line("M95 27h8l-8 9h8", gray, 3.5f)
-            line("M108 10h6l-6 7h6", gray, 3f)
+            line("M95 27h8l-8 9h8", gray, 3.5f, alpha)
+            line("M108 10h6l-6 7h6", gray, 3f, alpha)
         }
         Mood.Puzzled -> {
-            line("M101 17c0-9 13-9 13 0c0 6-6 5-6 11", gray, 4.5f)
-            dot(108f, 36f, 2.25f, gray)
+            line("M101 17c0-9 13-9 13 0c0 6-6 5-6 11", gray, 4.5f, alpha)
+            dot(108f, 36f, 2.25f, gray, alpha)
         }
         else -> Unit
     }
@@ -177,6 +211,33 @@ fun Icon(symbol: Symbol, color: Color = tones.text, size: Dp = 20.dp, fill: Bool
 }
 
 // The scene of a day.
+
+/** The clock and other icons of the phone, on a page that is [dark]. Someone's own colors can be that in the light theme. */
+@Composable
+fun BarsOn(dark: Boolean) {
+    val activity = LocalActivity.current ?: return
+    val screen = LocalConfiguration.current
+    DisposableEffect(activity, dark, screen) {
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
+        onDispose {}
+    }
+}
+
+/** The clock and other icons of the phone in the color of [light], while something is drawn behind them. */
+@Composable
+fun StatusBarOn(light: Light) {
+    val activity = LocalActivity.current ?: return
+    val dark = tones.dark
+    // Turning the phone starts over with its own.
+    val screen = LocalConfiguration.current
+    DisposableEffect(activity, light, dark, screen) {
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.isAppearanceLightStatusBars = light == Light.Day
+        onDispose { bars.isAppearanceLightStatusBars = !dark }
+    }
+}
 
 enum class Light(sky: List<String>, hills: List<String>, sun: String, window: String, wall: String, roof: String, ink: String) {
     Night(listOf("#0d1730", "#22335c", "#43507d"), listOf("#2c3a63", "#1f2c4e", "#141f3a"), "#f3ecd2", "#ffc95c", "#33436f", "#0e172c", "#f2f4fb"),
@@ -241,13 +302,27 @@ private fun Hills(hour: Float, aside: Boolean, season: Season, modifier: Modifie
     val climb = sin(progress * PI).toFloat()
     val x = if (aside) 1000 + progress * 230 else 330 + progress * 400
     val y = if (aside) 285 - climb * 60 else 570 - climb * 170
-    covering(1600f, 900f, 0f) {
-        drawRect(Brush.verticalGradient(0f to light.sky[0], 0.45f to light.sky[1], 0.8f to light.sky[2], startY = 0f, endY = 870f), size = Size(1600f, 870f))
-        if (light == Light.Night) for ((sx, sy, r) in SKY_STARS) dot(sx, sy, r, Color.White, 0.8f)
+    // With little height, as on a phone on its side, the hills go on at the right. That keeps the house in sight.
+    val wide = aside && size.width > size.height * 3.2f
+    val width = if (wide) 3199f else 1600f
+    covering(width, 900f, 0f) {
+        fun hill(path: String, color: Color) {
+            fill(path, color)
+            // Mirrored, so that both halves meet. They overlap a bit, to not leave a line.
+            if (wide) withTransform({
+                translate(width, 0f)
+                scale(-1f, 1f, Offset.Zero)
+            }) { fill(path, color) }
+        }
+        drawRect(Brush.verticalGradient(0f to light.sky[0], 0.45f to light.sky[1], 0.8f to light.sky[2], startY = 0f, endY = 870f), size = Size(width, 870f))
+        if (light == Light.Night) for ((sx, sy, r) in SKY_STARS) {
+            dot(sx, sy, r, Color.White, 0.8f)
+            if (wide) dot(sx + 1600, sy, r, Color.White, 0.8f)
+        }
         dot(x, y, 104f, light.sun, 0.14f)
         dot(x, y, 74f, light.sun, 0.18f)
         dot(x, y, 47f, light.sun)
-        fill("M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V870H0Z", hills[0])
+        hill("M0 640C160 590 300 560 470 590s330 70 540 4 390-64 590 6V870H0Z", hills[0])
         translate(430f, 664f) {
             for ((sx, sy, r) in listOf(Triple(36f, -128f, 7f), Triple(45f, -148f, 10f), Triple(60f, -172f, 13f))) dot(sx, sy, r, light.sky[2], 0.5f)
             fill("M28 -112h15v44H28z", light.roof)
@@ -256,9 +331,9 @@ private fun Hills(hour: Float, aside: Boolean, season: Season, modifier: Modifie
             if (snow) fill("M-66 -54L0 -108L66 -54L52 -54L34 -62L18 -52L0 -64L-16 -54L-34 -64L-48 -54Z", Color.White, 0.92f)
             fill("M-33 -40h11v11h-11zM-20 -40h11v11h-11zM-33 -27h11v11h-11zM-20 -27h11v11h-11zM12 -40h22V14H12z", light.window)
         }
-        fill("M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z", hills[1])
+        hill("M0 738C130 700 280 662 430 662S740 744 960 726s420-86 640-34V870H0Z", hills[1])
         fill("M443 662C470 700 408 728 446 800H500C452 736 508 704 463 663Z", path, 0.3f)
-        fill("M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z", hills[2])
+        hill("M0 820C220 770 420 782 640 808S1160 812 1600 758V900H0Z", hills[2])
         for ((tx, ty, scale) in TREES) translate(tx, ty) {
             scale(scale, scale, Offset.Zero) {
                 fill("M0 -138L27 -76H15L40 6H-40L-15 -76H-27Z", seasonal?.trees ?: hills[2])

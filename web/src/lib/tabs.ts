@@ -33,15 +33,17 @@ export const SECTIONS: { path: string; heading: string; title: string; words: st
   { path: '/settings/data', heading: 'Calendar', title: 'See your tasks in a calendar', words: 'feed ical ics subscribe' },
 ]
 
-/** Scrolls to a part of the page that was just opened, once it is there. */
-export function showHeading(text: string, tries = 40) {
+/** Scrolls to a part of the page that was just opened, once it is there. Not right away, as the page before
+ * can have the same one, and a dialog may still have to close. */
+export const showHeading = (text: string) => void setTimeout(() => find(text, 40), 50)
+function find(text: string, tries: number) {
   const heading = [...document.querySelectorAll<HTMLElement>('main h2')].find((heading) => heading.textContent?.trim() === text)
   if (heading) {
     heading.scrollIntoView({ block: 'start' })
     // Continue from there with the keyboard.
     heading.tabIndex = -1
     heading.focus({ preventScroll: true })
-  } else if (tries) setTimeout(() => showHeading(text, tries - 1), 50)
+  } else if (tries) setTimeout(() => find(text, tries - 1), 50)
 }
 
 /** Scrolls to the current page where the tabs don't fit. Attach it to their links. */

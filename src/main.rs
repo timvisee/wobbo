@@ -156,6 +156,15 @@ async fn main() -> Result<()> {
             println!(
                 "Copied everything. The server uses it when WOBBO_DATABASE_URL is this database"
             );
+            // That isn't in the database itself.
+            let synced =
+                (copied.iter()).any(|(table, count)| table == "account_syncs" && *count > 0);
+            if let Some(file) = wobbo::secret_file(from).filter(|file| synced && file.exists()) {
+                println!(
+                    "Set WOBBO_SECRET_KEY to what is in {}, unless you set it already. Syncing with other apps stops without it",
+                    file.display()
+                );
+            }
             Ok(())
         }
         [command, ..] => {

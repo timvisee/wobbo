@@ -1,3 +1,4 @@
+import { keep } from './keep'
 import { color } from './palette'
 import { labelSettings, remembered } from './store.svelte'
 
@@ -13,7 +14,7 @@ export function applyTheme(next: Theme = theme.value) {
 }
 
 export function chooseTheme(next: Theme) {
-  localStorage.setItem('theme-chosen', 'yes')
+  keep('theme-chosen', 'yes')
   applyTheme(next)
 }
 
@@ -23,7 +24,7 @@ export function followTheme(usual: Theme) {
   const before = localStorage.getItem('theme-usual') ?? 'system'
   if (localStorage.getItem('theme-chosen') || theme.value !== before) return
   if (usual === before) return
-  localStorage.setItem('theme-usual', usual)
+  keep('theme-usual', usual)
   applyTheme(usual)
 }
 

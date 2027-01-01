@@ -7,17 +7,19 @@
   import { isPressed } from '../lib/pressed'
   import { resumeKeys } from '../lib/keys'
   import { isFresh } from '../lib/fresh.svelte'
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import { completeTask, reopenTask, reorderTasks, updateTasks } from '../lib/actions'
   import { describeRipeness, isFlexible, nextTurn, ripeness } from '../lib/chores'
   import { addDays, describeRule, formatSchedule, formatTime } from '../lib/dates'
-  import { blocksOf, hasLink } from '../lib/prose'
+  import { hasLink, summaryOf } from '../lib/prose'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
   import { isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
   import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
+  import { onSignedOut } from '../lib/sync.svelte'
   import { suggestSwiping, swipes, type Swipe } from '../lib/touch'
-  import type { Task } from '../lib/types'
+  import type { Schedule, Task } from '../lib/types'
+  import { offerUnfinished } from '../lib/unfinished'
   import { formatWait } from '../lib/waiting'
   import Avatar from './Avatar.svelte'
   import DatePicker from './DatePicker.svelte'
@@ -45,7 +47,7 @@
   const textId = $props.id()
   const done = $derived(task.completed_at !== null)
   /** The first line of the description. */
-  const summary = $derived(task.description && blocksOf(task.description.split('\n')[0])[0].text)
+  const summary = $derived(summaryOf(task.description))
   /** The circle only shows this as a color. Svelte doesn't know this attribute yet. */
   const priorityNote = $derived(task.priority < 4 ? { 'aria-description': `Priority: ${PRIORITY_NAMES[task.priority]}` } : {})
   const children = $derived(subtasksOf(task.id))
@@ -108,7 +110,16 @@
       else timer = setTimeout(settle, 380)
     }
   }
-  onDestroy(finish)
+  // Not once it's too late to save anything.
+  const saveAll = () => {
+    finish()
+    applyPicked()
+  }
+  onSignedOut.add(saveAll)
+  onDestroy(() => {
+    onSignedOut.delete(saveAll)
+    if (target) queueMicrotask(finish)
+  })
   function tapped() {
     if (!done && !completing && !card) suggestSwiping()
     toggle()
@@ -117,6 +128,27 @@
   // To the right completes it, to the left opens the calendar.
   let swipe = $state.raw<Swipe | null>(null)
   let scheduling = $state(false)
+  /** What is being picked. Applied afterwards, as the task can move to another place in the list. */
+  let picking = $state.raw<Schedule>()
+  // The same, but state has its old value again while this goes away. That would apply it twice.
+  let toApply: Schedule | undefined
+  function pick(next: Schedule) {
+    picking = toApply = next
+  }
+  function applyPicked() {
+    const next = toApply
+    picking = toApply = undefined
+    if (next && JSON.stringify(next) !== JSON.stringify(schedule(task))) updateTasks([task], () => next, 'rescheduled')
+    return !!next
+  }
+  $effect(() => {
+    if (!scheduling) untrack(() => { if (applyPicked()) void resumeKeys() })
+  })
+  onDestroy(() => {
+    const [next, from] = [toApply, $state.snapshot(task)]
+    // Afterwards, as lists such as that of messages can't change while the page does.
+    if (next) queueMicrotask(() => updateTasks([findTask(from.id) ?? from], () => next, 'rescheduled'))
+  })
   let scheduleAt = $state<{ x: number; y: number }>()
   let row: HTMLElement
   const canSwipe = () => !done && !card && !completing && !selectedTasks().length
@@ -139,7 +171,7 @@
   const selected = $derived(isSelected(task.id))
   const selects = (event: MouseEvent) => {
     const target = event.target as Element
-    return !done && event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey || tapSelects()) && !target.closest('a, [popover]') && !!target.closest('main')
+    return !done && event.button === 0 && (event.ctrlKey || event.metaKey || event.shiftKey || (tapSelects() && !target.closest('.fold'))) && !target.closest('a, [popover]') && !!target.closest('main')
   }
   function onmousedowncapture(event: MouseEvent) {
     if (!selects(event)) return
@@ -151,9 +183,9 @@
     if (!selects(event)) return
     event.preventDefault()
     event.stopPropagation()
-    const from = document.activeElement?.closest<HTMLElement>('[data-task]')?.dataset.task
-    if (event.shiftKey) selectRange(task.id, { from, add: event.ctrlKey || event.metaKey })
-    else toggleSelected(task.id)
+    const from = document.activeElement?.closest<HTMLElement>('[data-task]') ?? undefined
+    if (event.shiftKey) selectRange(row, { from, add: event.ctrlKey || event.metaKey })
+    else toggleSelected(task.id, row)
     ;(event.currentTarget as Element).querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true })
   }
   /** All of the row opens the task, apart from what does something else. */
@@ -168,10 +200,16 @@
   // Adding others in front of it.
   let adding = $state(false)
   let unfinished = $state<Defaults>({})
-  function place(added: Task) {
+  let gone = false
+  onDestroy(() => (gone = true))
+  function onunfinished(draft: Defaults) {
+    unfinished = draft
+    queueMicrotask(() => gone && offerUnfinished(draft))
+  }
+  function place(added: Task[]) {
     // What was typed can put it elsewhere.
-    if (!siblings || added.project_id !== task.project_id || added.section_id !== task.section_id || added.parent_id !== task.parent_id) return
-    reorderTasks(siblings.flatMap(({ id }) => (id === added.id ? [] : id === task.id ? [added.id, id] : [id])))
+    const ids = added.filter((each) => each.project_id === task.project_id && each.section_id === task.section_id && each.parent_id === task.parent_id).map(({ id }) => id)
+    if (siblings && ids.length) reorderTasks(siblings.flatMap(({ id }) => (ids.includes(id) ? [] : id === task.id ? [...ids, id] : [id])))
   }
   async function stopAdding() {
     unfinished = {}
@@ -227,8 +265,8 @@
 {/snippet}
 
 {#if adding}
-  <div class={['above', { card }]} {@attach still}>
-    <TaskEditor defaults={{ project_id: task.project_id, section_id: task.section_id, parent_id: task.parent_id ?? undefined, ...unfinished }} onadded={place} onclose={stopAdding} onunfinished={(text, description) => (unfinished = { text, description })} />
+  <div class={['above', { inboard: card }]} {@attach still}>
+    <TaskEditor defaults={{ project_id: task.project_id, section_id: task.section_id, parent_id: task.parent_id ?? undefined, ...unfinished }} onadded={place} onclose={stopAdding} {onunfinished} />
   </div>
 {/if}
 <div class={['collapse', { completing }]}>
@@ -254,7 +292,7 @@
       <div class="actions">
         <Popover label="Date" bind:open={scheduling} bind:at={scheduleAt}>
           {#snippet button()}<Icon name="calendar" />{/snippet}
-          {#snippet children(close)}<DatePicker value={schedule(task)} onchange={(change) => updateTasks([task], (task) => change(schedule(task)), 'rescheduled')} {close} />{/snippet}
+          {#snippet children(close)}<DatePicker value={picking ?? schedule(task)} onchange={(change) => pick(change(picking ?? schedule(task)))} {close} />{/snippet}
         </Popover>
         <Popover label="More actions" bind:open={menuOpen} bind:at={menuAt}>
           {#snippet button()}<Icon name="more" />{/snippet}
@@ -288,7 +326,8 @@
 
 <style>
   .above { margin-block: 6px; cursor: auto; }
-  .above.card { margin-block: 0 8px; }
+  /* Not `card`, which has a border of its own. */
+  .above.inboard { margin-block: 0 8px; }
   .collapse { display: grid; grid-template-rows: 1fr; }
   .collapse.completing { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.18s 0.2s ease-in, opacity 0.18s 0.18s; }
   .collapse.completing > .task { min-height: 0; overflow: hidden; padding-block: 0; transition: padding 0.18s 0.2s; }
@@ -297,7 +336,7 @@
   .task:not(.card) { touch-action: pan-y pinch-zoom; }
   .task:not(.card, .swiping) { transition: translate 0.15s ease-out; }
   .task.swiping, .task.away { background: var(--bg); }
-  :global(dialog) .task.swiping { background: var(--bg-raised); }
+  :global(dialog) .task.swiping { background: var(--bg-dialog); }
   .task.away { translate: 110%; transition: translate 0.2s ease-out; }
   .behind { display: flex; align-items: center; gap: 8px; margin: 0 -6px; padding: 0 16px; border-radius: 8px; overflow: hidden; background: var(--bg-hover); color: var(--muted); font-size: 14px; font-weight: 600; }
   .behind.left { justify-content: flex-end; }
@@ -338,7 +377,11 @@
   .children p { padding: 5px 8px; }
   .meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
   .meta > span { display: inline-flex; align-items: center; gap: 4px; }
+  /* Next to the first line of what is long. */
+  .meta > :is(.until, .narrow) { align-items: flex-start; }
+  .until > :global(svg) { margin-top: 0.2em; }
   .dot { width: 8px; height: 8px; }
+  .narrow .dot { margin-top: 0.42em; }
   .meta .overdue { color: var(--danger); }
   .meta .today { color: var(--today); font-weight: 600; }
   .meta .tomorrow { color: var(--soon); }
@@ -346,13 +389,15 @@
   .where { display: flex; align-items: center; gap: 6px; max-width: 150px; margin-top: 2px; }
   .where:hover { color: var(--text); }
   .fold { display: flex; align-items: center; gap: 4px; height: 24px; margin-top: -1px; padding: 0 6px; border-radius: 6px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  @media (hover: none) { .fold { position: relative; } .fold::after { content: ''; position: absolute; inset: -9px -8px; } }
   .fold:hover { background: var(--bg-hover); color: var(--text); }
   .fold :global(svg:last-child) { transition: transform 0.12s; transform: rotate(-90deg); }
   .fold.unfold :global(svg:last-child) { transform: none; }
   .turn { position: relative; display: grid; }
   .badge { position: absolute; right: -5px; bottom: -4px; display: grid; padding: 2px; border-radius: 50%; background: var(--bg-raised); color: var(--muted); }
-  .actions { display: flex; margin: -4px 0; opacity: 0; }
-  .task:hover .actions, .actions:focus-within, .actions:has(:global([aria-expanded='true'])) { opacity: 1; }
+  /* A finger on a laptop doesn't press what can't be seen. */
+  .actions { display: flex; margin: -4px 0; opacity: 0; pointer-events: none; }
+  .task:hover .actions, .actions:focus-within, .actions:has(:global([aria-expanded='true'])) { opacity: 1; pointer-events: auto; }
   /* On top of who it is for. */
   .card .actions { position: absolute; z-index: 1; top: 8px; right: 6px; background: var(--bg-raised); border-radius: 6px; }
   .card.selected .actions { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }

@@ -2,6 +2,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.stateDescription
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -9,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,6 +50,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.floor
+import kotlin.math.ceil
+import kotlin.math.abs
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 
 @Composable
 fun picture(projectId: String, image: String?): ImageBitmap? {
@@ -82,14 +92,21 @@ fun ProjectPage(id: String) {
         }
         return
     }
-    val look = project.look?.takeIf { state.settings.looks }
-    val page = tones
     // The menu around it stays as it is.
-    if (look?.tint != null) Surface(remember(page, look.tint) { Tones(page.palette.tinted(look.tint)) }) { ProjectContent(project, look) } else ProjectContent(project, look)
+    Tinted(project.id) { ProjectContent(project, project.look?.takeIf { state.settings.looks }) }
+}
+
+/** With the tint of a project, for a page or sheet about it. */
+@Composable
+fun Tinted(projectId: String?, content: @Composable () -> Unit) {
+    val state = state
+    val page = tones
+    val tint = if (state.settings.looks) state.project(projectId)?.look?.tint else null
+    Surface(remember(page, tint) { if (tint == null) page else Tones(page.palette.tinted(tint)) }, content)
 }
 
 /** What a project shows, by section or otherwise. */
-private class BoardColumn(val key: String, val title: String?, val section: Section?, val tasks: List<Task>, val input: JsonObject?, val completed: List<Task>, val drop: ((List<String>, Task) -> Unit)?)
+private class BoardColumn(val key: String, val title: String?, val section: Section?, val tasks: List<Task>, val input: JsonObject?, val completed: List<Task>, val drop: Drop?)
 
 @Composable
 private fun ProjectContent(project: Project, look: Look?) {
@@ -112,9 +129,16 @@ private fun ProjectContent(project: Project, look: Look?) {
     val columns = remember(tasks, sections, view, completedBySection, project, state) {
         if (view.group == GroupBy.Section) {
             val drop = { section: String? ->
-                { ids: List<String>, moved: Task ->
-                    if (view.sort == Sort.Manual) ui.actions.reorder(ids, moved, project.id, section)
-                    else if (moved.sectionId != section || moved.parentId != null) ui.actions.update(moved, jsonOf("section_id" to section))
+                { ids: List<String>, moved: Task, others: List<Task> ->
+                    val manual = view.sort == Sort.Manual
+                    // Subtasks stay with the task that they are part of.
+                    val tops = others.filter { it.parentId == null && it.sectionId != section }
+                    val away = if (manual || (moved.sectionId == section && moved.parentId == null)) tops else tops + moved
+                    if (away.isNotEmpty()) ui.actions.update(away, null) { jsonOf("section_id" to section) }
+                    if (manual) ui.actions.reorder(ids, moved, project.id, section)
+                    // It goes back, which looks like a mistake without saying why.
+                    else if (away.isEmpty() && others.isEmpty() && ids != tasks.filter { it.sectionId == section }.map { it.id })
+                        ui.tell("Tasks here have a fixed order: ${view.sort.title.lowercase()}", "Sort by hand") { ui.actions.changeView(Page.Project, view.copy(sort = Sort.Manual), project) }
                 }
             }
             val bare = tasks.filter { it.sectionId == null }
@@ -124,16 +148,21 @@ private fun ProjectContent(project: Project, look: Look?) {
         } else state.groupsOf(tasks, view, project, project.isBoard).map { group ->
             val input = group.input ?: JsonObject(emptyMap()).takeIf { view.group == GroupBy.None }
             BoardColumn(group.key, group.title.ifEmpty { null }, null, group.tasks, input, emptyList(), when {
-                view.group == GroupBy.None -> if (view.sort == Sort.Manual) { ids, _ -> ui.actions.reorder(ids) } else null
+                view.group == GroupBy.None -> if (view.sort == Sort.Manual) { ids, _, _ -> ui.actions.reorder(ids) } else null
                 view.group == GroupBy.Label -> null
                 // Groups can be moved between, other than those like “later”.
-                else -> { _, moved -> if (group.input != null && group.tasks.none { it.id == moved.id }) ui.actions.update(moved, group.input) }
+                else -> { ids, moved, others ->
+                    val away = (others + moved).filter { each -> group.tasks.none { it.id == each.id } }
+                    if (group.input != null && away.isNotEmpty()) ui.actions.update(away, null) { group.input }
+                    else if (group.input != null && others.isEmpty() && ids != group.tasks.map { it.id })
+                        ui.tell("Tasks in these groups have a fixed order", "Show sections") { ui.actions.changeView(Page.Project, view.copy(sort = Sort.Manual, group = GroupBy.Section), project) }
+                }
             })
         }
     }
     val bare = all.isEmpty() && sections.isEmpty() && !view.completed
     val header: @Composable () -> Unit = {
-        if (look?.hasHeader == true) LookHeader(look, project.color, picture(project.id, look.image.takeIf { look.header == "image" }), Modifier.fillMaxWidth().height(118.dp))
+        if (look?.hasHeader == true) LookHeader(look, project.color, picture(project.id, look.image.takeIf { look.header == "image" }), Modifier.across(sides()).height(118.dp))
         TemplateBanner(project)
         Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 8.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
             if (look?.emoji != null) Text(look.emoji, fontSize = 27.sp)
@@ -168,7 +197,7 @@ private fun ProjectContent(project: Project, look: Look?) {
         Group(
             "column:${column.key}", if (isFolded) emptyList() else column.tasks, hideDate = column.key == "today",
             header = column.title?.let { title -> {
-                Row(Modifier.fillMaxWidth().padding(start = if (column.section != null) 10.dp else 20.dp, end = 6.dp, top = 14.dp).then(if (column.section != null) Modifier.clickable { fold(column.key) } else Modifier).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = if (column.section != null) 10.dp else 20.dp, end = 6.dp, top = 14.dp).then(if (column.section != null) Modifier.clickable(onClickLabel = if (isFolded) "Unfold" else "Fold") { fold(column.key) }.semantics { stateDescription = if (isFolded) "Folded" else "Unfolded" } else Modifier).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (column.section != null) Icon(Symbol.Down, tones.muted, 16.dp, modifier = Modifier.padding(end = 5.dp).rotate(if (isFolded) -90f else 0f))
                     Heading(title, Modifier.weight(1f), if (column.tasks.isEmpty()) "" else "${column.tasks.size}")
                     if (column.section != null) {
@@ -224,10 +253,16 @@ private fun Board(
     val across = rememberScrollState()
     val scrolls = remember { HashMap<String, ScrollState>() }
     val columnBounds = remember { HashMap<String, Rect>() }
+    /** What scrolls in each, without the title and the button. */
+    val listBounds = remember { HashMap<String, Rect>() }
     val cardBounds = remember { HashMap<String, Rect>() }
     var root by remember { mutableStateOf(Offset.Zero) }
     var held by remember { mutableStateOf<Held?>(null) }
     val latest by rememberUpdatedState(columns)
+    // Nearly as wide as a phone, with a bit of the next one.
+    val width = minOf(LocalConfiguration.current.screenWidthDp * 0.86f, 340f).dp
+    val step = with(density) { (width + COLUMN_GAP).toPx() }
+    val snap = remember(across, step) { ColumnSnap(across, step) }
 
     fun aim(held: Held) {
         val center = held.start.translate(held.shift).center
@@ -247,22 +282,31 @@ private fun Board(
         val column = latest.find { it.key == key } ?: return
         val ids = column.tasks.map { it.id }.filter { it != held.task.id }.toMutableList()
         ids.add(index.coerceIn(0, ids.size), held.task.id)
-        if (ids != column.tasks.map { it.id }) column.drop?.invoke(ids, held.task)
+        if (ids != column.tasks.map { it.id } || ui.selection.size > 1) column.drop?.withSelected(ui, ids, held.task)
     }
     // Scroll along while something is held near a side.
     LaunchedEffect(held) {
-        val current = held ?: return@LaunchedEffect
-        val edge = with(density) { 56.dp.toPx() }
+        val current = held
+        // It can end between two columns.
+        if (current == null) {
+            if (!across.isScrollInProgress) across.animateScrollTo(snap.nearest().roundToInt())
+            return@LaunchedEffect
+        }
+        val edge = with(density) { 72.dp.toPx() }
         val screen = with(density) { across.viewportSize.toFloat() }
         while (true) {
             val x = current.at.x
             val by = if (x < edge) -(edge - x) else if (x > screen - edge) x - (screen - edge) else 0f
-            if (by != 0f && current.moved) across.scrollBy(by / edge * 16)
+            // Not with something that another touch can interrupt, as that would end this.
+            if (by != 0f && current.moved) across.dispatchRawDelta((by / edge).coerceIn(-1f, 1f) * 16)
             current.target?.first?.let { key ->
-                val bounds = columnBounds[key] ?: return@let
+                val bounds = listBounds[key] ?: return@let
+                // Less of it when there is little room, or the middle would scroll too.
+                val edge = minOf(edge, bounds.height / 3)
+                if (edge <= 0) return@let
                 val y = current.at.y
                 val down = if (y < bounds.top + edge) -(bounds.top + edge - y) else if (y > bounds.bottom - edge) y - (bounds.bottom - edge) else 0f
-                if (down != 0f && current.moved) scrolls[key]?.scrollBy(down / edge * 14)
+                if (down != 0f && current.moved) scrolls[key]?.dispatchRawDelta((down / edge).coerceIn(-1f, 1f) * 14)
             }
             if (current.moved) aim(current)
             delay(16)
@@ -270,25 +314,27 @@ private fun Board(
     }
     DisposableEffect(Unit) { onDispose { if (held != null) ui.space.setDragging(false) } }
 
+    // On its side, a phone has hardly any room for columns below all of that.
+    val short = LocalConfiguration.current.screenHeightDp < 480
     Column(Modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
-        TopBar("", actions = actions)
-        header()
+        TopBar(if (short) project.name else "", actions = actions)
+        if (!short) header()
         if (bare) nothing()
         Box(Modifier.weight(1f).onGloballyPositioned { root = it.boundsInRoot().topLeft }) {
-            Row(Modifier.fillMaxHeight().horizontalScroll(across).padding(start = 12.dp, end = 12.dp, bottom = 92.dp), Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxHeight().horizontalScroll(across, flingBehavior = rememberSnapFlingBehavior(snap)).padding(start = 12.dp, end = 12.dp, bottom = if (short) 8.dp else 92.dp), Arrangement.spacedBy(COLUMN_GAP)) {
                 for (column in columns) key(column.key) {
                     val scroll = rememberScrollState()
                     DisposableEffect(column.key) {
                         scrolls[column.key] = scroll
-                        onDispose { scrolls -= column.key; columnBounds -= column.key }
+                        onDispose { scrolls -= column.key; columnBounds -= column.key; listBounds -= column.key }
                     }
                     val aimed = held?.target?.first == column.key
-                    Column(Modifier.width(288.dp).onGloballyPositioned { columnBounds[column.key] = it.boundsInRoot() }.clip(shapes.large).background(if (aimed) tones.hover else tones.column)) {
+                    Column(Modifier.width(width).onGloballyPositioned { columnBounds[column.key] = it.boundsInRoot() }.clip(shapes.large).background(if (aimed) tones.hover else tones.column)) {
                         Row(Modifier.heightIn(min = 46.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Heading(column.title ?: project.name, Modifier.weight(1f), if (column.tasks.isEmpty()) "" else "${column.tasks.size}", type.titleSmall)
                             if (column.section != null) IconButton(Symbol.More, "Section actions", size = 18.dp) { ui.sectionMenu(project, column.section) }
                         }
-                        Column(Modifier.weight(1f, false).verticalScroll(scroll).padding(horizontal = 8.dp)) {
+                        Column(Modifier.weight(1f, false).onGloballyPositioned { listBounds[column.key] = it.boundsInRoot() }.verticalScroll(scroll).padding(horizontal = 8.dp)) {
                             val others = column.tasks.filter { it.id != held?.task?.id }
                             val gap: @Composable () -> Unit = { held?.let { Box(Modifier.padding(bottom = 7.dp).fillMaxWidth().height(with(density) { it.start.height.toDp() }).border(1.5.dp, tones.accent.copy(0.5f), shapes.medium)) } }
                             column.tasks.forEach { task ->
@@ -299,7 +345,7 @@ private fun Board(
                                     val away = held?.task?.id == task.id
                                     Box(
                                         // Without the space below it when it is away, or the others would move.
-                                        Modifier.padding(bottom = if (away) 0.dp else 7.dp).onGloballyPositioned { if (held?.task?.id != task.id) cardBounds[task.id] = it.boundsInRoot() }.then(if (away) Modifier.height(0.dp).alpha(0f) else Modifier).pointerInput(task.id) {
+                                        Modifier.padding(bottom = if (away) 0.dp else 7.dp).onGloballyPositioned { if (held?.task?.id != task.id) cardBounds[task.id] = it.wholeBounds() }.then(if (away) Modifier.height(0.dp).alpha(0f) else Modifier).pointerInput(task.id) {
                                             detectDragGesturesAfterLongPress(
                                                 { offset ->
                                                     val bounds = cardBounds[task.id] ?: return@detectDragGesturesAfterLongPress
@@ -324,7 +370,7 @@ private fun Board(
                                                 }
                                             }
                                         },
-                                    ) { TaskRow(task, card = true, holds = true, hideDate = column.key == "today") }
+                                    ) { CompositionLocalProvider(LocalList provides { latest.flatMap { each -> each.tasks.map { it.id } } }) { TaskRow(task, card = true, holds = true, hideDate = column.key == "today", held = away) } }
                                 }
                             }
                             if (aimed && held?.target?.second == others.size) gap()
@@ -351,13 +397,38 @@ private fun Board(
     }
 }
 
+private val COLUMN_GAP = 10.dp
+
+/** Also of what is scrolled out of view, which has no place on screen. */
+private fun LayoutCoordinates.wholeBounds() = Rect(positionInRoot(), size.toSize())
+
+/** Columns end up at the side of the screen, instead of somewhere halfway. */
+private class ColumnSnap(private val scroll: ScrollState, /** From one column to the next. */ private val step: Float) : SnapLayoutInfoProvider {
+    private fun stop(index: Float) = (index * step).coerceIn(0f, scroll.maxValue.toFloat())
+    fun nearest() = scroll.value.let { at -> listOf(stop(floor(at / step)), stop(ceil(at / step))).minBy { abs(it - at) } }
+
+    // The last part of it is the snapping.
+    override fun calculateApproachOffset(velocity: Float, decayOffset: Float) = (abs(decayOffset) - step).coerceAtLeast(0f) * sign(decayOffset)
+    override fun calculateSnapOffset(velocity: Float): Float {
+        val at = scroll.value
+        return when {
+            velocity > SLOW -> stop(floor(at / step) + 1)
+            velocity < -SLOW -> stop(ceil(at / step) - 1)
+            else -> nearest()
+        } - at
+    }
+    private companion object {
+        const val SLOW = 400f
+    }
+}
+
 private fun defaultsFor(project: Project, input: JsonObject) = Defaults(
     project.id, input["section_id"].text, dueDate = input["due_date"].text, assigneeId = input["assignee_id"].text, priority = input["priority"]?.toString()?.toIntOrNull() ?: 4,
 )
 
 // Menus.
 
-fun Ui.projectMenu(id: String) = sheet { close ->
+fun Ui.projectMenu(id: String) = sheet(project = { id }) { close ->
     val project = state.project(id) ?: return@sheet close()
     val state = state
     val owner = project.ownerId == state.me
@@ -387,9 +458,9 @@ fun Ui.projectMenu(id: String) = sheet { close ->
         Item("Edit", Symbol.Edit) { run { editProject(project) } }
         Item(if (project.archived) "Unarchive" else "Archive", Symbol.Archive) { run { actions.update(project, jsonOf("archived" to !project.archived)) } }
         Item("Delete", Symbol.Trash, danger = true) { run {
-            ask("Delete ${quoted(project.name)}?", "Everything in it is deleted too${if (state.isShared(id)) ", for everyone in it" else ""}. This can’t be undone.", "Delete project") {
+            ask("Delete ${quoted(project.name)}?", "Everything in it is deleted too${if (state.isShared(id)) ", for everyone in it" else ""}. You can only undo this right after.", "Delete project") {
                 leave("/project/$id")
-                actions.delete(project)
+                actions.deleteWithUndo(project) { openProject(id) }
             }
         } }
     } else Item("Leave", Symbol.Logout, danger = true) { run {
@@ -425,7 +496,7 @@ fun Ui.addSection(project: Project, before: String? = null) {
     }
 }
 
-private fun Ui.sectionMenu(project: Project, section: Section) = sheet(section.name) { close ->
+private fun Ui.sectionMenu(project: Project, section: Section) = sheet(section.name, project = { project.id }) { close ->
     val state = state
     val ids = state.data.sectionsOf(project.id).map { it.id }
     val index = ids.indexOf(section.id)
@@ -440,7 +511,6 @@ private fun Ui.sectionMenu(project: Project, section: Section) = sheet(section.n
     Item("Delete", Symbol.Trash, danger = true) {
         close()
         val count = state.data.tasks.count { it.sectionId == section.id && it.parentId == null && !it.isDone }
-        if (count == 0) actions.deleteSection(section)
-        else ask("Delete the section ${quoted(section.name)}?", "${if (count == 1) "The open task in it goes" else "The $count open tasks in it go"} to the trash.", "Delete section") { actions.deleteSection(section) }
+        ask("Delete the section ${quoted(section.name)}?", when (count) { 0 -> "Completed tasks in it go to the trash."; 1 -> "The open task in it goes to the trash, and so do completed ones."; else -> "The $count open tasks in it go to the trash, and so do completed ones." }, "Delete section") { actions.deleteSection(section) }
     }
 }

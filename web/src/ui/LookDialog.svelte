@@ -3,7 +3,7 @@
   import { onDestroy, untrack } from 'svelte'
   import { newId } from '../lib/actions'
   import { EMOJI, HEADERS, findEmoji, tintOf, type Drawing, type Look } from '../lib/looks'
-  import { imageOf, loadImage, preview, setLook, showImage, shrink } from '../lib/looks.svelte'
+  import { imageOf, loadImage, lookOf, preview, setLook, showImage, shrink } from '../lib/looks.svelte'
   import { isShared } from '../lib/store.svelte'
   import { COLORS, color } from '../lib/theme.svelte'
   import type { Project } from '../lib/types'
@@ -60,7 +60,7 @@
   }
 </script>
 
-<Modal title="Look of {project.name}" {onclose} width={480}>
+<Modal title="Look of {project.name}" look={lookOf(project)} {onclose} width={480}>
   <form onsubmit={submit}>
     <div class="preview" aria-hidden="true" {...tintOf(look)}>
       <div class="band"><LookHeader {look} color={shade} picture={imageOf(look)} /></div>
@@ -141,6 +141,7 @@
   .problem { margin-top: 8px; color: var(--danger); }
   .colors { display: flex; flex-wrap: wrap; gap: 8px 13px; }
   .colors input { appearance: none; width: 24px; height: 24px; margin: 0; border: 0; border-radius: 50%; background: var(--color); cursor: pointer; }
+  @media (hover: none) { .colors { display: grid; grid-template-columns: repeat(6, 36px); justify-content: space-between; gap: 12px; } .colors input { width: 36px; height: 36px; } }
   .colors .plain { --color: var(--muted); background: light-dark(#fff, #1d2123); border: 1px solid var(--p4); }
   .colors input:checked { outline: 2px solid var(--color); outline-offset: 2px; }
   .colors input:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }

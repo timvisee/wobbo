@@ -52,13 +52,35 @@
     const observer = new ResizeObserver(later)
     observer.observe(panel)
     addEventListener('resize', later)
+    addEventListener('pointerdown', onoutside, true)
     visualViewport?.addEventListener('resize', later)
     enter(panel)
     return () => {
       observer.disconnect()
       removeEventListener('resize', later)
+      removeEventListener('pointerdown', onoutside, true)
       visualViewport?.removeEventListener('resize', later)
     }
+  }
+
+  /** A tap next to it only closes it, rather than also doing what is below the finger. */
+  function onoutside({ pointerType, target }: PointerEvent) {
+    if (pointerType !== 'touch' || !(target instanceof Element) || anchor.contains(target) || target.closest('[popover]')) return
+    // Pressing comes along with the click, and would start typing in a field.
+    const names = ['mousedown', 'click']
+    const ignore = (event: Event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const done = () => {
+      for (const name of names) removeEventListener(name, ignore, true)
+      removeEventListener('pointerdown', done, true)
+    }
+    for (const name of names) addEventListener(name, ignore, true)
+    // Until the next tap, or when this turns out to be something else.
+    setTimeout(() => addEventListener('pointerdown', done, true))
+    addEventListener('pointerup', () => setTimeout(done, 400), { once: true })
+    addEventListener('pointercancel', done, { once: true })
   }
 
   /** Continue from here with the keyboard. */

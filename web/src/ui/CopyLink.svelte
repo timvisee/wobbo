@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { copy } from '../lib/clipboard'
   import { toast } from '../lib/toasts.svelte'
   import Icon from './Icon.svelte'
   import QrCode from './QrCode.svelte'
@@ -15,15 +16,10 @@
   /** The menu of a phone, with the people and apps to send it to. Needs HTTPS. */
   const canShare = 'share' in navigator && matchMedia('(pointer: coarse)').matches
 
-  async function copy() {
+  async function copyLink() {
+    const copied = await copy(link)
     input.select()
-    try {
-      await navigator.clipboard.writeText(link)
-    } catch {
-      // The clipboard API only exists on HTTPS.
-      document.execCommand('copy')
-    }
-    toast(`${label} copied`)
+    toast(copied ? `${label} copied` : 'Your browser refused to copy it')
   }
   // It also fails when someone changes their mind.
   const share = () => navigator.share({ title: opens, url: link }).catch(() => {})
@@ -35,7 +31,7 @@
     <button type="button" class="icon-btn" title="Show a QR code" aria-label="Show a QR code for {opens}" onclick={() => (scanning = true)}><Icon name="qr" size={20} /></button>
     {#if canShare}<button type="button" class="icon-btn" title="Send to someone" aria-label="Send {opens} to someone" onclick={share}><Icon name="share" size={20} /></button>{/if}
   {/if}
-  <button type="button" class="btn primary" onclick={copy}>Copy</button>
+  <button type="button" class="btn primary" onclick={copyLink}>Copy</button>
 </div>
 {#if scanning && opens}<QrCode {link} title={opens} onclose={() => (scanning = false)} />{/if}
 

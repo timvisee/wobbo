@@ -2,6 +2,10 @@
 
 package com.timvisee.wobbo.ui
 
+import kotlinx.serialization.Serializable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -110,8 +114,8 @@ private fun suggestionsFor(typed: Typed, state: State, projectId: String, subtas
         '+' -> state.membersOf(projectId).map { it.name }
         else -> if (subtask) emptyList() else state.data.sectionsOf(projectId).map { it.name }
     }
-    val query = word.drop(1)
-    return word to names.filter { it.contains(query, true) && !it.equals(query, true) }.sortedByDescending { it.startsWith(query, true) }.take(30)
+    val query = fold(word.drop(1))
+    return word to names.filter { query in fold(it) && !it.equals(word.drop(1), true) }.sortedByDescending { fold(it).startsWith(query) }.take(30)
 }
 
 private fun Tones.colorOf(match: Match, parsed: Parsed) = if (match.kind == Kind.Priority) priority(parsed.priority ?: 4) else accent
@@ -224,27 +228,63 @@ fun Pill(text: String, icon: Symbol? = null, chosen: Boolean = false, color: and
 }
 
 /** Without bullets, numbers and checkboxes. */
-fun pastedLines(text: String): List<String> = text.split('\n').map { it.replace(Regex("""^\s*(?:(?:[-*•]|\d+[.)])\s+)?(?:\[[ x]?]\s+)?""", RegexOption.IGNORE_CASE), "").trim() }.filter { it.isNotEmpty() }.take(500)
+/** When a text from another app is a list. A title with a link isn't. */
+fun linesIn(text: String): List<String> = pastedLines(text).takeIf { lines -> lines.size > 1 && lines.none { Regex("""https?://\S+""").matches(it) } }.orEmpty()
+fun pastedLines(text: String): List<String> = text.split('\n').map { it.replace(Regex("""^\s*(?:(?:[-*•]|\d+[.)])\s+)?(?:\[[ x]?]\s+)?""", RegexOption.IGNORE_CASE), "").trim() }.filter { it.isNotEmpty() }
+private const val MAX_PASTED = 500
 
-/** What was typed but not added yet, for the next time. */
+/** Where to keep what was typed but not added yet, for the next time. */
 private const val DRAFT = "draft"
 
-fun Ui.addTask(defaults: Defaults = Defaults()) = sheet { close -> TaskEditor(defaults, close) }
+/** A new task that isn't added yet, with what was chosen for it. */
+@Serializable
+private data class Draft(
+    val text: String, val description: String, val ignored: List<Span> = emptyList(), val defaults: Defaults = Defaults(),
+    val schedule: Schedule? = null, val priority: Int? = null, val place: Place? = null, val assigned: Assigned? = null, val turns: List<String> = emptyList(), val labels: List<String>? = null, val over: String? = null, val unlabeled: List<String> = emptyList(),
+    /** A list that was pasted, as separate tasks. */
+    val pasted: List<String> = emptyList(),
+) {
+    @Serializable data class Place(val projectId: String, val sectionId: String?)
+    @Serializable data class Assigned(val id: String?)
+}
+
+/** With the day and places that still make sense. Nothing when that leaves nothing. */
+private fun draftOf(text: String?, state: State, given: Defaults): Draft? {
+    if (text.isNullOrBlank()) return null
+    // Older versions only kept the text.
+    val draft = runCatching { json.decodeFromString<Draft>(text) }.getOrElse { return Draft(text.substringBefore('\n'), text.substringAfter('\n', ""), defaults = given) }
+    val exists = { projectId: String, sectionId: String? -> state.project(projectId) != null && (sectionId == null || state.data.sections.any { it.id == sectionId }) }
+    val from = draft.defaults
+    val gone = from.projectId != null && !exists(from.projectId, from.sectionId)
+    return draft.copy(
+        defaults = from.copy(projectId = from.projectId.takeIf { !gone }, sectionId = from.sectionId.takeIf { !gone }, dueDate = from.dueDate?.let { maxOf(it, state.today) }),
+        place = draft.place?.takeIf { exists(it.projectId, it.sectionId) },
+    )
+}
+
+fun Ui.addTask(defaults: Defaults = Defaults()) {
+    var project by mutableStateOf(defaults.projectId)
+    sheet(project = { project }) { close -> TaskEditor(defaults, { project = it }, close) }
+    sheets.last().adds = true
+}
 
 /** What was chosen with the buttons. Null for what wasn't. */
-private class Picked(val schedule: Schedule?, val priority: Int?, val assigned: Pair<String?, Unit>?, val turns: List<String>, val labels: List<String>?)
+private class Picked(val schedule: Schedule?, val priority: Int?, val assigned: Pair<String?, Unit>?, val turns: List<String>, val labels: List<String>?, val over: String?, /** Labels in the text that were taken off. */ val unlabeled: List<String>)
 
 /** Everything about a new task as it is now. */
 private class Entry(text: String, ignored: List<Span>, state: State, private val defaults: Defaults, base: Pair<String, String?>, picked: Picked) {
     private val subtask = defaults.parentId != null
     val parsed = parse(text, state.context(base.first, subtask, ignored = ignored))
-    val projectId = parsed.projectId ?: base.first
-    val sectionId = parsed.sectionId ?: base.second.takeIf { projectId == base.first }
+    /** What was typed about the place. What is picked wins over that, until it's another one. */
+    val typedPlace = "${parsed.projectId.orEmpty()}/${parsed.sectionId.orEmpty()}"
+    private val over = picked.over != null && picked.over == typedPlace
+    val projectId = if (over) base.first else parsed.projectId ?: base.first
+    val sectionId = if (over) base.second else parsed.sectionId ?: base.second.takeIf { projectId == base.first }
     // Not today, as on that page, when it waits until later.
     val whenDue = picked.schedule ?: Schedule(parsed.dueDate ?: defaults.dueDate.takeIf { parsed.waitUntil == null }, parsed.dueTime, parsed.recurrence)
     val priority = picked.priority ?: parsed.priority ?: defaults.priority
     val assignee = (if (picked.assigned != null) picked.assigned.first else parsed.assigneeId ?: defaults.assigneeId)?.let { state.data.person(projectId, it) }
-    val labels = ((picked.labels ?: defaults.labels) + parsed.labels).distinct()
+    val labels = ((picked.labels ?: defaults.labels) + (parsed.labels - picked.unlabeled.toSet())).distinct()
     val template = Task(id = "", projectId = projectId, content = parsed.content, assigneeId = assignee?.id, turns = picked.turns, recurrence = whenDue.recurrence)
     /** Only while it repeats, and everyone has access to the project. */
     private val takes = turnsOf(template, state.membersOf(projectId)).map { it.id }.takeIf { it.size == picked.turns.size }.orEmpty()
@@ -253,70 +293,103 @@ private class Entry(text: String, ignored: List<Span>, state: State, private val
     fun input(description: String, content: String = parsed.content): JsonObject {
         val long = content.length > 2000
         return jsonOf(
-            "content" to if (long) "${content.take(1990)}…" else content, "description" to if (long) content else description, "priority" to priority, "labels" to labels, "wait_until" to parsed.waitUntil, "assignee_id" to assignee?.id,
+            "content" to if (long) "${content.take(1990)}…" else content, "description" to if (long) listOf(content, description).filter { it.isNotEmpty() }.joinToString("\n\n").take(20_000) else description, "priority" to priority, "labels" to labels, "wait_until" to parsed.waitUntil, "assignee_id" to assignee?.id,
         ) + (json.encodeToJsonElement(whenDue) as JsonObject) + (if (takes.isNotEmpty()) jsonOf("turns" to takes) else JsonObject(emptyMap())) +
             (if (subtask) jsonOf("parent_id" to defaults.parentId) else jsonOf("project_id" to projectId, "section_id" to sectionId))
     }
 }
 
 @Composable
-private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
+private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> Unit) {
     val ui = ui
     val state = state
     val tones = tones
-    val subtask = defaults.parentId != null
-    val saved = remember { if (defaults.text.isEmpty() && defaults.description.isEmpty() && !subtask) ui.prefs.getString(DRAFT, null).orEmpty() else "" }
-    val typed = remember { Typed(defaults.text.ifEmpty { saved.substringBefore('\n') }) }
-    var description by remember { mutableStateOf(defaults.description.ifEmpty { saved.substringAfter('\n', "") }) }
+    val subtask = given.parentId != null
+    val draft = if (subtask) "$DRAFT ${given.parentId}" else DRAFT
+    /** Something else than what was shared from another app, for example. */
+    val continues = given.text.isEmpty() && given.description.isEmpty()
+    val saved = remember { if (continues) draftOf(ui.prefs.getString(draft, null), state, given) else null }
+    /** Of the page where it was started, unless someone pointed at the place for it. */
+    var defaults by remember { mutableStateOf(saved?.defaults?.copy(parentId = given.parentId)?.takeIf { given.before == null } ?: given) }
+    /** From another app, which can be a whole list. */
+    val lines = remember { linesIn(given.text) }
+    val typed = remember { Typed(saved?.let { if (it.pasted.isEmpty()) it.text else "" } ?: if (lines.isEmpty()) given.text.replace(Regex("\\s+"), " ") else "", saved?.ignored.orEmpty()) }
+    var description by remember { mutableStateOf(saved?.description ?: given.description) }
     var describing by remember { mutableStateOf(description.isNotEmpty()) }
-    var pasted by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pasted by remember { mutableStateOf(saved?.pasted ?: lines.take(MAX_PASTED)) }
+    /** Lines that were too many. */
+    var left by remember { mutableIntStateOf((lines.size - pasted.size).coerceAtLeast(0)) }
 
     // Choices made with the buttons, which win over what was typed.
-    var schedule by remember { mutableStateOf<Schedule?>(null) }
-    var pickedPriority by remember { mutableStateOf<Int?>(null) }
-    var place by remember { mutableStateOf<Pair<String, String?>?>(null) }
-    var assigned by remember { mutableStateOf<Pair<String?, Unit>?>(null) }
-    var turns by remember { mutableStateOf<List<String>>(emptyList()) }
-    var pickedLabels by remember { mutableStateOf<List<String>?>(null) }
+    var schedule by remember { mutableStateOf(saved?.schedule) }
+    var pickedPriority by remember { mutableStateOf(saved?.priority) }
+    var place by remember { mutableStateOf(saved?.place?.takeIf { given.before == null }?.let { it.projectId to it.sectionId }) }
+    var assigned by remember { mutableStateOf(saved?.assigned?.let { it.id to Unit }) }
+    var turns by remember { mutableStateOf(saved?.turns.orEmpty()) }
+    var pickedLabels by remember { mutableStateOf(saved?.labels) }
+    var over by remember { mutableStateOf(saved?.over) }
+    var unlabeled by remember { mutableStateOf(saved?.unlabeled.orEmpty()) }
 
     val base = place ?: ((defaults.projectId ?: state.data.projects.find { it.isInbox }?.id.orEmpty()) to defaults.sectionId)
 
-    val picked = Picked(schedule, pickedPriority, assigned, turns, pickedLabels)
+    val picked = Picked(schedule, pickedPriority, assigned, turns, pickedLabels, over, unlabeled)
     fun entry(text: String, ignored: List<Span>) = Entry(text, ignored, state, defaults, base, picked)
     val now = entry(typed.text, typed.ignored)
     val parsed = now.parsed
+    LaunchedEffect(now.projectId) { onPlace(now.projectId) }
 
     val focus = remember { FocusRequester() }
+    val descriptionFocus = remember { FocusRequester() }
+    /** Whether someone asked for the description, instead of it being there already. */
+    var asked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(80)
         runCatching { focus.requestFocus() }
     }
-    val finished = remember { booleanArrayOf(false) }
-    DisposableEffect(Unit) {
-        onDispose {
-            if (subtask) return@onDispose
-            val left = if (finished[0]) "" else "${typed.text}\n$description".takeIf { it.isNotBlank() }.orEmpty()
-            ui.prefs.edit().putString(DRAFT, left).apply()
-        }
+    /** Whether what is kept is from here. */
+    val kept = remember { booleanArrayOf(false) }
+    fun keep() {
+        val left = if (pasted.isEmpty() && typed.text.isBlank() && description.isBlank()) "" else json.encodeToString(
+            Draft(if (pasted.isEmpty()) typed.text else pasted.joinToString(" "), description, typed.ignored, defaults.copy(text = "", description = ""), schedule, pickedPriority, place?.let { Draft.Place(it.first, it.second) }, assigned?.let { Draft.Assigned(it.first) }, turns, pickedLabels, over, unlabeled, pasted),
+        )
+        // Not over what was left before, which this isn't about.
+        if (!continues && !kept[0] && (left.isEmpty() || !ui.prefs.getString(draft, null).isNullOrBlank())) return
+        kept[0] = !continues
+        ui.prefs.edit().apply { if (left.isEmpty()) remove(draft) else putString(draft, left) }.apply()
     }
+    // Android can end the app in the background, without telling.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keep() }
+    DisposableEffect(Unit) { onDispose { keep() } }
 
     fun reset() {
         // Stay open for the next one.
         typed.set("")
         description = ""
+        // Or the keyboard goes away along with that.
+        if (describing) runCatching { focus.requestFocus() }
         describing = false
+        asked = false
         pasted = emptyList()
         schedule = null
         pickedPriority = null
         assigned = null
         turns = emptyList()
         pickedLabels = null
+        over = null
+        unlabeled = emptyList()
+        // What was left belongs to another page.
+        if (defaults != given) {
+            defaults = given
+            place = null
+        }
     }
     fun submit() {
         if (pasted.isNotEmpty()) {
             // A line that is only a date still is a task.
             val inputs = pasted.map { line -> entry(line, emptyList()).let { it.input(description.trim(), it.parsed.content.ifEmpty { line }) } }
-            ui.markFresh(ui.actions.addTasks(inputs))
+            val ids = ui.actions.addTasks(inputs)
+            given.before?.let { before -> ui.actions.placeBefore(ids, before) }
+            ui.markFresh(ids)
             ui.tell("${inputs.size} tasks added")
             return reset()
         }
@@ -328,11 +401,12 @@ private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
             return
         }
         val id = ui.actions.addTask(now.input(description.trim()))
+        given.before?.let { ui.actions.placeBefore(listOf(id), it) }
         ui.markFresh(listOf(id))
         if (!subtask) {
             // Say where it went when that isn't obvious.
-            val where = if (now.projectId == defaults.projectId) "Task added" else "Added to ${state.project(now.projectId)?.name}"
-            ui.tell(if (parsed.waitUntil != null) "$where, hidden until ${inText(parsed.waitUntil, state.today)}" else where, "Open") { finished[0] = true; close(); ui.openTask(id) }
+            val where = if (now.projectId == given.projectId) "Task added" else "Added to ${state.project(now.projectId)?.name}"
+            ui.tell(if (parsed.waitUntil != null) "$where, hidden until ${inText(parsed.waitUntil, state.today)}" else where, "Open") { close(); ui.openTask(id) }
         }
         reset()
     }
@@ -341,10 +415,11 @@ private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
         Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp)) {
             if (pasted.isNotEmpty()) {
                 Text("These are ${pasted.size} separate tasks", style = type.titleMedium)
+                if (left > 0) Small("The other $left don’t fit, so paste those after this.")
                 for (line in pasted.take(4)) Text("•  $line", color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (pasted.size > 4) Small("and ${pasted.size - 4} more")
                 TextLink("Keep as one") {
-                    typed.set(pasted.joinToString(" "))
+                    typed.set((listOfNotNull(defaults.title) + pasted).joinToString(" "))
                     pasted = emptyList()
                 }
             } else TaskText(
@@ -352,20 +427,24 @@ private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
                 onPaste = { text ->
                     val lines = pastedLines(text)
                     if (typed.text.isBlank() && lines.size > 1) {
-                        pasted = lines
+                        pasted = lines.take(MAX_PASTED)
+                        left = lines.size - pasted.size
                         true
                     } else false
                 },
                 onSubmit = ::submit,
             )
-            if (describing) MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth())
+            if (describing) {
+                MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth(), descriptionFocus)
+                LaunchedEffect(Unit) { if (asked) descriptionFocus.requestFocus() }
+            }
         }
         Suggestions(typed, now.projectId, subtask)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(7.dp)) {
             val due = now.whenDue
             Pill(formatSchedule(due, state.today).ifEmpty { "Date" }, if (due.recurrence != null) Symbol.Repeat else Symbol.Calendar, due.dueDate != null, about = "Date") { ui.pickDate(due) { change -> schedule = change(schedule ?: due) } }
             Pill(if (now.priority < 4) PRIORITY_NAMES[now.priority] else "Priority", Symbol.Flag, now.priority < 4, tones.priority(now.priority).takeIf { now.priority < 4 }, about = "Priority") { ui.pickPriority(now.priority) { pickedPriority = it } }
-            Pill(now.labels.joinToString().ifEmpty { "Labels" }, Symbol.Label, now.labels.isNotEmpty(), about = "Labels") { ui.pickLabels(now.labels) { pickedLabels = it } }
+            Pill(now.labels.joinToString().ifEmpty { "Labels" }, Symbol.Label, now.labels.isNotEmpty(), about = "Labels") { ui.pickLabels(now.labels) { pickedLabels = it; unlabeled = parsed.labels - it.toSet() } }
             if (state.isShared(now.projectId)) {
                 val person = now.assignee
                 Pill(person?.let { it.name + (now.next?.let { next -> ", then ${next.name}" } ?: "") } ?: "Assign", Symbol.User, person != null, lead = person?.let { { Avatar(it.id, it.name, 19.dp) } }, about = "Assignee") {
@@ -376,12 +455,12 @@ private fun TaskEditor(defaults: Defaults, close: () -> Unit) {
                     })
                 }
             }
-            if (!describing) Pill("Description", Symbol.List) { describing = true }
+            if (!describing) Pill("Description", Symbol.List) { asked = true; describing = true }
         }
         Line()
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), if (subtask) Arrangement.End else Arrangement.SpaceBetween, Alignment.CenterVertically) {
             if (!subtask) Row(
-                Modifier.weight(1f, false).clip(CircleShape).clickable(role = Role.Button) { ui.pickProject(now.projectId, now.sectionId, "Add to") { project, section -> place = project to section } }.heightIn(min = 44.dp).padding(horizontal = 9.dp),
+                Modifier.weight(1f, false).clip(CircleShape).clickable(role = Role.Button) { ui.pickProject(now.projectId, now.sectionId, "Add to") { project, section -> over = now.typedPlace.takeIf { it != "/" }; place = project to section } }.heightIn(min = 44.dp).padding(horizontal = 9.dp),
                 Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
             ) {
                 val project = state.project(now.projectId)

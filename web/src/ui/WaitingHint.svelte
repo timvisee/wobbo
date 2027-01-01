@@ -14,5 +14,6 @@
 
 <style>
   button { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; padding: 5px 9px 5px 3px; border-radius: 7px; }
+  @media (hover: none) { button { min-height: 40px; } }
   button:hover { color: var(--text); background: var(--bg-hover); }
 </style>

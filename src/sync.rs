@@ -180,7 +180,8 @@ impl App {
 // The key of the other app. It gives access to everything there, so a copy of the
 // database alone must not be enough to use it.
 
-fn secret_file(database_url: &str) -> Option<PathBuf> {
+/// Where the secret is that goes with an SQLite database.
+pub fn secret_file(database_url: &str) -> Option<PathBuf> {
     let path = database_url.strip_prefix("sqlite:")?.split('?').next()?;
     let path = path.trim_start_matches("//");
     if path.is_empty() || path.starts_with(":memory:") {
@@ -189,6 +190,15 @@ fn secret_file(database_url: &str) -> Option<PathBuf> {
     let mut name = FilePath::new(path).as_os_str().to_owned();
     name.push(".key");
     Some(name.into())
+}
+
+/// Where the secret comes from, for administrators.
+pub fn secret_key(config: &crate::config::Config) -> &'static str {
+    match (&config.secret_key, secret_file(&config.database_url)) {
+        (Some(_), _) => "set",
+        (None, Some(_)) => "file",
+        (None, None) => "missing",
+    }
 }
 
 fn cipher(app: &App) -> Result<Aes256Gcm> {
@@ -823,6 +833,8 @@ impl Apply<'_> {
                 && row.4 != name
                 && self.sync.is_here()
                 && project.set.inbox != Some(true)
+                // As anywhere else, others can't rename it.
+                && (projects::require_owner(conn, &self.sync.user_id, id).await).is_ok()
             {
                 sqlx::query("UPDATE projects SET name = $1 WHERE id = $2")
                     .bind(&name)
@@ -965,17 +977,31 @@ impl Apply<'_> {
             let Some(name) = shorten(section.set.name.as_deref().unwrap_or_default(), 120) else {
                 continue;
             };
-            let id = match self.sections.get(&section.id) {
+            let mut known = self.sections.get(&section.id).cloned();
+            if let Some(Some(id)) = &known
+                && self.sync.is_here()
+            {
+                let place: Option<String> =
+                    sqlx::query_scalar("SELECT project_id FROM sections WHERE id = $1")
+                        .bind(id)
+                        .fetch_optional(&mut *conn)
+                        .await?;
+                // It was moved there, which isn't possible here. Its tasks go to another one.
+                if place.as_ref() != Some(project_id) {
+                    known = None;
+                }
+            }
+            let id = match known {
                 Some(Some(id)) => {
                     if self.sync.is_here() && self.names.get(&section.id) != Some(&name) {
                         sqlx::query("UPDATE sections SET name = $1 WHERE id = $2")
                             .bind(&name)
-                            .bind(id)
+                            .bind(&id)
                             .execute(&mut *conn)
                             .await?;
                         self.changed.insert(project_id.clone());
                     }
-                    Some(id.clone())
+                    Some(id)
                 }
                 // Someone deleted it here.
                 Some(None) => None,
@@ -1003,7 +1029,7 @@ impl Apply<'_> {
             sqlx::query(
                 "INSERT INTO sync_sections (sync_id, remote_id, section_id, name)
                  VALUES ($1, $2, $3, $4)
-                 ON CONFLICT (sync_id, remote_id) DO UPDATE SET name = $4",
+                 ON CONFLICT (sync_id, remote_id) DO UPDATE SET section_id = $3, name = $4",
             )
             .bind(&self.sync.id)
             .bind(&section.id)
@@ -1502,14 +1528,18 @@ impl Apply<'_> {
             return Ok(());
         }
         let id = if let Some((id, base)) = known {
-            // Unless someone changed it here.
-            let done =
-                sqlx::query("UPDATE comments SET content = $1 WHERE id = $2 AND content = $3")
-                    .bind(&content)
-                    .bind(&id)
-                    .bind(base)
-                    .execute(&mut *conn)
-                    .await?;
+            // Unless someone changed it here. Only their own, as everywhere.
+            let done = sqlx::query(
+                "UPDATE comments SET content = $1 WHERE id = $2 AND content = $3
+                 AND task_id = $4 AND user_id = $5",
+            )
+            .bind(&content)
+            .bind(&id)
+            .bind(base)
+            .bind(&task_id)
+            .bind(&self.sync.user_id)
+            .execute(&mut *conn)
+            .await?;
             if done.rows_affected() > 0 {
                 self.changed.insert(task.project_id);
             }
@@ -2087,8 +2117,20 @@ impl App {
                 apply.task(&mut tx, item, known.get(&item.id)).await?;
             }
         }
-        for note in answer.comments {
-            apply.note(&mut tx, note).await?;
+        let mut notes = answer.comments.into_iter().peekable();
+        while notes.peek().is_some() {
+            for note in notes.by_ref().take(STEP) {
+                apply.note(&mut tx, note).await?;
+            }
+            if notes.peek().is_some() {
+                apply.check_room(&mut tx).await?;
+                tx.commit().await?;
+                tokio::time::sleep(BETWEEN).await;
+                let Some(next) = self.write_sync(sync).await? else {
+                    return Ok(apply.changed);
+                };
+                tx = next;
+            }
         }
         apply.check_room(&mut tx).await?;
         if let Some(text) = apply.counts.describe() {

@@ -1,5 +1,6 @@
 <script lang="ts">
   // The open invite links for an account or a project, and creating new ones.
+  import { givesFocusBack } from '../lib/focus'
   import { untrack } from 'svelte'
   import { api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
@@ -80,7 +81,7 @@
 </script>
 
 {#if adding}
-  <form onsubmit={create}>
+  <form onsubmit={create} {@attach givesFocusBack}>
     <label class="stack">Expires
       <select class="field" bind:value={period} onchange={() => (moment ||= local(Date.now() + 7 * DAY))}>
         {#each PERIODS as [value, name] (value)}<option {value}>{name}</option>{/each}
@@ -110,7 +111,7 @@
 {#if invites.length}
   <ul>
     {#each invites as { token, expires_at, max_uses, uses } (token)}
-      <li>
+      <li {@attach givesFocusBack}>
         <div class="row">
           <div class="grow"><CopyLink link="{location.origin}/invite/{token}" opens="Invite link" /></div>
           <button type="button" class="icon-btn" title="Revoke" aria-label="Revoke invite" onclick={() => revoke(token)}><Icon name="trash" /></button>

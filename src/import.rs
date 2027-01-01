@@ -355,6 +355,7 @@ pub async fn import(
         return Err(Error::bad("This is too much to import at once"));
     }
     let mut path_bytes = 0;
+    crate::changes::set_brings_back();
     let mut tx = app.write().await?;
     let mut used = HashSet::new();
     let mut results = vec![];

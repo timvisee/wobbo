@@ -2,6 +2,8 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -36,11 +38,11 @@ import kotlinx.serialization.json.encodeToJsonElement
 @Composable
 fun TaskPage(id: String) {
     val task = state.task(id)
-    if (task != null) TaskContent(task) else CompletedTaskPage(id)
+    if (task != null) Tinted(task.projectId) { TaskContent(task) } else CompletedTaskPage(id)
 }
 
 /** Everything that already means something in a name, so that opening it for editing changes nothing. */
-private fun recognized(text: String, state: State, task: Task): List<Span> = parse(text, state.context(task.projectId, task.parentId != null)).matches.map { Span(it.start, it.end) }
+private fun recognized(text: String, state: State, task: Task): List<Span> = recognized(text, state.context(task.projectId, task.parentId != null))
 
 @Composable
 private fun TaskContent(task: Task) {
@@ -59,10 +61,11 @@ private fun TaskContent(task: Task) {
     LaunchedEffect(task.content) { if (naming == null && typed.text != task.content) showName(task.content) }
     LaunchedEffect(task.description) { if (describing == null) description = task.description }
 
+    // Also once someone else completed it, which takes it away here. The server still has it then.
     fun saveName() {
         val before = naming ?: return
         naming = null
-        val now = ui.state.task(task.id) ?: return
+        val now = ui.state.task(task.id) ?: latest
         if (typed.text == before) return showName(now.content)
         val found = parse(typed.text, ui.state.context(now.projectId, now.parentId != null, ignored = typed.ignored))
         var input = JsonObject(emptyMap())
@@ -82,7 +85,7 @@ private fun TaskContent(task: Task) {
     fun saveDescription() {
         val before = describing ?: return
         describing = null
-        val now = ui.state.task(task.id) ?: return
+        val now = ui.state.task(task.id) ?: latest
         if (description == before) description = now.description
         else if (description.trim() != now.description) ui.actions.update(now, jsonOf("description" to description.trim()))
     }
@@ -104,6 +107,16 @@ private fun TaskContent(task: Task) {
     val draft = "comment ${task.id}"
     var comment by remember(task.id) { mutableStateOf(ui.prefs.getString(draft, "").orEmpty()) }
     fun keepComment(text: String) = ui.prefs.edit().apply { if (text.isBlank()) remove(draft) else putString(draft, text) }.apply()
+    // Android can end the app in the background, without telling.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        val (name, about) = naming to describing
+        saveName()
+        saveDescription()
+        keepComment(comment)
+        // The keyboard can still be there when coming back.
+        if (name != null) naming = typed.text
+        if (about != null) describing = description
+    }
     // However it closes, also when the task is gone.
     DisposableEffect(task.id) {
         onDispose {
@@ -131,14 +144,28 @@ private fun TaskContent(task: Task) {
     val waiting = !task.isDone && state.isWaiting(task)
     val blocker = state.task(task.waitsFor)?.takeIf { !it.isDone }
     val list = rememberLazyListState()
-    val groups = rememberGroups(list, if (subtasks.isEmpty()) emptyList() else listOf(Group("subtasks", subtasks, header = { GroupHeader("Subtasks", about = "${subtasks.count { it.isDone }}/${subtasks.size}") }, drop = { ids, _ -> ui.actions.reorder(ids) })), true)
+    val groups = rememberGroups(list, if (subtasks.isEmpty()) emptyList() else listOf(Group("subtasks", subtasks, header = { GroupHeader("Subtasks", about = "${subtasks.count { it.isDone }}/${subtasks.size}") }, drop = { ids, _, _ -> ui.actions.reorder(ids) })), true)
+
+    // It is added above, which can be out of sight.
+    var sent by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sent) {
+        if (sent == 0) return@LaunchedEffect
+        repeat(2) { withFrameNanos {} }
+        // Before what happened to the task.
+        list.animateScrollToItem((list.layoutInfo.totalItemsCount - 2).coerceAtLeast(0))
+    }
 
     Column(Modifier.fillMaxSize().background(tones.background).statusBarsPadding().imePadding()) {
         TopBar("", onBack = {
             finishTyping()
             ui.back()
-        }) { IconButton(Symbol.More, "Task actions") { finishTyping(); ui.taskActions(task) } }
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(bottom = 24.dp)) {
+        }) {
+            val (previous, next) = ui.neighbor(task.id, -1) to ui.neighbor(task.id, 1)
+            if (previous != null || next != null) for ((other, name, turned) in listOf(Triple(previous, "Previous task", 180f), Triple(next, "Next task", 0f))) {
+                IconButton(Symbol.Down, name, enabled = other != null, turned = turned) { finishTyping(); ui.replaceTask(task.id, other!!) }
+            }
+            IconButton(Symbol.More, "Task actions") { finishTyping(); ui.taskActions(task) } }
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), 24.dp)) {
             item("head") {
                 Column {
                     if (above.isNotEmpty()) Row(Modifier.padding(start = 14.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -164,6 +191,9 @@ private fun TaskContent(task: Task) {
                         ) { finishTyping() }
                     }
                     if (naming != null) Suggestions(typed, parsed.projectId ?: task.projectId, task.parentId != null)
+                    // The name is a field, in which they can't be opened.
+                    val links = remember(task.content) { linksIn(task.content).map { task.content.substring(it) }.distinct() }
+                    if (links.isNotEmpty() && naming == null) Column(Modifier.padding(start = 42.dp, end = 10.dp, bottom = 4.dp)) { for (url in links) TextLink(shortUrl(url)) { ui.link(url) } }
                     if (waiting) WaitNote(task, blocker)
                     Box(Modifier.padding(start = 52.dp, end = 20.dp, bottom = 12.dp)) {
                         if (describing != null || description.isEmpty()) {
@@ -193,13 +223,14 @@ private fun TaskContent(task: Task) {
             }
         }
         Line()
-        Row(Modifier.background(tones.background).navigationBarsPadding().padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        Row(Modifier.background(tones.background).navigationBarsPadding().padding(horizontal = sides()).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             Box(Modifier.weight(1f).clip(shapes.large).background(tones.hover).padding(horizontal = 14.dp, vertical = 11.dp).heightIn(max = 130.dp)) { MultilineField(comment, { comment = it }, "Comment", Modifier.fillMaxWidth()) }
             if (comment.isNotBlank()) Box(
                 Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tones.accent).clickable(role = Role.Button) {
                     ui.actions.addComment(task, comment.trim())
                     comment = ""
                     keepComment("")
+                    sent++
                 }.semantics { contentDescription = "Send" },
                 Alignment.Center,
             ) { Icon(Symbol.Right, tones.onAccent) }
@@ -268,7 +299,7 @@ private fun Properties(task: Task, before: () -> Unit) {
                 Small("${describeRule(task.recurrence!!).replaceFirstChar { it.uppercase() }}, around ${formatSchedule(task.schedule, today)}")
             } else if (task.dueDate != null) {
                 Text(formatSchedule(task.schedule, today), color = color)
-                if (task.recurrence != null) Small(describeRule(task.recurrence).replaceFirstChar { it.uppercase() })
+                if (task.recurrence != null) Small(describeRule(task.recurrence).replaceFirstChar { it.uppercase() } + (task.lastDoneAt?.let { ", last done ${agoInDays(localDate(it), today)}" } ?: ""))
             } else Text("Add date", color = tones.muted)
         }
         if (state.isShared(task.projectId)) {
@@ -294,8 +325,14 @@ private fun Properties(task: Task, before: () -> Unit) {
     Line()
 }
 
-private fun Ui.taskActions(task: Task) = sheet { close ->
+private fun Ui.taskActions(task: Task) = sheet(project = { task.projectId }) { close ->
     val current = state.task(task.id) ?: return@sheet close()
+    val inbox = state.project(current.projectId)?.isInbox == true
+    // Not when that is where it was opened from, as going back does the same.
+    if (stack.getOrNull(stack.size - 2) != (if (inbox) "/inbox" else "/project/${current.projectId}")) Item(if (inbox) "Go to the inbox" else "Go to project", if (inbox) Symbol.Inbox else Symbol.List) {
+        close()
+        openProject(current.projectId)
+    }
     TaskMenuItems(current, nextTurn(current, state.membersOf(current.projectId))) {
         close()
         it()
@@ -320,7 +357,7 @@ private fun CommentRow(task: Task, comment: Comment, modifier: Modifier = Modifi
             ui.sheet { close ->
                 Item("Edit", Symbol.Edit) {
                     close()
-                    ui.editText("Edit comment", comment.content) { ui.actions.updateComment(task, comment.id, it) }
+                    ui.editText("Edit comment", comment.content, draft = "edit ${comment.id}") { ui.actions.updateComment(task, comment.id, it) }
                 }
                 Item("Copy", Symbol.Copy) { close(); ui.copy(comment.content) }
                 Item("Delete", Symbol.Trash, danger = true) {
@@ -341,8 +378,16 @@ fun now(): Long = produceState(System.currentTimeMillis()) {
     }
 }.value
 
-fun Ui.editText(title: String, value: String, done: (String) -> Unit) = sheet(title) { close ->
-    var text by remember { mutableStateOf(value) }
+fun Ui.editText(title: String, value: String, start: String = value, /** What to keep it as when Android ends the app. */ draft: String? = null, done: (String) -> Unit): Unit = sheet(title) { close ->
+    var text by remember { mutableStateOf(draft?.let { prefs.getString(it, null) } ?: start) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (draft != null && text.trim() != value) prefs.edit().putString(draft, text).apply() }
+    val saved = remember { booleanArrayOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (draft != null) prefs.edit().remove(draft).apply()
+            if (!saved[0] && text.isNotBlank() && text.trim() != value) tell("That isn’t saved", "Continue") { editText(title, value, text, draft, done) }
+        }
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(150)
@@ -351,6 +396,7 @@ fun Ui.editText(title: String, value: String, done: (String) -> Unit) = sheet(ti
     Column(Modifier.padding(sheetPadding).padding(bottom = 16.dp), Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = 90.dp).border(1.dp, tones.line, shapes.medium).padding(13.dp)) { MultilineField(text, { text = it }, title, Modifier.fillMaxWidth(), focus) }
         Button("Save", Modifier.fillMaxWidth(), Weight.Primary, enabled = text.isNotBlank()) {
+            saved[0] = true
             close()
             if (text.trim() != value) done(text.trim())
         }
@@ -398,10 +444,10 @@ private fun CompletedTaskPage(id: String) {
     val (loaded, missing) = loaded("/tasks/$id", Task.serializer())
     val task = loaded?.takeIf { it.isDone }
     val (comments) = loaded("/tasks/$id/comments", commentList)
-    Column(Modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
+    Tinted(task?.projectId) { Column(Modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
         TopBar()
         // An open one can only be from right before the state is loaded again.
-        if (task == null) return if (missing || (loaded != null && connection.loaded)) Empty("This task isn’t here", "It was deleted, or you have no access to it.", Mood.Puzzled) else Loading()
+        if (task == null) return@Column if (missing || (loaded != null && connection.loaded)) Empty("This task isn’t here", "It was deleted, or you have no access to it.", Mood.Puzzled) else Loading()
         LazyColumn(contentPadding = PaddingValues(20.dp, 0.dp, 20.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Linked(task.content, style = type.titleLarge)
@@ -424,5 +470,5 @@ private fun CompletedTaskPage(id: String) {
             }
             item { TaskActivity(id) }
         }
-    }
+    } }
 }

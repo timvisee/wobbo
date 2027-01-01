@@ -37,8 +37,8 @@ docker run -d --name wobbo --restart unless-stopped \
   -e WOBBO_PUBLIC_URL=https://todo.example.com docker.io/timvisee/wobbo
 ```
 
-Leave out `WOBBO_PUBLIC_URL` until you have [HTTPS](#https), as signing in only works on
-that address. Podman works the same.
+Leave out `WOBBO_PUBLIC_URL` until you have [HTTPS](#https), as signing in only works
+over HTTPS with that address. Podman works the same.
 
 The image is for amd64 and arm64, such as a Raspberry Pi with a 64-bit system. `ghcr.io/timvisee/wobbo` is the
 same image, from GitHub. Instead of `latest` you can ask for a version, such as `v0.1.0`, or for the latest of
@@ -49,7 +49,9 @@ To build the image yourself, run `docker build -t wobbo .` in the source code. W
 
 ## Without containers
 
-You need Rust and Node.js to build it, not to run it:
+Download the program for Linux from the [latest release](https://github.com/timvisee/wobbo/releases/latest),
+unpack it, and run `sudo install wobbo /usr/local/bin/`. Or build it yourself, for which you need Rust
+and Node.js:
 
 ```sh
 (cd web && npm ci && npm run build)
@@ -105,7 +107,7 @@ Settings go in `/var/lib/wobbo/.env`. Run commands as the same user and in the s
 directory, so that they find the settings and database:
 
 ```sh
-cd /var/lib/wobbo && sudo -u wobbo wobbo help
+sudo -u wobbo sh -c 'cd /var/lib/wobbo && wobbo help'
 ```
 
 ## The first account
@@ -235,14 +237,19 @@ balancer in front of the proxy, let the proxy pass on the real one, or list the 
 
 1. [Make a backup](backups.md), and note the current version from `wobbo version`. To go back
    you need both.
-2. Read [what changed](../CHANGELOG.md), and get the new version. With compose that is `docker compose pull && docker compose up -d`.
+2. Read [what changed](../CHANGELOG.md), and get the new version:
+   - With compose: `docker compose pull && docker compose up -d`.
+   - With a single container: `docker pull docker.io/timvisee/wobbo`, `docker stop wobbo`, `docker rm wobbo`,
+     and the same `docker run` as before. Everything is in the volume.
+   - Without containers: install the new program in the same place, and run `sudo systemctl restart wobbo`.
 3. The database is changed when the server starts. An older version can't use
    it after that, so going back means putting back the backup.
 
 If your `compose.yaml` has no `data` volume yet, add it as in the [current one](../compose.yaml).
 Otherwise the daily backups are gone with every upgrade.
 
-Apps that are open update by themselves. To keep people out while you work on it, use
+Pages that are open say that there is a new version, and load it by themselves once nobody used them for half
+an hour. The [Android app](android.md) doesn't update itself: install the new APK. To keep people out while you work on it, use
 [maintenance mode](administration.md#maintenance-mode).
 
 ## Change to another database
@@ -258,15 +265,20 @@ database must be empty, and the old one stays as it is.
    wobbo copy-database sqlite://wobbo.db postgres://wobbo:password@localhost/wobbo
    ```
 
-4. Set `WOBBO_DATABASE_URL` to the new database, and start the server.
+4. Does anyone [keep in sync with another app](features.md#keep-in-sync-with-another-app), and did you not set
+   `WOBBO_SECRET_KEY` yet? Then set it to what is in `wobbo.db.key`, next to the SQLite database. Without it,
+   they have to enter the key of the other app again.
+5. Set `WOBBO_DATABASE_URL` to the new database, and start the server.
 
 It copies everything or nothing, and counts at the end. People stay signed in.
 
-From the single container with SQLite to compose, with a volume called `wobbo`:
+From the single container with SQLite to compose, with a volume called `wobbo`. First put the settings that you
+gave with `-e` in `compose.yaml`, and the secret that the third command shows, if there is one, as `WOBBO_SECRET_KEY`:
 
 ```sh
 docker stop wobbo
 docker compose up -d db
+docker run --rm -v wobbo:/data docker.io/timvisee/wobbo cat wobbo.db.key
 docker compose run --rm -v wobbo:/old wobbo \
   sh -c 'wobbo copy-database sqlite:///old/wobbo.db "$WOBBO_DATABASE_URL"'
 docker rm wobbo   # the volume stays
@@ -305,6 +317,7 @@ The last lines of the log say why. Some things that happen:
 - **Can't reach the database yet**: it keeps trying for a minute, as PostgreSQL may still be starting.
 - **Can't use the database**: the directory doesn't exist, belongs to another user, or its disk is full.
   In the container everything runs as user 1000, so a directory that you mount must be writable for that.
+- **There is no database at …**: that file doesn't exist. Add `?mode=rwc` to the address to create it.
 - **Something else uses this port**: change `WOBBO_LISTEN`, or the first number of `-p` with a container.
 - **The database was used by a newer version**: an upgrade can't be undone without a backup.
 - **A setting does nothing**: it warns about names that it doesn't know, which are often typing mistakes.

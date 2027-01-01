@@ -13,6 +13,8 @@ export interface ServerInfo {
   password_login: boolean
   sso: string | null
   webhooks: boolean
+  /** Whether there is something to encrypt the keys of other apps with: from the settings, a file, or not at all. */
+  secret_key: 'set' | 'file' | 'missing'
   mail: { host: string; from: string; problem: { at: number; message: string } | null } | null
 }
 
@@ -114,6 +116,7 @@ export function checkHealth(found: Found): Check[] {
   for (const { name, title, detail } of found.problems ?? []) if (name === 'errors') checks.push({ name: 'Errors', level: 'bad', text: title, advice: detail })
   if (counts.broken_webhooks) checks.push({ name: 'Webhooks', level: 'note', text: `${counts.broken_webhooks.toLocaleString()} stopped because of problems`, advice: 'Whoever made them can see why, under Settings, API.' })
   if (server.database === 'SQLite' && counts.users > MANY) checks.push({ name: 'Database', level: 'note', text: `SQLite with ${counts.users.toLocaleString()} people can get slow`, advice: 'It does one thing at a time. PostgreSQL is a better fit for this many.' })
+  if (server.secret_key === 'missing') checks.push({ name: 'Secret key', level: 'note', text: 'Not set', advice: 'People can’t keep their tasks in sync with another app without it. Set WOBBO_SECRET_KEY to a long random text, such as from “openssl rand -base64 32”, and restart.' })
   if (counts.admins === 1 && counts.users > 1) checks.push({ name: 'Administrators', level: 'note', text: 'Only you', advice: 'With a second one, someone can still get in when you can’t.', link: { path: '/admin/people', title: 'People' } })
   if (options.open_signup) checks.push({ name: 'Sign-up', level: 'note', text: 'Open to anyone who can reach this server', link: { path: '/admin/settings', title: 'Change this' } })
   const order = { bad: 0, note: 1, good: 2 }

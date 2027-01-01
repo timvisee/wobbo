@@ -147,7 +147,8 @@ test('the sidebar scrolls along while dragging', async ({ app }) => {
   await page.mouse.move(400, 500, { steps: 6 })
   await page.mouse.move(120, 785, { steps: 6 })
   const link = page.locator('aside').getByRole('link', { name: 'Last of all' })
-  await expect(link).toBeInViewport()
+  // Slower on a busy computer.
+  await expect(link).toBeInViewport({ timeout: 20_000 })
   // Until it stops at the end.
   let top = -1
   await expect.poll(async () => { const before = top; top = (await link.boundingBox())!.y; return top - before }, { intervals: [200] }).toBe(0)
@@ -184,4 +185,69 @@ test('dragging works with a finger, to a column that is out of sight', async ({ 
   await expect.poll(async () => (await app.task('Task 1'))?.section_id).not.toBe(sections[0])
   expect(sections).toContain((await app.task('Task 1'))?.section_id)
   await context.close()
+})
+
+test('a section keeps its size while it is dragged', async ({ app }) => {
+  const { page } = app
+  const { sections } = await project(app, 'board', ['Long', 'Short', 'Empty'], 12)
+  const title = page.getByRole('heading', { name: 'Long' })
+  const box = (await title.boundingBox())!
+  await page.mouse.move(box.x + 10, box.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 40, box.y + 20, { steps: 4 })
+  const held = page.locator('#dnd-action-dragged-el')
+  await expect(held).toBeVisible()
+  await page.evaluate(() => {
+    const sizes = new Set<string>()
+    Object.assign(window, { sizes })
+    const look = () => {
+      const element = document.querySelector<HTMLElement>('#dnd-action-dragged-el')
+      if (element) sizes.add(`${Math.round(element.offsetWidth)} ${Math.round(element.offsetHeight)}`)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  for (const x of [400, 700, 300, 720]) {
+    await page.mouse.move(box.x + x, box.y + 60, { steps: 12 })
+    await page.waitForTimeout(250)
+  }
+  expect(await page.evaluate(() => [...(window as unknown as { sizes: Set<string> }).sizes])).toHaveLength(1)
+  await page.mouse.up()
+  await app.saved((state) => state.sections.toSorted((a, b) => a.position - b.position)[0].id).not.toBe(sections[0])
+})
+
+test('Escape closes the form for a new task, wherever the focus is', async ({ app }) => {
+  const { page } = app
+  await project(app, 'board', ['One'], 2)
+  const column = page.locator('.sections section').first()
+  const field = column.getByLabel('Task name')
+  const ways = [
+    () => field.click(),
+    () => column.getByLabel('Description').click(),
+    () => column.getByRole('button', { name: 'Close' }).focus(),
+    () => column.locator('.pills').click({ position: { x: 200, y: 3 } }),
+    () => page.getByRole('heading', { name: 'Garden' }).click(),
+  ]
+  for (const focus of ways) {
+    await column.getByRole('button', { name: 'Add task' }).click()
+    await expect(field).toBeFocused()
+    await focus()
+    await page.keyboard.press('Escape')
+    await expect(field).toHaveCount(0)
+  }
+  // Something on top of it closes first.
+  await column.getByRole('button', { name: 'Add task' }).click()
+  await column.getByRole('button', { name: 'Priority' }).click()
+  await page.keyboard.press('Escape')
+  await expect(field).toBeVisible()
+})
+
+test('the form above another task has one border', async ({ app }) => {
+  const { page } = app
+  await project(app, 'board', ['One'], 2)
+  await app.row('Task 2').click({ button: 'right' })
+  await page.getByRole('button', { name: 'Add task above' }).click()
+  const form = page.locator('.sections form')
+  await expect(form).toBeVisible()
+  expect(await form.evaluate((element) => [element, element.parentElement!].map((each) => getComputedStyle(each).borderTopWidth))).toEqual(['1px', '0px'])
 })

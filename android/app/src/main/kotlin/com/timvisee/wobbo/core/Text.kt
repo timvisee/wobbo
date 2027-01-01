@@ -28,27 +28,151 @@ fun findPeople(people: List<Member>, query: String): List<Member> {
 
 sealed interface Block {
     data class Text(val text: String) : Block
+    data class Quote(val text: String) : Block
+    data class Code(val text: String) : Block
+    data class Heading(val text: String, val level: Int) : Block
+    data object Rule : Block
 
     /** [line] is where it is in the text. [done] is only there for checkboxes. */
     data class Item(val text: String, val marker: String, val depth: Int, val line: Int, val done: Boolean?) : Block
 }
 
-private val ITEM = Regex("""^(\s*)([-*•]|\d{1,3}[.)])\s+(?:\[([ xX])]\s+)?(.*\S.*)$""")
+private val ITEM = Regex("""^(\s*)([-*•]|\d{1,3}[.)])\s+(?:\[([ xX])]\s+)?(\S.*)$""")
+private val HEADING = Regex("""^(#{1,6})\s+(\S.*)$""")
+private val RULE = Regex("""^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$""")
+private val QUOTE = Regex("""^ {0,3}> ?(.*)$""")
+private val FENCE = Regex("""^ {0,3}```[^`]*$""")
 
-/** Cuts text up in list items and everything between them. */
+/** Titles can end with marks too. Without a pattern, as that takes long with many spaces. */
+private fun withoutEnd(title: String): String {
+    val text = title.trimEnd()
+    val bare = text.trimEnd('#')
+    return if (bare.length < text.length && bare.lastOrNull()?.isWhitespace() == true) bare.trimEnd() else text
+}
+
+/** Cuts text up in list items, headings and such, and everything between them. */
 fun blocksOf(text: String): List<Block> {
     val blocks = mutableListOf<Block>()
+    // The code that this is in, until the line that ends it.
+    var code: MutableList<String>? = null
     text.split('\n').forEachIndexed { line, content ->
+        val inside = code
+        if (FENCE.matches(content)) {
+            if (inside != null) blocks += Block.Code(inside.joinToString("\n"))
+            code = if (inside == null) mutableListOf() else null
+            return@forEachIndexed
+        }
+        if (inside != null) {
+            inside += content
+            return@forEachIndexed
+        }
+        val heading = HEADING.matchEntire(content)
+        val quote = QUOTE.matchEntire(content)
         val item = ITEM.matchEntire(content)
         val last = blocks.lastOrNull()
-        if (item != null) {
+        if (RULE.matches(content)) blocks += Block.Rule
+        else if (heading != null) blocks += Block.Heading(withoutEnd(heading.groupValues[2]), heading.groupValues[1].length)
+        // Lines of the same kind belong together.
+        else if (quote != null) {
+            if (last is Block.Quote) blocks[blocks.lastIndex] = Block.Quote("${last.text}\n${quote.groupValues[1]}") else blocks += Block.Quote(quote.groupValues[1])
+        } else if (item != null) {
             val (indent, marker, _, words) = item.destructured
             val depth = minOf(4, indent.replace("\t", "  ").length / 2)
             blocks += Block.Item(words, if (marker[0].isDigit()) marker else "•", depth, line, item.groups[3]?.value?.let { it != " " })
         } else if (last is Block.Text) blocks[blocks.lastIndex] = Block.Text("${last.text}\n$content")
         else blocks += Block.Text(content)
     }
+    code?.let { blocks += Block.Code(it.joinToString("\n")) }
     return blocks
+}
+
+sealed interface Inline {
+    data class Text(val text: String) : Inline
+    data class Code(val text: String) : Inline
+    data class Bold(val parts: List<Inline>) : Inline
+    data class Italic(val parts: List<Inline>) : Inline
+    data class Struck(val parts: List<Inline>) : Inline
+
+    /** An address that was typed as such has no [parts]. */
+    data class Link(val url: String, val parts: List<Inline>? = null) : Inline
+}
+
+// What comes first wins, and of those at the same place the one that is first in here.
+// How long they can be is limited, as looking for an end that isn't there takes long.
+private val INLINE = Regex(listOf(
+    """\\([\\`*_~\[\]#>+.)-])""",
+    """(?<!`)(`{1,3})(?!`)([^\n]{1,2000}?)(?<!`)\2(?!`)""",
+    """!?\[([^\[\]\n]{1,1000})\]\((https?://(?!\))[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*){0,20})\)""",
+    """(https?://[^\s<>"]*[^\s<>".,;:!?)\]'*~])""",
+    // Just a row of stars, which would take long to find an end for from every one of them.
+    """\*{4,}""",
+    """\*\*(?!\s)([^\n]{0,1000}?[^\s])\*\*(?!\*)""",
+    """(?<![\p{L}\p{N}_])__(?![\s_])([^\n]{0,1000}?[^\s_])__(?![\p{L}\p{N}_])""",
+    """~~(?![\s~])([^\n]{0,1000}?[^\s~])~~(?!~)""",
+    """(?<![\p{L}\p{N}*])\*(?![\s*])((?:[^*\n]|\*\*[^*\n]{1,1000}\*\*){0,1000}?[^\s])\*(?![\p{L}\p{N}*])""",
+    """(?<![\p{L}\p{N}_])_(?![\s_])([^_\n]{0,1000}?[^\s_])_(?![\p{L}\p{N}_])""",
+).joinToString("|"))
+
+/** What is in a piece of text, such as bold words and links. */
+fun inlineOf(text: String, links: Boolean = true): List<Inline> {
+    val parts = mutableListOf<Inline>()
+    fun add(more: String) {
+        val last = parts.lastOrNull()
+        if (last is Inline.Text) parts[parts.lastIndex] = Inline.Text(last.text + more) else if (more.isNotEmpty()) parts += Inline.Text(more)
+    }
+    var end = 0
+    for (match in INLINE.findAll(text)) {
+        add(text.substring(end, match.range.first))
+        end = match.range.last + 1
+        fun group(i: Int) = match.groups[i]?.value
+        val label = group(4)
+        val url = group(6)
+        when {
+            group(1) != null -> add(group(1)!!)
+            group(3) != null -> parts += Inline.Code(group(3)!!)
+            // There are no links within a link.
+            (label != null || url != null) && !links -> add(match.value)
+            label != null -> parts += Inline.Link(group(5)!!, inlineOf(label, false))
+            url != null -> parts += Inline.Link(url)
+            (7..11).all { group(it) == null } -> add(match.value)
+            else -> {
+                val inside = { i: Int -> inlineOf(group(i)!!, links) }
+                parts += if (group(7) != null) Inline.Bold(inside(7)) else if (group(8) != null) Inline.Bold(inside(8)) else if (group(9) != null) Inline.Struck(inside(9)) else Inline.Italic(inside(if (group(10) != null) 10 else 11))
+            }
+        }
+    }
+    add(text.substring(end))
+    return parts
+}
+
+/** Only the words, for where there is no room for more than that. */
+fun plainOf(text: String): String = plainOf(inlineOf(text))
+private fun plainOf(parts: List<Inline>): String = parts.joinToString("") { part ->
+    when (part) {
+        is Inline.Text -> part.text
+        is Inline.Code -> part.text
+        is Inline.Bold -> plainOf(part.parts)
+        is Inline.Italic -> plainOf(part.parts)
+        is Inline.Struck -> plainOf(part.parts)
+        is Inline.Link -> part.parts?.let { plainOf(it) } ?: part.url
+    }
+}
+
+/** The first line of a description, for in a list. */
+fun summaryOf(description: String): String {
+    // Long ones can be pages, of which this only needs the start.
+    for (block in blocksOf(description.take(2000))) {
+        val text = when (block) {
+            is Block.Rule -> continue
+            is Block.Text -> block.text
+            is Block.Quote -> block.text
+            is Block.Heading -> block.text
+            is Block.Item -> block.text
+            is Block.Code -> block.text
+        }.trim().substringBefore('\n')
+        if (text.isNotEmpty()) return if (block is Block.Code) text else plainOf(text)
+    }
+    return ""
 }
 
 private val BOX = Regex("""\[([ xX])]""")

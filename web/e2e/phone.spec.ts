@@ -1,4 +1,5 @@
 // Gestures, sheets and the installed app, on a phone.
+import type { Locator } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { App, day, expect, newPerson, test as base } from './app'
 
@@ -67,9 +68,13 @@ test('swiping to the left picks a date', async ({ phone }) => {
   await withTasks(phone, 'Sweep', 'Mop')
   await phone.swipe(await phone.middle('Mop'), { x: -170 })
   await expect(phone.page.locator('[popover]:popover-open', { has: phone.page.getByLabel('Type a date') })).toBeInViewport({ ratio: 1 })
+  // The browser takes a tap right after a swipe as stopping that. People aren't that fast.
+  await phone.page.waitForTimeout(400)
   await phone.page.getByRole('button', { name: /^Tomorrow/ }).tap()
   await phone.savedTask('Mop').toMatchObject({ due_date: await day(phone, 1) })
   await expect(phone.row('Mop')).toHaveCount(0)
+  // Once, although it's applied while the row goes away.
+  await expect(phone.page.getByText('rescheduled')).toHaveCount(1)
 })
 
 test('only a clear swipe counts', async ({ phone }) => {
@@ -269,4 +274,32 @@ test('the page behind the menu can’t be reached, and menus stay above the keyb
   await expect(panel).toHaveCount(0)
   await expect(app.dialog).toHaveCount(1)
   await app.page.context().close()
+})
+
+test('messages stay clear of buttons', async ({ phone }) => {
+  const { page, dialog } = phone
+  for (const name of ['One', 'Two', 'Three']) await phone.addTask(name)
+  await phone.open('/inbox', 'Inbox')
+  const top = async (of: Locator) => (await of.boundingBox())!.y
+  // Above the bar for what is selected.
+  await phone.row('One').getByRole('button', { name: /^Complete/ }).click()
+  const message = page.locator('.toast').filter({ hasText: 'Task completed' })
+  await expect(message).toBeVisible()
+  await phone.nameOf('Two').click({ modifiers: ['Control'] })
+  const bar = page.getByRole('toolbar')
+  await expect(bar).toBeVisible()
+  await expect(async () => {
+    const box = (await message.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(await top(bar))
+  }).toPass()
+  await page.keyboard.press('Escape')
+  await expect(bar).toBeHidden()
+  // And below those of an open task.
+  await phone.nameOf('Three').click()
+  const close = dialog.getByRole('button', { name: 'Close', exact: true })
+  await expect(close).toBeVisible()
+  await expect(async () => {
+    const box = (await close.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(await top(message))
+  }).toPass()
 })

@@ -197,8 +197,31 @@ async fn shows_only_some_labels() {
     assert_eq!(names(&view), ["Cook", "Mow"]);
     assert_eq!(view["label_colors"], json!({ "yard": "green" }));
 
+    // Also when someone else in the project does that.
+    let path_of = format!("/projects/{home}/invites");
+    let invite = anna
+        .ok("POST", &path_of, json!({ "allow_signup": true }))
+        .await;
+    let mut ben = server.register("ben", Some(&token(&invite))).await;
+    let rename =
+        json!({ "name": "cooking", "previous": "kitchen", "color": "red", "favorite": false });
+    ben.ok("PUT", "/labels", rename).await;
+    let view = screen.ok("GET", &path, NONE).await;
+    assert_eq!(names(&view), ["Cook", "Mow"]);
+
+    // But never to show tasks that the other one can't see.
+    let own = anna.project("Own").await;
+    let task =
+        json!({ "content": "Pills", "project_id": own, "labels": ["medical"], "due_date": today });
+    anna.task(task).await;
+    let rename =
+        json!({ "name": "medical", "previous": "cooking", "color": "red", "favorite": false });
+    ben.ok("PUT", "/labels", rename).await;
+    let view = screen.ok("GET", &path, NONE).await;
+    assert_eq!(names(&view), ["Mow"]);
+
     // Without its labels it shows nothing, instead of everything.
-    for name in ["yard", "kitchen"] {
+    for name in ["yard", "cooking"] {
         anna.ok("DELETE", "/labels", json!({ "name": name })).await;
     }
     let view = screen.ok("GET", &path, NONE).await;
@@ -208,7 +231,7 @@ async fn shows_only_some_labels() {
     let manage = format!("/me/walls/{}", id(&display));
     anna.ok("PUT", &manage, chosen.clone()).await;
     let view = screen.ok("GET", &path, NONE).await;
-    assert_eq!(names(&view).len(), 4);
+    assert_eq!(names(&view).len(), 5);
     chosen["group_by"] = json!("mood");
     anna.err("PUT", &manage, chosen, 400).await;
 }

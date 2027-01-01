@@ -1088,6 +1088,7 @@ pub async fn restore(
     user: User,
     Path(id): Path<String>,
 ) -> Result<StatusCode> {
+    crate::changes::set_brings_back();
     let mut tx = app.write().await?;
     let Some((mut project_id, deleted)) = find_deleted(&mut tx, &user.id, &id).await? else {
         // Restored already, when this request is sent twice.
@@ -1216,20 +1217,25 @@ pub async fn restore(
 /// Tasks that waited for each other may all be in the trash. Remember that for
 /// when the other one comes back too.
 async fn wait_in_trash(conn: &mut Conn, id: &str, waits: &[(String, String)]) -> Result<()> {
+    let mut gone = HashSet::new();
     for pair in waits {
         for missing in [&pair.0, &pair.1] {
-            if id_taken(conn, "tasks", missing).await? {
+            if gone.contains(missing) || id_taken(conn, "tasks", missing).await? {
                 continue;
             }
             let row: Option<(String, String)> = sqlx::query_as(
                 "SELECT id, data FROM deleted_tasks
-                 WHERE id <> $1 AND data LIKE '%\"id\":\"' || CAST($2 AS TEXT) || '\"%'",
+                 WHERE project_id = (SELECT project_id FROM deleted_tasks WHERE id = $1)
+                 AND id <> $1 AND data LIKE '%\"id\":\"' || CAST($2 AS TEXT) || '\"%'",
             )
             .bind(id)
             .bind(missing)
             .fetch_optional(&mut *conn)
             .await?;
-            let Some((row, data)) = row else { continue };
+            let Some((row, data)) = row else {
+                gone.insert(missing);
+                continue;
+            };
             let mut deleted: Deleted =
                 serde_json::from_str(&data).context("invalid deleted task")?;
             if deleted.waiting.contains(pair) {
@@ -1325,11 +1331,8 @@ pub async fn finish(
     };
     let next = next.map(|date| date.format("%Y-%m-%d").to_string());
     if let Some(next) = &next {
-        let mut turns = task.turns.clone();
-        // Who can't sign in keeps their place, for when they come back.
         let active = projects::active_member_ids(conn, &task.project_id).await?;
-        turns.0.retain(|id| active.contains(id));
-        let assignee = turns.after(task.assignee_id.as_deref());
+        let assignee = task.turns.after(task.assignee_id.as_deref(), &active);
         let due = task.due_date.as_deref().unwrap_or_default();
         let wait_until = waiting::moved_along(task.wait_until.as_deref(), due, next);
         sqlx::query(
@@ -1667,7 +1670,7 @@ pub async fn reorder(
 #[derive(Deserialize)]
 pub struct Completed {
     project_id: Option<String>,
-    /// Only tasks with this in their name.
+    /// Only tasks with these words in their name or description.
     search: Option<String>,
     limit: Option<i64>,
 }
@@ -1679,27 +1682,33 @@ pub async fn completed(
     Query(query): Query<Completed>,
 ) -> Result<Json<Vec<Task>>> {
     let limit = query.limit.unwrap_or(200).clamp(1, 10_000);
-    let search = query.search.unwrap_or_default().to_lowercase();
-    let search = search.trim().to_owned();
+    let search = fold(&query.search.unwrap_or_default());
+    let words: Vec<_> = search.split_whitespace().collect();
+    // Databases can't compare without accents, so that happens here, one by one
+    // as there can be many.
+    let most = if words.is_empty() { limit } else { i64::MAX };
     let sql = format!(
         "SELECT {TASK_COLUMNS} {MINE} WHERE t.completed_at IS NOT NULL AND ($2 = '' OR t.project_id = $2)
-         AND ($3 = '' OR LOWER(t.content) LIKE $3 ESCAPE '!')
-         ORDER BY t.completed_at DESC, t.id LIMIT {}",
-        if search.is_ascii() { limit } else { 10_000 }
+         ORDER BY t.completed_at DESC, t.id LIMIT {most}"
     );
-    let pattern = match search.as_str() {
-        "" => String::new(),
-        text => format!("%{}%", like_escape(text)),
-    };
-    let mut tasks: Vec<Task> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+    let found = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(user.id)
         .bind(query.project_id.unwrap_or_default())
-        .bind(pattern)
-        .fetch_all(&app.db)
-        .await?;
-    if !search.is_ascii() {
-        tasks.retain(|task| task.content.to_lowercase().contains(&search));
-        tasks.truncate(limit as usize);
+        .fetch(&app.db);
+    let mut found = std::pin::pin!(found);
+    let mut tasks: Vec<Task> = vec![];
+    while tasks.len() < limit as usize {
+        let Some(task): Option<Task> = found.try_next().await? else {
+            break;
+        };
+        let text = if words.is_empty() {
+            String::new()
+        } else {
+            fold(&format!("{}\n{}", task.content, task.description))
+        };
+        if words.iter().all(|word| text.contains(word)) {
+            tasks.push(task);
+        }
     }
     Ok(Json(tasks))
 }
@@ -1711,6 +1720,13 @@ fn like_escape(text: &str) -> String {
     // match anything here, and are compared after.
     text.replace('_', "!_")
         .replace(|letter: char| !letter.is_ascii(), "_")
+}
+
+/// Text without accents and capitals, to search in.
+fn fold(text: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    let letters = text.nfd().filter(|letter| !is_combining_mark(*letter));
+    letters.collect::<String>().to_lowercase()
 }
 
 /// A single task, which may be completed.

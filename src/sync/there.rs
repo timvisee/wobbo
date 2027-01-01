@@ -11,6 +11,8 @@ use super::*;
 
 /// How long to wait after a change, as more may follow.
 const SOON_MS: i64 = 3000;
+/// How long until a look at whether someone else sent a change.
+const AGAIN_MS: i64 = 60_000;
 /// How long someone has to undo deleting something.
 const UNDO_MS: i64 = 10 * 60_000;
 /// They take up to 100 commands at once. A task can need a few.
@@ -257,10 +259,13 @@ pub async fn project_added(conn: &mut Conn, owner_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// When more people sync the same project `p`, only the first one sends.
+/// When more people sync the same project `p`, only the first one sends. That is not
+/// someone who left the project or whose sync stopped, or nobody would.
 const IS_FIRST: &str = "NOT EXISTS
     (SELECT 1 FROM sync_projects e JOIN account_syncs s ON s.id = e.sync_id
-     WHERE e.project_id = p.project_id AND e.included = 1 AND s.direction <> 'here'
+     JOIN users u ON u.id = s.user_id AND u.disabled = 0
+     JOIN project_members f ON f.project_id = e.project_id AND f.user_id = s.user_id
+     WHERE s.state = 'on' AND e.project_id = p.project_id AND e.included = 1 AND s.direction <> 'here'
         AND s.id < p.sync_id)";
 
 /// Projects that this user created since they asked to add those there. Not ones that
@@ -747,7 +752,7 @@ impl Plan<'_> {
         };
         // In a project that isn't synced, it doesn't concern them.
         if !self.projects.contains_key(&task.project_id) {
-            return Ok(());
+            return self.leave_to_others(conn, &task).await;
         }
         let ours = Ours::from(&task);
         let Some(known) = known else {
@@ -764,6 +769,28 @@ impl Plan<'_> {
         self.change(conn, &task, &known.remote, known.base, seen, ours)
             .await?;
         self.notes(conn, &task, &known.remote).await
+    }
+
+    /// Someone else sends this. Look again later while they didn't yet, as their sync
+    /// may stop before they do.
+    async fn leave_to_others(&self, conn: &mut Conn, task: &Task) -> Result<()> {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_projects p
+             JOIN sync_projects e ON e.project_id = p.project_id AND e.included = 1
+             JOIN account_syncs s ON s.id = e.sync_id AND s.id < p.sync_id
+             LEFT JOIN sync_queue q ON q.sync_id = s.id AND q.task_id = $3
+             WHERE p.sync_id = $1 AND p.included = 1 AND p.project_id = $2
+                AND s.state = 'on' AND (q.task_id IS NOT NULL OR s.sending IS NOT NULL)",
+        )
+        .bind(&self.sync.id)
+        .bind(&task.project_id)
+        .bind(&task.id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if waiting > 0 {
+            requeue(conn, &self.sync.id, &task.id, now() + AGAIN_MS).await?;
+        }
+        Ok(())
     }
 
     /// The parent or section there.

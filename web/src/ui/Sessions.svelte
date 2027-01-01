@@ -1,5 +1,6 @@
 <script lang="ts">
   // Where the user is signed in.
+  import { givesFocusBack } from '../lib/focus'
   import { api } from '../lib/api'
   import { formatDate, localDate } from '../lib/dates'
   import { describeDevice } from '../lib/device'
@@ -61,7 +62,7 @@
   {#if !sessions.length && !error}<Loading small />{/if}
   <ul>
     {#each devices as { name, mobile, ...session } (session.id)}
-      <li>
+      <li {@attach givesFocusBack}>
         <span class="icon"><Icon name={mobile ? 'phone' : 'computer'} size={20} /></span>
         <div class="grow">
           <strong title={session.user_agent}>{name}</strong>

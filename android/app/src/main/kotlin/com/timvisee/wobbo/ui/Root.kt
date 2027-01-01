@@ -2,6 +2,11 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -14,6 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.app
 import com.timvisee.wobbo.data.isLocal
@@ -46,7 +53,9 @@ import com.timvisee.wobbo.data.lacksLocalNetwork
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.Connection
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The page for a path, which is the same as on the website. */
 @Composable
@@ -79,7 +88,7 @@ private fun PageAt(path: String) {
 private val ADDING = setOf("today", "upcoming", "browse", "inbox", "project", "label", "assigned", "waiting")
 
 /** What a new task on a page starts with. */
-private fun Ui.defaults(): Defaults {
+fun Ui.defaults(): Defaults {
     val parts = page.trim('/').split('/')
     val rest = parts.getOrNull(1)
     return when (parts[0]) {
@@ -100,21 +109,38 @@ fun Main(ui: Ui) {
     val dark = isDark(Device.theme)
     WobboTheme(settings.look ?: Appearance(), dark, state.accent, Device.colors) {
         CompositionLocalProvider(LocalUi provides ui, LocalState provides state) {
+            BarsOn(tones.dark)
             LaunchedEffect(ui) { ui.space.messages.collect(ui::show) }
+            LaunchedEffect(ui) {
+                // Once it's known what the server has.
+                ui.space.connection.first { it.loaded }
+                ui.actions.shareTimezone()
+            }
             DisposableEffect(ui) { onDispose { ui.finishAll() } }
             BackHandler(ui.stack.size > 1 || ui.selection.isNotEmpty()) { if (ui.selection.isNotEmpty()) ui.clearSelection() else ui.back() }
-            Column(Modifier.fillMaxSize().background(tones.background)) {
-                Box(Modifier.weight(1f)) {
+            // On its side, a phone can have the camera or its buttons there.
+            Column(Modifier.fillMaxSize().background(tones.background).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))) {
+                // The keyboard goes over what is below, so pages only make room for the rest of it.
+                var below by remember { mutableIntStateOf(0) }
+                Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets(bottom = below))) {
                     Pages(ui)
                     val canAdd = ui.selection.isEmpty() && ui.page.trim('/').substringBefore('/') in ADDING
-                    Column(Modifier.align(Alignment.BottomCenter)) {
+                    Column(Modifier.align(Alignment.BottomCenter).imePadding()) {
                         if (ui.sheets.isEmpty()) ToastHost(ui, canAdd)
                     }
                     if (canAdd) AddButton { ui.addTask(ui.defaults()) }
                 }
-                Status(ui)
-                if (ui.selection.isNotEmpty()) SelectionBar()
-                else if (!ui.page.startsWith("/task/")) TabBar(ui)
+                Column(Modifier.onSizeChanged { below = it.height }) {
+                    val last = ui.selection.isEmpty() && ui.page.startsWith("/task/")
+                    val buttons = if (last) WindowInsets.navigationBars.getBottom(LocalDensity.current) else 0
+                    // Above the buttons of the phone, when there is something to say.
+                    Box(Modifier.layout { content, limits ->
+                        val placed = content.measure(limits)
+                        layout(placed.width, placed.height + if (placed.height > 0) buttons else 0) { placed.place(0, 0) }
+                    }) { Status(ui) }
+                    if (ui.selection.isNotEmpty()) SelectionBar()
+                    else if (!ui.page.startsWith("/task/")) TabBar(ui)
+                }
             }
             Sheets(ui)
         }
@@ -188,18 +214,27 @@ private fun Sheets(ui: Ui) {
         val gone = {
             if (ui.sheets.remove(entry)) entry.onClosed()
         }
+        // A second tap would do the same again.
+        var closing by remember { mutableStateOf(false) }
         val close: () -> Unit = {
+            closing = true
             // Whatever comes next doesn't have to wait for this.
             scope.launch { sheet.hide() }.invokeOnCompletion { gone() }
         }
-        ModalBottomSheet(gone, sheetState = sheet, containerColor = tones.raised, contentColor = tones.text) {
-            Column(Modifier.fillMaxWidth().then(if (entry.full) Modifier.heightIn(min = 420.dp) else Modifier).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
+        val plain = tones
+        Tinted(entry.project()) { ModalBottomSheet(
+            gone, sheetState = sheet, contentColor = tones.text,
+            // What is raised is white in the light theme, also in a project with a tint.
+            containerColor = if (tones !== plain && !tones.dark) tones.background else tones.raised,
+        ) {
+            val still = if (closing) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } } else Modifier
+            Column(Modifier.weight(1f, false).fillMaxWidth().then(still).then(if (entry.full) Modifier.heightIn(min = 420.dp) else Modifier).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
                 if (entry.title != null) Text(entry.title, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp).semantics { contentDescription = entry.title }, style = type.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 entry.content(this, close)
-                // It would be behind this.
-                if (entry === ui.sheets.lastOrNull()) ToastHost(ui, false)
             }
-        }
+            // It would be behind this. Not with the rest, where it can be scrolled out of sight.
+            if (entry === ui.sheets.lastOrNull()) ToastHost(ui, false)
+        } }
     }
     ui.question?.let { question ->
         AlertDialog(
@@ -215,22 +250,26 @@ private fun ToastHost(ui: Ui, bar: Boolean) {
     val toast = ui.toast
     var last by remember { mutableStateOf(toast) }
     if (toast != null) last = toast
+    // Some need more time, which they can tell Android.
+    val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(toast) {
         if (toast == null) return@LaunchedEffect
-        delay(toast.seconds * 1000L)
+        val time = toast.seconds * 1000L
+        delay(accessibility?.calculateRecommendedTimeoutMillis(time, containsText = true, containsControls = toast.action != null) ?: time)
         if (ui.toast === toast) ui.toast = null
     }
     AnimatedVisibility(toast != null, enter = slideInVertically { it / 2 } + fadeIn(), exit = slideOutVertically { it / 2 } + fadeOut()) {
         val shown = last ?: return@AnimatedVisibility
         val tones = tones
-        // The other way around, so that it stands out.
-        val background = if (shown.message.error) tones.danger else tones.text
+        // Dark in both themes, like on the website. What is behind it can be the same in the dark, so that needs a border.
+        val background = if (shown.message.error) tones.danger else if (tones.dark) tones.hover else tones.text
+        val color = if (tones.dark && !shown.message.error) tones.text else tones.background
         Row(
-            Modifier.padding(start = 14.dp, end = if (bar) 88.dp else 14.dp, bottom = 20.dp).fillMaxWidth().shadow(6.dp, shapes.medium).clip(shapes.medium).background(background).clickable(onClickLabel = "Dismiss") { ui.toast = null }.semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 6.dp),
+            Modifier.padding(start = 14.dp, end = if (bar) 88.dp else 14.dp, bottom = 20.dp).fillMaxWidth().shadow(6.dp, shapes.medium).clip(shapes.medium).background(background).then(if (tones.dark) Modifier.border(1.dp, tones.line, shapes.medium) else Modifier).clickable(onClickLabel = "Dismiss") { ui.toast = null }.semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(shown.message.text, Modifier.weight(1f).padding(vertical = 13.dp), tones.background, style = type.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
-            if (shown.action != null) Text(shown.action, Modifier.clip(shapes.small).clickable(role = Role.Button) { ui.toast = null; shown.run() }.padding(12.dp), tones.background, style = type.labelLarge)
+            Text(shown.message.text, Modifier.weight(1f).padding(vertical = 13.dp), color, style = type.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            if (shown.action != null) Text(shown.action, Modifier.clip(shapes.small).clickable(role = Role.Button) { shown.used = true; ui.toast = null; shown.run() }.padding(12.dp), color, style = type.labelLarge)
         }
     }
 }
@@ -246,7 +285,7 @@ private fun Status(ui: Ui) {
         !connection.online -> "offline"
         connection.closed != null || server.maintenance != null -> "closed"
         connection.stuck != null -> "stuck"
-        connection.waiting > 0 -> "sending"
+        connection.waiting > connection.held -> "sending"
         else -> null
     }
     val current = statusOf(connection)
@@ -315,7 +354,12 @@ fun Ui.accountSheet() = sheet("Accounts") { close ->
     Item("Sign out", Symbol.Logout) { close(); askSignOut() }
 }
 
-fun Ui.askSignOut() {
+fun Ui.askSignOut() = launch {
+    // What can still be undone only waits for that.
+    if (space.connection.value.held > 0) {
+        space.release()
+        withTimeoutOrNull(3000) { space.connection.first { it.waiting == 0 } }
+    }
     val waiting = space.connection.value.waiting
     val app = context.app
     ask("Sign out of ${space.account.server.substringAfter("://")}?", if (waiting > 0) "${plural(waiting, "change")} on this device can’t be sent anymore, and will be lost." else "Your tasks stay on the server, and are removed from this device.", "Sign out", waiting > 0) {

@@ -241,6 +241,37 @@ async fn takes_over_everything_and_changes() {
 }
 
 #[tokio::test]
+async fn follows_a_section_that_moves_to_another_project() {
+    let (app, server, other) = start(|_| {}).await;
+    let mut anna = server.register("anna", None).await;
+    set_up(&mut anna, &["p", "q"]).await;
+    app.sync_now().await.unwrap();
+    let before = task(&mut anna, "Rake").await;
+    other.change(json!({
+        "sections": [{ "id": "s", "project_id": "q", "name": "Later", "section_order": 1 }],
+        "items": [with(item("1", "q", "Rake"), json!({ "section_id": "s" }))],
+    }));
+    sync(&app, &mut anna).await;
+    let rake = task(&mut anna, "Rake").await;
+    assert_ne!(rake["project_id"], before["project_id"]);
+    assert_ne!(rake["section_id"], before["section_id"]);
+    let place = |state: &Value, id: &Value| {
+        let sections = state["sections"].as_array().unwrap();
+        let section = sections.iter().find(|section| section["id"] == *id);
+        section.unwrap().clone()
+    };
+    let state = anna.ok("GET", "/state", Value::Null).await;
+    let section = place(&state, &rake["section_id"]);
+    assert_eq!(section["project_id"], rake["project_id"]);
+    assert_eq!(section["name"], "Later");
+    // What is new in there goes along.
+    other.change(json!({ "items": [with(item("8", "q", "New"), json!({ "section_id": "s" }))] }));
+    sync(&app, &mut anna).await;
+    let new = task(&mut anna, "New").await;
+    assert_eq!(new["section_id"], rake["section_id"]);
+}
+
+#[tokio::test]
 async fn adds_projects_later_without_missing_anything() {
     let (app, server, other) = start(|_| {}).await;
     let mut anna = server.register("anna", None).await;

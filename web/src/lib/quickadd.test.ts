@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import docs from '../../../docs/dates.md?raw'
 import cases from '../../../tests/quickadd.json'
 import { addMonths, describeRule, formatDate } from './dates'
-import { moveIgnored, parse, recognized, reschedule, type Context } from './quickadd'
+import { moveIgnored, parse, parseDate, recognized, reschedule, type Context } from './quickadd'
 
 const context: Context = {
   today: '2026-01-07', // A Wednesday.
@@ -126,6 +126,14 @@ test('picks the longest project name', () => {
   expect(parse('Weed #home garden tomorrow', context)).toMatchObject({ content: 'Weed', project_id: 'garden' })
 })
 
+test('names with a letter that is two in lower case', () => {
+  const projects = [{ id: 'work', name: 'İş' }]
+  for (const text of ['Bel #İş', 'Bel #İş now']) {
+    const { project_id, matches } = parse(text, { ...context, projects })
+    expect([project_id, matches[0].text]).toEqual(['work', '#İş'])
+  }
+})
+
 test('leaves ordinary text alone', () => {
   for (const text of [
     'Read chapter 5',
@@ -216,6 +224,13 @@ describe('editing a task', () => {
     // Keeps what isn't mentioned.
     [friday, 'x every day', { ...friday, recurrence: 'FREQ=DAILY' }],
     [friday, 'x every monday', { due_date: '2026-01-12', due_time: '09:00', recurrence: 'FREQ=WEEKLY;BYDAY=MO' }],
+    [friday, 'x every month', { ...friday, recurrence: 'FREQ=MONTHLY;BYMONTHDAY=9' }],
+    [friday, 'x every 5 jan', { ...friday, due_date: '2027-01-05', recurrence: 'FREQ=YEARLY' }],
+    [friday, 'x every year', { ...friday, recurrence: 'FREQ=YEARLY' }],
+    [friday, 'x every 2 years', { ...friday, recurrence: 'FREQ=YEARLY;INTERVAL=2' }],
+    [friday, 'x every quarter', { ...friday, recurrence: 'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=9' }],
+    [friday, 'x every 15th', { due_date: '2026-01-15', due_time: '09:00', recurrence: 'FREQ=MONTHLY;BYMONTHDAY=15' }],
+    [friday, 'x every month on the 15th', { due_date: '2026-01-15', due_time: '09:00', recurrence: 'FREQ=MONTHLY;BYMONTHDAY=15' }],
     [friday, 'x at 17:00', { ...friday, due_time: '17:00' }],
     [weekly, 'x tomorrow', { ...weekly, due_date: '2026-01-08' }],
     [weekly, 'x p1', weekly],
@@ -258,4 +273,11 @@ test('understands everything in the documentation', () => {
   }
   expect(wrong).toEqual([])
   expect(examples).toBeGreaterThan(100)
+})
+
+test('a repeat needs no name in front of it in the date picker', () => {
+  expect(parseDate('weekly', context).recurrence).toBe('FREQ=WEEKLY')
+  expect(parseDate('Daily at 9', context)).toMatchObject({ recurrence: 'FREQ=DAILY', due_time: '09:00' })
+  expect(parseDate('friday', context)).toMatchObject({ due_date: '2026-01-09' })
+  expect(parse('weekly', context).recurrence).toBeUndefined()
 })

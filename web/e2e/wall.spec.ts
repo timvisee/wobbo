@@ -164,3 +164,27 @@ test('leaves out what is done first when there is little space', async ({ app, b
   await expect(wall.getByText('Done 0')).toBeHidden()
   await wall.context().close()
 })
+
+test('counts chores that come back another day, and shows as many tasks as fit', async ({ app, browser }) => {
+  await app.saved((state) => state.user.settings?.timezone).toBeTruthy()
+  const { token } = await app.api('POST', '/me/walls', { name: 'Kitchen', theme: 'light', clock: '24' })
+  const today = await day(app, 0)
+  const { id } = await app.addTask('Sweep', { due_date: today, recurrence: 'FREQ=DAILY' })
+  const { page: wall } = await newPerson(browser, app.url, { viewport: { width: 800, height: 600 } })
+  await wall.goto(`${app.url}/wall/${token}`)
+  await expect(wall.locator('.today')).toHaveText(/Sweep/)
+  await app.api('POST', `/tasks/${id}/complete`, { today })
+  await expect(wall.getByRole('heading', { name: 'All done for today' })).toBeVisible()
+  for (let i = 1; i <= 60; i++) await app.addTask(`Chore ${i}`, { due_date: today })
+  const list = wall.locator('ul').first()
+  await expect(wall.locator('[data-more]').first()).toHaveText(/^\d+ more/)
+  const state = () => list.evaluate((list) => ({
+    over: list.scrollHeight - list.clientHeight, shown: [...list.querySelectorAll<HTMLElement>('[data-item]')].filter((item) => !item.hidden).length,
+    more: parseInt(list.querySelector('[data-more]')!.textContent!),
+  }))
+  await expect.poll(async () => { const { shown, more } = await state(); return shown + more }).toBe(60)
+  const { over, shown } = await state()
+  expect(over).toBeLessThanOrEqual(1)
+  expect(shown).toBeGreaterThan(5)
+  await wall.context().close()
+})

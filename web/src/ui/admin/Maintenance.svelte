@@ -40,8 +40,9 @@
   // See when they are done.
   $effect(() => {
     if (!data?.jobs.some(({ running }) => running)) return
-    const timer = setTimeout(load, 700)
-    return () => clearTimeout(timer)
+    // Goes on when it can't be asked for a moment.
+    const timer = setInterval(load, 700)
+    return () => clearInterval(timer)
   })
 
   async function save(input: Record<string, unknown>) {
@@ -161,7 +162,7 @@
     </ul>
   </section>
   {#if !options.maintenance}{@render mode(options)}{/if}
-{:else}<Loading {failed} retry={() => { void loadOptions(); void load() }} />{/if}
+{:else}<Loading {failed} retry={() => Promise.all([loadOptions(), load()])} />{/if}
 
 <style>
   section { max-width: 720px; margin-bottom: 36px; }

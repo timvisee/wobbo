@@ -79,10 +79,11 @@ export function turnsOf(task: Pick<Task, 'turns' | 'recurrence'>, members: Membe
   return people.length > 1 ? people : []
 }
 
-/** Whose turn it is after the current one. */
+/** Whose turn it is after the current one. Skips who can’t sign in, they keep their place. */
 export function nextTurn(task: Pick<Task, 'turns' | 'recurrence' | 'assignee_id'>, members: Member[]): Member | undefined {
-  const people = turnsOf(task, members).filter(({ disabled }) => !disabled)
-  return people[(people.findIndex(({ id }) => id === task.assignee_id) + 1) % people.length]
+  const people = turnsOf(task, members)
+  const from = people.findIndex(({ id }) => id === task.assignee_id) + 1
+  return [...people.slice(from), ...people.slice(0, from)].find(({ disabled }) => !disabled)
 }
 
 /** How often to repeat a task that people start taking turns with. */

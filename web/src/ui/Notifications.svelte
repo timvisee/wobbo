@@ -1,6 +1,7 @@
 <script lang="ts">
   // What to be reminded of, and where. Each way to get notifications is a row
   // of its own, and what to send is the same for all of them.
+  import { givesFocusBack } from '../lib/focus'
   import { api } from '../lib/api'
   import { canNotify, disableReminders, enableReminders, pushed, reminders } from '../lib/reminders.svelte'
   import { settings, updateSettings } from '../lib/settings.svelte'
@@ -64,10 +65,12 @@
   const { notify_due, notify_before, notify_overview, notify_overview_at } = $derived(settings())
 
   let mailing = $state(false)
-  async function toggleEmail(on: boolean) {
+  async function toggleEmail(input: HTMLInputElement) {
     mailing = true
-    await request(on ? 'PUT' : 'DELETE', '/me/notifications/email')
+    await request(input.checked ? 'PUT' : 'DELETE', '/me/notifications/email')
     await load()
+    // Also when that failed.
+    input.checked = !!data?.email?.on
     mailing = false
   }
 
@@ -113,7 +116,7 @@
         <span class="muted small url">To {data.email.address}</span>
         {#if data.email.problem}<span class="small problem" role="alert">The last one didn’t arrive. {data.email.problem}.</span>{/if}
       </span>
-      <input type="checkbox" disabled={mailing} checked={data.email.on} onchange={(event) => toggleEmail(event.currentTarget.checked)} />
+      <input type="checkbox" disabled={mailing} checked={data.email.on} onchange={(event) => toggleEmail(event.currentTarget)} />
     </label>
   {/if}
   {#if data?.allowed}
@@ -126,7 +129,7 @@
       {#if !form}<button type="button" class="link small" aria-label={data.ntfy ? 'Change ntfy' : 'Set up ntfy'} onclick={() => (form = { url: data?.ntfy?.url ?? '', token: '' })}>{data.ntfy ? 'Change' : 'Set up'}</button>{/if}
     </div>
     {#if form}
-      <form onsubmit={save}>
+      <form onsubmit={save} {@attach givesFocusBack}>
         <label class="stack">Topic address<input class="field" type="url" required maxlength="2000" placeholder="https://ntfy.sh/a-name-that-nobody-guesses" bind:value={form.url} aria-describedby="ntfy-hint" {@attach (element) => element.focus()} /></label>
         <p id="ntfy-hint" class="small muted hint">Subscribe to the same topic in the ntfy app. Without a token, anyone who knows its name can read along.{data.local ? '' : ' The address has to be public.'}</p>
         <label class="stack">Access token<input class="field" autocomplete="off" maxlength="500" placeholder={data.ntfy?.has_token ? 'Unchanged' : 'Optional'} bind:value={form.token} /></label>

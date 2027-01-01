@@ -535,6 +535,8 @@ impl Guest {
             "title": if self.link.can_view.0 { &self.project.name } else { &self.link.name },
             "can": self.link.can(),
             "today": self.owner.settings.now().format("%Y-%m-%d").to_string(),
+            // For the day after, without a connection.
+            "timezone": self.owner.settings.text("timezone").unwrap_or("UTC"),
             "accent": self.owner.settings.text("accent"),
             "sections": [],
             "tasks": [],

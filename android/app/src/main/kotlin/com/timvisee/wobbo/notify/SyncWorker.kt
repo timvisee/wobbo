@@ -45,7 +45,8 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
     private suspend fun lookForNotices(space: Space) {
         val notifier = applicationContext.app.notifier
         val key = "seen ${space.id}"
-        if (notifier.isPushed(space.id)) return
+        // Starts over once it stops, as those were shown already.
+        if (notifier.isPushed(space.id)) return notifier.prefs.edit { remove(key) }
         val seen = notifier.prefs.getString(key, null)
         val state = space.state.value
         // Nothing to ask for most of the time.
@@ -59,7 +60,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
         // The first time only finds out where to start.
         if (seen == null) return
         for (notice in newNotices(items, seen, state.settings.notifyAssigned, state.settings.notifyComments).asReversed()) {
-            notifier.show(space.id, Push(titleOf(notice), describeNotice(notice, state.today), notice.taskId, page = PROBLEMS[notice.kind] ?: "/project/${notice.projectId}", tag = notice.taskId ?: notice.id))
+            notifier.show(space.id, Push(titleOf(notice), describeNotice(notice, state.today), notice.taskId, page = PROBLEMS[notice.kind] ?: "/project/${notice.projectId}", tag = notice.id, kind = notice.kind))
         }
     }
 

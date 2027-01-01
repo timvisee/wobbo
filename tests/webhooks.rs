@@ -405,6 +405,36 @@ async fn summarizes_large_changes() {
     assert_eq!(events[0]["task_count"], 500);
     assert_eq!(events[0]["project"]["name"], "Large");
     assert!(receiver.is_quiet().await);
+
+    // Who only sees where one of them came from still hears that it left.
+    let known = |key: &str, name: &str, sources: Vec<String>| {
+        let tasks: Vec<_> = (sources.iter())
+            .map(
+                |source| json!({ "task": { "content": source }, "source": source, "comments": [] }),
+            )
+            .collect();
+        json!({ "id": uuid::Uuid::new_v4().to_string(), "key": key, "inbox": false, "name": name, "color": "red", "layout": "list", "archived": false, "sections": [], "tasks": tasks })
+    };
+    let away = || "account-away".to_owned();
+    let first = [
+        known("csv:a", "Home", vec![away()]),
+        known("csv:b", "Shed", vec!["account-first".into()]),
+    ];
+    anna.ok("POST", "/import", json!({ "projects": first }))
+        .await;
+    let state = anna.state().await;
+    let projects = state["projects"].as_array().unwrap();
+    let home = id(projects.iter().find(|p| p["name"] == "Home").unwrap());
+    let other = Receiver::start().await;
+    hook(&mut anna, &other, json!([home])).await;
+    let many = (0..200)
+        .map(|n| format!("account-more-{n}"))
+        .chain([away()])
+        .collect();
+    let moved = json!({ "projects": [known("csv:b", "Shed", many)], "update": true });
+    anna.ok("POST", "/import", moved).await;
+    assert_eq!(types(&other.take(1).await), ["task.deleted"]);
+    assert!(other.is_quiet().await);
 }
 
 #[tokio::test]

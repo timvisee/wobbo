@@ -6,6 +6,7 @@
   import { remembered, store } from '../lib/store.svelte'
   import { connection, skipStuck } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
+  import { updates } from '../lib/update.svelte'
   import Icon from './Icon.svelte'
 
   const own = $derived(notices.all.filter(({ user }) => user === store.user?.id))
@@ -18,7 +19,7 @@
   const waiting = $derived(connection.waiting === 1 ? '1 change is' : `${connection.waiting} changes are`)
 
   type Status = 'offline' | 'closed' | 'stuck' | 'sending' | undefined
-  const current = $derived<Status>(!connection.online ? 'offline' : connection.closed || store.server.maintenance ? 'closed' : connection.stuck ? 'stuck' : connection.waiting ? 'sending' : undefined)
+  const current = $derived<Status>(!connection.online ? 'offline' : connection.closed || store.server.maintenance ? 'closed' : connection.stuck ? 'stuck' : connection.waiting > connection.held ? 'sending' : undefined)
   // Most of the time the connection is back, or everything is sent, before
   // anyone has to know about it.
   let status = $state<Status>()
@@ -65,6 +66,12 @@
     <p>
       <Icon name="repeat" size={16} /><span><strong>Sending.</strong> {waiting}
       {#if connection.unsaved}waiting. Keep this page open, as your browser can’t store them.{:else}saved on this device until then.{/if}</span>
+    </p>
+  {/if}
+  {#if updates.available && !updates.dismissed && !status && !connection.unsaved}
+    <p class="announcement">
+      <Icon name="repeat" size={16} /><span><strong>There is a new version of Wobbo.</strong> <button type="button" class="link" onclick={() => location.reload()}>Refresh</button></span>
+      <button type="button" aria-label="Dismiss" onclick={() => (updates.dismissed = true)}><Icon name="close" size={15} /></button>
     </p>
   {/if}
   {#if problems.length && problemsKey !== seenProblems.value}

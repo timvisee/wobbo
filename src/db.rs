@@ -48,6 +48,17 @@ pub async fn open(url: &str) -> Result<Db> {
             .max_connections(1)
             .idle_timeout(None)
             .max_lifetime(None)
+            // Everyone waits for a backup, which takes a while on a slow disk.
+            .acquire_timeout(PATIENCE * 2)
+            .after_connect(|conn, _| {
+                Box::pin(async move {
+                    // The same for a backup by another process.
+                    let wait = PATIENCE.as_millis() * 2;
+                    let sql = sqlx::AssertSqlSafe(format!("PRAGMA busy_timeout = {wait}"));
+                    sqlx::query(sql).execute(conn).await?;
+                    Ok(())
+                })
+            })
     } else if url.starts_with("postgres:") || url.starts_with("postgresql:") {
         wait_for(url).await?;
         AnyPoolOptions::new()
@@ -159,6 +170,13 @@ fn explain(error: anyhow::Error, url: &str) -> anyhow::Error {
     };
     let path = path.strip_prefix("//").unwrap_or(path);
     let path = path.split('?').next().unwrap_or_default();
+    if !url.contains("mode=rwc") && missing_file(url).is_some() {
+        let advice = match url.contains("mode=ro") {
+            true => "",
+            false => ". Add ?mode=rwc to the address to create it",
+        };
+        return error.context(format!("there is no database at {path}{advice}"));
+    }
     error.context(format!(
         "can't use the database {path}. Its directory must exist, \
          and the server must be allowed to write there"

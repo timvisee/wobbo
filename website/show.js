@@ -2,7 +2,7 @@
 {
   const root = document.documentElement, get = (id) => document.getElementById(id)
   const [show, stage, hello, land, camera, wobbo, tip, day, face] = ['show', 'stage', 'hello', 'land', 'camera', 'wobbo', 'tip', 'day', 'face'].map(get)
-  const shade = wobbo.querySelector('.shade'), field = stage.querySelector('.try'), input = get('demo-input')
+  const shade = wobbo.querySelector('.shade'), field = stage.querySelector('.try'), input = get('demo-input'), air = get('air')
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)')
   const ramp = (x, from, to) => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t) }
   const mix = (a, b, t) => a + (b - a) * t
@@ -161,6 +161,8 @@
     }
     hello.style.opacity = 1 - ramp(p, 0.08, 0.3)
     hello.style.visibility = p > 0.32 ? 'hidden' : ''
+    // Along with the first of the landscape, instead of in front of his face.
+    if (air) air.style.opacity = ramp(p, 0.2, 0.34)
     const there = ramp(p, 0.74, 1)
     field.style.opacity = there
     field.style.transform = there === 1 ? '' : `translateY(${(1 - there) * 40}px)`
@@ -219,7 +221,7 @@
     for (const body of bodies) body.removeAttribute('transform')
     day.removeAttribute('clip-path')
     dark.style.display = 'none'
-    for (const part of [hello, field]) part.removeAttribute('style')
+    for (const part of [hello, field, air]) part.removeAttribute('style')
   }
   calm.addEventListener('change', mode)
   night.addEventListener('change', () => calm.matches || measure())

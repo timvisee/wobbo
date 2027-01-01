@@ -1,13 +1,15 @@
 <script lang="ts">
   // Shows a task that isn't part of the state, as it was completed before.
   import { deleteTask, reopenTask } from '../lib/actions'
+  import type { ApiError } from '../lib/api'
   import { formatMoment } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
   import { startChoosing } from '../lib/selection.svelte'
   import { project } from '../lib/store.svelte'
   import { load } from '../lib/sync.svelte'
+  import { lookOf } from '../lib/looks.svelte'
   import { color, labelColor } from '../lib/theme.svelte'
-  import { toast } from '../lib/toasts.svelte'
+  import { showError, toast } from '../lib/toasts.svelte'
   import type { Comment, Task } from '../lib/types'
   import Icon from './Icon.svelte'
   import Linkify from './Linkify.svelte'
@@ -29,24 +31,28 @@
     load<Task>(path)
       .then(async (result) => {
         // An open one can only be from right before the state is loaded again.
-        if (!result?.completed_at) throw new Error()
+        if (!result?.completed_at) {
+          toast(result ? 'That task is open again' : 'That task can’t be opened without a connection')
+          return openTask(null)
+        }
         task = result
-        comments = (await load<Comment[]>(`${path}/comments`)) ?? []
+        comments = (await load<Comment[]>(`${path}/comments`).catch(showError)) ?? []
       })
-      .catch(() => {
-        toast('That task was deleted, or you have no access to it')
+      .catch((error) => {
+        if ((error as ApiError).status === 404) toast('That task was deleted, or you have no access to it')
+        else showError(error)
         openTask(null)
       })
   })
 </script>
 
-<Modal title="Completed task" width={560} onclose={() => openTask(null)}>
+<Modal title="Completed task" look={where && lookOf(where)} width={560} onclose={() => openTask(null)}>
   {#if task}
     <div class="content">
       <h3><Links text={task.content} /></h3>
       <p class="muted small meta">
         <span>Completed {formatMoment(task.completed_at!)}</span>
-        {#if where}<span><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}
+        {#if where}<span><span class="dot" style:background={color(where.color)}></span><a href={where.is_inbox ? '/inbox' : `/project/${where.id}`}>{where.name}</a></span>{/if}
         {#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}
       </p>
       {#if task.description}<div class="prose"><Linkify text={task.description} /></div>{/if}

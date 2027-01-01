@@ -1,6 +1,8 @@
 <script lang="ts">
   import { go, openTask } from '../lib/router.svelte'
   import { activeProjects, allLabels, byDate, isWaiting, openTasks, project, sorted, store, waitingTasks } from '../lib/store.svelte'
+  import { isFlexible } from '../lib/chores'
+  import { formatSchedule } from '../lib/dates'
   import { uses } from '../lib/settings.svelte'
   import { fold, startsWords } from '../lib/fold'
   import { ADMIN_TABS, SECTIONS, showHeading, TABS } from '../lib/tabs'
@@ -15,8 +17,9 @@
     onadd: (text: string) => void
     onhelp: () => void
     onproject: () => void
+    onnotices: () => void
   }
-  let { onclose, onadd, onhelp, onproject }: Props = $props()
+  let { onclose, onadd, onhelp, onproject, onnotices }: Props = $props()
 
   interface Result {
     key: string
@@ -42,6 +45,7 @@
   ]
   /** Things to do. These are below the tasks, as those have such words too. */
   const actions: Result[] = [
+    { key: 'notices', icon: 'bell', name: 'Notifications', get hint() { return store.unread?.length ? `${store.unread.length > 99 ? '99+' : store.unread.length} unread` : undefined }, words: 'bell unread messages alerts news', run: () => onnotices() },
     { key: 'project', icon: 'plus', name: 'New project', words: 'create list add', run: () => onproject() },
     { key: 'help', icon: 'help', name: 'Tips and shortcuts', words: 'help keyboard keys how to', run: () => onhelp() },
     ...(uses('templates') ? [{ key: 'template', icon: 'template' as const, name: 'Add from a template', words: 'use create', run: () => void (templateDialog.open = { use: true }) }] : []),
@@ -76,7 +80,7 @@
       })),
       ...(store.user?.is_admin ? ADMIN_TABS.map(({ path, title, words }) => ({ key: path, icon: 'shield' as const, name: title, hint: 'Administration', words, run: () => go(path) })) : []),
     ]
-    if (!words.length) return places.filter(({ group }) => group).concat(actions.filter(({ key }) => ['project', 'help', 'template'].includes(key)).map((action) => ({ ...action, group: 'More' })))
+    if (!words.length) return places.filter(({ group }) => group).concat(actions.filter(({ key }) => ['notices', 'project', 'help', 'template'].includes(key)).map((action) => ({ ...action, group: 'More' })))
     const archived = store.projects.filter((project) => project.archived).map((project): Result => ({
       key: project.id, icon: 'list', name: project.name, hint: 'Archived', color: color(project.color), run: () => go(`/project/${project.id}`),
     }))
@@ -84,7 +88,7 @@
     const tasks = sorted(found, byDate).map((task) => ({
       key: task.id, icon: 'done' as const, priority: task.priority, name: task.content, run: () => openTask(task.id),
       // Only looked up for those that are shown.
-      get hint() { return `${isWaiting(task) ? 'Waiting · ' : ''}${project(task.project_id)?.name}` },
+      get hint() { return [isWaiting(task) && 'Waiting', !isFlexible(task) && formatSchedule(task, store.today), project(task.project_id)?.name].filter(Boolean).join(' · ') },
     }))
     const text = query.trim()
     // Those with another word for it come after the tasks, or typing a common
@@ -109,6 +113,8 @@
     result.run()
   }
   function onkeydown(event: KeyboardEvent) {
+    // Enter and the arrows are for picking characters then, such as in Japanese.
+    if (event.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       active = (active + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length
@@ -130,7 +136,7 @@
       {#if !query.trim() && result.group && result.group !== results[i - 1]?.group}<p class="group" role="presentation">{result.group}</p>{/if}
       <button type="button" role="option" aria-selected={i === active} tabindex="-1" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
         {#if result.priority}<span class="circle" style:--color={priorityColor(result.priority)}></span>{:else if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
-        <span class="grow truncate">{result.name}</span><span class="small muted">{result.hint}</span>
+        <span class="grow truncate">{result.name}</span><span class="small muted truncate hint">{result.hint}</span>
       </button>
     {/each}
   </div>
@@ -143,6 +149,7 @@
   .group { padding: 10px 10px 4px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
   /* At the bottom of the screen, so the text field would move with every result. */
   @media (max-width: 760px) { .results { height: 75vh; height: calc(80dvh - var(--keyboard, 0px)); max-height: none; } }
+  .hint { flex: none; max-width: 45%; }
   .results .dot { margin: 3px; }
   .circle { flex: none; width: 14px; height: 14px; margin: 1px; border: 1.5px solid var(--color); border-radius: 50%; }
 </style>

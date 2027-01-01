@@ -38,8 +38,9 @@ With two-step sign-in a password isn't enough. After 5 wrong codes you have to w
 as well. People turn it on under *Settings, Account*.
 
 **Sessions.** Cookies can't be read by scripts. You can see where you're signed in and end
-that under *Settings*. A new password signs out all other devices. It only ends access for API keys,
-webhooks, displays and the calendar when you ask for that, so do so if someone else got in.
+that under *Settings, Account*. A new password signs out all other devices. It only ends
+access for API keys, webhooks, the ntfy topic, displays, invites, guest links, the calendar and syncing with other
+apps when you ask for that, so do so if someone else got in.
 
 **Projects.** Every request checks whether you're a member of the project. What you have
 no access to looks the same as what doesn't exist. Everyone in a project can change

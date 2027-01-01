@@ -6,8 +6,8 @@ import { store } from './store.svelte'
 import type { Task } from './types'
 
 const selected = new SvelteSet<string>()
-/** Where a range starts. */
-let anchor: string | undefined
+/** Where a range starts. A task can be on the page more than once. */
+let anchor: { id: string; row?: HTMLElement } | undefined
 
 export const isSelected = (id: string) => selected.has(id)
 
@@ -28,19 +28,27 @@ export function clearSelection() {
 /** The tasks on screen, from top to bottom. */
 export const taskRows = () => [...document.querySelectorAll<HTMLElement>('main [data-task]')]
 
-export function toggleSelected(id: string) {
+export function toggleSelected(id: string, row?: HTMLElement) {
   completed.clear()
   choosing = false
   if (!selected.delete(id)) selected.add(id)
-  anchor = id
+  anchor = { id, row }
 }
 
-/** Select everything between where the range started and this task. */
-export function selectRange(id: string, { from, add = false }: { from?: string; add?: boolean } = {}) {
-  const ids = taskRows().map((row) => row.dataset.task!)
-  // The start may be gone from the screen.
-  if (!anchor || !ids.includes(anchor)) anchor = from && ids.includes(from) ? from : id
-  const [first, last] = [ids.indexOf(anchor), ids.indexOf(id)].sort((a, b) => a - b)
+/** Select everything between where the range started and the task in this row. */
+export function selectRange(row: HTMLElement, { from, add = false }: { from?: HTMLElement; add?: boolean } = {}) {
+  const rows = taskRows()
+  const ids = rows.map((row) => row.dataset.task!)
+  const to = rows.indexOf(row)
+  let start = anchor?.row ? rows.indexOf(anchor.row) : -1
+  // It can be in another row by now. The closest one, if there are several.
+  if (start < 0 && anchor) for (const [i, id] of ids.entries()) if (id === anchor.id && (start < 0 || Math.abs(i - to) < Math.abs(start - to))) start = i
+  // Or gone from the screen.
+  if (start < 0) {
+    start = from && rows.includes(from) ? rows.indexOf(from) : to
+    anchor = { id: ids[start], row: rows[start] }
+  }
+  const [first, last] = [start, to].sort((a, b) => a - b)
   completed.clear()
   choosing = false
   if (!add) selected.clear()

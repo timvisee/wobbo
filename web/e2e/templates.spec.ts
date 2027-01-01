@@ -53,6 +53,8 @@ test('saves a project as a template and uses it for another day', async ({ app }
   const laundry = tasks.find(({ content }) => content === 'Laundry')!
   expect(laundry).toMatchObject({ due_date: await day(app, 33), due_time: '09:00', labels: ['home'], priority: 2 })
   expect(tasks.find(({ content }) => content === 'Socks')!.parent_id).toBe(laundry.id)
+  // Not the one of saving the template.
+  await expect(page.getByText('“Rome” created')).toBeVisible()
 
   await app.undo()
   await expect.poll(async () => (await rome()).length).toBe(0)

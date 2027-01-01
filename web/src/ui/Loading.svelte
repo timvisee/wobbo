@@ -2,11 +2,29 @@
   import Empty from './Empty.svelte'
 
   /** `failed` tells that it won't come, and `retry` tries again. `small` is for a part of a page. `text` says what it waits for, and `count` how much there is so far. */
-  let { failed = false, small = false, text, count, retry }: { failed?: boolean; small?: boolean; text?: string; count?: number; retry?: () => void } = $props()
+  let { failed = false, small = false, text, count, retry }: { failed?: boolean; small?: boolean; text?: string; count?: number; retry?: () => unknown } = $props()
+
+  let trying = $state(false)
+  async function again() {
+    if (trying) return
+    trying = true
+    await retry?.()
+    trying = false
+  }
+  /** By itself once the connection is back, which can still fail at first. */
+  async function returned() {
+    for (const wait of [0, 1500, 5000]) {
+      await new Promise((done) => setTimeout(done, wait))
+      if (!failed || !retry) return
+      await again()
+    }
+  }
 </script>
 
-{#if failed}<Empty icon="offline" title="This couldn’t be loaded" text={retry ? undefined : 'Open the page again to retry.'} />
-  {#if retry}<button type="button" class="btn" onclick={retry}>Try again</button>{/if}
+<svelte:window ononline={returned} />
+
+{#if failed && !trying}<Empty icon="offline" title="This couldn’t be loaded" text={retry ? undefined : 'Open the page again to retry.'} />
+  {#if retry}<button type="button" class="btn" onclick={again}>Try again</button>{/if}
 {:else}<div class={{ small, told: text }} role="progressbar" aria-label={text ?? 'Loading'}><span></span>{#if text}<p>{text}</p>{/if}{#if count}<b>{count.toLocaleString('en')}</b>{/if}</div>{/if}
 
 <style>

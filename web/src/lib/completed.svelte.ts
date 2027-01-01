@@ -1,6 +1,7 @@
 // Completed tasks are not part of the state, so these are loaded when shown.
 
 import { gone } from './actions'
+import { fold } from './fold'
 import { store } from './store.svelte'
 import { connection, load } from './sync.svelte'
 import { showError } from './toasts.svelte'
@@ -8,11 +9,16 @@ import type { Task } from './types'
 
 const PORTION = 200
 
+/** The same as the server does, see `completed` in `src/tasks.rs`. */
+const wordsOf = (search: string) => fold(search).split(/\s+/).filter(Boolean)
+const hasAll = (text: string, words: string[]) => !words.length || words.every((word) => fold(text).includes(word))
+
 /** Keeps up with changes. Loads nothing while the filter is `null`. Use while creating a component. */
 export class CompletedTasks {
   #filter: () => { projectId?: string; search?: string } | null
   #loaded = $state.raw<Task[]>()
   #limit = $state(PORTION)
+  #answered = $state('')
   /** Not available, as there is no connection. */
   missing = $state(false)
 
@@ -23,11 +29,13 @@ export class CompletedTasks {
     const filter = this.#filter()
     if (!filter || !this.#loaded) return
     const { projectId, search = '' } = filter
-    const text = search.trim().toLowerCase()
+    const words = wordsOf(search)
     return [...store.tasks, ...this.#loaded.filter(({ id }) => !this.#local.has(id))]
-      .filter((task) => task.completed_at && (!projectId || task.project_id === projectId) && !gone.has(task.id) && task.content.toLowerCase().includes(text))
+      .filter((task) => task.completed_at && (!projectId || task.project_id === projectId) && !gone.has(task.id) && hasAll(`${task.content}\n${task.description}`, words))
       .sort((a, b) => b.completed_at! - a.completed_at!)
   })
+  /** The server didn't answer this search yet. */
+  searching = $derived.by(() => !this.missing && (this.#filter()?.search?.trim() ?? '') !== this.#answered)
   hasMore = $derived.by(() => !!this.#loaded && this.#loaded.length >= this.#limit)
 
   constructor(filter: () => { projectId?: string; search?: string } | null) {
@@ -46,11 +54,13 @@ export class CompletedTasks {
           .then((result) => {
             if (stale) return
             if (result) this.#loaded = result
+            this.#answered = search ?? ''
             this.missing = !result
           })
           .catch((error) => {
             if (stale) return
             this.missing = !this.#loaded
+            this.#answered = search ?? ''
             showError(error)
           })
       }, search ? 250 : 0)

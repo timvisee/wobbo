@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { keep } from '../lib/keep'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { isFlexible } from '../lib/chores'
   import { tick } from 'svelte'
   import { fromAction } from 'svelte/attachments'
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
   import { route } from '../lib/router.svelte'
-  import { dropPlace } from '../lib/dragging'
+  import { dropPlace, realClicks } from '../lib/dragging'
   import { reorderProjects } from '../lib/actions'
   import { settings, uses } from '../lib/settings.svelte'
   import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, openTasks, store, waitingTasks } from '../lib/store.svelte'
@@ -100,7 +101,7 @@
 
   const logout = () => {
     // For the sign in page.
-    sessionStorage.setItem('signed-out', store.user?.has_sso ? 'sso' : 'yes')
+    keep('signed-out', store.user?.has_sso ? 'sso' : 'yes', sessionStorage)
     return request('POST', '/auth/logout')
   }
 </script>
@@ -168,7 +169,7 @@
     <button type="button" class="icon-btn" title="New project" aria-label="New project" onclick={() => (creating = true)}><Icon name="plus" size={16} /></button>
   </div>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="projects" {onkeydown}
+  <div class="projects" {onkeydown} {@attach realClicks}
     {@attach fromAction(dndzone, () => ({ items, type: 'project', flipDurationMs: 0, zoneItemTabIndex: -1, zoneTabIndex: -1, dropTargetStyle: {}, delayTouchStart: 250 }))}
     {onconsider} {onfinalize}>
     {#each items as project (project.id)}<div>{@render projectLink(project)}</div>{/each}
@@ -195,6 +196,8 @@
 {#if creating}<ProjectDialog onclose={() => (creating = false)} />{/if}
 
 <style>
+  /* Holding one is for dragging it. */
+  .projects a { -webkit-touch-callout: none; }
   nav { display: flex; flex-direction: column; padding: 10px 10px 30px; font-size: 14.5px; }
   a { display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 8px; min-width: 0; }
   a:hover { background: var(--bg-hover); }

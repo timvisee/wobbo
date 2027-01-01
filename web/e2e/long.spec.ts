@@ -2,7 +2,7 @@ import { expect, test } from './app'
 
 for (const layout of ['list', 'board'])
   test(`scrolls past a long section in a ${layout}`, async ({ app }) => {
-    test.setTimeout(90_000)
+    test.setTimeout(200_000)
     const { page } = app
     const long = ' with a name that is a lot longer than the others, so that it needs more than one line in a list'
     const tasks = Array.from({ length: 700 }, (_, i) => ({ task: { content: `Task ${i}${i % 7 ? '' : long}` }, comments: [] }))

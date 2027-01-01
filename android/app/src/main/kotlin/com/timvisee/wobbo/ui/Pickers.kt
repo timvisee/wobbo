@@ -2,6 +2,8 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,13 +38,26 @@ val sheetPadding = PaddingValues(horizontal = 20.dp)
 @Composable
 fun Sep() = Line(Modifier.padding(vertical = 6.dp))
 
-/** [onChange] gets what to do to a schedule. This may be used for several tasks, which keep what isn't picked. */
-fun Ui.pickDate(value: Schedule, removable: Boolean = value.dueDate != null, title: String = "Date", note: String? = null, onChange: (change: (Schedule) -> Schedule) -> Unit) = sheet(title) { close ->
-    var current by remember { mutableStateOf(value) }
-    DatePicker(current, removable, note, close) { change ->
-        current = change(current)
-        onChange(change)
+/**
+ * [onChange] gets what to do to a schedule. This may be used for several tasks, which keep what isn't picked.
+ * It's called once in the end, as it can take a few steps, which should be undone at once.
+ */
+fun Ui.pickDate(value: Schedule, removable: Boolean = value.dueDate != null, title: String = "Date", note: String? = null, onChange: (change: (Schedule) -> Schedule) -> Unit) {
+    val changes = mutableListOf<(Schedule) -> Schedule>()
+    fun apply() {
+        if (changes.isEmpty()) return
+        val all = changes.toList()
+        changes.clear()
+        onChange { all.fold(it) { current, change -> change(current) } }
     }
+    sheet(title) { close ->
+        var current by remember { mutableStateOf(value) }
+        DatePicker(current, removable, note, { apply(); close() }) { change ->
+            current = change(current)
+            changes += change
+        }
+    }
+    onSheetClosed(::apply)
 }
 
 @Composable
@@ -51,7 +66,7 @@ private fun DatePicker(value: Schedule, removable: Boolean, note: String?, close
     val today = state.today
     val tones = tones
     var text by remember { mutableStateOf("") }
-    val typed = remember(text, today) { parse(text, Context(today, localTime(), flexible = isFlexible(value.recurrence) || state.uses(Feature.Chores))) }
+    val typed = remember(text, today) { parseDate(text, Context(today, localTime(), flexible = isFlexible(value.recurrence) || state.uses(Feature.Chores))) }
     fun pick(date: String?) {
         onChange { if (date != null) it.copy(dueDate = date) else Schedule() }
         close()
@@ -78,14 +93,32 @@ private fun DatePicker(value: Schedule, removable: Boolean, note: String?, close
         Days(value.dueDate, onPick = ::pick)
         Line()
         TimeRow(value.dueTime) { time -> onChange { it.copy(dueDate = it.dueDate ?: today, dueTime = time) } }
-        Select("Repeat", listOf<Pair<String?, String>>(null to "Never") + repeatsFor(value, today), value.recurrence) { rule -> onChange { it.copy(dueDate = it.dueDate ?: today, recurrence = rule) } }
+        Select("Repeat", listOf<Pair<String?, String>>(null to "Never") + repeatsFor(value, today), value.recurrence) { rule ->
+            // Until the same day as before.
+            onChange { it.copy(dueDate = it.dueDate ?: today, recurrence = if (rule == null || endOf(rule) != null) rule else withEnd(rule, it.recurrence?.let(::endOf))) }
+        }
         val rule = value.recurrence
+        if (rule != null) UntilRow(endOf(rule), value.dueDate ?: today) { end -> onChange { current -> current.copy(recurrence = current.recurrence?.let { withEnd(it, end) }) } }
         val flexible = isFlexible(rule)
         if (rule != null && flexibleRule(rule) != null && (flexible || state.uses(Feature.Chores))) {
             Toggle("Roughly", if (flexible) "Shows up in Today when it’s about time, and is never overdue. Doing it starts over from that day." else null, flexible) { on ->
                 onChange { current -> current.copy(recurrence = current.recurrence?.let { (if (on) flexibleRule(it) else strictRule(it)) ?: it }) }
             }
         }
+    }
+}
+
+/** The last day of something that repeats. */
+@Composable
+private fun UntilRow(value: String?, earliest: String, onPick: (String?) -> Unit) {
+    val ui = ui
+    val today = state.today
+    Row(Modifier.fillMaxWidth().clip(shapes.small).clickable(role = Role.Button) {
+        ui.sheet("Repeat until") { close -> Days(value, Modifier.padding(sheetPadding).padding(bottom = 12.dp), earliest) { close(); onPick(it) } }
+    }.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text("Until", Modifier.weight(1f), style = type.bodyLarge)
+        Text(value?.let { formatDate(it, today) } ?: "Forever", color = if (value != null) tones.accent else tones.muted, style = type.labelMedium)
+        if (value != null) IconButton(Symbol.Close, "Without an end", size = 17.dp) { onPick(null) }
     }
 }
 
@@ -105,8 +138,12 @@ fun QuickDate(name: String, about: String, icon: Symbol, chosen: Boolean, modifi
         Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         Icon(icon, tones.accent, 21.dp)
-        Text(name, style = type.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (about.isNotEmpty()) Text(about, color = tones.muted, style = type.labelSmall, maxLines = 1)
+        // There are four next to each other, so the largest text wouldn't fit.
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.05f))) {
+            Text(name, style = type.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (about.isNotEmpty()) Text(about, color = tones.muted, style = type.labelSmall, maxLines = 1)
+        }
     }
 }
 
@@ -136,7 +173,7 @@ fun TimeRow(value: String?, title: String = "Time", removable: Boolean = true, o
         val (hour, minute) = (value ?: "09:00").split(':').map { it.toInt() }
         val picker = rememberTimePickerState(hour, minute, !(Formatting.hour12 ?: Formatting.device12))
         AlertDialog(
-            { choosing = false }, { TextLink("Set") { choosing = false; onPick("%02d:%02d".format(picker.hour, picker.minute)) } },
+            { choosing = false }, { TextLink("Set") { choosing = false; onPick("%02d:%02d".format(java.util.Locale.ROOT, picker.hour, picker.minute)) } },
             dismissButton = { TextLink("Cancel", color = tones.muted) { choosing = false } }, text = { TimePicker(picker) }, containerColor = tones.raised,
         )
     }
@@ -212,9 +249,12 @@ fun Ui.pickProject(projectId: String?, sectionId: String?, title: String = "Move
         state.activeProjects.sortedByDescending { it.id == projectId }.flatMap { project -> listOf(project to null) + state.data.sections.filter { it.projectId == project.id }.sortedBy { it.position }.map { project to it } }
     }
     val words = wordsOf(filter)
-    val found = options.filter { (project, section) -> fold("${project.name} ${section?.name.orEmpty()}").let { name -> words.all { it in name } } }
+    val wanted = fold(filter.trim())
+    // The one with just that name is most likely.
+    val found = options.filter { (project, section) -> fold("${project.name} ${section?.name.orEmpty()}").let { name -> words.all { it in name } } }.sortedByDescending { (project, section) -> words.isNotEmpty() && fold(section?.name ?: project.name) == wanted }
     if (options.size > 8) Field(filter, { filter = it }, Modifier.padding(sheetPadding).padding(bottom = 6.dp), hint = "Find a project", icon = Symbol.Search) {
-        found.firstOrNull()?.let { (project, section) -> close(); onPick(project.id, section?.id) }
+        // Such as to hide the keyboard.
+        if (words.isNotEmpty()) found.firstOrNull()?.let { (project, section) -> close(); onPick(project.id, section?.id) }
     }
     for ((project, section) in found) {
         val chosen = project.id == projectId && section?.id == sectionId
@@ -231,15 +271,16 @@ fun Ui.pickLabels(value: List<String>, onChange: (List<String>) -> Unit) = sheet
     var chosen by remember { mutableStateOf(value) }
     var text by remember { mutableStateOf("") }
     val typed = cleanLabel(text)
-    val options = remember(state, chosen, typed) { (value + chosen + state.labels).distinct().filter { it.contains(typed, ignoreCase = true) } }
-    val same = options.find { it.equals(typed, ignoreCase = true) }
+    val wanted = fold(typed)
+    val options = remember(state, chosen, wanted) { (value + chosen + state.labels).distinct().filter { wanted in fold(it) } }
+    val same = options.find { it.equals(typed, ignoreCase = true) } ?: options.find { fold(it) == wanted }
     fun toggle(label: String) {
         chosen = if (label in chosen) chosen - label else chosen + label
         onChange(chosen)
         text = ""
     }
     Field(text, { text = it }, Modifier.padding(sheetPadding).padding(bottom = 6.dp), hint = "Find or create a label", max = 60, sentences = false, icon = Symbol.Label) {
-        if (typed.isNotEmpty()) toggle(same ?: options.firstOrNull { it.startsWith(typed, ignoreCase = true) } ?: options.firstOrNull() ?: typed)
+        if (typed.isNotEmpty()) toggle(same ?: options.firstOrNull { fold(it).startsWith(wanted) } ?: options.firstOrNull() ?: typed)
     }
     for (label in options) Item(label, Symbol.Label, color = labelColor(label), chosen = label in chosen) { toggle(label) }
     if (typed.isNotEmpty() && same == null) Item("Create @$typed", Symbol.Plus) { toggle(typed) }
@@ -325,7 +366,7 @@ fun Ui.pickWait(tasks: List<Task>, done: () -> Unit = {}) = sheet(if (tasks.size
     else listOf(
         Triple("Tomorrow", addDays(today, 1), Symbol.Tomorrow), Triple("Weekend", weekend(today), Symbol.Weekend), Triple("Next week", nextWeek(today), Symbol.Week), Triple("Next month", addMonths(monthStart(today), 1), Symbol.Calendar),
     ).filter { it.first.contains(query, ignoreCase = true) }.distinctBy { it.second }.sortedBy { it.second }
-    val others = remember(state, query) { single?.let { task -> waitCandidates(state.data.tasks, task).filter { it.id != task.waitsFor && it.content.contains(query, ignoreCase = true) }.sortedWith(byPosition).take(30) }.orEmpty() }
+    val others = remember(state, query) { single?.let { task -> waitCandidates(state.data.tasks, task).filter { it.id != task.waitsFor && fold(query) in fold(it.content) }.sortedWith(byPosition).take(30) }.orEmpty() }
     fun pick(vararg input: Pair<String, Any?>) {
         close()
         actions.wait(tasks.mapNotNull { state.task(it.id) }, jsonOf(*input))

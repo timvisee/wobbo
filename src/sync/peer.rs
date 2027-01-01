@@ -22,6 +22,8 @@ pub const PATH: &str = "/api/sync/v1/changes";
 pub const HELLO: &str = "/api/sync/v1";
 /// Everything that a key has access to, in the format of an export.
 pub const EXPORT: &str = "/api/sync/v1/export";
+/// Projects, sections and people in one answer.
+const MAX_PLACES: usize = 50_000;
 const MAX_HELLO: usize = 16 * 1024;
 
 pub struct Peer {
@@ -211,6 +213,10 @@ impl Peer {
             .get(format!("{}{PATH}", self.address))
             .query(&[("cursor", cursor.unwrap_or_default())]);
         let (body, permit) = read(app, request, token, MAX_ANSWER).await?;
+        let too_large = || Failure::Temporary("This account is too large".to_owned());
+        if !crate::bulk::fits(&body) {
+            return Err(too_large());
+        }
         let page: Page = serde_json::from_slice(&body).map_err(|_| odd())?;
         if page.version > VERSION {
             let problem = "The other server is newer, update this one to sync with it";
@@ -220,6 +226,15 @@ impl Peer {
             return Err(odd());
         }
         let answer = Answer::read(page).map_err(|_| odd())?;
+        // These are all done at once, while others wait.
+        if answer.projects.len()
+            + answer.sections.len()
+            + answer.people.len()
+            + answer.members.len()
+            > MAX_PLACES
+        {
+            return Err(too_large());
+        }
         Ok(Answer {
             _permit: permit,
             ..answer

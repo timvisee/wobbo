@@ -68,7 +68,7 @@ class State(val data: Data, val today: String, /** Projects that are only there 
     /** What can be done now. */
     val available: List<Task> by lazy { if (waiting.isEmpty()) open else open.filter { !isWaiting(it) } }
 
-    val labels: List<String> by lazy { (data.labels.map { it.name } + open.flatMap { it.labels }).distinct().sortedWith(String.CASE_INSENSITIVE_ORDER) }
+    val labels: List<String> by lazy { (data.labels.map { it.name } + open.flatMap { it.labels }).distinct().sortedWith(natural) }
     fun label(name: String): Label? = data.labels.find { it.name == name }
 
     /** Tells people apart by color. Everyone keeps the same one as long as it's free, starting with who came first. */

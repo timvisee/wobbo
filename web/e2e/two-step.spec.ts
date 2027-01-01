@@ -43,7 +43,9 @@ test('signs in with a code from an app, or a backup code', async ({ app, browser
   await dialog.getByLabel('Code').fill('000')
   await dialog.getByRole('button', { name: 'Turn on' }).click()
   await expect(dialog.getByRole('alert')).toContainText('This code is wrong')
-  // The one before, as each works once.
+  // The one before, as each works once. Not right before it's two ago.
+  const left = 30_000 - (Date.now() % 30_000)
+  if (left < 4000) await page.waitForTimeout(left)
   await dialog.getByLabel('Code').fill(totp(secret, -1))
   await dialog.getByRole('button', { name: 'Turn on' }).click()
   await expect(page.getByText('10 backup codes left')).toBeVisible()

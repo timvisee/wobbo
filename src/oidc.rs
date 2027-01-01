@@ -322,10 +322,18 @@ async fn finish(app: &App, headers: &HeaderMap, query: Callback) -> Result<Respo
             audit::record(&mut conn, Area::Accounts, &user_id, action).await?;
         }
     }
+    let clear = auth::set_cookie(app, FLOW_COOKIE, "", 0);
+    if connecting {
+        // Who does that is signed in already.
+        return Ok((
+            AppendHeaders([(header::SET_COOKIE, clear)]),
+            Redirect::to(&to),
+        )
+            .into_response());
+    }
     let session = auth::start_session(app, &mut conn, headers, &user_id).await?;
     let action = format!("Signed in with {}", config.name);
     audit::record(&mut conn, Area::SignIn, &user_id, &action).await?;
-    let clear = auth::set_cookie(app, FLOW_COOKIE, "", 0);
     Ok((
         AppendHeaders([(header::SET_COOKIE, session), (header::SET_COOKIE, clear)]),
         Redirect::to(&to),

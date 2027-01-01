@@ -110,6 +110,32 @@ async fn shows_what_others_do() {
     .await;
     assert_eq!(panel(&mut bob).await[0], seen("assigned", "Dishes"));
 
+    // Along with what it is part of too.
+    let top = anna
+        .task(json!({ "content": "Clean", "project_id": project }))
+        .await;
+    let mut part = task.clone();
+    part["parent_id"] = json!(top);
+    anna.task(part).await;
+    assert_eq!(unread(&mut bob).await, 1);
+    let today = json!({ "today": "2026-12-30" });
+    anna.ok("POST", &format!("/tasks/{top}/complete"), today)
+        .await;
+    assert_eq!(unread(&mut bob).await, 0);
+
+    // It was made without a connection, and only arrives now.
+    let mut late = task.clone();
+    late["at"] = json!(chrono::Utc::now().timestamp_millis() - 3 * 3_600_000);
+    let late = anna.task(late).await;
+    assert_eq!(unread(&mut bob).await, 1);
+    bob.ok("POST", "/notices/read", json!({ "task_id": late }))
+        .await;
+    // Coming back from the trash isn't news.
+    anna.ok("DELETE", &format!("/tasks/{late}"), NONE).await;
+    anna.ok("POST", &format!("/tasks/{late}/restore"), NONE)
+        .await;
+    assert_eq!(unread(&mut bob).await, 0);
+
     // Without access there is nothing to see.
     anna.task(task).await;
     assert_eq!(unread(&mut bob).await, 1);

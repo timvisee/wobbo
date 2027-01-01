@@ -5,6 +5,9 @@
 
 package com.timvisee.wobbo.core
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class Span(val start: Int, val end: Int, /** Was there before typing, so a tap doesn't give it a meaning. */ val fixed: Boolean = false) {
     fun overlaps(from: Int, to: Int) = from < end && to > start
 }
@@ -338,17 +341,22 @@ private class Parser(val text: String, val context: Context) {
 
     /** Find the last name after a symbol. Names may contain spaces, the longest wins. */
     fun <T> named(kind: Kind, symbol: Char, options: List<T>, names: (T) -> List<String>): T? {
-        val candidates = options.flatMap { option -> names(option).map { it.lowercase() to option } }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.length }
+        val candidates = options.flatMap { option -> names(option).map { it to option } }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.length }
         if (candidates.isEmpty()) return null
         for (at in text.indices.reversed()) {
             if (text[at] != symbol || (at > 0 && !text[at - 1].isWhitespace())) continue
-            val rest = text.substring(at + 1).lowercase()
-            val found = candidates.find { (name) -> rest.startsWith(name) && ENDS.containsMatchIn(rest.substring(name.length)) } ?: continue
+            // Not in lower case first, as some letters are two then.
+            val found = candidates.find { (name) -> text.startsWith(name, at + 1, ignoreCase = true) && ENDS.containsMatchIn(text.substring(at + 1 + name.length)) } ?: continue
             if (claim(kind, at, at + 1 + found.first.length)) return found.second
         }
         return null
     }
 }
+
+private val OFTEN = Regex("^\\s*(?:daily|weekly|monthly|yearly|annually)\\b", RegexOption.IGNORE_CASE)
+
+/** When there is no name in front of it, where “weekly” can only be a repeat. */
+fun parseDate(text: String, context: Context) = parse(if (OFTEN.containsMatchIn(text)) "- $text" else text, context)
 
 fun parse(text: String, context: Context): Parsed = with(Parser(text, context)) {
     val today = context.today
@@ -489,7 +497,16 @@ fun reschedule(current: Schedule, parsed: Parsed, today: String): Schedule {
     var date = if (Kind.Date in typed || Kind.Repeat in typed || Kind.Time in typed) parsed.dueDate else current.dueDate
     // A time says nothing about the date, and neither does something like "every
     // day", as opposed to "every Friday".
-    val vague = Kind.Date !in typed && (Kind.Repeat !in typed || "BY" !in parsed.recurrence!!)
-    if (vague && current.dueDate != null && (Kind.Repeat !in typed || current.dueDate >= today)) date = current.dueDate
-    return Schedule(date, parsed.dueTime ?: current.dueTime, parsed.recurrence ?: current.recurrence)
+    // “Every month” is on the day of the date, as opposed to “every 15th”.
+    val repeat = parsed.matches.find { it.kind == Kind.Repeat }?.text.orEmpty()
+    val monthly = Regex("FREQ=MONTHLY.*BYMONTHDAY=\\d").containsMatchIn(parsed.recurrence.orEmpty()) && !OWN_DAY.containsMatchIn(repeat)
+    // “Every 5 jan” has a date too, as opposed to “every 2 years”.
+    val yearly = parsed.recurrence == "FREQ=YEARLY" && repeat.any { it.isDigit() } && !Regex("year|annual", RegexOption.IGNORE_CASE).containsMatchIn(repeat)
+    val vague = Kind.Date !in typed && (Kind.Repeat !in typed || monthly || (!yearly && "BY" !in parsed.recurrence!!))
+    var recurrence = parsed.recurrence ?: current.recurrence
+    if (vague && current.dueDate != null && (Kind.Repeat !in typed || current.dueDate >= today)) {
+        date = current.dueDate
+        if (monthly) recurrence = recurrence!!.replace(Regex("BYMONTHDAY=\\d+"), "BYMONTHDAY=${date.substring(8).toInt()}")
+    }
+    return Schedule(date, parsed.dueTime ?: current.dueTime, recurrence)
 }

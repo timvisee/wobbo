@@ -26,8 +26,7 @@ impl<T: DeserializeOwned> FromRequest<App> for Bulk<T> {
         let body = Bytes::from_request(request, app)
             .await
             .map_err(IntoResponse::into_response)?;
-        let (objects, values) = count(&body);
-        if objects > MAX_OBJECTS || values > MAX_VALUES {
+        if !fits(&body) {
             return Err(Error::bad("This is too much at once").into_response());
         }
         let turn = Semaphore::acquire_owned(app.bulk.clone()).await;
@@ -35,6 +34,12 @@ impl<T: DeserializeOwned> FromRequest<App> for Bulk<T> {
         let Json(input) = Json::from_bytes(&body).map_err(IntoResponse::into_response)?;
         Ok(Self(input, turn))
     }
+}
+
+/// Whether this much JSON is fine to read.
+pub fn fits(body: &[u8]) -> bool {
+    let (objects, values) = count(body);
+    objects <= MAX_OBJECTS && values <= MAX_VALUES
 }
 
 /// How many objects and separators there are in JSON, apart from those in text.

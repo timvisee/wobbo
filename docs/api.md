@@ -23,8 +23,8 @@ under `/api` are for the web interface, and can change at any time. The exceptio
 - Moments are in UTC, like `2027-01-31T08:15:00.000Z`. Due dates and times have no timezone.
 - Lists have `items` and a `next_cursor`. Pass that as `cursor` to get the next page, until
   it's null.
-- Errors have a `code` for programs, and a `message` for people. What a key has no
-  access to gives a 404, as if it doesn't exist.
+- Errors have a `code` for programs, and a `message` for people. Something in a project
+  that a key has no access to gives a 404, as if it doesn't exist. Something that a key isn't allowed to do gives a 403.
 - A key can make 1000 requests per minute. `RateLimit-Remaining` says how many are left. After
   that you get a 429, with the seconds to wait in `Retry-After`. Administrators can also limit all requests from one address, 3000 per minute by default.
 - Not sure whether a `POST` arrived? Give it an `Idempotency-Key` with something unique. Sending it

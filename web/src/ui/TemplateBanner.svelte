@@ -20,7 +20,7 @@
     forgetOrigin(id)
     go('/settings/templates', true)
   }
-  /** Returns the template. */
+  /** Returns the template, or nothing when it can't be saved. Then the project stays. */
   function save() {
     const { name, data } = template!
     const { id, color, layout, look } = project
@@ -28,12 +28,13 @@
     const { day, given } = origin!
     const templateId = template!.id
     const next = snapshot({ kind: data.kind, color, layout, look, sections: sectionsOf(id), tasks }, day, given)
+    if (JSON.stringify(next) !== JSON.stringify($state.snapshot(data)) && !saveTemplate(name, next, templateId)) return
     done()
-    if (JSON.stringify(next) !== JSON.stringify($state.snapshot(data))) saveTemplate(name, next, templateId)
-    return findTemplate(templateId)!
+    return findTemplate(templateId)
   }
   function use() {
-    templateDialog.open = { use: true, template: save() }
+    const template = save()
+    if (template) templateDialog.open = { use: true, template }
   }
   async function cancel() {
     const { id } = project
@@ -52,6 +53,14 @@
       <button type="button" class="btn primary use" title="Saves what you changed first" onclick={use}><Icon name="template" size={16} />Use template</button>
       <button type="button" class="btn" onclick={save}>Save template</button>
       <button type="button" class="btn" onclick={cancel}>Cancel</button>
+    </div>
+  </div>
+{:else if origin?.editing}
+  <div class="banner" role="status">
+    <p><strong>The template that you were editing is gone.</strong>You can go on with this as a project.</p>
+    <div class="row">
+      <button type="button" class="btn primary" onclick={() => forgetOrigin(project.id)}>Keep the project</button>
+      <button type="button" class="btn" onclick={done}>Delete it</button>
     </div>
   </div>
 {/if}

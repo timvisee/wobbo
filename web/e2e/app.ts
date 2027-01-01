@@ -1,6 +1,6 @@
 // Starts a server for each test, and has shortcuts for what most tests do.
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -11,16 +11,25 @@ export { expect }
 export const PASSWORD = 'correct horse'
 const BINARY = resolve(process.env.WOBBO_BIN ?? '../target/debug/wobbo')
 
-const freePort = () => new Promise<number>((done) => {
-  const server = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = server.address() as { port: number }
-    server.close(() => done(port))
-  })
+const isFree = (port: number) => new Promise<boolean>((done) => {
+  const server = createServer().once('error', () => done(false)).listen(port, '127.0.0.1', () => server.close(() => done(true)))
 })
+/** Kept with a folder while it's in use, as other tests look for one at the same time. Below those that the system hands out. */
+export async function takePort() {
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000)
+    const taken = join(tmpdir(), `wobbo-port-${port}`)
+    if (!(await mkdir(taken).then(() => true, () => false))) continue
+    const release = () => rm(taken, { recursive: true, force: true })
+    if (await isFree(port)) return { port, release }
+    await release()
+  }
+}
 
 /** Starts a server with an empty database. Returns its address, and how to stop it. */
 export async function startServer(env: Record<string, string> = {}, port?: number) {
-  port ??= await freePort()
+  let release = async () => {}
+  if (port === undefined) ({ port, release } = await takePort())
   const dir = await mkdtemp(join(tmpdir(), 'wobbo-'))
   // On localhost browsers allow everything that otherwise needs HTTPS.
   const url = `http://localhost:${port}`
@@ -34,7 +43,7 @@ export async function startServer(env: Record<string, string> = {}, port?: numbe
     if (i > 100 || process.exitCode !== null) throw new Error('The server did not start: ' + log)
     await new Promise((done) => setTimeout(done, 50))
   }
-  return { url, port, log: () => log, stop: async () => { process.kill(); await exited; await rm(dir, { recursive: true, force: true }) } }
+  return { url, port, log: () => log, stop: async () => { process.kill(); await exited; await rm(dir, { recursive: true, force: true }); await release() } }
 }
 
 export class App {

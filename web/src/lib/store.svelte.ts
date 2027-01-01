@@ -1,6 +1,7 @@
 // Application state, and ways to look things up in it. It holds everything the
 // user can see, so that most of the app works without asking the server.
 
+import { keep } from './keep'
 import { isOn } from './features'
 import { localDate } from './dates'
 import type { Context } from './quickadd'
@@ -158,14 +159,22 @@ export const schedule = ({ due_date, due_time, recurrence }: Schedule): Schedule
 
 /** A preference that is remembered on this device. */
 export function remembered<T extends string>(key: string, fallback: T) {
-  let value = $state((localStorage.getItem(key) as T | null) ?? fallback)
+  let stored: string | null = null
+  try {
+    stored = localStorage.getItem(key)
+  } catch {
+    // Some browsers don't allow it.
+  }
+  let value = $state((stored as T | null) ?? fallback)
+  // Another tab changed it.
+  addEventListener('storage', (event) => { if (event.key === key) value = (event.newValue as T | null) ?? fallback })
   return {
     get value() {
       return value
     },
     set value(next: T) {
       value = next
-      localStorage.setItem(key, next)
+      keep(key, next)
     },
   }
 }

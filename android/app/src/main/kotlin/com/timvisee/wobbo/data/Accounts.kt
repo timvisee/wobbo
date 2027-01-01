@@ -1,5 +1,8 @@
 package com.timvisee.wobbo.data
 
+import com.timvisee.wobbo.notify.SyncWorker
+import java.io.File
+import kotlinx.coroutines.delay
 import android.content.Context
 import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +37,11 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
             val last = prefs.getString("account", null)
             (accounts.find { it.id == last } ?: accounts.firstOrNull())?.let { show(space(it)) }
             list.value = accounts
+            // What is left of those that were removed just before the app was closed.
+            val known = accounts.map { "account ${it.id}" }
+            for (name in File(context.applicationInfo.dataDir, "shared_prefs").list().orEmpty().map { it.removeSuffix(".xml") }) {
+                if (name.startsWith("account ") && name !in known) context.deleteSharedPreferences(name)
+            }
         }
     }
     private val starting = Mutex()
@@ -42,13 +50,19 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
 
     suspend fun space(id: String): Space? {
         start()
-        return withContext(Dispatchers.IO) { list.value?.find { it.id == id }?.let(::space) }
+        return withContext(Dispatchers.IO) { synchronized(spaces) { list.value?.find { it.id == id }?.let(::space) } }
     }
 
     private fun show(space: Space?) {
         val before = opened.value
         if (before === space) return
         before?.rest()
+        // Nothing else looks after those of an account that isn't open.
+        if (before != null) scope.launch {
+            // A page that closes can still change something.
+            delay(500)
+            if (before.connection.value.waiting > 0) SyncWorker.send(context)
+        }
         opened.value = space
         prefs.edit { putString("account", space?.id) }
         if (visible) space?.listen()
@@ -65,14 +79,32 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
     suspend fun add(signedIn: SignedIn): Space = withContext(Dispatchers.IO) {
         start()
         val user = signedIn.data.user!!
-        val known = list.value!!.find { it.server == signedIn.server && it.userId == user.id }
+        val own = list.value!!.filter { it.userId == user.id }
+        val known = own.find { it.server == signedIn.server } ?: own.find { isUpgrade(it.server, signedIn.server) }
         // The one that this replaces shouldn't stay around in the list of devices.
         val previous = known?.session
         val account = Account(known?.id ?: newId(), signedIn.server, user.id, user.name, user.email, signedIn.session)
         database.save(account)
-        val open = synchronized(spaces) { spaces[account.id] }
+        var open = synchronized(spaces) { spaces[account.id] }
+        var replaced = false
+        if (open != null && open.account.server != account.server) {
+            // It keeps using the address that it was made with.
+            open.settle()
+            open.replaced()
+            open = null
+            replaced = true
+        }
         if (open != null) open.signedIn(account, signedIn.data) else Files(context, account.id).saveState(Stored(signedIn.data))
-        list.value = list.value!!.filter { it.id != account.id } + account
+        // Together, or a notification could open the old one again in between.
+        synchronized(spaces) {
+            if (open == null) spaces.remove(account.id)
+            list.value = list.value!!.filter { it.id != account.id } + account
+        }
+        if (replaced) scope.launch {
+            delay(1500)
+            // What the one before still stored.
+            space(account).synchronizeSoon()
+        }
         if (previous != null) scope.launch { runCatching { Api(account.server) { previous }.send("POST", "/auth/logout") } }
         space(account).also {
             show(it)
@@ -81,7 +113,7 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
     }
 
     private suspend fun signedOut(space: Space) {
-        list.value = withContext(Dispatchers.IO) { database.accounts() }
+        list.value = list.value?.map { if (it.id == space.id) space.account else it }
         onRemoved(space.id)
     }
 
@@ -96,5 +128,13 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
             show(left.firstOrNull()?.let { withContext(Dispatchers.IO) { space(it) } })
         }
         list.value = left
+        // What was being typed, among other things. A page that closes still keeps that for a moment.
+        scope.launch {
+            delay(1500)
+            context.deleteSharedPreferences("account ${space.id}")
+        }
     }
 }
+
+/** Whether a server got HTTPS since. Never the other way around. */
+private fun isUpgrade(before: String, now: String) = !before.isEncrypted && now.isEncrypted && before.substringAfter("://") == now.substringAfter("://")

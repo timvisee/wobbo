@@ -1,5 +1,6 @@
 <script lang="ts">
   // Addresses of other services, that are told when something changes.
+  import { givesFocusBack } from '../lib/focus'
   import { api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
   import { askFirst, quoted } from '../lib/question.svelte'
@@ -81,6 +82,7 @@
   /** Only known right after creating it. */
   let secret = $state('')
   let testing = $state('')
+  let saving = $state(false)
 
   function edit(webhook?: Webhook) {
     secret = ''
@@ -90,14 +92,24 @@
       url: webhook?.url ?? '',
       events: [...(webhook?.events ?? Object.keys(EVENTS))],
       limited: !!webhook?.project_ids,
-      projects: [...(webhook?.project_ids ?? [])],
+      // Without those that are gone, which the server refuses.
+      projects: webhook?.project_ids?.filter((id) => project(id)) ?? [],
     }
   }
+  /** Also archived ones that were chosen before. */
+  const choices = $derived([...activeProjects(), ...(form?.projects ?? []).map(project).filter((one) => one !== undefined && one.archived).map((one) => one!)])
   async function save(event: SubmitEvent) {
     event.preventDefault()
     if (!form) return
     if (!form.events.length) return toast('Choose at least one event', { error: true })
     if (form.limited && !form.projects.length) return toast('Choose at least one project', { error: true })
+    if (saving) return
+    saving = true
+    await send()
+    saving = false
+  }
+  async function send() {
+    if (!form) return
     const { id, name, url, events } = form
     const body = { name, url, events, project_ids: form.limited ? form.projects : null }
     if (id) {
@@ -110,8 +122,9 @@
     form = undefined
     load()
   }
-  async function toggle(webhook: Webhook) {
-    await request('PATCH', `/me/webhooks/${webhook.id}`, { enabled: !webhook.enabled })
+  async function toggle(webhook: Webhook, input: HTMLInputElement) {
+    // Shows how it still is when that fails.
+    if (!(await request('PATCH', `/me/webhooks/${webhook.id}`, { enabled: !webhook.enabled }))) input.checked = webhook.enabled
     refresh()
   }
   async function test(webhook: Webhook) {
@@ -128,8 +141,8 @@
     if (!id || !(await askFirst({ title: `Make a new secret for ${quoted(form!.name)}?`, text: 'The current one stops working right away.', button: 'Make new secret', danger: true }))) return
     const renewed = await request<{ secret: string }>('POST', `/me/webhooks/${id}/secret`)
     if (!renewed) return
+    // The form stays, as it can have changes that aren't saved.
     secret = renewed.secret
-    form = undefined
   }
   async function remove(webhook: Webhook) {
     if (!(await askFirst({ title: `Delete the webhook ${quoted(webhook.name)}?`, text: 'It won’t hear about changes anymore.', button: 'Delete webhook', danger: true }))) return
@@ -164,7 +177,7 @@
     {#if data.webhooks.length}
       <ul>
         {#each data.webhooks as webhook (webhook.id)}
-          <li>
+          <li {@attach givesFocusBack}>
             <div class="row top">
               <div class="grow">
                 <strong>{webhook.name}</strong>
@@ -178,7 +191,7 @@
               <p class="problem small" role="alert">{webhook.problem} Turn it on again once that’s fixed.</p>
             {/if}
             <div class="row controls small">
-              <label class="row"><input type="checkbox" checked={webhook.enabled} onchange={() => toggle(webhook)} aria-label="{webhook.name} is on" />{webhook.enabled ? 'On' : 'Off'}</label>
+              <label class="row"><input type="checkbox" role="switch" checked={webhook.enabled} onchange={(event) => toggle(webhook, event.currentTarget)} aria-label="{webhook.name} is on" />On</label>
               <button type="button" class="link" aria-busy={testing === webhook.id} disabled={!!testing} onclick={() => test(webhook)}>{testing === webhook.id ? 'Sending…' : 'Send a test'}</button>
               <button type="button" class="link" aria-expanded={open === webhook.id} onclick={() => show(webhook)}>Deliveries</button>
               <span class={['status', webhook.last?.error ? 'failed' : 'muted']}>
@@ -209,7 +222,7 @@
       </ul>
     {/if}
     {#if form}
-      <form onsubmit={save}>
+      <form onsubmit={save} {@attach givesFocusBack}>
         <label class="stack">Name<input class="field" required maxlength="100" placeholder="Who is it for?" bind:value={form.name} {@attach (element) => element.focus()} /></label>
         <label class="stack">Address<input class="field" type="url" required maxlength="2000" placeholder="https://" bind:value={form.url} aria-describedby="webhook-address" /></label>
         <p id="webhook-address" class="small muted hint">{data.local ? 'Can be on your own network too, such as http://homeassistant.local:8123.' : 'Has to be public. Only administrators may be able to use addresses on the network of the server.'}</p>
@@ -225,12 +238,12 @@
           <label class="option"><input type="radio" name="webhook-scope" value={true} bind:group={form.limited} />Only these</label>
           {#if form.limited}
             <div class="projects">
-              {#each activeProjects() as { id, name } (id)}<label class="option"><input type="checkbox" value={id} bind:group={form.projects} />{name}</label>{/each}
+              {#each choices as { id, name } (id)}<label class="option"><input type="checkbox" value={id} bind:group={form.projects} />{name}</label>{/each}
             </div>
           {/if}
         </fieldset>
         <div class="row buttons">
-          <button class="btn primary">{form.id ? 'Save' : 'Create webhook'}</button>
+          <button class="btn primary" disabled={saving}>{form.id ? 'Save' : 'Create webhook'}</button>
           <button type="button" class="btn" onclick={() => (form = undefined)}>Cancel</button>
           {#if form.id}<button type="button" class="link small" onclick={renew}>New secret</button>{/if}
         </div>

@@ -39,11 +39,12 @@ impl Turns {
         }
     }
 
-    /// Who follows someone, or the first when they don't take turns.
-    pub fn after(&self, current: Option<&str>) -> Option<&String> {
+    /// Who follows someone, or the first when they don't take turns. Skips who
+    /// isn't active, they keep their place for when they come back.
+    pub fn after(&self, current: Option<&str>, active: &[String]) -> Option<&String> {
         let at = self.0.iter().position(|id| Some(id.as_str()) == current);
-        self.0
-            .get(at.map_or(0, |at| (at + 1) % self.0.len().max(1)))
+        let (before, from) = self.0.split_at(at.map_or(0, |at| at + 1));
+        from.iter().chain(before).find(|id| active.contains(id))
     }
 }
 
@@ -102,7 +103,7 @@ pub async fn leave(conn: &mut Conn, project_id: &str, user_id: &str) -> Result<(
     for (id, text, mut assignee) in tasks {
         let mut turns = Turns::from(text);
         if assignee.as_deref() == Some(user_id) {
-            assignee = turns.after(Some(user_id)).cloned();
+            assignee = turns.after(Some(user_id), &members).cloned();
         }
         turns.retain(&members);
         sqlx::query("UPDATE tasks SET turns = $1, assignee_id = $2 WHERE id = $3")

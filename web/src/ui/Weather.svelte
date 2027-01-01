@@ -23,21 +23,29 @@
   let next = 0
   /** Rises with every slow frame. */
   let slow = 0
+  /** Half as much with every step, for a device that can't keep up. After the last one it stands still. */
+  let less = 0
+  const LEAST = 2
+  /** Opening a page takes a moment, which says nothing about how fast this is. */
+  let settled = 0
+  let seen = true
   let width = 0
   let height = 0
   const any = (from: number, to: number) => from + Math.random() * (to - from)
   const oneOf = <T,>(list: T[]) => list[Math.floor(any(0, list.length))]
-  const busy = () => !document.hidden && !calm?.matches && slow < 12 && (!!KINDS[season] || fireworks)
+  const busy = () => seen && !document.hidden && !calm?.matches && less <= LEAST && (!!KINDS[season] || fireworks)
 
   function wake() {
     if (frame || !canvas || !calm) return
     last = 0
-    if (busy()) frame = requestAnimationFrame(draw)
-    else canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
+    settled = performance.now() + 1500
+    // Right away, so that it's there along with the landscape.
+    draw(performance.now())
   }
 
   function draw(time: number) {
     frame = 0
+    if (!seen || document.hidden) return
     // Half of the frames look the same, for half of the work.
     if (last && time - last < 28) {
       frame = requestAnimationFrame(draw)
@@ -46,29 +54,37 @@
     const pen = canvas?.getContext('2d')
     if (!canvas || !pen) return
     const step = Math.min(0.04, (time - (last || time)) / 1000)
-    const scale = Math.min(1.5, devicePixelRatio)
-    // Leave it out on a device that can't keep up.
-    if (last) slow = Math.max(0, slow + (time - last > 50 ? 1 : -0.25))
+    // Nobody sees more detail than this in something that moves, but a large screen has a lot to fill.
+    const area = canvas.clientWidth * canvas.clientHeight
+    const scale = Math.min(1.5, devicePixelRatio, Math.max(0.75, Math.sqrt(2_000_000 / (area || 1)))) / 2 ** Math.min(1, less)
+    if (last && time > settled) slow = Math.max(0, slow + (time - last > 50 ? 1 : -0.25))
+    if (slow >= 8) {
+      slow = 0
+      less++
+    }
     last = time
     if (canvas.width !== Math.round(canvas.clientWidth * scale) || canvas.height !== Math.round(canvas.clientHeight * scale)) {
       width = canvas.clientWidth
       height = canvas.clientHeight
       canvas.width = Math.round(width * scale)
       canvas.height = Math.round(height * scale)
-      bits = []
+      // What is there already stays in place when there is only less detail.
+      bits = bits.filter(({ x, y }) => x <= width && y <= height)
     }
     pen.setTransform(scale, 0, 0, scale, 0, 0)
     pen.clearRect(0, 0, width, height)
     const kind = KINDS[season]
     if (kind) fall(pen, kind, step)
-    if (fireworks) light(pen, step, scale)
+    const moves = busy()
+    // Snow can hang still in the air, but fireworks can't.
+    if (fireworks && moves) light(pen, step, scale)
     pen.globalAlpha = 1
-    if (busy()) frame = requestAnimationFrame(draw)
-    else pen.clearRect(0, 0, width, height)
+    if (moves) frame = requestAnimationFrame(draw)
   }
 
   function fall(pen: CanvasRenderingContext2D, kind: Kind, step: number) {
-    const count = Math.round(kind.count * Math.min(1.4, Math.max(0.25, Math.sqrt((width * height) / 960_000))))
+    const count = Math.round(kind.count * Math.min(1.4, Math.max(0.25, Math.sqrt((width * height) / 960_000))) / 2 ** Math.min(1, less))
+    bits.length = Math.min(bits.length, count)
     while (bits.length < count) bits.push({ x: any(0, width), y: any(-20, height), size: any(...kind.size), fall: any(...kind.fall), at: any(0, 7), color: oneOf(kind.colors) })
     pen.globalAlpha = kind.leaf ? 0.95 : 0.85
     for (const bit of bits) {
@@ -139,17 +155,23 @@
     void [season, fireworks]
     bits = []
     rockets = []
+    less = slow = 0
     untrack(wake)
   })
   onMount(() => {
-    // Once the page is there, as signing in comes first.
-    const timer = setTimeout(() => {
-      calm = matchMedia('(prefers-reduced-motion: reduce)')
-      calm.addEventListener('change', wake)
+    calm = matchMedia('(prefers-reduced-motion: reduce)')
+    calm.addEventListener('change', wake)
+    // Not while it's scrolled out of sight.
+    const view = new IntersectionObserver((entries) => {
+      const now = entries.at(-1)!.isIntersecting
+      if (now === seen) return
+      seen = now
       wake()
-    }, 1500)
+    })
+    view.observe(canvas!)
+    wake()
     return () => {
-      clearTimeout(timer)
+      view.disconnect()
       calm?.removeEventListener('change', wake)
       cancelAnimationFrame(frame)
     }

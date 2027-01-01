@@ -5,14 +5,15 @@
 // can be reached. Once it is empty, the state is loaded from the server again to
 // pick up changes by others. The server handles changes that are sent twice.
 
+import { keep } from './keep'
 import { forgetDrafts } from './drafts'
 import { ApiError, api, apiChanged, isUnreachable } from './api'
-import { addChanges, atRisk, clearData, isUsable, loadChanges, loadData, loadValue, recoverChanges, removeChange, saveData, saveValue, type Change, type Stored } from './local'
+import { addChanges, atRisk, clearData, isUsable, loadChanges, loadData, loadValue, keepAgain, recoverChanges, removeChange, saveData, saveValue, type Change, type Stored } from './local'
 import { merge, plain } from './merge'
 import { replay } from './replay'
 import { addNotice, clearNotices } from './notices.svelte'
 import { SERVER, store } from './store.svelte'
-import { showError, toast } from './toasts.svelte'
+import { dismissUndo, showError, toast } from './toasts.svelte'
 import type { AuthInfo, Comment, Data } from './types'
 
 const RETRY_MS = 5000
@@ -25,6 +26,8 @@ export const connection = $state({
   online: true,
   /** Number of changes that were not sent yet. */
   waiting: 0,
+  /** How many of those can still be undone, which is why they wait. */
+  held: 0,
   /** Whether the latest state was loaded since opening the app. */
   loaded: false,
   /** Increases when something may have changed elsewhere, for what isn't part of the state. */
@@ -84,12 +87,13 @@ export const change = (method: string, path: string, body: unknown, apply: () =>
 
 /** Make several changes at once, which is a lot faster than one by one. */
 export function changeAll(steps: Step[]) {
-  if (!steps.length) return
+  const user = store.user?.id
+  // The session can end right before, and then there is nobody to keep it for.
+  if (!steps.length || !user) return
   revision++
   for (const { apply } of steps) apply()
   connection.waiting += steps.length
   saving += steps.length
-  const user = store.user!.id
   addChanges(steps.map(({ method, path, body, name }) => ({ user, method, path, body: $state.snapshot(body), name, at: Date.now() }))).finally(() => {
     saving -= steps.length
     connection.unsaved = atRisk()
@@ -100,6 +104,94 @@ export function changeAll(steps: Step[]) {
   // Ask the browser not to clean up, now that it holds something of value.
   if (!connection.online) navigator.storage?.persist?.()
 }
+
+// Changes that can't be undone on the server wait here for a moment.
+
+/** When they are sent anyway, such as when the page was closed. */
+export const HOLD_SECONDS = 30
+/** Those that don't have to wait any longer, by when they would be sent. */
+const released = new Set<number>()
+const holding = new Map<number, { path: string; user: string }>()
+/** Undone while they couldn't be taken out of the queue, such as on a full disk. Never sent. */
+const undone = new Set<number>()
+const isHeld = ({ after }: Change) => !!after && after > Date.now() && !released.has(after) && !leftBehind().includes(after)
+
+const LEFT = 'released'
+/** Those of pages that closed, which nobody can undo anymore. */
+function leftBehind(): number[] {
+  try {
+    return JSON.parse(localStorage.getItem(LEFT) ?? '[]').filter((after: number) => after > Date.now())
+  } catch {
+    return []
+  }
+}
+
+/** Send them now. */
+function release(after?: number) {
+  for (const each of after ? [after] : [...holding.keys()]) if (holding.delete(each)) released.add(each)
+}
+
+/** Delete something, but only tell the server once it's too late to undo that. */
+export function deleteLater(path: string, name: string, apply: () => void, restore: () => void) {
+  const user = store.user?.id
+  if (!user) return { send() {}, undo: async () => false }
+  revision++
+  apply()
+  let after = Date.now() + HOLD_SECONDS * 1000
+  while (holding.has(after)) after++
+  holding.set(after, { path, user })
+  connection.waiting++
+  connection.held++
+  saving++
+  const stored = addChanges([{ user, method: 'DELETE', path, name, at: Date.now(), after }]).finally(() => {
+    saving--
+    connection.unsaved = atRisk()
+    synchronize()
+  })
+  announce = true
+  saveSoon()
+  return {
+    send() {
+      if (!holding.has(after)) return
+      release(after)
+      synchronize()
+    },
+    /** Returns whether that was still possible. */
+    async undo(): Promise<boolean> {
+      // From here on, closing the page doesn't send it.
+      if (!holding.delete(after)) return false
+      await stored
+      let done = false
+      // Not while it's being sent.
+      await exclusively(async () => {
+        try {
+          const change = (await loadChanges(user)).find((change) => change.after === after)
+          if (!change || store.user?.id !== user) return
+          await removeChange(change)
+        } catch {
+          undone.add(after)
+        }
+        revision++
+        restore()
+        done = true
+      })
+      announce = true
+      saveSoon()
+      synchronize()
+      return done
+    },
+  }
+}
+// It's what someone wanted, and nobody can undo it anymore.
+addEventListener('pagehide', () => {
+  if (!holding.size) return
+  // When this doesn't work they are sent a bit later.
+  keep(LEFT, JSON.stringify([...leftBehind(), ...holding.keys()]))
+  // It stays in the queue too, for when this doesn't arrive. Never overtake other
+  // changes, such as those that move tasks out of a project that is deleted.
+  if (connection.waiting <= holding.size) for (const { path, user } of holding.values()) fetch(`/api${path}`, { method: 'DELETE', headers: { 'x-wobbo-user': user }, keepalive: true }).catch(() => {})
+  release()
+})
 
 // Storing the state takes a while when there is a lot, so it is done once for
 // changes that follow each other quickly. The changes themselves don't wait.
@@ -130,6 +222,9 @@ addEventListener('beforeunload', (event) => atRisk() && event.preventDefault())
  */
 export async function request<T = true>(method: string, path: string, body?: unknown, refused: (error: Error) => void = showError): Promise<T | undefined> {
   // It may build on earlier changes.
+  release()
+  // Also when it can still be undone in another tab.
+  if (store.user) for (const { after } of (await loadChanges(store.user.id).catch(() => [])).filter(isHeld)) released.add(after!)
   await synchronize()
   const { online } = connection
   try {
@@ -156,10 +251,11 @@ export async function request<T = true>(method: string, path: string, body?: unk
 
 /** Load something that isn't part of the state, or what it was last time. */
 export async function load<T>(path: string): Promise<T | undefined> {
+  const started = session
   try {
     const result = await api<T>('GET', path)
-    // Not for everything that is ever searched for.
-    if (!path.includes('search=')) saveValue(path, result).catch(() => {})
+    // Not for everything that is ever searched for, or after signing out.
+    if (started === session && !path.includes('search=')) saveValue(path, result).catch(() => {})
     return result
   } catch (error) {
     if ((error as ApiError).status === CLOSED) closed(error as ApiError)
@@ -221,14 +317,22 @@ async function sendChanges() {
   // Another tab may have dealt with it.
   if (!changes.some(({ id }) => id === connection.stuck?.change.id)) connection.stuck = undefined
   let sent = 0
+  let held = 0
   for (const change of changes) {
-    if (!(await send(change))) break
+    const gone = undone.has(change.after ?? 0)
+    if (!gone && isHeld(change)) {
+      held++
+      retry(change.after! - Date.now())
+      continue
+    }
+    if (!gone && !(await send(change))) break
     await removeChange(change)
     sent++
     // Shows that it gets somewhere when there are many.
     connection.waiting = changes.length - sent + saving
   }
   connection.unsaved = atRisk()
+  connection.held = held
   connection.waiting = changes.length - sent + saving
   if (sent) tabs.postMessage('changed')
 }
@@ -517,7 +621,10 @@ tabs.onmessage = async () => {
   if (isUsable(data) && data.user?.id === store.user.id) {
     show(data, tag)
     const changes = await loadChanges(data.user.id).catch(() => undefined)
-    if (changes) connection.waiting = changes.length + saving
+    if (changes) {
+      connection.waiting = changes.length + saving
+      connection.held = changes.filter(isHeld).length
+    }
     if (changes && !changes.length && connection.stuck) synchronizeSoon()
   } else {
     synchronizeSoon()
@@ -559,9 +666,13 @@ export async function start() {
 /** Called when the session ended, while there is still something to save what is being typed. */
 export const onSignedOut = new Set<() => void>()
 
+/** Increases when a session ends, as what was asked for in it can still arrive. */
+let session = 0
 /** The session ended. Changes that were not sent stay until the next one. */
 async function signedOut() {
+  session++
   for (const save of onSignedOut) save()
+  dismissUndo()
   events?.close()
   events = undefined
   clearTimeout(saveTimer)
@@ -571,5 +682,5 @@ async function signedOut() {
   shown = undefined
   await clearData().catch(() => {})
   tabs.postMessage('changed')
-  await start()
+  await start().finally(keepAgain)
 }

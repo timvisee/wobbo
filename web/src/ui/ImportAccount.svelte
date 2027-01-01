@@ -29,7 +29,6 @@
     const controller = (loading = new AbortController())
     try {
       const found = await loadAccount({ ...$state.snapshot(choices), token: token.trim(), signal: controller.signal, progress: (text, found) => { progress = text; count = found } }, { today: store.today, newId })
-      token = ''
       progress = 'Looking for what is here already…'
       count = undefined
       if (!controller.signal.aborted) await onfound(found)

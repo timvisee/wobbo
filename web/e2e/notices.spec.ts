@@ -23,6 +23,8 @@ test('shows what others did, until it is read', async ({ app, browser }) => {
   await expect(bob.page.locator('dialog[open]')).toContainText('Dishes')
   await bob.page.keyboard.press('Escape')
   await expect(his).toHaveAccessibleName('Notifications, 1 unread')
+  // Closing it goes back in the history, which would stop the next page from loading.
+  await expect(bob.page).not.toHaveURL(/task=/)
   // Opening the task in another way counts too.
   await bob.page.goto(`${app.url}/project/${project}`)
   await bob.page.getByText('Bins').first().click()
@@ -47,4 +49,29 @@ test('can be found and used on a phone', async ({ app }) => {
   await page.getByRole('link', { name: 'Notification settings' }).click()
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('opens from the search, also when the sidebar is hidden', async ({ app }) => {
+  const { page } = app
+  const fromSearch = async () => {
+    await page.getByRole('combobox', { name: 'Search' }).fill('notif')
+    await page.getByRole('option', { name: /^Notifications/ }).first().click()
+    await expect(page.getByText('All quiet')).toBeVisible()
+  }
+  await page.keyboard.press('/')
+  await fromSearch()
+  // It keeps the keyboard focus.
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('All quiet')).toHaveCount(0)
+  await page.keyboard.press('g')
+  await page.keyboard.press('n')
+  await expect(page.getByText('All quiet')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Hide sidebar' }).click()
+  await page.keyboard.press('/')
+  await fromSearch()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 390, height: 760 })
+  await page.getByRole('button', { name: 'Search' }).last().click()
+  await fromSearch()
 })

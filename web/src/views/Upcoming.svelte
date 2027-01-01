@@ -1,7 +1,9 @@
 <script lang="ts">
   import { isFlexible, isOverdue } from '../lib/chores'
-  import { updateTask } from '../lib/actions'
+  import { updateTasks } from '../lib/actions'
   import { addDays, format, formatDate, weekday } from '../lib/dates'
+  import { clearSelection, targetsOf } from '../lib/selection.svelte'
+  import { offerUnfinished } from '../lib/unfinished'
   import { settings } from '../lib/settings.svelte'
   import { isWaiting, openTasks, sorted, store, task } from '../lib/store.svelte'
   import type { Task } from '../lib/types'
@@ -34,7 +36,13 @@
 
   function move(id: string, due_date: string) {
     const moved = task(id)
-    if (moved && !(moved.due_date && dayOf(moved) === due_date)) updateTask(moved, { due_date })
+    if (!moved) return
+    // The rest of the selection comes along.
+    const all = targetsOf(moved).filter((each) => !(each.due_date && dayOf(each) === due_date))
+    if (targetsOf(moved).length > 1) {
+      if (all.length) updateTasks(all, () => ({ due_date }), 'rescheduled')
+      clearSelection()
+    } else if (all.length) updateTasks(all, () => ({ due_date }), 'rescheduled')
   }
 
   // The strip shows which day is being looked at.
@@ -96,7 +104,7 @@
         <button type="button" class="icon-btn" title="Add task" aria-label="Add task on {format(day, { dateStyle: 'full' })}" onclick={() => (adding = day)}><Icon name="plus" /></button>
       </div>
       <FewTasks tasks={byDay[day] ?? []} most={10} showProject hideDate showWaiting={view.waiting} ondrop={(_, id) => move(id, day)} />
-      {#if adding === day}<TaskEditor defaults={{ due_date: day }} onclose={() => stopAdding(day)} />{/if}
+      {#if adding === day}<TaskEditor defaults={{ due_date: day }} onclose={() => stopAdding(day)} onunfinished={offerUnfinished} />{/if}
     </section>
   {/each}
   <button type="button" class="btn" onclick={() => (count += 14)}>Show two more weeks</button>

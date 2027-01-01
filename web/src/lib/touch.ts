@@ -1,5 +1,6 @@
 // Gestures and other things that only matter on phones.
 
+import { keep } from './keep'
 import { toast } from './toasts.svelte'
 
 /** Holding this long picks something up to drag it, see TaskList. */
@@ -38,7 +39,8 @@ export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => 
       if (start) return stop()
       if (event.pointerType !== 'touch' || !allowed() || event.clientX < EDGE || event.clientX > innerWidth - EDGE) return
       if (performance.now() - scrolledAt < 120) return
-      if ((event.target as Element).closest('[popover]')) return
+      // With a menu open, this only closes that.
+      if (document.querySelector('[popover=auto]:popover-open')) return
       start = { id: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp, width: element.offsetWidth }
       addEventListener('pointermove', move)
       addEventListener('pointerup', up)
@@ -64,7 +66,7 @@ export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => 
       if (last) ended = event.timeStamp
       stop()
       if (!last?.armed) return
-      localStorage.setItem('swiped', 'yes')
+      keep('swiped', 'yes')
       ondone(last.x > 0)
     }
     /** Letting go is not a tap. */
@@ -86,8 +88,9 @@ export function swipes(allowed: () => boolean, onmove: (swipe: Swipe | null) => 
 
 /** Mentions swiping once, to someone who checks off tasks without it. */
 export function suggestSwiping() {
-  if (localStorage.getItem('swiped') || !matchMedia('(hover: none)').matches) return
-  localStorage.setItem('swiped', 'told')
+  // Not over an open task, where there are things to read and press.
+  if (localStorage.getItem('swiped') || document.querySelector('dialog[open]') || !matchMedia('(hover: none)').matches) return
+  keep('swiped', 'told')
   toast('You can also swipe a task: right to complete it, left to pick a date', { action: { label: 'Got it', run: () => {} }, seconds: 12 })
 }
 
@@ -99,6 +102,11 @@ export function pullsDown(dialog: HTMLDialogElement) {
   const scrolled = (element: Element | null): boolean => !!element && dialog.contains(element) && (element.scrollTop > 0 || scrolled(element.parentElement))
   const down = (event: TouchEvent) => {
     start = undefined
+    // A second finger ends it.
+    if (pulled) {
+      dialog.style.transition = dialog.style.translate = ''
+      pulled = 0
+    }
     const target = event.target as Element
     if (event.touches.length > 1 || !matchMedia('(max-width: 760px)').matches || scrolled(target)) return
     // A text that has the focus is for selecting, and the others drag by themselves.

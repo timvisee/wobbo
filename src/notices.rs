@@ -111,7 +111,7 @@ pub async fn settle(conn: &mut Conn, changes: &[Change]) -> Result<()> {
             .execute(&mut *conn)
             .await?;
         }
-        let done = change.completed.is_some();
+        let done = crate::activity::completed(change);
         let moved = before.due_date != after.due_date || before.due_time != after.due_time;
         if done || moved {
             sqlx::query(

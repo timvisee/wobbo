@@ -23,6 +23,9 @@
   import type { Change, Details as Input, GuestTask } from './changes'
   import { account, change, current, guest, incognito, unlock } from './guest.svelte'
   import Loading from '../ui/Loading.svelte'
+  import { copy } from '../lib/clipboard'
+  import { linesOf } from '../lib/lines'
+  import { momentIn } from '../wall/wall'
 
   const PROJECT = 'shared'
   const view = $derived(current())
@@ -64,7 +67,13 @@
   ].filter(({ tasks }) => tasks.length))
 
   let opened = $state<string>()
-  const shown = $derived(view?.tasks.find(({ id }) => id === opened))
+  /** Someone is changing it, so that stays open when others complete it. */
+  let changed = $state(false)
+  const found = $derived(view?.tasks.find(({ id }) => id === opened))
+  /** As it was, for when it goes away while someone is typing. */
+  let last = $state.raw<GuestTask>()
+  $effect(() => { if (found) last = found })
+  const shown = $derived(found ?? (changed && last?.id === opened ? last : undefined))
   const show = (task: GuestTask) => (opened = task.id)
   const close = () => (opened = undefined)
 
@@ -76,15 +85,22 @@
   let naming = $state(false)
   let field = $state<TaskText>()
   /** What was sent, for those who can't see it back in the list. */
-  let added = $state<string[]>([])
-  const context = $derived({ today: view?.today ?? store.today, now: new Date().toTimeString().slice(0, 5), sections: store.sections, projectId: PROJECT, ignored, waiting: false })
-  const parsed = $derived(parse(text, context))
+  let added = $state.raw<{ id: string; content: string }[]>([])
+  const arrived = $derived(added.filter(({ id }) => !guest.refused.includes(id)))
+  const context = $derived({ today: view?.today ?? store.today, sections: store.sections, projectId: PROJECT, ignored, waiting: false })
+  /** The time where the list is from, like its dates. */
+  const time = () => {
+    const { hour, minute } = momentIn(view?.timezone ?? '', Date.now())
+    return [hour, minute].map((part) => `${part}`.padStart(2, '0')).join(':')
+  }
+  const parsed = $derived(parse(text, { ...context, now: time() }))
 
   const by = () => (account()?.name ?? name.value).trim().slice(0, 40)
+  const useName = () => (incognito.value = guest.user && name.value.trim() ? 'yes' : '')
   /** Someone with an account can still use another name. */
   function named(event: SubmitEvent) {
     event.preventDefault()
-    incognito.value = guest.user && name.value.trim() ? 'yes' : ''
+    useName()
     naming = false
     field?.focus()
   }
@@ -92,6 +108,21 @@
   function add(event?: SubmitEvent) {
     event?.preventDefault()
     if (!text.trim()) return field?.focus()
+    // Such as a list that was pasted.
+    const lines = linesOf(text)
+    if (lines.length > 1 && lines.length <= 50 && lines.every((line) => line.length <= 500)) {
+      const items = lines.map((content) => ({ id: newId(), content }))
+      change(...items.map(({ id, content }): Change => ({ kind: 'add', id, at: Date.now(), guest_name: by(), input: { content, description: note.trim() } })))
+      added = [...items, ...added]
+      if (can.view) {
+        markFresh(items.map(({ id }) => id))
+        toast(`Added ${items.length} tasks`, { icon: 'plus' })
+        reveal(items.at(-1)!.id)
+      }
+      text = note = ''
+      ignored = []
+      return field?.focus()
+    }
     if (text.length > 500) return toast('That’s too long for a name, use the note instead', { error: true })
     const { due_date = null, due_time = null, recurrence = null, priority = 4, labels, section_id = null } = parsed
     const content = parsed.content || text.trim()
@@ -108,7 +139,7 @@
     }
     const id = newId()
     change({ kind: 'add', id, at: Date.now(), guest_name: by(), input })
-    added.unshift(content)
+    added = [{ id, content }, ...added]
     if (can.view) {
       const section = view!.sections.find(({ id }) => id === section_id)
       markFresh([id])
@@ -171,7 +202,8 @@
 
 {#snippet who()}
   {#if naming}
-    <form class="who" onsubmit={named}>
+    <!-- Going on without the button also counts, but not when the form goes away. -->
+    <form class="who" onsubmit={named} onfocusout={(event) => { if (naming && !event.currentTarget.contains(event.relatedTarget as Node | null)) useName() }}>
       <input class="field" aria-label="Your name" placeholder={guest.user ? 'Another name' : 'Your name'} maxlength="40" autocomplete="given-name" bind:value={name.value} {@attach (element) => element.focus()} />
       <button class="btn">Done</button>
       {#if guest.user}<button type="button" class="btn mine" onclick={() => { incognito.value = ''; naming = false; field?.focus() }}>Use my account</button>{/if}
@@ -184,10 +216,18 @@
 {/snippet}
 
 {#if guest.status === 'gone'}
+  {const unsent = $derived(guest.waiting.flatMap((change) => (change.kind === 'add' || change.kind === 'edit' ? [[change.input.content, change.input.description].filter(Boolean).join('\n')] : [])).filter(Boolean))}
   <main class="message">
     <Mascot mood="puzzled" />
     <h1>This link doesn’t work anymore</h1>
     <p class="muted">It was turned off or has expired. Ask whoever shared it with you for a new one.</p>
+    {#if unsent.length}
+      <div class="unsent">
+        <p>This wasn’t sent yet:</p>
+        <ul>{#each unsent as line, i (i)}<li>{line}</li>{/each}</ul>
+        <button type="button" class="btn" onclick={async () => { await copy(unsent.join('\n')); toast('Copied') }}>Copy</button>
+      </div>
+    {/if}
   </main>
 {:else if guest.status === 'locked'}
   <main class="message">
@@ -272,10 +312,10 @@
           <button class="btn primary">Send</button>
         </form>
         {#if guest.user}{@render who()}{/if}
-        {#if added.length}
+        {#if arrived.length}
           <div class="thanks" role="status">
             <p><Icon name="done" size={18} /><strong>{guest.waiting.length ? 'Will be sent' : 'Sent, thank you!'}</strong></p>
-            <ul>{#each added as content, i (added.length - i)}<li class="muted" in:fly={{ y: -8, duration: 150 }}>{content}</li>{/each}</ul>
+            <ul>{#each arrived as { id, content } (id)}<li class="muted" in:fly={{ y: -8, duration: 150 }}>{content}</li>{/each}</ul>
           </div>
         {/if}
       </main>
@@ -285,7 +325,7 @@
   </div>
   {#if shown}
     {#key shown.id}
-      {#if can.change && shown.completed_at === null}<Edit task={shown} sections={view.sections} today={view.today} onclose={close} onsave={(input) => change({ kind: 'edit', id: shown.id, input, by: by() })} />
+      {#if can.change && (shown.completed_at === null || changed)}<Edit bind:changed task={shown} sections={view.sections} look={view.look} today={view.today} onclose={close} onsave={(input) => change({ kind: 'edit', id: shown.id, input, by: by() })} />
       {:else}<Details task={shown} {view} ontoggle={toggle} onopen={show} onclose={close} />{/if}
     {/key}
   {/if}
@@ -307,7 +347,9 @@
   .offline { position: sticky; top: calc(10px + env(safe-area-inset-top)); z-index: 2; display: flex; align-items: center; gap: 7px; width: fit-content; margin-bottom: 12px; padding: 5px 11px; border-radius: 99px; background: var(--bg-hover); }
   main { flex: 1; padding-bottom: 20px; }
   section + section { margin-top: 24px; }
-  h2 { padding: 4px 0 7px; border-bottom: 1px solid var(--line); }
+  h2 { padding: 4px 0 7px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .unsent { margin-top: 18px; overflow-wrap: anywhere; }
+  .unsent ul { margin: 6px 0 14px; padding: 0; list-style: none; white-space: pre-wrap; }
   .badge { display: grid; place-items: center; width: 68px; height: 68px; margin: 0 auto 8px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
   .empty { padding: 60px 0; text-align: center; }
   .empty :global(.mascot) { margin: 0 auto 14px; }
