@@ -83,6 +83,8 @@ private struct Place: Identifiable {
     /** Other words to find it with. */
     var words = ""
     var project: Project?
+    /** Of those to show before anything is typed. */
+    var group = ""
     let run: @MainActor () -> Void
 }
 
@@ -97,10 +99,16 @@ struct SearchView: View {
 
     var body: some View {
         let state = space.state, query = text.trimmed, words = wordsOf(query)
-        let tasks = state.search(query), places = words.isEmpty ? [] : places(state)
-        let near = Array(places.filter { startsWords($0.name, words) }.prefix(8)), ids = Set(near.map(\.id))
-        let others = places.filter { !ids.contains($0.id) && startsWords("\($0.hint) \($0.name) \($0.words)", words) }.prefix(10)
+        let tasks = state.search(query), places = places(state)
+        let near = words.isEmpty ? [] : Array(places.filter { startsWords($0.name, words) }.prefix(8)), ids = Set(near.map(\.id))
+        let others = words.isEmpty ? [] : places.filter { !ids.contains($0.id) && startsWords("\($0.hint) \($0.name) \($0.words)", words) }.prefix(10)
         PageList {
+            if query.isEmpty {
+                ForEach(["Go to", "Projects", "Labels", "More"], id: \.self) { group in
+                    let all = places.filter { $0.group == group }
+                    if !all.isEmpty { Section { ForEach(all) { row($0) } } header: { Heading(group) } }
+                }
+            }
             ForEach(near) { row($0) }
             if !tasks.isEmpty { Section { TaskRows(tasks: Array(tasks.prefix(100))) } header: { Heading("Tasks") } }
             if !others.isEmpty { Section { ForEach(others) { row($0) } } header: { Heading("Also") } }
@@ -112,9 +120,9 @@ struct SearchView: View {
                 .foregroundStyle(.tint)
             }
         }
-        .overlay { if query.isEmpty { ContentUnavailableView("Search everything", systemImage: "magnifyingglass", description: Text("Tasks, projects, labels, templates and settings.")) } }
+        .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Search")
-        .searchable(text: $text, prompt: "Find anything").autocorrectionDisabled()
+        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks, projects, settings and more").autocorrectionDisabled()
         .sheet(item: $using) { UseTemplateSheet(use: $0) }
         .sheet(isPresented: $adding) { ProjectSheet { open(.project($0)) } }
     }
@@ -133,23 +141,23 @@ struct SearchView: View {
     }
 
     private func places(_ state: Overview) -> [Place] {
-        func page(_ name: String, _ icon: String, _ route: Route, _ words: String = "", hint: String = "") -> Place { Place(id: "page \(name)", name: name, icon: icon, hint: hint, words: words) { open(route) } }
-        var all = [Place(id: "today", name: "Today", icon: "star") { model.target = .today }, Place(id: "upcoming", name: "Upcoming", icon: "calendar") { model.target = .upcoming }]
+        func page(_ name: String, _ icon: String, _ route: Route, _ words: String = "", hint: String = "", group: String = "Go to") -> Place { Place(id: "page \(name)", name: name, icon: icon, hint: hint, words: words, group: group) { open(route) } }
+        var all = [Place(id: "today", name: "Today", icon: "star", group: "Go to") { model.target = .today }, Place(id: "upcoming", name: "Upcoming", icon: "calendar", group: "Go to") { model.target = .upcoming }]
         if let inbox = state.data.inbox { all.append(page("Inbox", "tray", .project(inbox.id))) }
         if state.settings.uses(.plan) { all.append(page("Plan my day", "sun.max", .plan)) }
         all.append(page("Assigned to me", "person", .assigned))
         if state.settings.uses(.waiting) || !state.waitingTasks.isEmpty { all.append(page("Waiting", "hourglass", .waiting)) }
         all.append(page("Completed", "checkmark.circle", .completed))
         if state.settings.uses(.statistics) { all.append(page("Statistics", "chart.bar", .statistics)) }
-        all += [page("Activity", "clock", .activity(nil)), page("Trash", "trash", .trash, "deleted"), page("Notifications", "bell", .notices), page("Settings", "gearshape", .settings)]
-        func project(_ project: Project, _ hint: String) -> Place { Place(id: project.id, name: project.name, icon: "list.bullet", hint: hint, project: project) { open(.project(project.id)) } }
+        all += [page("Activity", "clock", .activity(nil)), page("Trash", "trash", .trash, "deleted"), page("Settings", "gearshape", .settings), page("Notifications", "bell", .notices, group: "More")]
+        func project(_ project: Project, _ hint: String) -> Place { Place(id: project.id, name: project.name, icon: "list.bullet", hint: hint, project: project, group: hint.isEmpty ? "Projects" : "") { open(.project(project.id)) } }
         all += state.activeProjects.filter { !$0.isInbox }.map { project($0, "") }
-        all += state.labels.map { label in Place(id: "@\(label)", name: "@\(label)", icon: "tag", words: label) { open(.label(label)) } }
-        all.append(Place(id: "new", name: "New project", icon: "plus", hint: "Do", words: "create list add") { adding = true })
+        all += state.labels.map { label in Place(id: "@\(label)", name: "@\(label)", icon: "tag", words: label, group: "Labels") { open(.label(label)) } }
+        all.append(Place(id: "new", name: "New project", icon: "plus", words: "create list add", group: "More") { adding = true })
         if state.settings.uses(.templates) {
             all += (state.data.templates + exampleTemplates).map { template in Place(id: "template \(template.id) \(template.name)", name: template.name, icon: "doc.on.doc", hint: template.id.isEmpty ? "Use example" : "Use template", words: "templates") { using = TemplateUse(template: template) } }
         }
-        all += settingPages(state).map { page($0.title, $0.icon, $0.route, "\($0.about) \($0.words)", hint: "Settings") }
+        all += settingPages(state).map { page($0.title, $0.icon, $0.route, "\($0.about) \($0.words)", hint: "Settings", group: $0.route == .tips ? "More" : "") }
         return all + state.data.projects.filter(\.archived).map { project($0, "Archived") }
     }
 }
