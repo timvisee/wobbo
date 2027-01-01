@@ -2,40 +2,47 @@
 
 What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/backups.md).
 
-## Unreleased
+## 0.1.2 (2027-01-01)
+
+Mention tasks with `&`, wait for any task, 55 headers for projects, shared Todoist projects that come together by
+themselves, and a first version of the iPhone app.
 
 ### New
 
-- Syncing a project that you share with someone at the other app now gives you one project together, instead of one each.
-  If you already have it twice, you can [merge them](docs/features.md#projects-that-you-share-there).
-- Let a task [wait for any other task](docs/features.md#waiting-tasks-and-views), also in another project.
-- Type `&` to [mention another task](docs/features.md#mentioning-tasks), and pick a day or task after `wait until`.
+- A first version of an [app for iPhones](docs/ios.md). It's being tested through TestFlight, and isn't in the App Store yet.
+- Type `&` to [mention another task](docs/features.md#mentioning-tasks). It shows up with its current name, and a click
+  opens it.
+- Let a task [wait for any other task](docs/features.md#waiting-tasks-and-views), also in another project. Type
+  `wait until` to pick a day or task from a list.
 - **Bold**, *slanted* and ~~crossed out~~ text, `code` and links in the names of tasks.
+- When several people sync the same Todoist project, they now share one project here. If you already have it twice, you
+  can [merge them](docs/features.md#projects-that-you-share-there).
 - Archive a section of a project, and bring it back later.
 - Give a shared project a name and color that only you see. Owners can let others change them for everyone.
-- Right-click a project, label or page in the sidebar for a menu, or use the ⋯ that appears when you point at it.
+- 55 headers for projects, which you can find by name, and a picker with all emoji.
+- Menus for projects, labels and pages: right-click them in the sidebar, or hold them in the Android app.
 - *Plan my day*: swipe a task to the right for today, or to the left for tomorrow.
-- A dark sidebar next to a light page, under *Settings, Appearance*.
-- 55 headers for projects, for all kinds of subjects and with patterns. Find one by name.
-- Choose the colors of priorities and dates, under *Settings, Appearance, Advanced*.
-- Pick any emoji for a project, with a search.
+- A dark sidebar next to a light page, and your own colors for priorities and dates, under *Settings, Appearance*.
 
 ### Better
 
 - *Today* and *Upcoming* leave out tasks that are assigned to others, and say how many. Show them under *View*.
-- Android: hold a label or page under *Browse*, or *Today* or *Upcoming* at the bottom, for its menu.
-- Android: hold the title of a section on a board to move it.
-- Folded sections and subtasks stay that way after reloading, and you can choose what is folded at first.
-- The list of tasks to wait for shows many more of them.
-- While syncing, people with the same email address are linked by themselves, so tasks are for the right person.
+- Folded sections and subtasks stay that way, and you can choose what is folded at first.
+- While syncing, people are linked by themselves, so tasks are for the right person.
 - The arrow keys go between the name and description of an open task.
+- Android: hold the title of a section on a board to move it.
 - API keys for importing expire after 15 minutes. This replaces the options for 30 minutes and an hour.
 
 ### Fixed
 
 - No more white bars around the installed app in the dark theme, in Firefox on Android and on iPhones.
-- Android: the confetti after refreshing is no longer cut off at the top.
 - No more line above the first task while dragging a section on a board.
+- Android: the confetti after refreshing is no longer cut off.
+
+### Good to know
+
+- Upgrade the server before the Android app. Android apps that aren't updated show links in the names of tasks as plain
+  text.
 
 ## 0.1.1 (2027-01-01)
 
