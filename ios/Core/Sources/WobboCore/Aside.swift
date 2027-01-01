@@ -150,10 +150,13 @@ public struct PageContent: Sendable {
     }
 }
 
+/** More at once is too much. */
+public let mostLines = 500
+
 /** When a text from another app is a list, without bullets, numbers and checkboxes. A title with a link isn't. */
 public func linesIn(_ text: String) -> [String] {
     let lines = text.split(whereSeparator: \.isNewline).map { line in
         line.replacingOccurrences(of: #"^\s*(?:(?:[-*•]|\d+[.)])\s+)?(?:\[[ xX]?\]\s+)?"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     }.filter { !$0.isEmpty }
-    return lines.count > 1 && !lines.contains { $0.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil } ? Array(lines.prefix(500)) : []
+    return lines.count > 1 && !lines.contains { $0.range(of: #"^https?://\S+$"#, options: [.regularExpression, .caseInsensitive]) != nil } ? lines : []
 }

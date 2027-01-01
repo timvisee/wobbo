@@ -94,6 +94,9 @@ extension Space {
         update(tasks, done: until.map { "hidden until \(inText($0, today: state.today))" } ?? "no longer waiting", until == nil ? ["wait_until": nil, "waits_for": nil] : ["wait_until": JSON(until)])
     }
 
+    /** Only one of both, for what waits for a day and for another task. */
+    public func stopWaiting(_ task: Task, for what: String) { update([task], done: "changed", [what: nil]) }
+
     /** Hide a task until another one is done. */
     public func wait(_ task: Task, for other: Task) { update([task], done: "waits for “\(other.name)”", ["waits_for": .string(other.id)]) }
 
@@ -282,6 +285,19 @@ extension Space {
         change("PATCH", "/projects/\(project.id)", input, name: project.name) { data in
             var data = data
             for i in data.projects.indices where data.projects[i].id == project.id { data.projects[i] = data.projects[i].changed(input) }
+            return data
+        }
+    }
+
+    /** Put some projects in another order, which leaves those between them where they are. */
+    public func reorderProjects(_ shown: [String]) {
+        let wanted = Set(shown)
+        var next = shown.makeIterator()
+        let ids = state.data.projects.sorted { $0.position < $1.position }.map { wanted.contains($0.id) ? next.next()! : $0.id }
+        change("POST", "/projects/reorder", ["ids": JSON(ids)]) { data in
+            let places = Dictionary(ids.enumerated().map { ($1, Double($0)) }, uniquingKeysWith: { first, _ in first })
+            var data = data
+            for i in data.projects.indices { if let place = places[data.projects[i].id] { data.projects[i].position = place } }
             return data
         }
     }

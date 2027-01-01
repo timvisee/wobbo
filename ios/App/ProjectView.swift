@@ -86,13 +86,16 @@ private struct ProjectPage: View {
         Group {
             if project.isBoard {
                 VStack(spacing: 0) {
+                    // What scrolls right below the bar gets space for it, which a board already has.
+                    Color.clear.frame(height: 1)
                     if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 84) }
                     TemplateBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
-                    BoardView(project: project, view: view, tasks: shown, addSection: { startNaming(nil) }, sectionMenu: { AnyView(menu($0)) })
+                    DoubleBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
+                    BoardView(project: project, view: view, tasks: shown, hidden: open.count - shown.count, addSection: { startNaming(nil) }, sectionMenu: { AnyView(menu($0)) })
                     archivedLink.padding(.horizontal, 20).padding(.vertical, 8)
                 }
                 .surface(tones)
-            } else if view.completed, view.group == .section, state.settings.completedIn == "section" { CompletedTasks(projectId: project.id) { done, _ in list(state, view, open, shown, sections, done ?? []) } }
+            } else if view.completed, view.group == .section, state.settings.completedIn == "section" { CompletedTasks(projectId: project.id) { done, _, _ in list(state, view, open, shown, sections, done ?? []) } }
             else { list(state, view, open, shown, sections) }
         }
     }
@@ -132,17 +135,19 @@ private struct ProjectPage: View {
     private func list(_ state: Overview, _ view: ViewOptions, _ open: [Task], _ shown: [Task], _ sections: [ProjectSection], _ done: [Task]? = nil) -> some View {
         PageList {
             if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 118).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
+            PeopleRow(project: project) { sharing = true }.listRowSeparator(.hidden)
             TemplateBanner(project: project)
+            DoubleBanner(project: project)
             if view.group == .section {
                 let canMove = view.sort == .manual
                 TaskRows(tasks: state.sorted(shown.filter { task in !sections.contains { $0.id == task.sectionId } }, view), showProject: false, canMove: canMove)
-                ForEach((done ?? []).filter { task in !sections.contains { $0.id == task.sectionId } }) { CompletedRow(task: $0, showProject: false) }
+                DoneRows(tasks: (done ?? []).filter { task in !sections.contains { $0.id == task.sectionId } })
                 ForEach(sections) { section in
                     let inside = shown.filter { $0.sectionId == section.id }, isShown = folding.shows(section, state.settings)
                     Section {
                         if isShown {
                             TaskRows(tasks: state.sorted(inside, view), showProject: false, canMove: canMove)
-                            ForEach((done ?? []).filter { $0.sectionId == section.id }) { CompletedRow(task: $0, showProject: false) }
+                            DoneRows(tasks: (done ?? []).filter { $0.sectionId == section.id })
                         }
                     } header: { header(section, count: inside.count, isShown: isShown) }
                 }
@@ -285,7 +290,8 @@ struct ProjectSheet: View {
         self.project = project
         self.created = created
         _name = State(initialValue: project?.name ?? "")
-        _color = State(initialValue: project?.color ?? "blue")
+        // Another one each time, to tell them apart.
+        _color = State(initialValue: project?.color ?? projectColors.filter { $0.name != "gray" }.randomElement()!.name)
         _layout = State(initialValue: project?.layout ?? "list")
     }
 
@@ -406,20 +412,30 @@ struct QueryView: View {
 }
 
 /** Those are not part of the state, so they are loaded when shown. */
-private struct CompletedTasks<Content: View>: View {
+struct CompletedTasks<Content: View>: View {
     @Environment(Space.self) private var space
     var projectId: String?
     var search = ""
-    @ViewBuilder let content: ([Task]?, Bool) -> Content
+    /** Whether to load them, for where the rest stays the same. */
+    var isNeeded = true
+    /** Also gets whether they can't be loaded, and a way to get more. */
+    @ViewBuilder let content: ([Task]?, Bool, (() -> Void)?) -> Content
+    @State private var limit = 200
     @State private var loaded: [Task]?
     @State private var failed = false
 
     var body: some View {
-        let path = "/tasks/completed?limit=200\(projectId.map { "&project_id=\($0)" } ?? "")\(search.isEmpty ? "" : "&search=\(search.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")")"
-        content(loaded.map(merged), failed)
-            .task(id: space.connection.loads) {
+        let path = "/tasks/completed?limit=\(limit)\(projectId.map { "&project_id=\($0)" } ?? "")\(search.isEmpty ? "" : "&search=\(search.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")")"
+        content(loaded.map(merged), failed, (loaded?.count ?? 0) >= limit ? { limit += 200 } : nil)
+            .task(id: "\(isNeeded) \(path) \(space.connection.loads)") {
+                if !isNeeded { return }
+                // Not for every letter.
+                if !search.isEmpty { try? await Job.sleep(for: .milliseconds(250)) }
+                if Job.isCancelled { return }
                 if loaded == nil { loaded = space.remembered(path) }
-                if let fresh: [Task] = await space.load(path) { loaded = fresh }
+                let fresh: [Task]? = await space.load(path)
+                if Job.isCancelled { return }
+                if let fresh { loaded = fresh }
                 failed = loaded == nil
             }
     }
@@ -436,9 +452,23 @@ private struct CompletedSection: View {
     let projectId: String
 
     var body: some View {
-        CompletedTasks(projectId: projectId) { tasks, _ in
-            if let tasks, !tasks.isEmpty { Section { ForEach(tasks) { CompletedRow(task: $0, showProject: false) } } header: { Heading("Completed") } }
+        CompletedTasks(projectId: projectId) { tasks, _, _ in
+            if let tasks, !tasks.isEmpty { Section { DoneRows(tasks: tasks, most: 20) } header: { Heading("Completed") } }
         }
+    }
+}
+
+/** Completed ones, of which the last few are usually enough. */
+struct DoneRows: View {
+    @Environment(\.tones) private var tones
+    let tasks: [Task]
+    var most = 5
+    @State private var count = 0
+
+    var body: some View {
+        let shown = max(count, most)
+        ForEach(tasks.prefix(shown)) { CompletedRow(task: $0, showProject: false) }
+        if tasks.count > shown { Button("Show \(min(50, tasks.count - shown)) more completed") { withAnimation { count = shown + 50 } }.type(.footnote).foregroundStyle(tones.muted).buttonStyle(.borderless).listRowSeparator(.hidden) }
     }
 }
 
@@ -465,23 +495,35 @@ private struct CompletedRow: View {
 
 struct CompletedView: View {
     @Environment(Space.self) private var space
-    var search = ""
+    @State private var search: String
+    @State private var deleting = false
+
+    init(search: String = "") { _search = State(initialValue: search) }
 
     var body: some View {
-        CompletedTasks(search: search) { tasks, failed in
-            let days = Dictionary(grouping: tasks ?? []) { localDate(ms: $0.completedAt!) }
+        let words = search.trimmed
+        CompletedTasks(search: words) { tasks, failed, more in
+            let days = Dictionary(grouping: tasks ?? []) { localDate(ms: $0.completedAt!) }, count = tasks?.count ?? 0
             PageList {
                 ForEach(days.keys.sorted(by: >), id: \.self) { date in
                     Section { ForEach(days[date]!) { CompletedRow(task: $0) } } header: { Heading(formatDate(date, today: space.state.today)) }
                 }
+                if let more { Button("Show more", action: more).foregroundStyle(.tint).listRowSeparator(.hidden) }
             }
-            
             .overlay {
-                if tasks?.isEmpty == true { Nothing(title: search.isEmpty ? "Nothing completed yet" : "Nothing found", mood: search.isEmpty ? .calm : .puzzled, text: search.isEmpty ? "What you complete shows up here." : "No completed task has “\(search)” in its name or description.") }
+                if tasks?.isEmpty == true { Nothing(title: words.isEmpty ? "Nothing completed yet" : "Nothing found", mood: words.isEmpty ? .calm : .puzzled, text: words.isEmpty ? "What you complete shows up here." : "No completed task has “\(words)” in its name or description.") }
                 else if tasks == nil, failed { ContentUnavailableView("Not available right now", systemImage: "wifi.slash", description: Text("Completed tasks can be seen offline once you have opened this page before.")) }
                 else if tasks == nil { ProgressView() }
             }
+            .toolbar {
+                if count > 0 { ToolbarItem(placement: .secondaryAction) { Button(words.isEmpty ? "Delete all" : "Delete these", systemImage: "trash", role: .destructive) { deleting = true } } }
+            }
+            .alert(count == 1 ? "Delete this completed task?" : "Delete \(count) completed tasks?", isPresented: $deleting) {
+                Button("Delete", role: .destructive) { withAnimation { space.delete(tasks ?? []) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("You can restore \(count == 1 ? "it" : "them") from the trash for a while. Your statistics stay the same.") }
         }
-        .navigationTitle(search.isEmpty ? "Completed" : "Completed: \(search)")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a completed task").autocorrectionDisabled()
+        .navigationTitle("Completed")
     }
 }

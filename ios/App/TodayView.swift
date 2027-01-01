@@ -17,6 +17,7 @@ struct TodayView: View {
     var body: some View {
         let state = space.state, lists = TodayLists(state), view = state.options(.today)
         PageList {
+            ServerNotes()
             if isStarting { GettingStarted().listRowSeparator(.hidden) }
             if state.suggestsPlanning {
                 HStack(spacing: 11) {
@@ -46,7 +47,8 @@ struct TodayView: View {
                     Text(done > 0 ? "You completed \(done) \(done == 1 ? "task" : "tasks"). Enjoy the rest of your day." : "Enjoy the rest of your day, or get ahead with something from Upcoming.")
                 } actions: {
                     let next = state.forPage(.today, state.open).filter { ($0.dueDate ?? "") > state.today && !state.isWaiting($0) }.sorted { ($0.dueDate!, $0.dueTime ?? "") < ($1.dueDate!, $1.dueTime ?? "") }
-                    if let first = next.first { Button("\(formatDate(first.dueDate!, today: state.today)): \(first.name)\(next.count > 1 ? " and \(next.count - 1) more" : "")") { model.target = .upcoming }.type(.footnote).lineLimit(2) }
+                    let sameDay = next.count { $0.dueDate == next.first?.dueDate }
+                    if let first = next.first { Button("\(formatDate(first.dueDate!, today: state.today)): \(first.name)\(sameDay > 1 ? " and \(sameDay - 1) more" : "")") { model.target = .upcoming }.type(.footnote).lineLimit(2) }
                 }
             }
             if space.isEmpty { ProgressView() }
@@ -82,7 +84,7 @@ extension ToolbarContent {
 struct OverdueHeader: View {
     @Environment(Space.self) private var space
     let tasks: [Task]
-    @State private var picking = false
+    @State private var sheet: TaskSheet?
 
     var body: some View {
         // Others planned theirs, so leave those alone unless there is nothing else.
@@ -94,9 +96,11 @@ struct OverdueHeader: View {
             Menu("Move \(mine.count < tasks.count && !mine.isEmpty ? "yours" : "all")") {
                 Button("To today", systemImage: "star") { move(moving, space.state.today) }
                 Button("To tomorrow", systemImage: "sunrise") { move(moving, day(space.state.today, plus: 1)) }
+                Button("Pick a date", systemImage: "calendar") { sheet = .date }
             }
             .type(.footnote).textCase(nil)
         }
+        .sheets($sheet, for: moving)
     }
 
     /** Only the day, as times and repeats stay. */

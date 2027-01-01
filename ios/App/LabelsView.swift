@@ -93,3 +93,23 @@ struct LabelEditor: View {
         .onAppear { if let previous, name.isEmpty { (name, color, favorite) = (previous, space.state.label(previous)?.color ?? "gray", space.state.label(previous)?.favorite ?? false) } }
     }
 }
+
+/** The tasks with a label. */
+struct LabelPage: View {
+    @Environment(Space.self) private var space
+    @Environment(\.dismiss) private var dismiss
+    @State var name: String
+    @State private var editing = false
+
+    var body: some View {
+        let saved = space.state.label(name), isFavorite = saved?.favorite == true
+        QueryView(page: .label, title: "@\(name)") { $0.open.filter { $0.labels.contains(name) } }
+            .toolbar {
+                ToolbarItemGroup(placement: .secondaryAction) {
+                    Button(isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: isFavorite ? "star.slash" : "star") { space.saveLabel(name, color: saved?.color ?? "gray", favorite: !isFavorite, previous: name) }
+                    Button("Edit label", systemImage: "pencil") { editing = true }
+                }
+            }
+            .sheet(isPresented: $editing) { LabelEditor(previous: name) { if let new = $0 { name = new } else { dismiss() } } }
+    }
+}

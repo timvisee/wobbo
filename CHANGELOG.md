@@ -15,6 +15,10 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - iOS: a comment that you didn't send yet is kept, also when the app closes.
 - iOS: what you choose with the buttons for a new task wins over what you typed, and the next task starts without it.
 - iOS: undo deleting a project or reopening a task.
+- iOS: dates and waiting have the same choices as in the other apps, such as the weekend and a last day for what repeats.
+- iOS: a task shows what waits for it, and lists show descriptions and the colors of labels.
+- iOS: put projects in order, merge a project that you have twice, and find or delete completed tasks.
+- iOS: boards can show completed tasks, and announcements of the server are shown.
 
 ### Fixed
 

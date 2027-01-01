@@ -125,11 +125,13 @@ private struct TaskPage: View {
             }
             .listRowSeparator(.hidden)
             Section { properties }
+            held
             subtasks
             comments
             Section { TaskActivity(id: task.id) }
             Section {} footer: {
-                let author = state.isShared(task.projectId) ? state.person(task.projectId, task.createdBy).map { " by \($0.name)" } : nil
+                let guest = task.guestName.map { $0.isEmpty ? " by a guest" : " by \($0), a guest" }
+                let author = guest ?? (state.isShared(task.projectId) ? state.person(task.projectId, task.createdBy).map { " by \($0.name)" } : nil)
                 Footnote("Added \(moment(task.createdAt))\(author ?? "")")
             }
         }
@@ -257,6 +259,7 @@ private struct TaskPage: View {
                 if task.dueDate == nil { Text("Add date").foregroundStyle(tones.muted) } else {
                     Text(state.describe(task.schedule)).foregroundStyle(!task.isDone && isOverdue(task, today: today) ? tones.overdue : !task.isDone && !task.isFlexible && task.dueDate == today ? tones.today : tones.text)
                     if let rule = task.recurrence { Text(describeRule(rule).capitalizedFirst).type(.caption).foregroundStyle(tones.muted) }
+                    if task.isFlexible, !task.isDone { Text(describeRipeness(task, today: today)).type(.caption).foregroundStyle(tones.muted) }
                 }
             }
         }
@@ -270,7 +273,7 @@ private struct TaskPage: View {
         }
         Button { edit(.labels) } label: {
             row("Labels") { Image(systemName: "tag") } content: {
-                if task.labels.isEmpty { Text("Add labels").foregroundStyle(tones.muted) } else { Text(task.labels.map { "@\($0)" }.joined(separator: "  ")) }
+                if task.labels.isEmpty { Text("Add labels").foregroundStyle(tones.muted) } else { HStack(spacing: 8) { ForEach(task.labels, id: \.self) { Text("@\($0)").foregroundStyle(tones.label($0, state)).lineLimit(1) } } }
             }
         }
         if state.isShared(task.projectId) {
@@ -304,6 +307,18 @@ private struct TaskPage: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+
+    /** What it holds up. */
+    @ViewBuilder private var held: some View {
+        let all = state.waiting(for: task.id)
+        if !all.isEmpty {
+            Section("Waiting for this") {
+                ForEach(all) { other in
+                    Button { open(.task(other.id)) } label: { Label { Text(other.name).foregroundStyle(tones.text) } icon: { Image(icon: waitIcon).foregroundStyle(tones.muted) } }
+                }
+            }
+        }
     }
 
     @ViewBuilder private var subtasks: some View {
@@ -366,57 +381,80 @@ struct WaitSheet: View {
     var done: () -> Void = {}
     @State private var date = Date()
     @State private var typed = ""
+    /** Whether to choose from a calendar. */
+    @State private var picking = false
 
     var body: some View {
         let state = space.state, today = state.today, single = tasks.count == 1 ? state.task(tasks[0].id) : nil, query = typed.trimmingCharacters(in: .whitespaces)
         let understood = query.isEmpty ? nil : parseDate(query, state.context(projectId: nil)).dueDate.flatMap { $0 > today ? $0 : nil }
+        let days = QuickDay.wait(today).filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+        let found = single.map { state.suggestWaits(query, projectId: $0.projectId, for: $0.id) }, others = found?.tasks.filter { $0.id != single?.waitsFor } ?? []
         NavigationStack {
             PageForm {
-                if tasks.contains(where: { state.task($0.id).map { $0.waitsFor != nil || ($0.waitUntil ?? "") > today } ?? false }) {
-                    Section {
-                        if let single { Text("Waiting \(state.describeWait(until: single.waitUntil, for: single.waitsFor))") }
-                        Button("Don’t wait", role: .destructive) { finish(nil) }.foregroundStyle(tones.danger)
-                    }
+                if let single { current(single, state) }
+                else if tasks.contains(where: { state.task($0.id).map { $0.waitsFor != nil || ($0.waitUntil ?? "") > today } ?? false }) {
+                    Section { Button("Don’t wait", role: .destructive) { finish(nil) }.foregroundStyle(tones.danger) }
                 }
                 Section {
-                    TextField(single == nil ? "Type a date" : "Type a date or find a task", text: $typed).autocorrectionDisabled().submitLabel(.done).onSubmit { if let understood { finish(understood) } }
-                    if let understood { option(formatDate(understood, today: today), understood) } else if query.isEmpty {
-                        option("Tomorrow", day(today, plus: 1))
-                        option("In a week", day(today, plus: 7))
-                        option("In a month", day(today, plus: 30))
+                    TextField(single == nil ? "Type a date" : "Type a date or find a task", text: $typed).autocorrectionDisabled().submitLabel(.done).onSubmit {
+                        if let date = understood ?? (query.isEmpty ? nil : days.first?.date) { finish(date) } else if !query.isEmpty, let single, let other = others.first { wait(single, for: other) }
                     }
-                } footer: { Footnote("It stays out of your lists until then. You can find it under Waiting.") }
-                if query.isEmpty { DatePicker("Day", selection: $date, in: toDate(day(today, plus: 1))..., displayedComponents: .date).datePickerStyle(.graphical) }
-                if let single {
-                    let found = state.suggestWaits(query, projectId: single.projectId, for: single.id), others = found.tasks.filter { $0.id != single.waitsFor }
-                    if !others.isEmpty {
-                        Section {
-                            ForEach(others) { other in
-                                Button {
-                                    space.wait(single, for: other)
-                                    close()
-                                } label: {
-                                    HStack {
-                                        Label(other.name, systemImage: "checkmark.circle").foregroundStyle(tones.text)
-                                        Spacer(minLength: 8)
-                                        if let place = state.place(of: other, besides: single.projectId) { Text(place).type(.footnote).foregroundStyle(tones.muted).lineLimit(1) }
-                                    }
+                    if let understood { Button(formatDate(understood, today: today)) { finish(understood) } } else { ForEach(days) { each in Button { finish(each.date) } label: { QuickRow(day: each) } } }
+                    if query.isEmpty {
+                        Button { withAnimation { picking.toggle() } } label: { Label("Another day", systemImage: "calendar.badge.plus") }
+                        if picking {
+                            DatePicker("Day", selection: $date, in: toDate(day(today, plus: 1))..., displayedComponents: .date).datePickerStyle(.graphical)
+                            Button("Hide until \(inText(localDate(date), today: today))") { finish(localDate(date)) }
+                        }
+                    }
+                    if let found, understood == nil, days.isEmpty, found.tasks.isEmpty { Footnote("Nothing found. Try “friday” or “in 2 weeks”.") }
+                } footer: { if query.isEmpty { Footnote("It stays out of your lists until then. You can find it under Waiting.") } }
+                if let single, !others.isEmpty {
+                    Section {
+                        ForEach(others) { other in
+                            Button { wait(single, for: other) } label: {
+                                HStack {
+                                    Label(other.name, systemImage: "checkmark.circle").foregroundStyle(tones.text)
+                                    Spacer(minLength: 8)
+                                    if let place = state.place(of: other, besides: single.projectId) { Text(place).type(.footnote).foregroundStyle(tones.muted).lineLimit(1) }
                                 }
                             }
-                        } header: { Text("Until this is done") } footer: { if found.more > 0 { Footnote("And \(found.more) more. Type to find them.") } }
-                    }
+                        }
+                    } header: { Text("Until this is done") } footer: { if let found, found.more > 0 { Footnote("And \(found.more) more. Type to find them.") } }
                 }
             }
             .navigationTitle(tasks.count == 1 ? "Hide until" : "Hide \(tasks.count) tasks until").navigationBarTitleDisplayMode(.inline)
             .onAppear { date = toDate(max(tasks.first?.waitUntil ?? "", day(today, plus: 1))) }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                if query.isEmpty { ToolbarItem(placement: .confirmationAction) { Button("Hide") { finish(localDate(date)) } } }
-            }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 
-    private func option(_ title: String, _ date: String) -> some View { Button(title) { finish(date) } }
+    /** What it waits for now. It can be both, which end one by one. */
+    @ViewBuilder private func current(_ task: Task, _ state: Overview) -> some View {
+        let until = task.waitUntil.flatMap { $0 > state.today ? $0 : nil }, other = state.blocker(of: task)
+        if until != nil || other != nil || state.waitsElsewhere(task) {
+            Section("Waits until") {
+                if let until { row(formatDate(until, today: state.today)) { stop(task, "wait_until") } }
+                if let other { row("“\(other.name)” is done") { stop(task, "waits_for") } } else if state.waitsElsewhere(task) { row("A task in another project is done") { stop(task, "waits_for") } }
+            }
+        }
+    }
+    private func row(_ text: String, stop: @escaping () -> Void) -> some View {
+        HStack {
+            Label { Text(text) } icon: { Image(icon: waitIcon) }
+            Spacer(minLength: 8)
+            Button("Stop waiting", action: stop).buttonStyle(.borderless).foregroundStyle(.tint).type(.subheadline)
+        }
+    }
+
+    private func stop(_ task: Task, _ what: String) {
+        space.stopWaiting(task, for: what)
+        close()
+    }
+    private func wait(_ task: Task, for other: Task) {
+        space.wait(task, for: other)
+        close()
+    }
     private func finish(_ until: String?) {
         space.wait(tasks.compactMap { space.state.task($0.id) }, until: until)
         close()

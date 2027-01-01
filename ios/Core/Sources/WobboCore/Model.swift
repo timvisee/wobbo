@@ -24,10 +24,12 @@ public struct Snapshot: Codable, Sendable {
     public var mentioned: [Mentioned]
     /** Open tasks that others wait for, which this user can't see. */
     public var waitsElsewhere: [String]
+    /** Projects of this user that are also here as one of someone else. */
+    public var doubles: [SameProject]
     /** By task. The server sends these apart. */
     public var comments: [String: [Comment]]
 
-    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, templates, server, unread, mentioned, comments, waitsElsewhere = "waits_elsewhere" }
+    enum CodingKeys: String, CodingKey { case user, projects, sections, members, tasks, labels, templates, server, unread, mentioned, comments, doubles, waitsElsewhere = "waits_elsewhere" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         user = try fields.decodeIfPresent(User.self, forKey: .user)
@@ -41,6 +43,7 @@ public struct Snapshot: Codable, Sendable {
         unread = try fields.value(.unread, or: [])
         mentioned = try fields.value(.mentioned, or: [])
         waitsElsewhere = try fields.value(.waitsElsewhere, or: [])
+        doubles = try fields.value(.doubles, or: [])
         comments = try fields.value(.comments, or: [:])
     }
 
@@ -57,6 +60,7 @@ public struct Snapshot: Codable, Sendable {
         self.comments = comments
         templates = []
         server = Server()
+        doubles = []
         unread = []
         mentioned = []
         waitsElsewhere = []
@@ -296,8 +300,15 @@ public struct Server: Codable, Sendable, Equatable {
     public var guestLinks: Bool
     /** Whether people can keep another account in sync. */
     public var accountSync: Bool
+    /** What is wrong with it, for administrators. */
+    public var problems: [Trouble]
+    public struct Trouble: Codable, Sendable, Equatable {
+        public let name: String
+        public let title: String
+        public let since: Int64?
+    }
 
-    enum CodingKeys: String, CodingKey { case name, version, accent, announcement, mail, keepDeletedDays = "keep_deleted_days", guestLinks = "guest_links", accountSync = "account_sync" }
+    enum CodingKeys: String, CodingKey { case name, version, accent, announcement, mail, problems, keepDeletedDays = "keep_deleted_days", guestLinks = "guest_links", accountSync = "account_sync" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         name = try fields.value(.name, or: "Wobbo")
@@ -308,6 +319,7 @@ public struct Server: Codable, Sendable, Equatable {
         mail = try fields.value(.mail, or: false)
         guestLinks = try fields.value(.guestLinks, or: true)
         accountSync = try fields.value(.accountSync, or: false)
+        problems = try fields.value(.problems, or: [])
     }
 
     init() {
@@ -318,6 +330,7 @@ public struct Server: Codable, Sendable, Equatable {
         mail = false
         guestLinks = true
         accountSync = false
+        problems = []
     }
 }
 

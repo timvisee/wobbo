@@ -64,6 +64,8 @@ extension Snapshot {
     public func members(of projectId: String) -> [Member] { data.membersOf(projectId) }
     public func person(_ projectId: String, _ id: String?) -> Member? { data.person(projectId, id) }
     public func isShared(_ projectId: String) -> Bool { members(of: projectId).count > 1 }
+    /** Open tasks that wait for this one. */
+    public func waiting(for id: String) -> [Task] { data.tasks.filter { $0.waitsFor == id && !$0.isDone } }
     public func comments(on id: String) -> [Comment] { data.comments[id] ?? [] }
     public func above(_ task: Task) -> [Task] { data.above(task) }
 

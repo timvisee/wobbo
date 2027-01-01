@@ -20,21 +20,57 @@ func ruleParts(_ rule: String) -> [String: String] {
 }
 
 /** The last day that it can be due. */
-func endOf(_ rule: String) -> String? {
+public func endOf(_ rule: String) -> String? {
     guard let until = ruleParts(rule)["UNTIL"], until.count >= 8, until.prefix(8).allSatisfy(\.isNumber) else { return nil }
     return "\(until.prefix(4))-\(until.dropFirst(4).prefix(2))-\(until.dropFirst(6).prefix(2))"
 }
 
-func withEnd(_ rule: String, _ end: String?) -> String {
+public func withEnd(_ rule: String, _ end: String?) -> String {
     let rest = rule.split(separator: ";").filter { !$0.hasPrefix("UNTIL=") }.joined(separator: ";")
     return end.map { "\(rest);UNTIL=\($0.replacingOccurrences(of: "-", with: ""))" } ?? rest
 }
 
 /** Turn a rule into one that is flexible, or not when that makes no sense. */
-func flexibleRule(_ rule: String) -> String? {
+public func flexibleRule(_ rule: String) -> String? {
     let parts = rule.split(separator: ";").map(String.init)
     if parts.contains(where: { $0.hasPrefix("BYDAY=") && $0.contains(",") }) { return nil }
     return (parts.filter { $0.hasPrefix("FREQ=") || $0.hasPrefix("INTERVAL=") } + ["FLEX=1"] + parts.filter { $0.hasPrefix("UNTIL=") }).joined(separator: ";")
+}
+
+public func strictRule(_ rule: String) -> String { rule.replacingOccurrences(of: ";FLEX=1", with: "") }
+
+/** What is usual for a day. */
+public func usualRules(_ date: String) -> [String] {
+    let day = dayOf(date), code = dayCodes[weekday(date)], nth = day + 7 > daysInMonth(date) ? -1 : (day + 6) / 7
+    return [
+        "FREQ=DAILY", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "FREQ=WEEKLY;BYDAY=\(code)", "FREQ=WEEKLY;INTERVAL=2", "FREQ=MONTHLY;BYMONTHDAY=\(day)", "FREQ=MONTHLY;BYDAY=\(nth)\(code)", "FREQ=YEARLY",
+    ]
+}
+
+/** Days that are chosen often. Those that are the same only once. */
+public struct QuickDay: Identifiable, Sendable {
+    public let name, icon, date: String
+    public var id: String { date }
+
+    /** The next Saturday. */
+    static func weekend(_ today: String) -> String { addDays(today, 7 - (weekday(today) + 2) % 7) }
+    static func nextWeek(_ today: String) -> String { addDays(today, 7 - weekday(today)) }
+    private static func once(_ days: [QuickDay]) -> [QuickDay] { days.enumerated().filter { i, each in !days.prefix(i).contains { $0.date == each.date } }.map(\.element) }
+
+    /** When to do something. */
+    public static func due(_ today: String) -> [QuickDay] {
+        once([
+            QuickDay(name: "Today", icon: "star", date: today), QuickDay(name: "Tomorrow", icon: "sunrise", date: addDays(today, 1)), QuickDay(name: "Weekend", icon: "sofa", date: weekend(today)),
+            QuickDay(name: "Next week", icon: "calendar.badge.clock", date: nextWeek(today)),
+        ].sorted { $0.date < $1.date })
+    }
+    /** Until when to hide something. */
+    public static func wait(_ today: String) -> [QuickDay] {
+        once([
+            QuickDay(name: "Tomorrow", icon: "sunrise", date: addDays(today, 1)), QuickDay(name: "Weekend", icon: "sofa", date: weekend(today)), QuickDay(name: "Next week", icon: "calendar.badge.clock", date: nextWeek(today)),
+            QuickDay(name: "Next month", icon: "calendar", date: addMonths(monthStart(today), 1)),
+        ].sorted { $0.date < $1.date })
+    }
 }
 
 /**

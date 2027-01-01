@@ -225,3 +225,16 @@ extension Overview {
 
 /** What is typed of another task at the end of a text, with the `&`. */
 public func mention(at text: String) -> String? { text.contains("&") ? taskWords.match(text)?[1] : nil }
+
+/** The first line that says something, for in a list. */
+public func summaryOf(_ description: String) -> String {
+    // Long ones can be pages, of which this only needs the start.
+    for block in blocksOf(String(description.prefix(2000))) {
+        switch block {
+        case .rule: continue
+        case .text(let text), .quote(let text), .code(let text), .heading(let text, _), .item(let text, _, _, _, _):
+            if let line = plainOf(text).split(whereSeparator: \.isNewline).first(where: { !$0.allSatisfy(\.isWhitespace) }) { return String(line) }
+        }
+    }
+    return ""
+}

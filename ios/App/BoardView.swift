@@ -12,6 +12,8 @@ struct BoardView: View {
     let view: ViewOptions
     /** Those to show. */
     let tasks: [Task]
+    /** How many are left out, as they wait. */
+    let hidden: Int
     let addSection: () -> Void
     let sectionMenu: (ProjectSection) -> AnyView
 
@@ -20,20 +22,27 @@ struct BoardView: View {
         let title: String
         var section: ProjectSection?
         let tasks: [Task]
+        var done: [Task] = []
         /** What a task gets by going there, if that is possible. */
         let input: Fields?
     }
 
-    private var columns: [Column] {
+    private func columns(_ done: [Task]) -> [Column] {
         let state = space.state
         guard view.group == .section else { return state.groups(tasks, view, project, all: true).map { Column(id: $0.id, title: $0.title, tasks: $0.tasks, input: $0.input ?? (view.group == .none ? [:] : nil)) } }
         let sections = state.sections(of: project.id), sorted = state.sorted(tasks, view)
         let bare = sorted.filter { task in !sections.contains { $0.id == task.sectionId } }
-        return (bare.isEmpty && !sections.isEmpty ? [] : [Column(id: "none", title: "No section", tasks: bare, input: ["section_id": nil])])
-            + sections.map { section in Column(id: section.id, title: section.name, section: section, tasks: sorted.filter { $0.sectionId == section.id }, input: ["section_id": .string(section.id)]) }
+        return (bare.isEmpty && !sections.isEmpty ? [] : [Column(id: "none", title: "No section", tasks: bare, done: done.filter { task in !sections.contains { $0.id == task.sectionId } }, input: ["section_id": nil])])
+            + sections.map { section in Column(id: section.id, title: section.name, section: section, tasks: sorted.filter { $0.sectionId == section.id }, done: done.filter { $0.sectionId == section.id }, input: ["section_id": .string(section.id)]) }
     }
 
     var body: some View {
+        // The same board either way, as another one gets space above it.
+        CompletedTasks(projectId: project.id, isNeeded: view.completed) { done, _, _ in board(columns(view.completed ? done ?? [] : [])) }
+        if hidden > 0 { HStack { WaitingHint(count: hidden, page: .project, project: project) }.buttonStyle(.borderless).padding(.horizontal, 20).padding(.top, 6) }
+    }
+
+    private func board(_ columns: [Column]) -> some View {
         GeometryReader { area in
             let width = min(area.size.width * 0.86, 340)
             ScrollView(.horizontal) {
@@ -69,7 +78,11 @@ private struct BoardColumn: View {
                 if let section = column.section { title.draggable(sectionMark + section.id) { Text(section.name).type(.headline).padding(12).background(tones.raised).foregroundStyle(tones.text) }.accessibilityHint("Hold and drag to move the section") } else { title }
                 menu
                 if let input = column.input {
-                    Button("Add task to \(column.title)", systemImage: "plus") { add(NewTask(projectId: project.id, sectionId: column.section?.id, dueDate: input["due_date"]?.text)) }.labelStyle(.iconOnly)
+                    Button("Add task to \(column.title)", systemImage: "plus") { 
+                        var new = NewTask(projectId: project.id, sectionId: column.section?.id, dueDate: input["due_date"]?.text, assigneeId: input["assignee_id"]?.text)
+                        if case .int(let level)? = input["priority"] { new.priority = Int(level) }
+                        add(new)
+                    }.labelStyle(.iconOnly)
                 }
             }
             .padding(.horizontal, 14).frame(height: 46).accessibilityElement(children: .contain)
@@ -80,6 +93,7 @@ private struct BoardColumn: View {
                             .draggable(task.id) { Text(task.name).type(.body).padding(12).frame(width: 260, alignment: .leading).background(tones.raised).foregroundStyle(tones.text) }
                             .dropDestination(for: String.self) { ids, _ in drop(ids, before: task.id) } isTargeted: { aim(task.id, $0) }
                     }
+                    DoneRows(tasks: column.done).padding(.horizontal, 10)
                     // Anywhere below goes to the end.
                     Capsule().fill(target == "" ? tones.accent : .clear).frame(height: 3).padding(.bottom, 60)
                 }

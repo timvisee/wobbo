@@ -24,6 +24,16 @@ struct Tones: Equatable {
     var soon: Color { Color(hex: palette.soon) }
     func priority(_ level: Int) -> Color { Color(hex: palette.priorities[min(4, max(1, level)) - 1]) }
 
+    /** Clear enough to read on the background. */
+    @MainActor func label(_ name: String, _ state: Overview) -> Color {
+        let color = projectColor(state.label(name)?.color ?? "gray"), key = "\(color) \(palette.background)"
+        if let known = Self.labels[key] { return known }
+        let shade = Color(hex: readable("#" + String(format: "%06x", color), on: palette.background, 4.5))
+        Self.labels[key] = shade
+        return shade
+    }
+    @MainActor private static var labels: [String: Color] = [:]
+
     @MainActor private static var tinted: [String: Tones] = [:]
     /** With the background of a project that has one. */
     @MainActor func tinted(_ tint: String?) -> Tones {

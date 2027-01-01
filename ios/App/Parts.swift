@@ -28,7 +28,7 @@ struct Pages<Content: View>: View {
                 Group { switch route {
                 case .task(let id): TaskView(id: id)
                 case .project(let id): ProjectView(id: id)
-                case .label(let name): QueryView(page: .label, title: "@\(name)") { $0.open.filter { $0.labels.contains(name) } }
+                case .label(let name): LabelPage(name: name)
                 case .assigned: QueryView(page: .assigned, title: "Assigned to me") { state in state.open.filter { $0.assigneeId == state.me } }
                 case .waiting: QueryView(page: .waiting, title: "Waiting") { $0.waitingTasks }
                 case .completed: CompletedView()
@@ -100,12 +100,16 @@ struct TaskRow: View {
             Tappable(hasLinks: selection?.isOn != true && hasLinks(task.content)) { if let selection, selection.isOn { selection.toggle(task.id) } else { open(.task(task.id)) } } content: {
                 VStack(alignment: .leading, spacing: 3) {
                     TaskName(task.content).strikethrough(task.isDone).foregroundStyle(task.isDone ? .secondary : .primary)
+                    if !task.description.isEmpty, !task.isDone {
+                        let summary = summaryOf(task.description)
+                        if !summary.isEmpty { Text(summary).type(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                    }
                     if !details.isEmpty { HStack(spacing: 8) { ForEach(details, id: \.text) { $0.view } }.type(.caption).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityHint(selection?.isOn == true ? "Selects the task" : "Opens the task").accessibilityAddTraits(isSelected ? .isSelected : [])
-            if let unfolded, !state.subtasks(of: task.id).isEmpty {
+            if let unfolded, state.subtasks(of: task.id).contains(where: { !$0.isDone }) {
                 Button { withAnimation(.snappy) { unfolded.wrappedValue.toggle() } } label: {
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(tones.muted).rotationEffect(.degrees(unfolded.wrappedValue ? 90 : 0)).frame(width: 30, height: 32).contentShape(Rectangle())
                 }
@@ -126,6 +130,7 @@ struct TaskRow: View {
             if let selection { Button("Select", systemImage: "checkmark.circle.badge.plus") { withAnimation { selection.toggle(task.id) } } }
             Button("Today", systemImage: "star") { space.setSchedule([task], moved(to: state.today)) }
             Button("Tomorrow", systemImage: "sunrise") { space.setSchedule([task], moved(to: day(state.today, plus: 1))) }
+            if let next = QuickDay.due(state.today).first(where: { $0.name == "Next week" }) { Button(next.name, systemImage: next.icon) { space.setSchedule([task], moved(to: next.date)) } }
             Button("Pick a date", systemImage: "calendar") { sheet = .date }
             PriorityMenu(value: task.priority) { space.update(task, ["priority": JSON($0)]) }
             Button("Labels", systemImage: "tag") { sheet = .labels }
@@ -169,13 +174,14 @@ struct TaskRow: View {
             let text = showDate || late ? state.describe(task.schedule) : formatTime(task.dueTime!, hour12: state.hour12)
             all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? tones.overdue : !showDate ? nil : date == state.today ? tones.today : date == day(state.today, plus: 1) ? tones.tomorrow : nil))
         } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", icon: "repeat")) }
+        if task.isFlexible, !task.isDone, isGoodTime(task, today: state.today) { all.append(Detail(text: describeRipeness(task, today: state.today))) }
         if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: waitIcon)) }
         let below = state.subtasks(of: task.id)
         if !below.isEmpty { all.append(Detail(text: "\(below.count(where: \.isDone))/\(below.count)", icon: "checklist")) }
         if task.commentCount > 0 { all.append(Detail(text: "\(task.commentCount)", icon: "bubble")) }
         if state.isShared(task.projectId), let person = state.person(task.projectId, task.assigneeId) { all.append(Detail(text: person.id == state.me ? "You" : person.name, icon: "person")) }
         if showProject, let project = state.project(task.projectId), !project.isInbox { all.append(Detail(text: project.name)) }
-        return all + task.labels.map { Detail(text: "@\($0)") }
+        return all + task.labels.map { Detail(text: "@\($0)", color: tones.label($0, state)) }
     }
 }
 
@@ -237,7 +243,7 @@ struct TaskRows: View {
         var id: String { task.id }
     }
     private func rows(_ tasks: [Task], _ level: Int = 0) -> [Row] {
-        tasks.flatMap { task in [Row(task: task, level: level)] + (shows(task) ? rows(space.state.subtasks(of: task.id), level + 1) : []) }
+        tasks.flatMap { task in [Row(task: task, level: level)] + (shows(task) ? rows(space.state.subtasks(of: task.id).filter { !$0.isDone }, level + 1) : []) }
     }
 
     var body: some View {
@@ -298,12 +304,22 @@ struct ViewMenu: View {
                 space.changeView(page, next, project)
             })
         }
-        return Menu("View", systemImage: "slider.horizontal.3") {
+        // Or a list that misses something is a riddle.
+        return Menu(view == page.usual ? "View" : "View (changed)", systemImage: "slider.horizontal.3") {
             Picker("Sort by", selection: binding(\.sort)) { ForEach(page.sorts, id: \.self) { Text($0.title) } }.pickerStyle(.menu)
             if !page.groups.isEmpty { Picker("Group by", selection: binding(\.group)) { ForEach(page.groups, id: \.self) { Text($0.title) } }.pickerStyle(.menu) }
-            if page != .waiting { Toggle("Show waiting tasks", isOn: binding(\.waiting)) }
-            if page == .today || page == .upcoming { Toggle("Show tasks of others", isOn: binding(\.others)) }
-            if page == .project { Toggle("Show completed tasks", isOn: binding(\.completed)) }
+            if page != .waiting, space.state.settings.uses(.waiting) || view.waiting || !space.state.waitingTasks.isEmpty { Toggle("Show waiting tasks", isOn: binding(\.waiting)) }
+            if page == .today || page == .upcoming, !view.others || space.state.data.members.values.contains(where: { $0.count > 1 }) { Toggle("Show tasks of others", isOn: binding(\.others)) }
+            if page == .project {
+                Toggle("Show completed tasks", isOn: binding(\.completed))
+                if view.completed, project?.isBoard != true, view.group == .section {
+                    Picker("Completed tasks", selection: Binding(get: { space.state.settings.completedIn }, set: { space.updateSettings(["completed_in": .string($0)]) })) {
+                        Text("In their section").tag("section")
+                        Text("Below everything").tag("below")
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
             if view != page.usual { Button("Back to the usual view") { space.changeView(page, page.usual, project) } }
         }
     }

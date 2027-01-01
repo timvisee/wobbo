@@ -437,3 +437,23 @@ extension SpaceTests {
         #expect(ids(both.following(page("zyx", "2"))) == "zyx")
     }
 }
+
+@Test func usualRepeatsAndDays() {
+    // The third Friday, which isn't the last.
+    #expect(usualRules("2027-01-15") == ["FREQ=DAILY", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "FREQ=WEEKLY;BYDAY=FR", "FREQ=WEEKLY;INTERVAL=2", "FREQ=MONTHLY;BYMONTHDAY=15", "FREQ=MONTHLY;BYDAY=3FR", "FREQ=YEARLY"])
+    #expect(usualRules("2027-01-29")[5] == "FREQ=MONTHLY;BYDAY=-1FR")
+    // On a Saturday the weekend is the next one, and on a Friday it is tomorrow, which is there already.
+    #expect(QuickDay.due("2027-01-02").map(\.date) == ["2027-01-02", "2027-01-03", "2027-01-04", "2027-01-09"])
+    #expect(QuickDay.due("2027-01-01").map(\.name) == ["Today", "Tomorrow", "Next week"])
+    #expect(strictRule(flexibleRule("FREQ=WEEKLY;INTERVAL=2")!) == "FREQ=WEEKLY;INTERVAL=2")
+}
+
+@Test func summariesOfDescriptions() {
+    #expect(summaryOf("") == "" && summaryOf("---\n\n") == "")
+    #expect(summaryOf("---\n## Plan **b**\nmore") == "Plan b")
+}
+
+@Test func whatMergingDoes() {
+    let text = describeMerge(["moved": .int(1), "same": .int(2), "left": .int(0), "comments": .int(0)], owner: "Anna")
+    #expect(text == "1 task that is only in yours will move there, where everyone in it can see it. 2 tasks are in both. Where these differ, the one of Anna stays. Your project then goes to the archive, so nothing is lost.")
+}

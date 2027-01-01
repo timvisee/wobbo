@@ -10,6 +10,7 @@ struct NewTask: Identifiable {
     var dueDate: String?
     var label: String?
     var assigneeId: String?
+    var priority: Int?
     /** The task to put it above. */
     var before: String?
     /** To start with. A list becomes a task for every line. */
@@ -59,6 +60,8 @@ struct QuickAddSheet: View {
     @State private var hidden = ""
     /** A list, to become separate tasks. */
     @State private var pasted: [String] = []
+    /** Lines that were too many. */
+    @State private var left = 0
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var phase
     @Environment(\.open) private var open
@@ -82,6 +85,7 @@ struct QuickAddSheet: View {
                     Text("These are \(pasted.count) separate tasks").type(.headline)
                     ForEach(Array(pasted.prefix(4).enumerated()), id: \.offset) { Text("•  \($1)").lineLimit(1).foregroundStyle(tones.muted) }
                     if pasted.count > 4 { Footnote("and \(pasted.count - 4) more") }
+                    if left > 0 { Footnote("The other \(left) don’t fit, so paste those after this.") }
                     Button("Make it one task") { (text, pasted) = (pasted.joined(separator: " "), []) }.type(.subheadline).padding(.top, 4)
                 }
             } else { TextField(new.parentId == nil ? "Call mom tomorrow 17:00" : "New subtask", text: $text, axis: .vertical)
@@ -89,7 +93,10 @@ struct QuickAddSheet: View {
                 .onChange(of: text) { before, after in
                     ignored = moveIgnored(ignored, before: before, after: after)
                     let lines = after.count > before.count + 1 ? linesIn(after) : []
-                    if !lines.isEmpty { return (text, pasted) = ("", lines) }
+                    if !lines.isEmpty {
+                        text = ""
+                        return paste(lines)
+                    }
                     // Return adds it, also in a field of several lines.
                     if after.contains("\n") {
                         text = after.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
@@ -110,7 +117,7 @@ struct QuickAddSheet: View {
                             chosen = ($0, $1)
                         }
                     }
-                    PriorityMenu(value: priority ?? parsed.priority ?? 4, showsValue: true) { priority = $0 }
+                    PriorityMenu(value: priority ?? parsed.priority ?? new.priority ?? 4, showsValue: true) { priority = $0 }
                     // These end up in the text, where they can be taken out again.
                     if pasted.isEmpty {
                         let labels = state.labels.filter { !parsed.labels.contains($0) }, people = state.members(of: project(parsed) ?? "")
@@ -142,7 +149,7 @@ struct QuickAddSheet: View {
         .presentationDetents([.height(height)]).presentationDragIndicator(.visible)
         .onAppear {
             let lines = linesIn(new.text)
-            if !lines.isEmpty { pasted = lines } else if !new.text.isEmpty { text = new.text } else if let data = UserDefaults.standard.data(forKey: draftKey), let draft = try? JSONDecoder().decode(Draft.self, from: data) { restore(draft) }
+            if !lines.isEmpty { paste(lines) } else if !new.text.isEmpty { text = new.text } else if let data = UserDefaults.standard.data(forKey: draftKey), let draft = try? JSONDecoder().decode(Draft.self, from: data) { restore(draft) }
             typing = true
         }
         .onDisappear(perform: keep).onChange(of: phase) { if phase != .active { keep() } }
@@ -241,6 +248,11 @@ struct QuickAddSheet: View {
         if new.projectId != page.projectId || new.sectionId != page.sectionId || new.dueDate != page.dueDate || new.label != page.label || new.assigneeId != page.assigneeId { (new, chosen) = (page, nil) }
     }
 
+    private func paste(_ lines: [String]) {
+        pasted = Array(lines.prefix(mostLines))
+        left = lines.count - pasted.count
+    }
+
     private func typedPlace(_ parsed: Parsed) -> String { parsed.matches.filter { $0.kind == .project || $0.kind == .section }.map(\.text).joined(separator: " ") }
     private func isOver(_ parsed: Parsed) -> Bool { chosen != nil && typedPlace(parsed) == over }
     private func project(_ parsed: Parsed) -> String? { (isOver(parsed) ? nil : parsed.projectId) ?? place ?? state.data.inbox?.id }
@@ -261,7 +273,7 @@ struct QuickAddSheet: View {
             input["project_id"] = .string(place)
             if input["section_id"] == nil { input["section_id"] = JSON(section(parsed)) }
         }
-        if let priority { input["priority"] = JSON(priority) }
+        if let level = priority ?? parsed.priority ?? new.priority { input["priority"] = JSON(level) }
         if let label = new.label, !parsed.labels.contains(label) { input["labels"] = JSON(parsed.labels + [label]) }
         // Everyone in the project can do it, others can't.
         if let assignee = new.assigneeId, input["assignee_id"] == nil, state.person(project(parsed) ?? "", assignee) != nil { input["assignee_id"] = .string(assignee) }
@@ -400,14 +412,16 @@ struct DateSheet: View {
                     }
                 }
                 Section {
-                    quick("Today", "star", today)
-                    quick("Tomorrow", "sunrise", day(today, plus: 1))
-                    quick("Next week", "calendar.badge.clock", parseDate("next week", space.state.context(projectId: nil)).dueDate)
+                    ForEach(QuickDay.due(today)) { quick($0) }
                     Button("No date", systemImage: "calendar.badge.minus", role: .destructive) { finish(Schedule()) }.foregroundStyle(tones.danger)
                 }
                 Section {
                     DatePicker("Day", selection: Binding(get: { toDate(schedule.dueDate ?? today) }, set: { schedule.dueDate = localDate($0) }), displayedComponents: .date)
                         .datePickerStyle(.graphical)
+                    if let date = schedule.dueDate {
+                        let count = space.state.open.count { $0.dueDate == date && !$0.isFlexible && ($0.assigneeId == nil || $0.assigneeId == space.state.me) }
+                        if count > 0 { Footnote("\(count == 1 ? "1 task is" : "\(count) tasks are") on this day.") }
+                    }
                     Toggle("Time", isOn: Binding(get: { schedule.dueTime != nil }, set: { on in
                         schedule.dueTime = on ? "09:00" : nil
                         if on { schedule.dueDate = schedule.dueDate ?? today }
@@ -416,11 +430,24 @@ struct DateSheet: View {
                         DatePicker("At", selection: Binding(get: { toDate(today, time) }, set: { schedule.dueTime = localTime($0) }), displayedComponents: .hourAndMinute)
                     }
                     Picker("Repeat", selection: Binding(get: { schedule.recurrence }, set: { rule in
-                        schedule.recurrence = rule
+                        // Until the same day as before.
+                        schedule.recurrence = rule.map { new in endOf(new) != nil ? new : withEnd(new, schedule.recurrence.flatMap(endOf)) }
                         if rule != nil { schedule.dueDate = schedule.dueDate ?? today }
                     })) {
                         Text("Never").tag(String?.none)
                         ForEach(rules, id: \.self) { Text(describeRule($0).capitalizedFirst).tag(Optional($0)) }
+                    }
+                    if let rule = schedule.recurrence {
+                        let end = endOf(rule), first = schedule.dueDate ?? today
+                        Toggle("Ends", isOn: Binding(get: { end != nil }, set: { schedule.recurrence = withEnd(rule, $0 ? day(first, plus: 30) : nil) }))
+                        if let end { DatePicker("Last day", selection: Binding(get: { toDate(end) }, set: { schedule.recurrence = withEnd(rule, localDate($0)) }), in: toDate(first)..., displayedComponents: .date) }
+                        let isFlexible = rule.contains("FLEX=1")
+                        if isFlexible || (space.state.settings.uses(.chores) && flexibleRule(rule) != nil) {
+                            Toggle(isOn: Binding(get: { isFlexible }, set: { schedule.recurrence = $0 ? flexibleRule(rule) : strictRule(rule) })) {
+                                Text("Roughly")
+                                if isFlexible { Text("Shows up in Today when it’s about time, and is never overdue. Doing it starts over from that day.") }
+                            }
+                        }
                     }
                 }
             }
@@ -437,26 +464,28 @@ struct DateSheet: View {
 
     /** What is usual for the day, and what it has now. */
     private var rules: [String] {
-        let number = Int((schedule.dueDate ?? space.state.today).suffix(2)) ?? 1
-        let usual = ["FREQ=DAILY", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "FREQ=MONTHLY;BYMONTHDAY=\(number)", "FREQ=YEARLY"]
+        let usual = usualRules(schedule.dueDate ?? space.state.today)
         return usual + [schedule.recurrence].compactMap { $0 }.filter { !usual.contains($0) }
     }
 
-    @ViewBuilder private func quick(_ title: String, _ icon: String, _ date: String?) -> some View {
-        if let date {
-            Button { finish(Schedule(dueDate: date, dueTime: schedule.dueTime, recurrence: schedule.recurrence)) } label: {
-                HStack {
-                    Label(title, systemImage: icon)
-                    Spacer()
-                    Text(show(date, .dateTime.weekday(.abbreviated).day())).foregroundStyle(.secondary)
-                }
-            }
-        }
+    private func quick(_ day: QuickDay) -> some View {
+        Button { finish(Schedule(dueDate: day.date, dueTime: schedule.dueTime, recurrence: schedule.recurrence)) } label: { QuickRow(day: day) }
     }
 
     private func finish(_ schedule: Schedule) {
         done(schedule)
         dismiss()
+    }
+}
+
+struct QuickRow: View {
+    let day: QuickDay
+    var body: some View {
+        HStack {
+            Label(day.name, systemImage: day.icon)
+            Spacer()
+            Text(show(day.date, .dateTime.weekday(.abbreviated).day().month(.abbreviated))).foregroundStyle(.secondary)
+        }
     }
 }
 
