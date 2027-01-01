@@ -3,6 +3,9 @@
 
 package com.timvisee.wobbo.ui
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExitTransition
@@ -218,7 +221,7 @@ fun PlanPage() {
                         else (slideInVertically { it / 12 } + scaleIn(initialScale = 0.96f) + fadeIn()) togetherWith (if (thrown) ExitTransition.None else slideOutHorizontally { -it / 3 } + fadeOut())
                     }, label = "card",
                 ) { item ->
-                    Swiped(item.task.id == current.task.id && !thrown, onThrow = { thrown = true }, onDone = { right ->
+                    Swiped(item.task.id == current.task.id && !thrown, onThrow = { thrown = it }, onDone = { right ->
                         act(swiped = true) { planning.choose(item, jsonOf("due_date" to if (right) today else addDays(today, 1))) }
                     }) { PlanCard(item, "${progress.number} of ${progress.total}") }
                 }
@@ -267,7 +270,7 @@ fun PlanPage() {
 
 /** To the right is for today, and to the left for tomorrow. */
 @Composable
-private fun Swiped(enabled: Boolean, onThrow: () -> Unit, onDone: (right: Boolean) -> Unit, content: @Composable () -> Unit) {
+private fun Swiped(enabled: Boolean, onThrow: (isGoing: Boolean) -> Unit, onDone: (right: Boolean) -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val shift = remember { Animatable(0f) }
@@ -284,11 +287,18 @@ private fun Swiped(enabled: Boolean, onThrow: () -> Unit, onDone: (right: Boolea
             rememberDraggableState { by -> scope.launch { shift.snapTo(shift.value + by) } }, Orientation.Horizontal, enabled,
             onDragStopped = {
                 val x = shift.value
-                if (abs(x) > reach) {
-                    onThrow()
-                    shift.animateTo(sign(x) * width * 1.5f, tween(180))
-                    onDone(x > 0)
-                } else shift.animateTo(0f)
+                scope.launch {
+                    if (abs(x) > reach) {
+                        onThrow(true)
+                        // It counts, also when something gets in the way of the animation.
+                        try { shift.animateTo(sign(x) * width * 1.5f, tween(180)) } catch (_: CancellationException) { ensureActive() }
+                        onDone(x > 0)
+                        // There is another card by now. If not, this one has to come back.
+                        delay(600)
+                        onThrow(false)
+                    }
+                    shift.animateTo(0f)
+                }
             },
         ),
     ) {

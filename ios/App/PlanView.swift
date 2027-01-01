@@ -12,6 +12,8 @@ struct PlanView: View {
     @State private var backwards = false
     @State private var steps = 0
     @State private var picking: ToPlan?
+    /** The card then goes over the landscape. */
+    @State private var isSwiping = false
 
     private var planning: Planning { space.planning }
 
@@ -23,7 +25,7 @@ struct PlanView: View {
                 if let current = progress.current {
                     Section {
                         PlanCard(item: current, count: "\(progress.number) of \(progress.total)")
-                            .modifier(Swiped { isRight in
+                            .modifier(Swiped(isActive: $isSwiping) { isRight in
                                 steps += 1
                                 backwards = false
                                 withAnimation(.snappy) { planning.choose(current, ["due_date": .string(isRight ? state.today : day(state.today, plus: 1))]) }
@@ -44,9 +46,12 @@ struct PlanView: View {
                 } else { dayList(progress) }
                 fullness.listRowSeparator(.hidden)
             }
+            .contentMargins(.top, 16, for: .scrollContent).scrollClipDisabled(isSwiping)
         }
         .background(tones.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline).toolbarBackground(.hidden, for: .navigationBar)
+        // The clock and such are on top of the sky.
+        .toolbarColorScheme(isSkyDark ? .dark : .light, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: steps)
         .sheet(item: $picking) { item in
             DateSheet(schedule: item.task.schedule) { new in
@@ -59,6 +64,12 @@ struct PlanView: View {
         .onChange(of: [progress.current?.task.id, "\(progress.number) \(space.connection.loaded) \(space.connection.online)"], initial: true) { planning.finishWhenDone() }
     }
 
+    private var isSkyDark: Bool { isDark(Light.at(hour(.now)).look.ink) == false }
+    private func hour(_ time: Date) -> Double {
+        let clock = localTime(time).split(separator: ":").compactMap { Double($0) }
+        return clock[0] + clock[1] / 60
+    }
+
     private func act(back: Bool = false, _ run: () -> Void) {
         backwards = back
         steps += 1
@@ -66,7 +77,7 @@ struct PlanView: View {
     }
 
     private func header(_ time: Date, isDone: Bool) -> some View {
-        let clock = localTime(time).split(separator: ":").compactMap { Double($0) }, hour = clock[0] + clock[1] / 60
+        let hour = hour(time)
         let greeting = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
         let name = space.state.user?.name.split(separator: " ").first.map(String.init) ?? ""
         return VStack(alignment: .leading, spacing: 2) {
@@ -110,7 +121,7 @@ struct PlanView: View {
     @ViewBuilder private func dayList(_ progress: Planning.Progress) -> some View {
         let mine = planning.myDay
         if mine.isEmpty { ContentUnavailableView("Nothing planned", systemImage: "sun.max", description: Text("A day off, or room for something new.")).listRowSeparator(.hidden) }
-        TaskRows(tasks: mine, canMove: true, onOrder: space.saveOrder)
+        Section { TaskRows(tasks: mine, canMove: true, onOrder: space.saveOrder) }.listSectionSeparator(.hidden, edges: .top)
         Group {
             Button("Add task", systemImage: "plus") { add(NewTask(dueDate: space.state.today)) }.foregroundStyle(.tint)
             if mine.count > 1 { Footnote("Hold a task to drag it into the order you want to do them. Those with a time follow the clock.") }
@@ -151,8 +162,11 @@ struct PlanView: View {
 /** To the right is for today, and to the left for tomorrow. */
 private struct Swiped: ViewModifier {
     @Environment(\.tones) private var tones
+    @Binding var isActive: Bool
     let done: (_ isRight: Bool) -> Void
     @State private var shift: CGFloat = 0
+    /** Goes back by itself, also when the system takes over, such as for a screenshot. Then `onEnded` isn't called. */
+    @GestureState private var isHeld = false
     @State private var width: CGFloat = 1
     /** On its way off the screen. */
     @State private var thrown = false
@@ -166,15 +180,32 @@ private struct Swiped: ViewModifier {
             .sensoryFeedback(.impact, trigger: abs(shift) > reach) { !$0 && $1 }
             .highPriorityGesture(
                 DragGesture(minimumDistance: 18)
+                    .updating($isHeld) { _, held, _ in held = true }
                     .onChanged { drag in if !thrown, shift != 0 || abs(drag.translation.width) > abs(drag.translation.height) { shift = drag.translation.width } }
                     .onEnded { _ in
                         guard !thrown else { return }
-                        guard abs(shift) > reach else { return withAnimation(.snappy) { shift = 0 } }
-                        let isRight = shift > 0
-                        thrown = true
-                        withAnimation(.easeIn(duration: 0.18)) { shift = (isRight ? 1.5 : -1.5) * width } completion: { done(isRight) }
+                        if abs(shift) > reach { throwOff(shift > 0) } else { putBack() }
                     }
             )
+            .onChange(of: isHeld) { if !isHeld { DispatchQueue.main.async { if !thrown { putBack() } } } }
+            .onChange(of: shift != 0) { isActive = shift != 0 }
+            .onDisappear { isActive = false }
+    }
+
+    private func putBack() { if shift != 0 { withAnimation(.snappy) { shift = 0 } } }
+
+    /** Doesn't wait for the animation itself, as that may never tell that it ended. */
+    private func throwOff(_ isRight: Bool) {
+        thrown = true
+        withAnimation(.easeIn(duration: 0.18)) { shift = (isRight ? 1.5 : -1.5) * width }
+        Job {
+            try? await Job.sleep(for: .milliseconds(180))
+            done(isRight)
+            // There is another card by now. If not, this one has to come back.
+            try? await Job.sleep(for: .milliseconds(600))
+            thrown = false
+            putBack()
+        }
     }
 
     /** The buttons below say this already. */

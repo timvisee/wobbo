@@ -2,6 +2,18 @@
 
 What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/backups.md).
 
+## Unreleased
+
+### Better
+
+- iOS: a task that waits for another one shows that at the top, and a tap opens the other task.
+- iOS: the menu of a project starts with what you use most.
+
+### Fixed
+
+- Planning your day: a card that you were swiping could disappear when something got in between, such as a screenshot.
+- iOS: menus are readable with a dark background in the light theme.
+
 ## 0.1.2 (2027-01-01)
 
 Mention tasks with `&`, wait for any task, 55 headers for projects, shared Todoist projects that come together by
