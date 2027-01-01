@@ -202,12 +202,12 @@ class PagesTest {
     }
 
     /** What the face at the top says from pulling down until it's gone. */
-    private fun pullDown(): List<String> {
+    private fun pullDown(on: String = "Kitchen"): List<String> {
         val said = mutableListOf<String>()
         // Or this waits until all animations are done.
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithText("Kitchen").performTouchInput { swipe(center, center.copy(y = center.y + 900f), 300) }
-        val until = System.currentTimeMillis() + 8000
+        compose.onNodeWithText(on).performTouchInput { swipe(center, center.copy(y = center.y + 900f), 300) }
+        val until = System.currentTimeMillis() + 4000
         while (System.currentTimeMillis() < until) {
             compose.mainClock.advanceTimeByFrame()
             val now = listOf("Refreshing", "Up to date").find { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
@@ -225,11 +225,19 @@ class PagesTest {
         waitFor("Kitchen")
         server.state = server.state.replace("Take out the bins", "Take out the paper")
         assertTrue(compose.onAllNodesWithText("Take out the paper").fetchSemanticsNodes().isEmpty())
-        assertEquals(listOf("Refreshing", "Up to date"), pullDown())
+        // It may be too fast to see that it's busy.
+        assertEquals("Up to date", pullDown().last())
         waitFor("Take out the paper")
         // It doesn't say so when that didn't work.
         server.close()
-        assertEquals(listOf("Refreshing"), pullDown())
+        assertTrue("Up to date" !in pullDown())
+    }
+
+    @Test
+    fun `settings have nothing to refresh`() {
+        open("/settings")
+        waitFor("Appearance")
+        assertEquals(emptyList<String>(), pullDown("Appearance"))
     }
 
     private fun start(intent: Intent) {

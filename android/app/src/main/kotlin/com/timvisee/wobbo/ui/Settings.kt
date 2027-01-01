@@ -117,7 +117,7 @@ fun SettingsPage(section: String) = when (section) {
 private fun SettingsList() {
     val ui = ui
     val state = state
-    PageFrame("Settings", bottom = 40.dp) {
+    PageFrame("Settings", bottom = 40.dp, refreshes = false) {
         item("list") {
             Column {
                 for (section in SETTINGS) if (section.feature == null || state.uses(section.feature)) Item(section.title, section.icon, about = section.about) { ui.open(section.path) }

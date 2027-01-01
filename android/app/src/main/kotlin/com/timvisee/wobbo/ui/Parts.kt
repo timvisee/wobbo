@@ -86,9 +86,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.timvisee.wobbo.core.*
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 val type @Composable get() = MaterialTheme.typography
 val shapes @Composable get() = MaterialTheme.shapes
@@ -464,7 +462,7 @@ fun Modifier.across(sides: Dp) = layout { content, limits ->
 @Composable
 fun PageFrame(
     title: String, modifier: Modifier = Modifier, subtitle: String = "", list: LazyListState = rememberLazyListState(), actions: @Composable RowScope.() -> Unit = {}, header: (@Composable () -> Unit)? = null,
-    bottom: Dp = 110.dp, /** For when the title is part of the header. */ name: String = title, content: LazyListScope.() -> Unit,
+    bottom: Dp = 110.dp, /** For when the title is part of the header. */ name: String = title, /** By pulling down. */ refreshes: Boolean = true, content: LazyListScope.() -> Unit,
 ) {
     val ui = ui
     val tones = tones
@@ -476,26 +474,7 @@ fun PageFrame(
         TopBar(if (scrolled) name else "", actions = actions)
         if (scrolled) Line()
         val pull = rememberPullToRefreshState()
-        PullToRefreshBox(refreshing, {
-            ui.launch {
-                val before = ui.space.connection.value.loads
-                refreshed = false
-                refreshing = true
-                // It can be done before anyone sees that it started.
-                coroutineScope {
-                    launch { delay(500) }
-                    ui.space.synchronize()
-                }
-                if (ui.space.connection.value.loads > before) {
-                    refreshed = true
-                    delay(900)
-                }
-                refreshing = false
-                // It's out of sight then.
-                delay(400)
-                refreshed = false
-            }
-        }, Modifier.weight(1f).clipToBounds(), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, refreshed, Modifier.align(Alignment.TopCenter)) }) {
+        val page = @Composable {
             LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), bottom)) {
                 item("title") {
                     Column {
@@ -509,6 +488,24 @@ fun PageFrame(
                 content()
             }
         }
+        if (!refreshes) Box(Modifier.weight(1f).clipToBounds()) { page() }
+        else PullToRefreshBox(refreshing, {
+            ui.launch {
+                val before = ui.space.connection.value.loads
+                refreshed = false
+                refreshing = true
+                ui.space.synchronize()
+                if (ui.space.connection.value.loads > before) {
+                    refreshed = true
+                    // For as long as it jumps.
+                    delay(700)
+                }
+                refreshing = false
+                // It's out of sight then.
+                delay(400)
+                refreshed = false
+            }
+        }, Modifier.weight(1f).clipToBounds(), pull, indicator = { Wobbling({ pull.distanceFraction }, refreshing, refreshed, Modifier.align(Alignment.TopCenter)) }) { page() }
     }
 }
 
@@ -539,7 +536,7 @@ fun TopBar(title: String = "", onBack: (() -> Unit)? = null, actions: @Composabl
 
 /** A form or other page that isn't made of tasks. */
 @Composable
-fun FormPage(title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = PageFrame(title, actions = actions, bottom = 40.dp) {
+fun FormPage(title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = PageFrame(title, refreshes = false, actions = actions, bottom = 40.dp) {
     item("form") { Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp), content = content) }
 }
 
