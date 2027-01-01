@@ -150,6 +150,17 @@ private let today = "2026-01-07" // A Wednesday.
     #expect(renamed.changed(["own_name": nil]).name == "Our home" && renamed.changed(["own_name": nil]).sharedName == nil)
 }
 
+@Test func ownLooks() throws {
+    let text = #"{"id":"home","name":"Home","look":null,"own_look":true,"shared_look":{"tint":"pink","position":0}}"#
+    let own = try JSONDecoder().decode(Project.self, from: Data(text.utf8))
+    #expect(own.look == nil && own.ownLook && own.lookForAll?.tint == "pink")
+    var tinted = Look()
+    tinted.tint = "blue"
+    let blue = own.withOwnLook(tinted)
+    #expect(blue.look?.tint == "blue" && blue.lookForAll?.tint == "pink" && blue.withoutOwnLook().look?.tint == "pink" && !blue.withoutOwnLook().ownLook)
+    #expect(blue.withSharedLook(nil).look == nil && blue.withSharedLook(nil).sharedLook == nil)
+}
+
 @Test func completing() {
     let people = [Member(id: "a", name: "A"), Member(id: "b", name: "B", disabled: true), Member(id: "c", name: "C")]
     let data = Snapshot(members: ["inbox": people], tasks: [

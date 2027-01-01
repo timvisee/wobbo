@@ -108,7 +108,7 @@ private struct ProjectPage: View {
         }
         Section {
             if !project.isInbox { Button("Edit project", systemImage: "pencil") { editing = true } }
-            if state.settings.looks, isOwner || project.membersEdit || project.isInbox { Button("Look", systemImage: "paintpalette") { styling = true } }
+            if state.settings.looks { Button("Look", systemImage: "paintpalette") { styling = true } }
             if project.isInbox { StartPageButton(page: "inbox") } else {
                 Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { sharing = true }
                 Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }

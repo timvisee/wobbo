@@ -26,6 +26,9 @@ struct LookSheet: View {
     @State private var look = Look()
     @State private var picked: PhotosPickerItem?
     @State private var picture: Data?
+    /** The one that `picture` is of. */
+    @State private var pickedId: String?
+    @State private var onlyMe = false
     @State private var problem = ""
     @State private var browsing = false
     @State private var findingEmoji = false
@@ -34,7 +37,7 @@ struct LookSheet: View {
     private var offered: [Header] { ((look.header.map { someHeaders.contains($0) ? [] : [$0] } ?? []) + someHeaders).compactMap { headers[$0] } }
 
     var body: some View {
-        let chosen = picture.flatMap(UIImage.init), tones = theme.page.tinted(look.tint)
+        let chosen = look.image == pickedId ? picture.flatMap(UIImage.init) : nil, tones = theme.page.tinted(look.tint)
         NavigationStack {
             PageForm {
                 Section {
@@ -81,7 +84,21 @@ struct LookSheet: View {
                     }
                 }
                 if !look.isPlain { Button("Back to plain") { (look.tint, look.header, look.emoji) = (nil, nil, nil) } }
-                if space.state.isShared(project.id) { Section {} footer: { Footnote("Everyone in this project sees this.") } }
+                if isTogether {
+                    Section {
+                        if isAllowed {
+                            Picker("Show this to", selection: Binding(get: { onlyMe }, set: { value in
+                                // What they changed already is for whom they choose now.
+                                if cleaned == current { look = (value ? project.look : project.lookForAll) ?? Look() }
+                                onlyMe = value
+                            })) {
+                                Text("Everyone").tag(false)
+                                Text("Only me").tag(true)
+                            }
+                        }
+                        if onlyMe, cleaned != project.lookForAll { Button("Use the same as others") { look = project.lookForAll ?? Look() } }
+                    } footer: { Footnote(onlyMe ? "Only you see this look." : "Everyone in this project sees this, except those who chose their own.") }
+                }
             }
             .navigationTitle("Look").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -91,17 +108,31 @@ struct LookSheet: View {
         }
         .sheet(isPresented: $browsing) { HeaderPicker(chosen: look.header, color: projectColorHex(look.tint ?? project.color)) { look.header = $0 } }
         .sheet(isPresented: $findingEmoji) { EmojiPicker(chosen: look.emoji) { look.emoji = $0 } }
-        .onAppear { look = project.look ?? Look() }
+        .onAppear {
+            onlyMe = isTogether && (!isAllowed || project.ownLook)
+            look = current ?? Look()
+        }
         .onChange(of: picked) { _, item in
             guard let item else { return }
             Job {
                 let data = try? await item.loadTransferable(type: Data.self)
                 guard let small = await Job.detached(operation: { data.flatMap(shrink) }).value else { return problem = "That picture can’t be used. Try another one." }
                 problem = ""
-                picture = small
-                (look.header, look.image, look.position) = ("image", newId(), 50)
+                (picture, pickedId) = (small, newId())
+                (look.header, look.image, look.position) = ("image", pickedId, 50)
             }
         }
+    }
+
+    private var isTogether: Bool { !project.isInbox && space.state.isShared(project.id) }
+    /** Whether they can change it for everyone. */
+    private var isAllowed: Bool { project.ownerId == space.state.me || project.membersEdit }
+    private var current: Look? { onlyMe ? project.look : project.lookForAll }
+    /** Without what doesn't matter. */
+    private var cleaned: Look? {
+        var chosen = look
+        if look.header == "image", look.image != nil { chosen.position = look.position ?? 50 } else { (chosen.image, chosen.position) = (nil, 0) }
+        return look.isPlain ? nil : chosen
     }
 
     private var image: Look {
@@ -119,10 +150,8 @@ struct LookSheet: View {
     }
 
     private func save() {
-        var chosen = look
-        if look.header == "image", look.image != nil { chosen.position = look.position ?? 50 } else { (chosen.image, chosen.position) = (nil, 0) }
-        let next = look.isPlain ? nil : chosen
-        if next != project.look { space.setLook(project, next, picture: look.header == "image" ? picture : nil) }
+        let next = cleaned
+        if next != current || (!onlyMe && project.ownLook) { space.setLook(project, next, onlyMe: onlyMe, picture: next?.image != nil && next?.image == pickedId ? picture : nil) }
         dismiss()
     }
 }

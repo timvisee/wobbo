@@ -149,8 +149,22 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
     public var membersEdit = false
     /** What only this user calls it. That is in `name` then, and what others see in `sharedName`. */
     public var ownName, ownColor, sharedName, sharedColor: String?
+    /** Whether `look` is only for this user. What others see is in `sharedLook` then. */
+    public var ownLook = false
+    public var sharedLook: Look?
+    public var lookForAll: Look? { ownLook ? sharedLook : look }
     public var nameForAll: String { sharedName ?? name }
     public var colorForAll: String { sharedColor ?? color }
+
+    /** With a look of their own, or that of everyone. */
+    func withOwnLook(_ look: Look?) -> Project { changedLook(look, isOwn: true, shared: lookForAll) }
+    func withoutOwnLook() -> Project { changedLook(lookForAll, isOwn: false, shared: nil) }
+    func withSharedLook(_ look: Look?) -> Project { changedLook(look, isOwn: false, shared: nil) }
+    private func changedLook(_ look: Look?, isOwn: Bool, shared: Look?) -> Project {
+        var next = self
+        (next.look, next.ownLook, next.sharedLook) = (look, isOwn, shared)
+        return next
+    }
 
     /** What someone calls it goes before what it's called for everyone. */
     func changed(_ input: Fields) -> Project {
@@ -163,7 +177,7 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, color, archived, position, favorite, layout, view, look, ownerId = "owner_id", isInbox = "is_inbox"
-        case membersEdit = "members_edit", ownName = "own_name", ownColor = "own_color", sharedName = "shared_name", sharedColor = "shared_color"
+        case membersEdit = "members_edit", ownName = "own_name", ownColor = "own_color", sharedName = "shared_name", sharedColor = "shared_color", ownLook = "own_look", sharedLook = "shared_look"
     }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
@@ -183,6 +197,8 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
         ownColor = try fields.decodeIfPresent(String.self, forKey: .ownColor)
         sharedName = try fields.decodeIfPresent(String.self, forKey: .sharedName)
         sharedColor = try fields.decodeIfPresent(String.self, forKey: .sharedColor)
+        ownLook = try fields.value(.ownLook, or: false)
+        sharedLook = try fields.decodeIfPresent(Look.self, forKey: .sharedLook)
     }
 
     public init(id: String, name: String, ownerId: String = "", color: String = "gray", isInbox: Bool = false, archived: Bool = false, position: Double = 0, layout: String = "list", view: Fields? = nil) {

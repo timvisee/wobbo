@@ -326,26 +326,34 @@ extension Space {
 
     // The account.
 
-    /** Change the look for everyone. A new picture comes along. */
-    public func setLook(_ project: Project, _ look: Look?, picture: Data? = nil) {
-        func save(_ look: Look?, _ picture: Data?) {
-            var input: Fields = ["look": look.map { .object($0.fields) } ?? .null]
-            if let picture { input["data"] = .string(picture.base64EncodedString()) }
-            change("PUT", "/projects/\(project.id)/look", input, name: "the look of \(project.name)") { data in
+    /** Change the look for everyone, or only for this user. A new picture comes along. */
+    public func setLook(_ project: Project, _ look: Look?, onlyMe: Bool, picture: Data? = nil) {
+        func save(_ method: String, _ path: String, _ input: Fields?, _ apply: @escaping @Sendable (Project) -> Project) {
+            change(method, "/projects/\(project.id)/\(path)", input, name: "the look of \(project.name)") { data in
                 var data = data
-                data.projects = data.projects.map { each in
-                    var each = each
-                    if each.id == project.id { each.look = look }
-                    return each
-                }
+                data.projects = data.projects.map { $0.id == project.id ? apply($0) : $0 }
                 return data
             }
         }
+        func input(_ look: Look?, _ picture: Data?) -> Fields {
+            var input: Fields = ["look": look.map { .object($0.fields) } ?? .null]
+            if let picture { input["data"] = .string(picture.base64EncodedString()) }
+            return input
+        }
+        func saveShared(_ look: Look?, _ picture: Data? = nil) { save("PUT", "look", input(look, picture)) { $0.withSharedLook(look) } }
+        func saveOwn(_ look: Look?, _ picture: Data? = nil) { save("PUT", "own-look", input(look, picture)) { $0.withOwnLook(look) } }
+        func dropOwn() { save("DELETE", "own-look", nil) { $0.withoutOwnLook() } }
+
         if let picture, let image = look?.image { keepPicture(image, picture) }
-        save(look, picture)
-        // The server only keeps the picture in use, so that can't come back.
-        let before = project.look
-        tell("Look saved", undo: before?.image == nil || before?.image == look?.image ? { save(before, nil) } : nil)
+        let before = project.lookForAll, own = project.look
+        // The same as the others isn't a look of their own.
+        if !onlyMe { saveShared(look, picture) } else if look == before { dropOwn() } else { saveOwn(look, picture) }
+        // The server only keeps the pictures in use, so those can't come back.
+        let lost = [project.ownLook ? own?.image : nil, onlyMe ? nil : before?.image].contains { $0 != nil && $0 != look?.image }
+        tell("Look saved", undo: lost ? nil : {
+            if !onlyMe { saveShared(before) }
+            if project.ownLook { saveOwn(own) } else if onlyMe { dropOwn() }
+        })
     }
 
     public func updateSettings(_ input: Fields) {

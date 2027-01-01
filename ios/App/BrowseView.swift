@@ -111,7 +111,7 @@ struct BrowseView: View {
         let state = space.state, isOwner = project.ownerId == state.me
         if !project.archived { Button("Add task", systemImage: "plus") { add(NewTask(projectId: project.id)) } }
         Button("Edit project", systemImage: "pencil") { opened = .edit(project) }
-        if state.settings.looks, isOwner || project.membersEdit { Button("Look", systemImage: "paintpalette") { opened = .look(project) } }
+        if state.settings.looks { Button("Look", systemImage: "paintpalette") { opened = .look(project) } }
         Button(state.isShared(project.id) ? "People" : "Share", systemImage: "person.badge.plus") { opened = .people(project) }
         Button(project.favorite ? "Remove from favorites" : "Add to favorites", systemImage: project.favorite ? "star.slash" : "star") { space.update(project, ["favorite": .bool(!project.favorite)]) }
         if isOwner { Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) } }
