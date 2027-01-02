@@ -335,4 +335,6 @@
     .choices > button, .later > :global(button) { padding: 11px 8px 9px; }
     .day { padding: 8px 12px 6px; }
   }
+  /* Between a phone and a tablet, the sun or moon is in the middle. */
+  @media (min-width: 480px) and (max-width: 760px) { header { padding: 24px 20px 0 51%; text-align: left; } }
 </style>
