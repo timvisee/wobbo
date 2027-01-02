@@ -315,6 +315,25 @@ async fn late_changes_respect_what_others_did() {
     bob.ok("POST", &undo, Value::Null).await;
     assert!(anna.ok("GET", &path, Value::Null).await["completed_at"].is_null());
 
+    // Nor what was done along with the task that it's part of.
+    let shed = anna
+        .task(json!({ "content": "Shed", "project_id": project }))
+        .await;
+    let roof = anna
+        .task(json!({ "content": "Roof", "project_id": project, "parent_id": shed }))
+        .await;
+    let today = json!({ "today": "2027-01-05" });
+    bob.ok("POST", &format!("/tasks/{shed}/complete"), today)
+        .await;
+    anna.ok(
+        "POST",
+        &format!("/tasks/{roof}/reopen?own=true"),
+        Value::Null,
+    )
+    .await;
+    let task = anna.ok("GET", &format!("/tasks/{shed}"), Value::Null).await;
+    assert!(task["completed_at"].is_i64());
+
     // Cleo left before these arrived.
     anna.ok(
         "DELETE",

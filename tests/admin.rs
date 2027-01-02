@@ -496,6 +496,11 @@ async fn runs_jobs() {
     };
     let old = format!("backup-{database}-20200101-000000.db");
     std::fs::write(dir.join(&old), "").unwrap();
+    // As if this has been in use since before that.
+    sqlx::query("INSERT INTO server_options (id, value) VALUES (2, '0')")
+        .execute(&app.db)
+        .await
+        .unwrap();
     app.run_due_jobs().await.unwrap();
     let shown = anna.ok("GET", "/admin/jobs", NONE).await;
     let backups = shown["backups"].clone();
@@ -745,7 +750,13 @@ async fn keeps_backups_of_the_database_before() {
     anna.ok("PATCH", "/admin/options", keep).await;
     again().await;
     // Of its own only the last, and all of those before.
-    assert!(again().await >= 21);
+    assert_eq!(again().await, 21);
+    // Also once the first account is gone.
+    sqlx::query("UPDATE users SET created_at = created_at + 86400000")
+        .execute(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(again().await, 21);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

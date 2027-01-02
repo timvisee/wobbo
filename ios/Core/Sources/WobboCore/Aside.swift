@@ -53,7 +53,7 @@ extension Space {
             let task = state.task(id)
             if let task, !task.isDone, task.recurrence == nil || task.occurrence == due { complete([task], told: nil, at: errand.at) }
             // The widget may know more than we do, so the server decides. It knows when this was done already.
-            else if task?.isDone != true {
+            else if task == nil || due != nil, task?.isDone != true {
                 change("POST", "/tasks/\(id)/complete", ["today": .string(localDate(ms: errand.at)), "due_date": JSON(due.map { String($0.prefix(10)) }), "at": .int(errand.at)], name: task?.content) { $0 }
             }
         }

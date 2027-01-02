@@ -435,9 +435,13 @@ impl App {
     async fn back_up(&self) -> anyhow::Result<String> {
         let dir = (self.make_backup_dir().await?).context("there is no place for backups")?;
         let prefix = self.backup_prefix();
-        let name = format!("{prefix}{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+        let named = |at: chrono::DateTime<chrono::Utc>| {
+            format!("{prefix}{}.db", at.format("%Y%m%d-%H%M%S"))
+        };
+        let name = named(chrono::Utc::now());
         let path = dir.join(&name);
         ensure!(!path.exists(), "there is a backup of this moment already");
+        let since = self.database_since().await?;
         // Only gets its name once it's complete, also when the server stops.
         let part = dir.join(format!("{prefix}unfinished"));
         self.write_backup(&part).await?;
@@ -445,15 +449,34 @@ impl App {
         let backups = backups_in(dir, &prefix).await?;
         // Older ones are of another database, such as the broken one that this
         // replaces. They may be needed to restore it.
-        let first: Option<i64> = sqlx::query_scalar("SELECT MIN(created_at) FROM users")
-            .fetch_one(&self.db)
-            .await?;
-        let ours = |backup: &&Backup| first.is_some_and(|first| backup.at >= first);
+        // By name, as the time of a file changes when someone copies it.
+        let since = named(chrono::DateTime::from_timestamp_millis(since).unwrap_or_default());
+        let ours = |backup: &&Backup| backup.name >= since;
         let keep = self.options().keep_backups as usize;
         for old in backups.iter().skip(keep).filter(ours) {
             tokio::fs::remove_file(dir.join(&old.name)).await?;
         }
         Ok(format!("Saved {name}"))
+    }
+
+    /// When this database was first used. Kept apart, as the first accounts can be deleted.
+    async fn database_since(&self) -> anyhow::Result<i64> {
+        let known: Option<String> =
+            sqlx::query_scalar("SELECT value FROM server_options WHERE id = 2")
+                .fetch_optional(&self.db)
+                .await?;
+        if let Some(since) = known.and_then(|known| known.parse().ok()) {
+            return Ok(since);
+        }
+        let first: Option<i64> = sqlx::query_scalar("SELECT MIN(created_at) FROM users")
+            .fetch_one(&self.db)
+            .await?;
+        let since = first.unwrap_or_else(now);
+        sqlx::query("INSERT INTO server_options (id, value) VALUES (2, $1) ON CONFLICT (id) DO UPDATE SET value = excluded.value")
+            .bind(since.to_string())
+            .execute(&self.db)
+            .await?;
+        Ok(since)
     }
 
     /// Make the database smaller, and queries faster.

@@ -102,6 +102,7 @@ async function answer(action, { title, body, tag, data }) {
   const [path, input] = action === 'done'
     ? [`/api/tasks/${task}/complete`, { today, due_date: due.slice(0, 10) }]
     : ['/api/me/notifications/later', { task_id: task }]
+  let actions = ACTIONS
   let problem = "That didn't work, as there is no connection."
   try {
     const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })
@@ -109,13 +110,15 @@ async function answer(action, { title, body, tag, data }) {
     const isOurs = response.headers.has('x-wobbo')
     // It may be gone or done by now, and then nothing is left to do.
     if (isOurs && (response.ok || response.status === 404 || response.status === 400)) return
-    problem = response.status === 401 ? 'Sign in to do that.' : "That didn't work, the server can't do it right now."
+    const moved = isOurs && response.status === 409
+    if (moved) actions = []
+    problem = moved ? 'Its date was changed, so it’s still open.' : response.status === 401 ? 'Sign in to do that.' : "That didn't work, the server can't do it right now."
   } catch {
     // The app keeps changes until there is a connection.
     const client = action === 'done' && (await openWindow())
     if (client) return client.postMessage({ done: task, due })
   }
-  await self.registration.showNotification(title, { ...LOOK, body: [body, problem].filter(Boolean).join('\n'), tag, data, actions: ACTIONS })
+  await self.registration.showNotification(title, { ...LOOK, body: [body, problem].filter(Boolean).join('\n'), tag, data, actions })
 }
 
 /** Browsers can change where to send to, and then the server has to know without the app being opened. */

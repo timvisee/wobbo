@@ -14,7 +14,7 @@ import { merge, plain } from './merge'
 import { replay } from './replay'
 import { addNotice, clearNotices } from './notices.svelte'
 import { SERVER, store } from './store.svelte'
-import { dismissUndo, showError, toast } from './toasts.svelte'
+import { changed, dismissUndo, showError, toast } from './toasts.svelte'
 import type { AuthInfo, Comment, Data } from './types'
 
 const RETRY_MS = 5000
@@ -91,6 +91,7 @@ export function changeAll(steps: Step[]) {
   const user = store.user?.id
   // The session can end right before, and then there is nobody to keep it for.
   if (!steps.length || !user) return
+  changed()
   revision++
   for (const { apply } of steps) apply()
   connection.waiting += steps.length
@@ -136,6 +137,7 @@ function release(after?: number) {
 export function deleteLater(path: string, name: string, apply: () => void, restore: () => void) {
   const user = store.user?.id
   if (!user) return { send() {}, undo: async () => false }
+  changed()
   revision++
   apply()
   let after = Date.now() + HOLD_SECONDS * 1000

@@ -155,8 +155,10 @@
   let name = $state<TaskText>()
   /** To the start of the description, which is only a field once it has the focus. */
   async function toDescription() {
-    detail.querySelector<HTMLElement>('.description')?.focus()
+    saveContent()
+    edit('description')
     await tick()
+    detail.querySelector<HTMLElement>('textarea.description')?.focus()
     detail.querySelector<HTMLTextAreaElement>('textarea.description')?.setSelectionRange(0, 0)
   }
   const moveToEnd = (element: HTMLTextAreaElement) => {

@@ -22,10 +22,17 @@ export const toasts = $state<Toast[]>([])
 let lastToast = 0
 /** The last thing to undo, after its message went away. */
 let late: { run: () => void; until: number } | undefined
+/** Something else was changed, and that isn't what would be undone. */
+let changes = 0
+export function changed() {
+  changes++
+  late = undefined
+}
 
 export function toast(text: string, options: { error?: boolean; icon?: Toast['icon']; undo?: () => void; action?: Action; seconds?: number; /** Doesn't stay longer than this, whatever happens. */ most?: number; ongone?: () => void } = {}) {
   const id = ++lastToast
   if (options.undo) late = undefined
+  const before = changes
   const action = options.undo ? { label: 'Undo', run: options.undo } : options.action
   // Adding one task after another would pile up the same message. One with undo is about something else each time.
   const same = toasts.findIndex((toast) => toast.text === text && toast.action?.label !== 'Undo')
@@ -40,7 +47,7 @@ export function toast(text: string, options: { error?: boolean; icon?: Toast['ic
     if (Date.now() < until && document.querySelector(busy)) setTimeout(leave, 1500)
     else {
       // Screen readers may only just be done with it, so the keyboard can do this a bit longer.
-      if (options.undo && !options.ongone && !options.most && toasts.at(-1)?.id === id) late = { run: options.undo, until: Date.now() + 60_000 }
+      if (options.undo && !options.ongone && !options.most && changes === before && toasts.at(-1)?.id === id) late = { run: options.undo, until: Date.now() + 60_000 }
       dismiss(id)
     }
   }

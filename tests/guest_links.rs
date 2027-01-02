@@ -654,6 +654,14 @@ async fn checking_off_can_be_undone() {
         // Sent twice.
         guest.ok("POST", &complete, due.clone()).await;
     }
+    // Someone who did the same arrives later. That's fine, and is not theirs to undo.
+    let late = json!({ "today": "2027-01-05", "due_date": "2027-01-05" });
+    let task = format!("/tasks/{plants}");
+    home.anna
+        .ok("POST", &format!("{task}/complete"), late)
+        .await;
+    let undo = format!("{task}/reopen?due_date=2027-01-05&own=true");
+    home.anna.ok("POST", &undo, json!({})).await;
     let task = home.anna.find(&plants).await.unwrap();
     assert_eq!(task["due_date"], "2027-01-12");
     assert_eq!(home.anna.find(&child).await.unwrap()["completed_at"], NONE);

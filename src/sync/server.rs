@@ -257,9 +257,10 @@ pub async fn changes(
     // First, as what changes after this is told again the next time.
     let latest = latest(&mut tx).await?.max(now() - 60_000);
     // Things went back to how they were then, which is no change of its own.
-    let restored: Option<i64> = sqlx::query_scalar("SELECT restored_at FROM server_options")
-        .fetch_one(&mut *tx)
-        .await?;
+    let restored: Option<i64> =
+        sqlx::query_scalar("SELECT restored_at FROM server_options WHERE id = 1")
+            .fetch_one(&mut *tx)
+            .await?;
     let cursor = Cursor::read(&since.cursor, latest)
         .filter(|cursor| restored.is_none_or(|restored| cursor.seq > restored));
 

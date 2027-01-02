@@ -1565,7 +1565,8 @@ pub async fn complete(
     if task.completed_at.is_none() && other_occurrence {
         // Someone may have done it already, or this was sent twice.
         let done: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM completions WHERE task_id = $1 AND due_date = $2",
+            "SELECT (SELECT COUNT(*) FROM completions WHERE task_id = $1 AND due_date = $2)
+                + (SELECT COUNT(*) FROM guest_completions WHERE task_id = $1 AND due_date = $2)",
         )
         .bind(&id)
         .bind(&input.due_date)
@@ -1761,7 +1762,8 @@ pub async fn reopen(
         .fetch_optional(&mut *tx)
         .await?
         .flatten();
-        if by.is_some_and(|by| by != user.id) {
+        // Nor by a guest, or along with the task that it's part of.
+        if by.as_ref() != Some(&user.id) {
             return Ok(StatusCode::NO_CONTENT);
         }
     }
