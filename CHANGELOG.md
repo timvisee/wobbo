@@ -20,6 +20,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - iOS: drag tasks to another section or day, go to the next task from an open one, and see the next two weeks at a glance in Upcoming.
 - iOS: find a project by name when moving a task.
 - iOS: put projects in order, merge a project that you have twice, and find or delete completed tasks.
+- iOS: lists show who a task is for with a colored circle, like in the other apps.
 - iOS: boards can show completed tasks, and announcements of the server are shown.
 
 ### Fixed

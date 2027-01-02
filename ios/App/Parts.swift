@@ -118,6 +118,14 @@ struct TaskRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityHint(selection?.isOn == true ? "Selects the task" : "Opens the task").accessibilityAddTraits(isSelected ? .isSelected : [])
+            if state.isShared(task.projectId), let person = state.person(task.projectId, task.assigneeId) {
+                Avatar(id: person.id, name: person.name, size: 24)
+                    .overlay(alignment: .bottomTrailing) {
+                        // They take turns.
+                        if task.turns.count > 1 { Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 8, weight: .bold)).foregroundStyle(tones.muted).padding(2).background(tones.background, in: .circle).offset(x: 5, y: 4) }
+                    }
+                    .besideText().accessibilityLabel("For \(person.id == state.me ? "you" : person.name)")
+            }
             if let unfolded, state.subtasks(of: task.id).contains(where: { !$0.isDone }) {
                 Button { withAnimation(.snappy) { unfolded.wrappedValue.toggle() } } label: {
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(tones.muted).rotationEffect(.degrees(unfolded.wrappedValue ? 90 : 0)).frame(width: 30, height: 32).contentShape(Rectangle())
@@ -188,7 +196,6 @@ struct TaskRow: View {
         let below = state.subtasks(of: task.id)
         if !below.isEmpty { all.append(Detail(text: "\(below.count(where: \.isDone))/\(below.count)", icon: "checklist")) }
         if task.commentCount > 0 { all.append(Detail(text: "\(task.commentCount)", icon: "bubble")) }
-        if state.isShared(task.projectId), let person = state.person(task.projectId, task.assigneeId) { all.append(Detail(text: person.id == state.me ? "You" : person.name, icon: "person")) }
         if showProject, let project = state.project(task.projectId), !project.isInbox { all.append(Detail(text: project.name)) }
         return all + task.labels.map { Detail(text: "@\($0)", color: tones.label($0, state)) }
     }

@@ -18,7 +18,6 @@ struct TodayView: View {
         let state = space.state, lists = TodayLists(state), view = state.options(.today)
         PageList {
             ServerNotes()
-            if isStarting { GettingStarted().listRowSeparator(.hidden) }
             if state.suggestsPlanning {
                 HStack(spacing: 11) {
                     Button { open(.plan) } label: { Label("Take a minute to plan your day", systemImage: "sun.max").frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
@@ -39,6 +38,7 @@ struct TodayView: View {
                 let goal = state.settings.goal
                 Button { open(.completed) } label: { Label(goal > 0 && done < goal ? "\(done) of \(goal) completed today" : "\(done) completed today", systemImage: "checkmark").type(.footnote).foregroundStyle(tones.muted) }.buttonStyle(.plain).listRowSeparator(.hidden)
             }
+            if isStarting { GettingStarted().padding(.top, 14).listRowSeparator(.hidden) }
         }
         .overlay {
             if !space.isEmpty, lists.isEmpty, !isStarting {

@@ -145,9 +145,10 @@ struct BrowseView: View {
     private func row(_ project: Project) -> some View {
         NavigationLink(value: Route.project(project.id)) {
             HStack(spacing: 14) {
-                ProjectMark(project: project).frame(width: 22)
-                Text(project.name)
-                if space.state.isShared(project.id) { Image(systemName: "person.2").type(.caption).foregroundStyle(.secondary) }
+                ProjectMark(project: project).frame(width: 22).accessibilityHidden(true)
+                let isShared = space.state.isShared(project.id)
+                Text(project.name).accessibilityLabel(isShared ? "\(project.name), shared" : project.name)
+                if isShared { Image(systemName: "person.2").type(.caption).foregroundStyle(.secondary).accessibilityHidden(true) }
             }
             .badge(space.state.count(of: project.id))
         }
