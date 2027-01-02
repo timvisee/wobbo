@@ -6,6 +6,9 @@ import WobboCore
 /** Where people can go. */
 enum Route: Hashable {
     case task(String), project(String), label(String), assigned, waiting, completed, settings, reminders, appearance, features, plan, statistics, templates, labels, notices, activity(String?), trash, found(String), general, account, data, tips, about
+
+    /** A task covers those. */
+    var hasTabs: Bool { if case .task = self { false } else { true } }
 }
 
 extension EnvironmentValues {
@@ -50,7 +53,8 @@ struct Pages<Content: View>: View {
                 case .tips: TipsView()
                 case .about: AboutView()
                 } }
-                .selects()
+                // A task has a field at the bottom, and no tasks to select.
+                .selects(if: route.hasTabs)
             }
         }
         .onChange(of: path) { selection?.clear() }
@@ -140,7 +144,7 @@ struct TaskRow: View {
             if !task.isDone { Button("Complete", systemImage: "checkmark", action: toggle).tint(.green) }
         }
         .swipeActions(edge: .trailing) {
-            Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }
+            Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }.tint(.red)
             Button("Date", systemImage: "calendar") { sheet = .date }.tint(.orange)
         }
         .modifier(Held(hasMenu: !isCard && selection?.isOn != true, isSelecting: selection?.isOn == true) {

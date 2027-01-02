@@ -160,7 +160,7 @@ struct PlaceSheet: View {
                 ForEach(found) { place in
                     Button { finish(place) } label: {
                         HStack(spacing: 12) {
-                            if place.section == nil { ProjectMark(project: place.project).frame(width: 24) } else { Text("/").foregroundStyle(tones.muted).frame(width: 24).padding(.leading, text.isEmpty ? 22 : 0) }
+                            if place.section == nil { ProjectMark(project: place.project).frame(width: 24).accessibilityHidden(true) } else { Text("/").accessibilityHidden(true).foregroundStyle(tones.muted).frame(width: 24).padding(.leading, text.isEmpty ? 22 : 0) }
                             Text(place.section?.name ?? place.project.name).foregroundStyle(tones.text)
                             if !text.isEmpty, place.section != nil { Text(place.project.name).type(.footnote).foregroundStyle(tones.muted) }
                             Spacer(minLength: 0)

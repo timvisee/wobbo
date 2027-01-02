@@ -50,6 +50,8 @@ struct ShareSheet: View {
                 } message: { _ in Text("Their tasks stay in the project, without them.") }
             }
         }
+        // The one on the page is behind this.
+        .overlay(alignment: .bottom) { MessageNote().padding(.bottom, 12) }
         .task { await reload() }
         .alert("Revoke this invite link?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), presenting: revoking) { invite in
             Button("Revoke", role: .destructive) { Job { if await space.request("DELETE", "/invites/\(invite.token)") != nil { await reload() } } }
@@ -64,8 +66,9 @@ struct ShareSheet: View {
         Section {
             HStack {
                 TextField("Email address of someone here", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().onSubmit { add(email.trimmed, email.trimmed) }
-                Button("Add") { add(email.trimmed, email.trimmed) }.buttonStyle(.borderless).disabled(email.trimmed.isEmpty || busy)
+                Button("Add") { add(email.trimmed, email.trimmed) }.buttonStyle(.borderless).foregroundStyle(email.trimmed.isEmpty || busy ? AnyShapeStyle(tones.muted) : AnyShapeStyle(.tint)).disabled(email.trimmed.isEmpty || busy)
             }
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             // People from other projects, who are likely to be meant again.
             let here = Set(members.map(\.id)), known = Dictionary(space.state.data.members.values.joined().filter { !here.contains($0.id) }.map { ($0.id, $0) }) { first, _ in first }.values.sorted { $0.name < $1.name }
             ForEach(known.prefix(6)) { member in Button("Add \(member.name)", systemImage: "person.badge.plus") { add(member.email, member.name) }.foregroundStyle(.tint).disabled(busy) }
@@ -92,8 +95,31 @@ struct ShareSheet: View {
                     Footnote("\(invite.maxUses == 1 ? "Works once" : "Used \(invite.uses) of \(invite.maxUses) times") · Expires \(moment(invite.expiresAt))")
                 }
                 .swipeActions { Button("Revoke", systemImage: "trash") { revoking = invite }.tint(.red) }
+                .contextMenu { Button("Revoke", systemImage: "trash", role: .destructive) { revoking = invite } }
             }
             Button("Create an invite link", systemImage: "link") { inviting = true }.foregroundStyle(.tint)
+        }
+    }
+}
+
+/** Says for a moment that it worked. */
+struct CopyButton: View {
+    let title: String
+    let text: String
+    @State private var copied = 0
+    @State private var isCopied = false
+
+    var body: some View {
+        Button(isCopied ? "Copied" : title, systemImage: isCopied ? "checkmark" : "doc.on.doc") {
+            UIPasteboard.general.string = text
+            copied += 1
+        }
+        .contentTransition(.symbolEffect(.replace)).sensoryFeedback(.success, trigger: copied)
+        .task(id: copied) {
+            guard copied > 0 else { return }
+            isCopied = true
+            try? await Job.sleep(for: .seconds(2))
+            if !Job.isCancelled { isCopied = false }
         }
     }
 }
@@ -104,7 +130,7 @@ struct LinkRow: View {
         HStack {
             Text(link.components(separatedBy: "://").last ?? link).lineLimit(1).truncationMode(.middle).type(.subheadline)
             Spacer()
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = link }
+            CopyButton(title: "Copy", text: link)
             ShareLink(item: URL(string: link)!) { Label("Share", systemImage: "square.and.arrow.up") }
         }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -130,7 +156,7 @@ private struct InviteSheet: View {
             PageForm {
                 Section {
                     Picker("Expires", selection: $period) { Text("In 1 hour").tag(hour); Text("In 1 day").tag(24 * hour); Text("In 7 days").tag(168 * hour); Text("In 30 days").tag(720 * hour) }
-                    Stepper("Works \(uses == 1 ? "once" : "\(uses) times")", value: $uses, in: 1...1000)
+                    Stepper("Works \(uses == 1 ? "once" : "\(uses) times")", value: $uses, in: 1...1000).foregroundStyle(tones.text, tones.hover)
                     if space.state.data.server.mail { TextField("Send it by email (optional)", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -209,7 +235,7 @@ private struct GuestLinks: View {
     }
 
     private func reload() async { if let fresh: [GuestLink] = await space.load("/projects/\(project.id)/links", keep: false) { all = fresh } }
-    private func send(_ method: String, _ link: GuestLink, _ body: Fields? = nil) { Job { if await space.request(method, "/links/\(link.id)", body) != nil { await reload() } } }
+    private func send(_ method: String, _ link: GuestLink, _ body: Fields? = nil) { Job { if await space.request(method, "/links/\(link.id)", body) == nil, method == "DELETE" { return }; await reload() } }
 }
 
 private struct GuestLinkEditor: View {

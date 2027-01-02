@@ -350,6 +350,12 @@ extension Space {
         }
     }
 
+    /** Put a project away with its tasks, or bring it back. */
+    public func archive(_ project: Project, _ archived: Bool) {
+        update(project, ["archived": .bool(archived)])
+        tell("“\(project.name)” \(archived ? "archived" : "is back")") { [weak self] in self?.update(project, ["archived": .bool(!archived)]) }
+    }
+
     public func archive(_ section: ProjectSection, _ archived: Bool = true) {
         change("PATCH", "/sections/\(section.id)", ["archived": .bool(archived)], name: section.name) { data in
             var data = data

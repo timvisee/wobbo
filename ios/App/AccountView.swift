@@ -99,13 +99,13 @@ struct AccountView: View {
                             Footnote(user.email + (user.isAdmin ? ", administrator" : ""))
                         }
                     }
-                    SettingRow(title: "Name", about: "Shown to people you share projects with") { Button("Change") { (name, naming) = (user.name, true) } }
+                    SettingRow(title: "Name", about: "Shown to people you share projects with") { Button("Change") { (name, naming) = (user.name, true) }.accessibilityLabel("Change name") }
                 }
                 if let auth {
                     Section {
                         if auth.passwordLogin {
-                            if user.hasPassword { SettingRow(title: "Email address", about: "You sign in with it, and others use it to share projects with you") { Button("Change") { sheet = .email } } }
-                            SettingRow(title: "Password", about: user.hasPassword ? "Choose a new one when someone may know it" : "Choose one to sign in without single sign-on too") { Button(user.hasPassword ? "Change" : "Choose") { sheet = .password } }
+                            if user.hasPassword { SettingRow(title: "Email address", about: "You sign in with it, and others use it to share projects with you") { Button("Change") { sheet = .email }.accessibilityLabel("Change email address") } }
+                            SettingRow(title: "Password", about: user.hasPassword ? "Choose a new one when someone may know it" : "Choose one to sign in without single sign-on too") { Button(user.hasPassword ? "Change" : "Choose") { sheet = .password }.accessibilityLabel(user.hasPassword ? "Change password" : "Choose a password") }
                             if user.hasPassword { twoStep(user.twoStep) }
                         }
                         // That has to end up in the browser anyway.
@@ -296,7 +296,7 @@ private struct CodesPage: View {
         PageForm {
             Section {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) { ForEach(codes, id: \.self) { Text($0).font(.body.monospaced()) } }.textSelection(.enabled)
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = codes.joined(separator: "\n") }
+                CopyButton(title: "Copy", text: codes.joined(separator: "\n"))
                 ShareLink("Share", item: codes.joined(separator: "\n"))
             } header: { Text("Without your authenticator app you can only sign in with one of these codes. Each works once. Save them in a password manager, they aren’t shown again.").textCase(nil) }
             Section {
@@ -340,7 +340,7 @@ private struct TwoStepSheet: View {
                             // In groups, as a long word would get a hyphen that isn't part of it.
                             Text(stride(from: 0, to: secret.count, by: 4).map { String(secret.dropFirst($0).prefix(4)) }.joined(separator: " ")).font(.body.monospaced())
                             Button("Open my app", systemImage: "arrow.up.forward.app") { if let address { openURL(address) } }
-                            Button("Copy key", systemImage: "doc.on.doc") { UIPasteboard.general.string = secret }
+                            CopyButton(title: "Copy key", text: secret)
                         } header: { Text("Add Wobbo to your authenticator app, or copy this key into it.").textCase(nil) }
                         Button("Continue") { step = .save }
                     }

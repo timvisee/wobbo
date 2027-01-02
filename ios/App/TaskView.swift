@@ -6,9 +6,24 @@ struct TaskView: View {
     @Environment(Space.self) private var space
     @Environment(\.dismiss) private var dismiss
     let id: String
+    /** What it was, to show while the page closes after completing it. */
+    @State private var last: Task?
 
     var body: some View {
-        if let task = space.state.task(id) { TaskPage(task: task).id(id).environment(\.tones, tones.tinted(space.state.look(of: task.projectId)?.tint)) }
+        let task = space.state.task(id)
+        content(task).onChange(of: task, initial: true) { before, now in
+            last = now ?? before ?? last
+            if now == nil, last != nil {
+                Job {
+                    try? await Job.sleep(for: .milliseconds(900))
+                    if space.state.task(id) == nil { last = nil }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func content(_ task: Task?) -> some View {
+        if let task = task ?? last { TaskPage(task: task).id(id).environment(\.tones, tones.tinted(space.state.look(of: task.projectId)?.tint)) }
         else { CompletedTaskPage(id: id).id(id) }
     }
 }
@@ -67,6 +82,8 @@ private struct TaskPage: View {
     /** Changing the description, instead of reading it. */
     @State private var writing = false
     @State private var comment = ""
+    /** To scroll to what was just sent. */
+    @State private var isSent = false
     @State private var sheet: TaskSheet?
     @State private var editing: Comment?
     /** The comment to delete. */
@@ -80,6 +97,16 @@ private struct TaskPage: View {
     private func understood(_ text: String) -> Parsed { parse(text, state.context(projectId: task.projectId, subtask: task.parentId != nil, ignored: ignored, own: latest, refs: refs, link: space.linker)) }
 
     var body: some View {
+        ScrollViewReader { scroll in
+            page.onChange(of: state.comments(on: task.id).last?.id) { _, id in
+                guard isSent, let id else { return }
+                isSent = false
+                withAnimation { scroll.scrollTo(id, anchor: .bottom) }
+            }
+        }
+    }
+
+    private var page: some View {
         PageForm {
             Section {
                 let above = state.above(task)
@@ -157,7 +184,11 @@ private struct TaskPage: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
-        .safeAreaInset(edge: .bottom) { commentField }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // There is no room for both with a keyboard. Taking it away would also take the focus from the other one.
+            let isHidden = focus == .name || focus == .about
+            commentField.frame(height: isHidden ? 0 : nil, alignment: .top).opacity(isHidden ? 0 : 1).allowsHitTesting(!isHidden).accessibilityHidden(isHidden)
+        }
         .sheets($sheet, for: [latest])
         .sheet(item: $editing) { comment in TextSheet(title: "Edit comment", text: comment.content, about: latest) { space.updateComment(latest, comment.id, $0) } }
         .alert("Delete this comment?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { comment in
@@ -375,6 +406,7 @@ private struct TaskPage: View {
                 .padding(.horizontal, 14).padding(.vertical, 9).background(tones.hover, in: .rect(cornerRadius: 20))
             if !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button("Send", systemImage: "arrow.up.circle.fill") {
+                    isSent = true
                     space.addComment(task, comment.trimmingCharacters(in: .whitespacesAndNewlines))
                     comment = ""
                     focus = nil

@@ -171,5 +171,5 @@ private struct Selects: ViewModifier {
     }
 }
 extension View {
-    func selects() -> some View { modifier(Selects()) }
+    @ViewBuilder func selects(if isPossible: Bool = true) -> some View { if isPossible { modifier(Selects()) } else { self } }
 }

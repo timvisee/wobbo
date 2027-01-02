@@ -25,6 +25,9 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - iOS: put projects in order, merge a project that you have twice, and find or delete completed tasks.
 - iOS: lists show who a task is for with a colored circle, like in the other apps.
 - iOS: boards can show completed tasks, and announcements of the server are shown.
+- iOS: archiving a project can be undone, and an archived project says so.
+- iOS: a comment that you send scrolls into view, and there is more room while typing a description.
+- iOS: a new project starts with typing its name, and copying something shows that it worked.
 
 ### Fixed
 

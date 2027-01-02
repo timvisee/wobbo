@@ -50,7 +50,7 @@ struct RootView: View {
             // Something else can have been asked for in the meantime.
             if model.target == target { model.target = nil }
         }
-        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add) { adding = $0 }.environment(\.open) { paths[page, default: []].append($0) } }
+        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add) { adding = $0 }.environment(\.open) { paths[page, default: []].append($0) }.environment(\.calendar, space.state.calendar) }
         .themed(space.state.settings.look, accent: space.state.accent)
         .alert("Something wasn’t saved", isPresented: $isTelling, presenting: space.problems.first) { problem in
             if let content = problem.content {
@@ -88,7 +88,7 @@ struct RootView: View {
 }
 
 /** What just happened, and how to undo it. */
-private struct MessageNote: View {
+struct MessageNote: View {
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
 

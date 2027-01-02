@@ -115,3 +115,19 @@ struct PeopleRow: View {
         }
     }
 }
+
+/** At the top of a project that is put away. */
+struct ArchivedNote: View {
+    @Environment(\.tones) private var tones
+    @Environment(Space.self) private var space
+    let project: Project
+
+    var body: some View {
+        HStack {
+            Label("Archived", systemImage: "archivebox").foregroundStyle(tones.muted)
+            Spacer()
+            if project.ownerId == space.state.me { Button("Take out") { withAnimation { space.archive(project, false) } }.buttonStyle(.borderless).foregroundStyle(.tint).accessibilityLabel("Take out of the archive") }
+        }
+        .type(.subheadline).listRowSeparator(.hidden)
+    }
+}

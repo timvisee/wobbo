@@ -62,7 +62,7 @@ private struct ProjectPage: View {
             Button("Delete project", role: .destructive) {
                 leave { space.delete(project) }
             }
-        } message: { Text("This deletes all of its tasks too, for everyone in it.") }
+        } message: { Text("This deletes all of its tasks too\(space.state.isShared(project.id) ? ", for everyone in it" : "").") }
         .confirmationDialog("Delete “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { section in
             Button("Delete section", role: .destructive) { space.delete(section) }
         } message: { Text(aboutDeleting($0, space.state)) }
@@ -89,6 +89,7 @@ private struct ProjectPage: View {
                     // What scrolls right below the bar gets space for it, which a board already has.
                     Color.clear.frame(height: 1)
                     if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 84) }
+                    if project.archived { ArchivedNote(project: project).padding(.horizontal, 16).padding(.top, 8) }
                     TemplateBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
                     DoubleBanner(project: project).padding(.horizontal, 12).padding(.top, 8)
                     BoardView(project: project, view: view, tasks: shown, hidden: open.count - shown.count, addSection: { startNaming(nil) }, sectionMenu: { AnyView(menu($0)) })
@@ -125,7 +126,7 @@ private struct ProjectPage: View {
         if !project.isInbox {
             Section {
                 if isOwner {
-                    Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
+                    Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { withAnimation { space.archive(project, !project.archived) } }
                     Button("Delete project", systemImage: "trash", role: .destructive) { deleting = true }
                 } else { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true } }
             }
@@ -136,6 +137,7 @@ private struct ProjectPage: View {
         PageList {
             if let look = state.look(of: project.id), look.hasHeader { LookHeader(look: look, project: project).frame(height: 118).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
             PeopleRow(project: project) { sharing = true }.listRowSeparator(.hidden)
+            if project.archived { ArchivedNote(project: project) }
             TemplateBanner(project: project)
             DoubleBanner(project: project)
             if view.group == .section {
@@ -282,6 +284,7 @@ struct ProjectSheet: View {
     /** Whether the name and color are only for this person. */
     @State private var onlyMe = false
     @State private var others = false
+    @FocusState private var isNaming: Bool
 
     init(project: Project? = nil, created: @escaping (String) -> Void = { _ in }) {
         self.project = project
@@ -295,7 +298,7 @@ struct ProjectSheet: View {
     var body: some View {
         NavigationStack {
             PageForm {
-                TextField("Name", text: $name).accessibilityIdentifier("project-name")
+                TextField("Name", text: $name).focused($isNaming).submitLabel(.done).onSubmit { if !name.trimmed.isEmpty { save() } }.accessibilityIdentifier("project-name")
                 LayoutPicker(layout: $layout)
                 ColorGrid(color: color) { color = $0 ?? color }
                 if let project, isTogether {
@@ -315,7 +318,7 @@ struct ProjectSheet: View {
                 }
             }
             .onAppear {
-                guard let project else { return }
+                guard let project else { return isNaming = true }
                 onlyMe = isTogether && (!isAllowed || project.ownName != nil || project.ownColor != nil)
                 others = project.membersEdit
             }
@@ -492,7 +495,7 @@ struct CompletedRow: View {
             .onTapGesture { open(.task(task.id)) }.accessibilityAddTraits(.isButton)
         }
         .taskRow(isGrouped: false)
-        .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) } }
+        .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { space.delete([task]) }.tint(.red) }
     }
 }
 

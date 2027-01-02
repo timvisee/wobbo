@@ -90,7 +90,7 @@ struct BrowseView: View {
             if project.ownerId == state.me { Button("Delete project", role: .destructive) { withAnimation { space.delete(project) } } }
             else { Button("Leave project", role: .destructive) { withAnimation { space.removeMember(project, state.me) } } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text($0.ownerId == state.me ? "This deletes all of its tasks too, for everyone in it." : "Someone has to add you again to get it back.") }
+        } message: { Text($0.ownerId == state.me ? "This deletes all of its tasks too\(state.isShared($0.id) ? ", for everyone in it" : "")." : "Someone has to add you again to get it back.") }
         .sheet(item: $opened) { opened in
             switch opened {
             case .edit(let project): ProjectSheet(project: project)
@@ -131,7 +131,7 @@ struct BrowseView: View {
         Button("Activity", systemImage: "clock") { open(.activity(project.id)) }
         Divider()
         if isOwner {
-            Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { space.update(project, ["archived": .bool(!project.archived)]) }
+            Button(project.archived ? "Take out of the archive" : "Archive", systemImage: "archivebox") { withAnimation { space.archive(project, !project.archived) } }
             Button("Delete project", systemImage: "trash", role: .destructive) { removing = project }
         } else { Button("Leave project", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { removing = project } }
     }
