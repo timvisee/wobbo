@@ -1,6 +1,6 @@
 <div align="center">
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="design/logo/wobbo-dark.svg"><img src="design/logo/wobbo-light.svg" width="420" alt="Wobbo"></picture>
+<a href="https://wobbo.app/"><picture><source media="(prefers-color-scheme: dark)" srcset="design/logo/wobbo-dark.svg"><img src="design/logo/wobbo-light.svg" width="420" alt="Wobbo"></picture></a>
 
 A todo app for yourself, your household or your team, that you host yourself.
 
@@ -8,7 +8,7 @@ A todo app for yourself, your household or your team, that you host yourself.
 
 </div>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png"><img src="docs/images/board.png" alt="A trip as a board"></picture>
+<a href="https://wobbo.app/tour/#workshop"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png"><img src="docs/images/board.png" alt="A trip as a board"></picture></a>
 
 Wobbo keeps your tasks on your own server, and works on your computer and phone,
 with or without a connection. It's made to be calm: it helps you decide what to do today,
