@@ -191,7 +191,7 @@ private struct ProjectPage: View {
             Button("Add section \(isBoard ? "to the left" : "above")", systemImage: "plus") { startNaming(nil, before: section) }
             if index > 0 { Button(isBoard ? "Move left" : "Move up", systemImage: isBoard ? "arrow.left" : "arrow.up") { withAnimation { space.moveSection(section.id, before: all[index - 1], in: project.id) } } }
             if index < all.count - 1 { Button(isBoard ? "Move right" : "Move down", systemImage: isBoard ? "arrow.right" : "arrow.down") { withAnimation { space.moveSection(section.id, before: index + 2 < all.count ? all[index + 2] : nil, in: project.id) } } }
-            if space.origins[project.id]?.editing != true {
+            if space.origin(of: project.id)?.editing != true {
                 Button("Archive", systemImage: "archivebox") {
                     withAnimation { space.archive(section) }
                     space.tell("“\(section.name)” archived") { space.archive(section, false) }
@@ -519,7 +519,7 @@ struct CompletedView: View {
                 else if tasks == nil { ProgressView() }
             }
             .toolbar {
-                if count > 0 { ToolbarItem(placement: .secondaryAction) { Button(words.isEmpty ? "Delete all" : "Delete these", systemImage: "trash", role: .destructive) { deleting = true } } }
+                if count > 0 { ToolbarItem(placement: .secondaryAction) { Button(words.isEmpty && more == nil ? "Delete all" : "Delete these", systemImage: "trash", role: .destructive) { deleting = true } } }
             }
             .alert(count == 1 ? "Delete this completed task?" : "Delete \(count) completed tasks?", isPresented: $deleting) {
                 Button("Delete", role: .destructive) { withAnimation { space.delete(tasks ?? []) } }

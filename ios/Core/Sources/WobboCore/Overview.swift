@@ -39,7 +39,7 @@ extension Snapshot {
     /** What one waits for doesn't change while typing, and going through all tasks takes a while. */
     var waitOptions: (key: [String?], tasks: [Task])?
 
-    /** Projects that are only there to change a template. */
+    /** Projects that are only there to change a template, for a server that doesn't say so. */
     let drafts: Set<String>
 
     public init(_ data: Snapshot, today: String, drafts: Set<String> = []) {
@@ -80,7 +80,7 @@ extension Snapshot {
 
     /** Open tasks outside of archived projects and sections. */
     public lazy var open: [Task] = {
-        let archived = Set(data.projects.filter(\.archived).map(\.id)).union(drafts)
+        let archived = Set(data.projects.filter { $0.archived || $0.editing != nil }.map(\.id)).union(drafts)
         return data.tasks.filter { !$0.isDone && !archived.contains($0.projectId) && !isPutAway($0) }
     }()
 

@@ -246,7 +246,7 @@ struct SaveTemplateSheet: View {
         }
         .onAppear {
             guard name.isEmpty else { return }
-            let origin = task == nil ? space.origins[project.id] : nil, original = state.data.templates.first { $0.id == origin?.template }
+            let origin = task == nil ? space.origin(of: project.id) : nil, original = state.data.templates.first { $0.id == origin?.template }
             (name, replaces, day) = (String((original?.name ?? task?.name ?? project.name).prefix(120)), original?.id ?? "", origin?.day)
             tasks = state.source(project: project, task: task)
         }
@@ -267,7 +267,7 @@ struct TemplateBanner: View {
         if let template = space.edited(in: project.id) {
             VStack(alignment: .leading, spacing: 9) {
                 Text("You’re editing the template “\(template.name)”.").type(.subheadline, .semibold)
-                Text("Change this project as you like, then save it.\(template.data.hasDates ? " Dates count from \(formatLongDate(space.origins[project.id]?.day ?? ""))." : "")").type(.subheadline)
+                Text("Change this project as you like, then save it.\(template.data.hasDates ? " Dates count from \(formatLongDate(space.origin(of: project.id)?.day ?? ""))." : "")").type(.subheadline)
                 HStack {
                     Button("Save") { if space.saveEdited(project) != nil { dismiss() } }.buttonStyle(.borderedProminent).foregroundStyle(tones.onAccent)
                     Button("Cancel") { stopping = true }.buttonStyle(.bordered)

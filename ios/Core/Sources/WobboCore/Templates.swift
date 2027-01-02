@@ -112,6 +112,39 @@ public struct Given: Codable, Equatable, Sendable {
     var assigneeId: String?
     var turns: [String] = []
     var dueDate: String?
+
+    // The same as the other apps, as the server keeps it for all of them.
+    enum CodingKeys: String, CodingKey { case day, turns, assigneeId = "assignee_id", dueDate = "due_date" }
+    init(day: Int?, assigneeId: String?, turns: [String], dueDate: String?) { (self.day, self.assigneeId, self.turns, self.dueDate) = (day, assigneeId, turns, dueDate) }
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        day = try fields.decodeIfPresent(Int.self, forKey: .day)
+        assigneeId = try fields.decodeIfPresent(String.self, forKey: .assigneeId)
+        turns = try fields.decodeIfPresent([String].self, forKey: .turns) ?? []
+        dueDate = try fields.decodeIfPresent(String.self, forKey: .dueDate)
+    }
+    var json: JSON { ["day": day.map { JSON($0) } ?? .null, "assignee_id": JSON(assigneeId), "turns": .array(turns.map { .string($0) }), "due_date": JSON(dueDate)] }
+}
+
+/** What the server remembers about a project that is only there to change a template. */
+public struct Editing: Codable, Equatable, Sendable {
+    let template: String
+    let day: String
+    var given: [String: Given]
+
+    init(template: String, day: String, given: [String: Given]) { (self.template, self.day, self.given) = (template, day, given) }
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        template = try fields.decode(String.self, forKey: .template)
+        day = try fields.decode(String.self, forKey: .day)
+        given = try fields.decodeIfPresent([String: Given].self, forKey: .given) ?? [:]
+    }
+    var json: JSON { ["template": .string(template), "day": .string(day), "given": .object(given.mapValues(\.json))] }
+}
+
+/** What the tasks of a template got, from what was sent for each. */
+private func givenTo(_ template: TemplateData, _ inputs: [Fields]) -> [String: Given] {
+    Dictionary(zip(template.tasks, inputs).map { task, input in (input["id"]!.text!, Given(day: task.day, assigneeId: task.assigneeId, turns: task.turns, dueDate: input["due_date"]?.text)) }) { $1 }
 }
 
 /** Which template a project was made from or is there to change. Remembered on this device. */
@@ -284,7 +317,7 @@ extension Space {
         return id
     }
 
-    private func use(_ template: TemplateData, on day: String, name: String?, projectId: String?, quiet: Bool) -> (id: String, inputs: [Fields]) {
+    private func use(_ template: TemplateData, on day: String, name: String?, projectId: String?, quiet: Bool, editing: String? = nil) -> (id: String, inputs: [Fields]) {
         let data = state.data
         var project = name.map { Project(id: newId(), name: $0, ownerId: state.me, color: template.color, layout: template.layout) }
         project?.look = template.look
@@ -300,12 +333,13 @@ extension Space {
         }
         let people = project == nil && state.isShared(target) ? state.members(of: target).map(\.id) : []
         let inputs = expand(template, on: day, projectId: target, sections: sections, people: people, newId: newId), at = now()
+        project?.editing = editing.map { Editing(template: $0, day: day, given: givenTo(template, inputs)) }
         var body: Fields = [
             "project": nil, "project_id": .string(target), "sections": .array(added.map { ["id": .string($0.id), "name": .string($0.name)] }),
             "tasks": .array(inputs.map { .object($0.filter { $0.key != "project_id" } + ["at": .int(at)]) }),
         ]
         if let project {
-            body["project"] = .object(["id": .string(project.id), "name": .string(project.name), "color": .string(project.color), "layout": .string(project.layout)] + (project.look.map { ["look": .object($0.fields)] } ?? [:]))
+            body["project"] = .object(["id": .string(project.id), "name": .string(project.name), "color": .string(project.color), "layout": .string(project.layout)] + (project.look.map { ["look": .object($0.fields)] } ?? [:]) + (project.editing.map { ["editing": $0.json] } ?? [:]))
         }
         change("POST", "/templates/use", body, name: name ?? template.tasks.first?.content) { before in
             var data = project.map { before.adding($0) } ?? before
@@ -331,16 +365,15 @@ extension Space {
     /** Make a project of a template, to change it and save it again. */
     public func editTemplate(_ template: Template, on day: String? = nil) -> String {
         // Go on with it when that was started before.
-        if let open = origins.first(where: { $1.editing && $1.template == template.id && state.project($0) != nil }) { return open.key }
+        if let open = state.data.projects.first(where: { project in origin(of: project.id).map { $0.editing && $0.template == template.id } ?? false }) { return open.id }
         let day = day ?? firstDay(template.data, today: state.today)
-        let (id, inputs) = use(template.data, on: day, name: String("\(template.name) (template)".prefix(120)), projectId: nil, quiet: true)
-        let given = zip(template.data.tasks, inputs).map { task, input in (input["id"]!.text!, Given(day: task.day, assigneeId: task.assigneeId, turns: task.turns, dueDate: input["due_date"]?.text)) }
-        setOrigin(id, Origin(template: template.id, day: day, editing: true, given: Dictionary(given) { $1 }))
+        let (id, inputs) = use(template.data, on: day, name: String("\(template.name) (template)".prefix(120)), projectId: nil, quiet: true, editing: template.id)
+        setOrigin(id, Origin(template: template.id, day: day, editing: true, given: givenTo(template.data, inputs)))
         return id
     }
 
     /** The template that a project is only there to change. */
-    public func edited(in projectId: String) -> Template? { origins[projectId].flatMap { origin in origin.editing ? state.data.templates.first { $0.id == origin.template } : nil } }
+    public func edited(in projectId: String) -> Template? { origin(of: projectId).flatMap { origin in origin.editing ? state.data.templates.first { $0.id == origin.template } : nil } }
 
     public func stopEditing(_ project: Project) {
         delete(project)
@@ -349,7 +382,7 @@ extension Space {
 
     /** Save what the project is by now. Without success, the project stays. */
     public func saveEdited(_ project: Project) -> Template? {
-        guard let origin = origins[project.id], var template = edited(in: project.id) else { return nil }
+        guard let origin = origin(of: project.id), var template = edited(in: project.id) else { return nil }
         var next = snapshot(project, state.sections(of: project.id), state.data.tasks.filter { $0.projectId == project.id && !$0.isDone }, day: origin.day, given: origin.given)
         next.kind = template.data.kind
         if next != template.data, !saveTemplate(template.name, next, id: template.id) { return nil }

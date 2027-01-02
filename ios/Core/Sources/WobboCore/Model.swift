@@ -156,6 +156,8 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
     /** Whether `look` is only for this user. What others see is in `sharedLook` then. */
     public var ownLook = false
     public var sharedLook: Look?
+    /** Set while it is only there to change a template. */
+    public var editing: Editing?
     public var lookForAll: Look? { ownLook ? sharedLook : look }
     public var nameForAll: String { sharedName ?? name }
     public var colorForAll: String { sharedColor ?? color }
@@ -180,7 +182,7 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, color, archived, position, favorite, layout, view, look, ownerId = "owner_id", isInbox = "is_inbox"
+        case id, name, color, archived, position, favorite, layout, view, look, editing, ownerId = "owner_id", isInbox = "is_inbox"
         case membersEdit = "members_edit", ownName = "own_name", ownColor = "own_color", sharedName = "shared_name", sharedColor = "shared_color", ownLook = "own_look", sharedLook = "shared_look"
     }
     public init(from decoder: Decoder) throws {
@@ -203,6 +205,7 @@ public struct Project: Changeable, Sendable, Equatable, Identifiable {
         sharedColor = try fields.decodeIfPresent(String.self, forKey: .sharedColor)
         ownLook = try fields.value(.ownLook, or: false)
         sharedLook = try fields.decodeIfPresent(Look.self, forKey: .sharedLook)
+        editing = try fields.decodeIfPresent(Editing.self, forKey: .editing)
     }
 
     public init(id: String, name: String, ownerId: String = "", color: String = "gray", isInbox: Bool = false, archived: Bool = false, position: Double = 0, layout: String = "list", view: Fields? = nil) {

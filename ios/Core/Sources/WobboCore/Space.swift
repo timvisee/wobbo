@@ -67,6 +67,10 @@ struct Step {
         if !removed { try? storage.save("origins", JSONEncoder().encode(origins)) }
         updateDrafts()
     }
+    /** Also when that is on another device. */
+    public func origin(of projectId: String) -> Origin? {
+        origins[projectId] ?? state.project(projectId)?.editing.map { Origin(template: $0.template, day: $0.day, editing: true, given: $0.given) }
+    }
     private func updateDrafts() { state = Overview(state.data, today: state.today, drafts: Set(origins.filter(\.value.editing).keys)) }
 
     /** The session ended. Changes that were not sent stay until the next one. */

@@ -52,6 +52,11 @@ private let today = "2026-01-07" // A Wednesday.
     #expect(space.editTemplate(template) == id && space.edited(in: id)?.name == "Cleaning")
     // It's not something to do.
     #expect(space.state.data.tasks.count { $0.projectId == id } == 7 && space.state.open.count == open)
+    // Also on another device, which only has what the server knows.
+    let known = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(space.state.project(id)!))
+    #expect(known.editing?.given == space.origins[id]?.given && known.editing?.template == template.id)
+    space.setOrigin(id, nil)
+    #expect(space.editTemplate(template) == id && space.state.open.count == open)
     #expect(space.saveEdited(space.state.project(id)!)?.data == template.data)
     #expect(space.state.project(id) == nil && space.origins.isEmpty && space.state.data.templates == [template])
 
