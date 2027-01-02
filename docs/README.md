@@ -6,6 +6,8 @@ For everyone:
 - [Dates, times and repeats](dates.md): everything that you can type
 - [Working offline](offline.md): what works without a connection, and what happens when changes clash
 - [Android app](android.md): sign in, reminders, and how to build it
+- [iPhone app](ios.md): what it does, and how to build it
+- [Privacy](privacy.md): what the apps do with your data
 - [Screenshots](screenshots.md)
 
 For whoever runs the server:

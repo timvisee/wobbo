@@ -20,7 +20,7 @@ needs that. You can change it later in the settings of Android, under the permis
 **Nearby devices**.
 
 Tap your name under **Browse** to add another account, also on another server. To use another account
-on the same server, sign out in the browser first.
+on the same server, choose **Use another account** on the page that opens.
 
 ## Reminders
 

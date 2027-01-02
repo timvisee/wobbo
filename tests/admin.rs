@@ -709,6 +709,47 @@ async fn tries_a_failed_backup_again() {
 }
 
 #[tokio::test]
+async fn keeps_backups_of_the_database_before() {
+    let dir = std::env::temp_dir().join(format!("wobbo-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let app = app_with(|config| {
+        config.backup_dir = Some(dir.clone());
+        if config.database_url.starts_with("sqlite:") {
+            config.database_url = format!("sqlite://{}/a.db?mode=rwc", dir.display());
+        }
+    })
+    .await;
+    let server = Server(app.clone().router());
+    app.run_due_jobs().await.unwrap();
+    let first = app.backups().await.unwrap().remove(0).name;
+    // Many more than it keeps, all from before this database was there.
+    for day in 10..30 {
+        let old = first.replace(
+            &first[first.len() - 18..],
+            &format!("202001{day}-120000.db"),
+        );
+        std::fs::write(dir.join(old), "").unwrap();
+    }
+    let again = async || {
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        sqlx::query("UPDATE jobs SET started_at = 0")
+            .execute(&app.db)
+            .await
+            .unwrap();
+        app.run_due_jobs().await.unwrap();
+        app.backups().await.unwrap().len()
+    };
+    assert_eq!(again().await, 22);
+    let mut anna = server.register("anna", None).await;
+    let keep = json!({ "keep_backups": 1 });
+    anna.ok("PATCH", "/admin/options", keep).await;
+    again().await;
+    // Of its own only the last, and all of those before.
+    assert!(again().await >= 21);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn metrics_need_a_token() {
     use tower::ServiceExt;
     let ask = async |app: App, token: Option<&str>| {

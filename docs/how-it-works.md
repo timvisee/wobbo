@@ -39,6 +39,7 @@ that is still open during an upgrade.
 - `src/` is the server, using Axum and sqlx. Queries and `migrations/` stick to
   the SQL that PostgreSQL and SQLite share, so there is one version of each.
 - `web/` is the interface, using Svelte.
+- `android/` and `ios/` are the apps, see [Android app](android.md) and [iOS app](ios.md).
 - Changes are made in `web/src/lib/actions.ts`, which applies them locally and
   puts them in a queue. `web/src/lib/sync.svelte.ts` sends the queue and loads the
   result. Changes may arrive late or twice, so the server has to handle that.
@@ -47,7 +48,7 @@ that is still open during an upgrade.
 - Recurrence is calculated in `src/recurrence.rs`, and predicted while offline by
   `web/src/lib/recurrence.ts`. Both are tested with `tests/recurrence.json`. Typed text is understood by
   `web/src/lib/quickadd.ts` and `src/quickadd.rs`, tested with `tests/quickadd.json`.
-  Markdown is understood by `web/src/lib/prose.ts` and the Android app, tested with `tests/markdown.json`.
+  Markdown is understood by `web/src/lib/prose.ts` and both apps, tested with `tests/markdown.json`.
 - Handlers that write start with `app.write()`, which lets one change run at a time.
   That keeps read, check and write together on PostgreSQL too.
 - Triggers notice every change to a task, for webhooks. `src/changes.rs` turns those into events when

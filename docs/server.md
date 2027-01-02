@@ -244,6 +244,8 @@ balancer in front of the proxy, let the proxy pass on the real one, or list the 
    - Without containers: install the new program in the same place, and run `sudo systemctl restart wobbo`.
 3. The database is changed when the server starts. An older version can't use
    it after that, so going back means putting back the backup.
+   To run an older version, put it in `compose.yaml`, such as `image: docker.io/timvisee/wobbo:v0.1.2`, or at the end of
+   `docker run`. Then follow [these steps](backups.md#when-the-database-is-broken).
 
 If your `compose.yaml` has no `data` volume yet, add it as in the [current one](../compose.yaml).
 Otherwise the daily backups are gone with every upgrade.

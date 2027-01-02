@@ -1,9 +1,8 @@
 # Backups
 
 A backup is made every day, and the last 7 are kept. It is a single file with everything: accounts, tasks,
-pictures and settings. That goes for PostgreSQL as well as SQLite. Nobody has to wait while it's made with
-PostgreSQL. With SQLite the server answers once it's done, which is a moment for most. Keep your `.env` file
-and `compose.yaml` too, as those aren't in it.
+pictures and settings. That goes for PostgreSQL as well as SQLite. Nobody has to wait while it's made, except with
+[SQLite on a network drive](#good-to-know). Keep your `.env` file and `compose.yaml` too, as those aren't in it.
 
 | Server | Where backups are |
 | --- | --- |
@@ -99,7 +98,19 @@ If `/data/backups` isn't there yet, create it first with `docker compose exec wo
 
 - **SQLite:** stop the server and move `wobbo.db` out of the way, along with `wobbo.db-wal` and `wobbo.db-shm` if those
   exist. They belong to the old database, and would damage a new one. Leave `wobbo.db.key` where it is, as it decrypts the
-  keys of other apps. Then start the server.
+  keys of other apps. Then start the server. With a single container:
+
+  ```sh
+  docker stop wobbo
+  docker run --rm -v wobbo:/data docker.io/timvisee/wobbo \
+    sh -c 'mkdir -p /data/old && mv /data/wobbo.db /data/wobbo.db-* /data/old/'
+  docker start wobbo
+  ```
+
+  It's fine if it says that there is no `wobbo.db-*`.
+
+Backups from before the new database are kept, however many there are. Version 0.1.2 and older delete all but the last 7
+as soon as they start, so copy them elsewhere first when you start one of those.
 
 Then restore the backup as above. Do the same to go back to an older version of Wobbo: start that one with an empty
 database, and restore a backup from before the upgrade.

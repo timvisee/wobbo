@@ -443,7 +443,14 @@ impl App {
         self.write_backup(&part).await?;
         tokio::fs::rename(&part, &path).await?;
         let backups = backups_in(dir, &prefix).await?;
-        for old in backups.iter().skip(self.options().keep_backups as usize) {
+        // Older ones are of another database, such as the broken one that this
+        // replaces. They may be needed to restore it.
+        let first: Option<i64> = sqlx::query_scalar("SELECT MIN(created_at) FROM users")
+            .fetch_one(&self.db)
+            .await?;
+        let ours = |backup: &&Backup| first.is_some_and(|first| backup.at >= first);
+        let keep = self.options().keep_backups as usize;
+        for old in backups.iter().skip(keep).filter(ours) {
             tokio::fs::remove_file(dir.join(&old.name)).await?;
         }
         Ok(format!("Saved {name}"))

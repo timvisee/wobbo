@@ -17,7 +17,7 @@ you close the app, and are sent in order once the server can be reached.
 - When your session ended, changes stay on the device until you sign in again. Someone
   else who signs in there meanwhile doesn't see or send them.
 - When the browser can't store changes, for example because the disk is full, the
-  app says so and asks before it closes. The Android app says so too. Keep it open until
+  app says so and asks before it closes. The apps say so too. Keep it open until
   your changes are sent.
 - A short interruption isn't mentioned. With a poor connection, the app shows how many
   changes it is still sending.

@@ -1,15 +1,15 @@
 # iOS app
 
 The app for iPhones needs iOS 17, and does nearly everything that the Android app does. It works offline, like the [Android app](android.md): changes are kept on the device and sent
-once the server can be reached.
+once the server can be reached. It's being tested through TestFlight, and isn't in the App Store yet.
 
 Turn on reminders under **Browse, Settings, Reminders**. Those for tasks come from the iPhone itself, also offline. Comments
 and assigned tasks are only looked for when iOS lets the app run in the background, which can take hours.
 
 The looks of the app and of projects are the same as on the website, and can be changed in the app too.
 
-Hold the home screen or lock screen to add a widget: for today, for a list of your choice, or to add a task. Tasks can be
-checked off in the first two. Use **Share** in another app to make a task of a page or text.
+Hold the home screen to add a widget: for today, for a list of your choice, or to add a task. The first and last also fit
+on the lock screen. Tasks can be checked off in the first two. Use **Share** in another app to make a task of a page or text.
 
 You can sign in to several accounts, also on different servers, under **Browse, Settings**.
 
@@ -81,7 +81,7 @@ environment to start signed in. The second is the value of the `session` cookie.
 
 ## Send it to TestFlight
 
-`.github/workflows/ios.yml` builds the app and opens it in the simulator for every change. Every
+`.github/workflows/ios.yml` builds the app and opens it in the simulator for every change to it. Every
 [release](development.md#publish-a-version) also sends it to TestFlight, and so does pushing to the branch `ios` or starting
 the workflow by hand. This has to be set up once:
 

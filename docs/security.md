@@ -66,7 +66,7 @@ can do this, or turn webhooks off, with
 [`WOBBO_WEBHOOKS`](configuration.md).
 
 **Too much at once.** One address can make 3000 requests per minute, which administrators can
-change. There are also limits on the size of requests, on what guests do, on how
+change to 100 or more, or 0 for no limit. There are also limits on the size of requests, on what guests do, on how
 often someone can start single sign-on, and on creating accounts when that is open to
 everyone, which is 20 per hour from one address. With IPv6 a whole network (`/64`) counts
 as one address. An API key can make 1000 requests per minute. Someone who has an account and
@@ -106,8 +106,8 @@ who can read the database or a backup can use those, and read all tasks.
 Keys of other apps, for who [keeps in sync](features.md#keep-in-sync-with-another-app), are encrypted with
 `WOBBO_SECRET_KEY` or the `.key` file next to an SQLite database. Neither is in the database or its backups.
 
-After a leak: use *Sign out everyone else* under *Administration, People*, make new guest links and displays, and renew the secrets
-of webhooks. If your `.env` leaked too, change the passwords in that as well.
+After a leak: use *Sign out everyone else* under *Administration, People*, make new guest links and displays, revoke open
+invites, and renew the secrets of webhooks. If your `.env` leaked too, change the passwords in that as well.
 
 ## Keep an eye on it
 

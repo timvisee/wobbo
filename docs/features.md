@@ -260,8 +260,8 @@ Turn on *My day starts* to get an overview in the morning, or at any other time 
 what is due today and what is overdue, and isn't sent when there is nothing to do. The email has a button to plan
 your day, unless you did that already or turned *Plan my day* off.
 
-In most browsers and the Android app a reminder has buttons, which also work while Wobbo is closed. *Done* completes the task, and
-*In an hour* reminds you again without changing it. iPhones, iPads and Safari don't show these.
+In most browsers and in the apps a reminder has buttons, which also work while Wobbo is closed. *Done* completes the task, and
+*In an hour* reminds you again without changing it. The website can't show these in Safari, or on iPhones and iPads.
 
 You can also be told when someone else assigns a task to
 you, and when someone comments on a task that is assigned to you or that you added. When a lot happens at once you get one
@@ -479,7 +479,7 @@ app. This needs HTTPS.
 - **Share** a page or text from another app to Wobbo to add it as a task, and hold the icon of the app
   to add a task or search right away. Android has both, iPhones and iPads don't.
 
-The [app for Android](android.md) also has widgets for your home screen.
+The apps for [Android](android.md) and [iPhone](ios.md) also have widgets for your home screen.
 
 There is no pulling to refresh, as changes show up by themselves. After an upgrade of the server, Wobbo refreshes itself
 once you were away for half an hour. While you are using it, it only says that there is a new version.
