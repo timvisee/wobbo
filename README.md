@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="design/mascot/hello.svg" width="150" alt="Wobbo, a round figure who winks with a check mark and waves">
-
-# Wobbo
+<picture><source media="(prefers-color-scheme: dark)" srcset="design/logo/wobbo-dark.svg"><img src="design/logo/wobbo-light.svg" width="420" alt="Wobbo"></picture>
 
 A todo app for yourself, your household or your team, that you host yourself.
 
