@@ -34,6 +34,7 @@ const ICONS = {
 }
 const icon = (paths) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
 const choices = (name) => Object.entries(DEVICES).map(([device, [title]]) => `<label><input type="radio" name="${name}" value="${device}"><span>${icon(ICONS[device])}${title}</span></label>`).join('')
+const moon = `<button type="button" class="theme" aria-label="Dark" aria-pressed="false">${icon('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>')}</button>`
 
 const page = `<!DOCTYPE html>
 <!-- Written by web/screenshots/tour-page.mjs, change it there. -->
@@ -95,9 +96,9 @@ ${hills(ROOMS)}</section>
 <a href="https://github.com/timvisee/wobbo">GitHub</a>
 </div></footer>
 <nav class="map" id="map" aria-label="Rooms" hidden>${house(ROOMS, { map: true })}</nav>
-<div class="switch" id="switch" hidden><fieldset><legend class="hidden">Show pictures of</legend>${choices('device')}</fieldset><button type="button" id="theme" aria-label="Dark" aria-pressed="false">${icon('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>')}</button></div>
+<div class="switch" id="switch" hidden><fieldset><legend class="hidden">Show pictures of</legend>${choices('device')}</fieldset>${moon}</div>
 <dialog id="large" aria-labelledby="large-title">
-<div class="bar"><fieldset><legend class="hidden">Show it on</legend>${choices('large-device')}</fieldset><button type="button" data-do="close" aria-label="Close">${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+<div class="bar"><fieldset><legend class="hidden">Show it on</legend>${choices('large-device')}</fieldset>${moon}<button type="button" data-do="close" aria-label="Close">${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
 <div class="look"><button type="button" data-do="back" aria-label="Previous picture">${icon('<path d="M15 5l-7 7 7 7"/>')}</button><div id="large-picture"></div><button type="button" data-do="next" aria-label="Next picture" autofocus>${icon('<path d="M9 5l7 7-7 7"/>')}</button></div>
 <div class="what" aria-live="polite"><h2 id="large-title"></h2><p id="large-text"></p></div>
 </dialog>

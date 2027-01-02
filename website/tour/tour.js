@@ -51,14 +51,16 @@ for (const input of document.querySelectorAll('input[type=radio]')) {
   input.closest('label').dataset.device = input.value
 }
 
+// One in the switch, and one with a larger picture.
+const themes = document.querySelectorAll('.theme')
 let dark = system.matches, isChosen = false
 function paint() {
-  find('theme').setAttribute('aria-pressed', dark)
+  for (const button of themes) button.setAttribute('aria-pressed', dark)
   if (!isChosen) return
   root.style.colorScheme = dark ? 'dark' : 'light'
   for (const source of document.querySelectorAll('source')) source.media = dark ? 'all' : 'not all'
 }
-find('theme').onclick = () => {
+for (const button of themes) button.onclick = () => {
   dark = !dark
   isChosen = true
   change(paint)
