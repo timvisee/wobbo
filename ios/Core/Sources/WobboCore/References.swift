@@ -135,6 +135,8 @@ extension Space {
     public func link(to task: Task) -> String { linkTo(account.server, task) }
     /** The task that an address is about, if it's one of this server. */
     public func taskIn(_ url: String) -> String? { WobboCore.taskIn(url, server: account.server) }
+    /** The page that an address is of, if it's one of this server that the app has. */
+    public func pageIn(_ url: String) -> String? { WobboCore.pageIn(url, server: account.server) }
     /** A name as it is in a field. */
     public func typed(_ content: String) -> (text: String, refs: [Task]) { toTyped(content, idIn: taskIn) { state.mentioned($0) } }
 }

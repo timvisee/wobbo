@@ -17,6 +17,13 @@ private func refs(_ text: String, _ change: (inout QuickContext) -> Void = { _ i
     return [found.content, found.waitsFor, found.refs.map(\.id).joined(separator: ","), found.dueDate]
 }
 
+@Test func knowsPagesOfItsOwnServer() {
+    func page(_ url: String) -> String? { pageIn(url, server: server) }
+    #expect(page("\(server)/plan") == "/plan")
+    #expect(page("http://todo.example.com/project/a1") == "/project/a1")
+    for other in [server, "\(server)/shared/x", "\(server)/plan?from=app", "https://example.com/plan", "mailto:a@b.com"] { #expect(page(other) == nil) }
+}
+
 @Test func waitingForAnotherTask() {
     #expect(refs("Paint the wall wait until &Buy paint") == ["Paint the wall", "paint", "", nil])
     #expect(refs("Paint the wall, hide till &buy paint tomorrow") == ["Paint the wall", "paint", "", "2026-01-08"])

@@ -49,3 +49,11 @@ func taskIn(_ url: String, server: String) -> String? {
     guard url.contains("task="), let here = place(server), place(url) == here else { return nil }
     return URLComponents(string: url)?.queryItems?.first { $0.name == "task" }?.value
 }
+
+private let pages: Set = ["today", "inbox", "upcoming", "project", "task", "label", "assigned", "waiting", "completed", "plan", "trash", "activity", "statistics"]
+
+/** The page that an address is of, if it's one of this server that the app has. */
+func pageIn(_ url: String, server: String) -> String? {
+    guard let here = place(server), place(url) == here, let parts = URLComponents(string: url), parts.query == nil else { return nil }
+    return parts.path.split(separator: "/").first.map(String.init).map(pages.contains) == true ? parts.percentEncodedPath : nil
+}

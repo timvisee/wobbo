@@ -31,6 +31,7 @@ extension EnvironmentValues {
 
 /** A tab with its own pages. */
 struct Pages<Content: View>: View {
+    @Environment(AppModel.self) private var model
     @Environment(Selection.self) private var selection: Selection?
     @Environment(Space.self) private var space
     @Binding var path: [Route]
@@ -72,8 +73,12 @@ struct Pages<Content: View>: View {
             }
         }
         .onChange(of: path) { selection?.clear() }
-        // Links to other tasks stay in the app.
-        .environment(\.openURL, links.does { [path = $path, space] url in
+        // Links to other tasks and pages stay in the app.
+        .environment(\.openURL, links.does { [path = $path, space, model] url in
+            if let page = space.pageIn(url.absoluteString) {
+                model.target = Target(page, space.state)
+                return .handled
+            }
             guard let id = space.taskIn(url.absoluteString) else { return .systemAction }
             if path.wrappedValue.last != .task(id) { path.wrappedValue.append(.task(id)) }
             return .handled
