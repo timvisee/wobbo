@@ -92,9 +92,9 @@ struct Face: View {
     var body: some View {
         Canvas { context, size in
             context.scaleBy(x: size.width / 512, y: size.height / 512)
-            let ink = GraphicsContext.Shading.color(Color(red: 0x3A / 255, green: 0x14 / 255, blue: 0x20 / 255))
+            let ink = GraphicsContext.Shading.color(Color(red: 0x43 / 255, green: 0x19 / 255, blue: 0x0F / 255))
             let line = StrokeStyle(lineWidth: 40, lineCap: .round, lineJoin: .round)
-            context.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: 512, height: 512), cornerRadius: 116), with: .color(Color(red: 1, green: 0x7E / 255, blue: 0x67 / 255)))
+            context.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: 512, height: 512), cornerRadius: 116), with: .color(Color(red: 1, green: 0xA5 / 255, blue: 0x66 / 255)))
             context.fill(Path(ellipseIn: CGRect(x: 138, y: 172, width: 68, height: 68)), with: ink)
             context.stroke(Path { path in
                 path.move(to: CGPoint(x: 282, y: 206))
