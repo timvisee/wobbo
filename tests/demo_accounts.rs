@@ -116,6 +116,16 @@ async fn opens_with_examples() {
             .iter()
             .any(|task| task["turns"].as_array().unwrap().len() == 2)
     );
+    // One links to another.
+    let guests = tasks
+        .iter()
+        .find(|task| task["content"] == "Count the guests");
+    let link = format!("/today?task={}", id(guests.unwrap()));
+    let links = |task: &Value| task["content"].as_str().unwrap().contains(&link);
+    assert!(tasks.iter().any(links));
+    let archived = sqlx::query_scalar("SELECT name FROM sections WHERE archived = 1");
+    let archived: Vec<String> = archived.fetch_all(&app.db).await.unwrap();
+    assert_eq!(archived, ["Invitations"]);
     let stats = eva.ok("GET", "/stats", Value::Null).await;
     assert!(stats.to_string().len() > 200);
 

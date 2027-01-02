@@ -1,6 +1,9 @@
 //! What is in a new demo account: a bit of everything, to try out right away. This
 //! goes straight into the database in one go, as visitors wait for it. Everything
 //! is relative to the day that they come.
+//!
+//! New features can get a place in here, but it should stay easy to take in: a few
+//! tasks for today, and rather replace an example than add one.
 
 use chrono::{DateTime, Days, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -443,16 +446,74 @@ impl Filler<'_> {
         Ok(())
     }
 
-    async fn reading(&mut self) -> Result<()> {
-        let look = ("purple", "books", "📚");
-        let (reading, _) = self.project("Reading list", look, "list", &[], &[]).await?;
-        for name in [
-            "The one about bread that everyone recommends",
-            "Short stories for the train",
-            "Field guide to garden birds",
-        ] {
-            self.task(&reading, name, Parts::default()).await?;
+    /// What text can do, a link to another task, and a section that is put away.
+    async fn party(&mut self) -> Result<()> {
+        let look = ("pink", "party", "🎉");
+        let sections = &["The day itself", "Food and drinks", "Invitations"];
+        let (party, sections) = self
+            .project("Birthday party", look, "list", &[], sections)
+            .await?;
+        let [day, food, invites] = &sections[..] else {
+            unreachable!()
+        };
+        let parts = Parts {
+            section: Some(day),
+            day: Some(10),
+            time: Some("15:00"),
+            priority: Some(1),
+            about: "# The plan\n\
+                    Alex thinks we’re going **for a walk**. Everyone is there at *half past two*.\n\n\
+                    - [x] Pick a date\n\
+                    - [x] Warn the neighbors\n\
+                    - [ ] Make a playlist\n\
+                    - [ ] Find a place to hide\n\n\
+                    Ideas: [party games](https://en.wikipedia.org/wiki/Party_game)",
+            ..Default::default()
+        };
+        self.task(&party, "Surprise Alex", parts).await?;
+        for (name, days) in [("Blow up the balloons", 10), ("Find the garlands", 8)] {
+            let parts = Parts {
+                section: Some(day),
+                day: Some(days),
+                ..Default::default()
+            };
+            self.task(&party, name, parts).await?;
         }
+        let parts = Parts {
+            section: Some(food),
+            day: Some(3),
+            priority: Some(2),
+            ..Default::default()
+        };
+        let count = self.task(&party, "Count the guests", parts).await?;
+        let cake = format!(
+            "Order the cake after [Count the guests]({}/today?task={count})",
+            self.url
+        );
+        for (name, days, labels) in [
+            (&*cake, 5, &["phone"][..]),
+            ("Get drinks and snacks", 9, &["errand"]),
+        ] {
+            let parts = Parts {
+                section: Some(food),
+                day: Some(days),
+                labels,
+                ..Default::default()
+            };
+            self.task(&party, name, parts).await?;
+        }
+        for (name, days) in [("Make a guest list", 6), ("Send the invitations", 4)] {
+            let parts = Parts {
+                section: Some(invites),
+                done: Some(days),
+                ..Default::default()
+            };
+            self.task(&party, name, parts).await?;
+        }
+        sqlx::query("UPDATE sections SET archived = 1 WHERE id = $1")
+            .bind(invites)
+            .execute(&mut *self.conn)
+            .await?;
         Ok(())
     }
 
@@ -552,7 +613,7 @@ pub async fn fill(
     let home = filler.home().await?;
     filler.groceries().await?;
     filler.trip().await?;
-    filler.reading().await?;
+    filler.party().await?;
     filler.templates().await?;
     filler.history(&home).await
 }
