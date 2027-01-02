@@ -402,8 +402,10 @@ struct QueryView: View {
         let state = space.state, view = state.options(page), all = tasks(state)
         let shown = view.waiting ? all : all.filter { !state.isWaiting($0) }
         PageList {
-            TaskGroups(groups: state.groups(shown, view).map { TaskGroup(id: $0.id, header: $0.title.isEmpty ? nil : AnyView(Heading($0.title)), tasks: $0.tasks) }, showProject: view.group != .project)
-            WaitingHint(count: all.count - shown.count, page: page)
+            Section {
+                TaskGroups(groups: state.groups(shown, view).map { TaskGroup(id: $0.id, header: $0.title.isEmpty ? nil : AnyView(Heading($0.title)), tasks: $0.tasks) }, showProject: view.group != .project)
+                WaitingHint(count: all.count - shown.count, page: page)
+            }.listSectionSeparator(.hidden, edges: .top)
         }
         
         .overlay { if all.isEmpty { Nothing(title: "Nothing here", mood: .calm, text: "No tasks fit here right now.") } }
