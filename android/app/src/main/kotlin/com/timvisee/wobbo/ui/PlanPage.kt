@@ -64,10 +64,10 @@ class Planning(private val ui: Ui) {
 
     /** Start, or continue when that was today. */
     fun open() {
-        if (date == ui.state.today) return
-        date = ui.state.today
+        if (date == ui.current.today) return
+        date = ui.current.today
         decisions = emptyList()
-        finished = ui.state.plannedOrder != null
+        finished = ui.current.plannedOrder != null
     }
 
     class Progress(val current: ToPlan?, val next: Int, val number: Int, val total: Int, val canGoBack: Boolean)
@@ -101,12 +101,12 @@ class Planning(private val ui: Ui) {
      * way, as what this device remembers may not be all of it.
      */
     fun finishWhenDone(latest: Boolean) {
-        if (latest && !finished && decisions.isNotEmpty() && progress(ui.state).current == null) finish()
+        if (latest && !finished && decisions.isNotEmpty() && progress(ui.current).current == null) finish()
     }
 
     /** Change the date of a task, or keep what it has. */
     fun choose(item: ToPlan, input: JsonObject = JsonObject(emptyMap())) {
-        val today = input["due_date"].text == ui.state.today
+        val today = input["due_date"].text == ui.current.today
         decide(item, today = today)
         // Now is as good a time as its date, which tells how long it has been.
         val task = item.task
@@ -115,7 +115,7 @@ class Planning(private val ui: Ui) {
         if (changes.isNotEmpty()) ui.actions.update(task, changes)
     }
 
-    fun skipTo(task: Task) = if (task.recurrence != null && task.dueDate != null) nextOccurrence(task.recurrence, task.dueDate, ui.state.today) else null
+    fun skipTo(task: Task) = if (task.recurrence != null && task.dueDate != null) nextOccurrence(task.recurrence, task.dueDate, ui.current.today) else null
 
     /** Not this time: leave out this occurrence, or take off the date. */
     fun letGo(item: ToPlan) {
@@ -131,24 +131,24 @@ class Planning(private val ui: Ui) {
 
     fun goBack() {
         finished = false
-        val last = decisions.lastOrNull { !takenBack(it, ui.state) }
+        val last = decisions.lastOrNull { !takenBack(it, ui.current) }
         decisions = if (last == null) emptyList() else decisions.take(decisions.indexOf(last))
         if (last == null) return
         if (last.completed != null) return last.completed.invoke()
-        val task = ui.state.task(last.id) ?: return
+        val task = ui.current.task(last.id) ?: return
         val before = last.before
         if (task.schedule != before.schedule || task.waitUntil != before.waitUntil) ui.actions.update(task, jsonOf("due_date" to before.dueDate, "due_time" to before.dueTime, "recurrence" to before.recurrence, "wait_until" to before.waitUntil))
     }
 
     fun finish() {
         finished = true
-        saveOrder(myDay(ui.state).map { it.id })
+        saveOrder(myDay(ui.current).map { it.id })
     }
     fun again() {
         decisions = emptyList()
         finished = false
     }
-    fun saveOrder(ids: List<String>) = ui.actions.updateSettings("planned" to jsonOf("date" to ui.state.today, "ids" to ids.take(MAX_ORDERED)))
+    fun saveOrder(ids: List<String>) = ui.actions.updateSettings("planned" to jsonOf("date" to ui.current.today, "ids" to ids.take(MAX_ORDERED)))
 }
 
 private class Choice(val name: String, val hint: String, val icon: Symbol, val run: () -> Unit)
@@ -336,7 +336,8 @@ private fun PlanCard(item: ToPlan, count: String) {
             Small(count)
         }
         Text(task.name, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
-        if (task.description.isNotEmpty()) Text(task.description, color = tones.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        val about = remember(task.description) { summaryOf(task.description) }
+        if (about.isNotEmpty()) Text(about, color = tones.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
         @Composable
         fun Detail(icon: Symbol, text: String, color: androidx.compose.ui.graphics.Color = tones.muted) = Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, color, 15.dp)

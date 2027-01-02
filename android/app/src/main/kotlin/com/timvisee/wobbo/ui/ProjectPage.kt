@@ -458,7 +458,7 @@ private fun Board(
                                                     val bounds = cardBounds[task.id] ?: return@detectDragGesturesAfterLongPress
                                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     ui.space.setDragging(true)
-                                                    held = Held(ui.state.task(task.id) ?: task, bounds, bounds.topLeft + offset).also { it.target = column.key to latest.first { each -> each.key == column.key }.tasks.indexOfFirst { each -> each.id == task.id } }
+                                                    held = Held(ui.current.task(task.id) ?: task, bounds, bounds.topLeft + offset).also { it.target = column.key to latest.first { each -> each.key == column.key }.tasks.indexOfFirst { each -> each.id == task.id } }
                                                 },
                                                 {
                                                     held?.let { if (it.moved) drop(it) else ui.toggleSelected(task.id) }
@@ -598,7 +598,7 @@ fun Ui.addSection(project: Project, before: String? = null) {
     askName("Add section", button = "Add", hint = "Section name", again = true) { name ->
         actions.addSection(project.id, name)
         if (before == null) return@askName
-        val ids = state.data.sectionsOf(project.id).map { it.id }
+        val ids = current.data.sectionsOf(project.id).map { it.id }
         val added = ids.last()
         actions.reorderSections(project.id, ids.filter { it != added }.flatMap { if (it == before) listOf(added, it) else listOf(it) })
     }
@@ -625,6 +625,6 @@ private fun Ui.sectionMenu(project: Project, section: Section) = sheet(section.n
 }
 
 private fun Ui.askDeleteSection(section: Section) {
-    val count = state.data.tasks.count { it.sectionId == section.id && it.parentId == null && !it.isDone }
+    val count = current.data.tasks.count { it.sectionId == section.id && it.parentId == null && !it.isDone }
     ask("Delete the section ${quoted(section.name)}?", when (count) { 0 -> "Completed tasks in it go to the trash."; 1 -> "The open task in it goes to the trash, and so do completed ones."; else -> "The $count open tasks in it go to the trash, and so do completed ones." }, "Delete section") { actions.deleteSection(section) }
 }

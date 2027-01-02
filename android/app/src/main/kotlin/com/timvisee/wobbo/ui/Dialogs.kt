@@ -125,7 +125,7 @@ fun Ui.pageMenu(path: String, title: String) = sheet(title) { close ->
     if (path == "/trash") return@sheet Item("Empty trash", Symbol.Trash, danger = true) { close(); emptyTrash() }
     Item("Add task${if (path == "/today") " for today" else if (path == "/upcoming") " for tomorrow" else ""}", Symbol.Plus) {
         close()
-        addTask(if (path == "/inbox") Defaults(projectId = state.data.projects.find { it.isInbox }?.id) else Defaults(dueDate = if (path == "/today") state.today else addDays(state.today, 1)))
+        addTask(if (path == "/inbox") Defaults(projectId = current.data.projects.find { it.isInbox }?.id) else Defaults(dueDate = if (path == "/today") current.today else addDays(current.today, 1)))
     }
     if (path == "/today" && state.uses(Feature.Plan)) Item("Plan my day", Symbol.Sun) { close(); open("/plan") }
     if (state.settings.home != path.drop(1)) Item("Use as start page", Symbol.Home) { close(); actions.updateSettings("home" to path.drop(1)) }
@@ -135,7 +135,7 @@ fun Ui.emptyTrash(done: () -> Unit = {}) =
     ask("Empty the trash?", "Everything in it is deleted for good, also what others deleted in projects you share. This can’t be undone.", "Empty trash") { ask("DELETE", "/trash") { done() } }
 
 fun Ui.editLabel(previous: String? = null) = sheet(if (previous != null) "Edit label" else "New label") { close ->
-    val saved = remember { previous?.let(state::label) }
+    val saved = remember { previous?.let(current::label) }
     var name by remember { mutableStateOf(previous.orEmpty()) }
     var color by remember { mutableStateOf(saved?.color ?: "gray") }
     var favorite by remember { mutableStateOf(saved?.favorite ?: false) }
@@ -146,7 +146,7 @@ fun Ui.editLabel(previous: String? = null) = sheet(if (previous != null) "Edit l
     fun save() {
         if (clean.isEmpty() || exists) return
         // Those of the other one stay.
-        val other = state.label(clean).takeIf { joins }
+        val other = current.label(clean).takeIf { joins }
         actions.saveLabel(Label(clean, other?.color ?: color, other?.favorite ?: favorite), previous)
         close()
         if (previous != null && page == labelPath(previous) && clean != previous) {
@@ -403,7 +403,7 @@ fun Ui.ask(method: String, path: String, body: JsonObject? = null, refused: ((St
     if (result != null) done(result as? JsonObject ?: JsonObject(emptyMap()))
 }
 
-fun Ui.shareProject(id: String) = sheet(state.project(id)?.let { "Share “${it.name}”" }, full = true, project = { id }) { close ->
+fun Ui.shareProject(id: String) = sheet(current.project(id)?.let { "Share “${it.name}”" }, full = true, project = { id }) { close ->
     val state = state
     val project = state.project(id) ?: return@sheet close()
     val owner = project.ownerId == state.me
@@ -813,7 +813,7 @@ private fun Ui.applyTemplate(template: Template, into: String?) = sheet(template
 }
 
 /** Make a project of a template, to change it and save it again. */
-fun Ui.editTemplate(template: Template, day: String = firstDay(template.data, state.today)) {
+fun Ui.editTemplate(template: Template, day: String = firstDay(template.data, current.today)) {
     // Go on with it when that was started before.
     origins.editing(template.id)?.let { return openProject(it) }
     val (id, inputs) = actions.useTemplate(template.data, day, "${template.name} (template)".take(120), quiet = true, editing = template.id)

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -124,6 +125,35 @@ class PagesTest {
         eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
         val sent = server.changes.single { "$it" == "POST /tasks" }.json
         assertEquals(listOf("Buy paint", addDays(today, 1), "home", "2"), listOf("content", "due_date", "project_id", "priority").map { sent[it].text ?: "${sent[it]}" })
+    }
+
+    @Test
+    fun `the keyboard adds a task with the choices on screen`() {
+        open("/project/home")
+        compose.onNodeWithContentDescription("Add task").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Task name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Task name").performTextInput("Buy paint")
+        compose.onNodeWithContentDescription("Priority: Priority").performClick()
+        waitFor("High")
+        compose.onNodeWithText("High").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Priority: High").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Task name").performImeAction()
+        eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
+        val sent = server.changes.single { "$it" == "POST /tasks" }.json
+        assertEquals(listOf("Buy paint", "2"), listOf("content", "priority").map { sent[it].text ?: "${sent[it]}" })
+    }
+
+    @Test
+    fun `choices in an open sheet add up`() {
+        open("/project/home")
+        compose.onNodeWithContentDescription("View").performClick()
+        waitFor("Show waiting tasks")
+        compose.onNodeWithText("Show waiting tasks").performClick()
+        compose.onNodeWithText("Show completed tasks").performClick()
+        // Only asked while those are shown, so the sheet knows.
+        waitFor("In their section")
+        val view = space.state.value.let { it.viewOf(com.timvisee.wobbo.core.Page.Project, it.project("home")) }
+        assertEquals(true to true, view.waiting to view.completed)
     }
 
     @Test

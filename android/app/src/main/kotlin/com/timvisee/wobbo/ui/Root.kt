@@ -94,9 +94,9 @@ fun Ui.defaults(): Defaults {
     val parts = page.trim('/').split('/')
     val rest = parts.getOrNull(1)
     return when (parts[0]) {
-        "today", "plan" -> Defaults(dueDate = state.today)
-        "project" -> Defaults(projectId = rest?.takeIf { state.project(it) != null })
-        "assigned" -> Defaults(assigneeId = state.me)
+        "today", "plan" -> Defaults(dueDate = current.today)
+        "project" -> Defaults(projectId = rest?.takeIf { current.project(it) != null })
+        "assigned" -> Defaults(assigneeId = current.me)
         "label" -> Defaults(labels = listOf(android.net.Uri.decode(rest.orEmpty())))
         else -> Defaults()
     }
@@ -127,7 +127,7 @@ fun Main(ui: Ui) {
                 Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets(bottom = below))) {
                     Pages(ui)
                     val canAdd = ui.selection.isEmpty() && ui.page.trim('/').substringBefore('/') in ADDING
-                    Column(Modifier.align(Alignment.BottomCenter).imePadding()) {
+                    Column(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = with(LocalDensity.current) { ui.barHeight.toDp() })) {
                         if (ui.sheets.isEmpty()) ToastHost(ui, canAdd)
                     }
                     if (canAdd) AddButton { ui.addTask(ui.defaults()) }

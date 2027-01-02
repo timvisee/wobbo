@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,12 +33,12 @@ import androidx.compose.ui.unit.dp
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.ApiError
 import com.timvisee.wobbo.data.State
+import java.net.URLEncoder
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-import java.net.URLEncoder
 
 @Composable
 fun BrowsePage() {
@@ -179,17 +180,19 @@ fun SearchPage() {
     val texts = remember(state) { state.open.map { it to fold("${it.name} ${it.description} ${it.labels.joinToString(" ") { label -> "@$label" }}") } }
     val places = remember(state) { ui.places(state) }
     val list = rememberLazyListState()
-    val results = remember(query, state) {
+    var shown by remember(query) { mutableIntStateOf(60) }
+    val results = remember(query, state, shown) {
         val words = fold(query).split(Regex("[\\s/]+")).filter { it.isNotEmpty() }
         fun matches(text: String) = fold(text).let { folded -> words.all { it in folded } }
         fun starts(text: String) = startsWords(fold(text), words)
         if (words.isEmpty()) return@remember emptyList()
-        val tasks = texts.filter { (_, text) -> words.all { it in text } }.map { it.first }.sortedWith(compareBy<Task> { !starts(it.name) }.thenBy { !matches(it.name) }.then(byDate)).take(60).map { task ->
+        var more = 0
+        val tasks = texts.filter { (_, text) -> words.all { it in text } }.map { it.first }.sortedWith(compareBy<Task> { !starts(it.name) }.thenBy { !matches(it.name) }.then(byDate)).let { more = (it.size - shown).coerceAtLeast(0); it.take(shown) }.map { task ->
             Found(task.id, task.name, Symbol.Done, "${if (state.isWaiting(task)) "Waiting · " else ""}${state.project(task.projectId)?.name.orEmpty()}", task = task) { ui.openTask(task.id) }
         }
         val text = query.trim()
         val near = places.filter { starts(it.name) }.take(8)
-        near + tasks + places.filter { it !in near && (matches(it.name) || starts("${it.hint} ${it.name} ${it.words}")) }.take(10) +
+        near + tasks + listOfNotNull(Found("more", "$more more", Symbol.Down) { shown += 200 }.takeIf { more > 0 }) + places.filter { it !in near && (matches(it.name) || starts("${it.hint} ${it.name} ${it.words}")) }.take(10) +
             Found("add", "Add task “$text”", Symbol.Plus) { ui.addTask(Defaults(text = text)) } +
             Found("completed", "Find “$text” in completed tasks", Symbol.Search) { ui.open("/completed/${android.net.Uri.encode(text)}") }
     }

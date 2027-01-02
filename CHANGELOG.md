@@ -13,6 +13,8 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Changing a template goes on from any device, and its tasks stay out of your lists there.
 - Sharing a project says right below the field what is wrong with an address.
 - Phones: messages no longer cover the name of an open task.
+- Android: the keyboard comes back after choosing a date or priority for a new task, and adding a list can be undone.
+- Android: search can show everything that it finds.
 - iOS: a task that waits for another one shows that at the top, and a tap opens the other task.
 - iOS: the menu of a project starts with what you use most.
 - iOS: a comment that you didn't send yet is kept, also when the app closes.
@@ -47,6 +49,9 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Administration counts projects that are shared with someone as theirs too.
 - Guests and wall displays no longer get completed tasks of archived sections.
 - Android: the description of a task is visible again while you type it. In 0.1.2 it had no height.
+- Android: sending a new task with the keyboard uses the date, priority and project that you chose with the buttons.
+- Android: *View*, sharing and archived sections show a change right away, and choices no longer undo each other.
+- Android: messages no longer cover the field for a comment.
 - Android: after changing the look for everyone, *Undo* could lose your own picture.
 - iOS: menus are readable with a dark background in the light theme.
 - iOS: tapping a task twice in a widget could complete the next time of it too.

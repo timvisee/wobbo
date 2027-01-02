@@ -68,12 +68,15 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     val accounts: Accounts get() = context.app.accounts
     val actions = Actions(space)
     val prefs = context.getSharedPreferences("account ${space.id}", Context.MODE_PRIVATE)
-    val state get() = space.state.value
+    /** What there is right now, for when something happens. What is on screen has to follow `state` instead. */
+    val current get() = space.state.value
     val origins = Origins(this)
 
     /** The last of what isn't part of the state, by its address. To show right away when going back. */
     val loaded = object : LinkedHashMap<String, Any>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?) = size > 30 }
     val planning = Planning(this)
+    /** Of what is at the bottom of the page, which messages stay above. */
+    var barHeight by mutableIntStateOf(0)
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
 
@@ -81,7 +84,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
 
     val page: String get() = stack.last()
     fun open(path: String) {
-        val target = if (path == "/") "/${state.settings.home}" else path
+        val target = if (path == "/") "/${current.settings.home}" else path
         if (target == page) return
         clearSelection()
         // Going to where it came from isn't another step.
@@ -102,7 +105,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     fun neighbor(id: String, by: Int): String? {
         val list = around[id] ?: return null
         val at = list.indexOf(id)
-        return generateSequence(at + by) { it + by }.takeWhile { at >= 0 && it in list.indices }.map { list[it] }.firstOrNull { state.task(it)?.isDone == false }
+        return generateSequence(at + by) { it + by }.takeWhile { at >= 0 && it in list.indices }.map { list[it] }.firstOrNull { current.task(it)?.isDone == false }
     }
     /** Go on with another task, in place of this one. */
     fun replaceTask(id: String, next: String) {
@@ -110,7 +113,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
         around[next] = around[id].orEmpty()
         stack[stack.lastIndex] = "/task/$next"
     }
-    fun openProject(id: String) = open(if (state.project(id)?.isInbox == true) "/inbox" else "/project/$id")
+    fun openProject(id: String) = open(if (current.project(id)?.isInbox == true) "/inbox" else "/project/$id")
 
     /** Changes when the tab that is open is tapped, to go back to the top. */
     var tops by mutableIntStateOf(0)
@@ -124,7 +127,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
         if (path != home) stack += home
         stack += path
     }
-    val homeTab get() = "/${state.settings.home}"
+    val homeTab get() = "/${current.settings.home}"
     fun back() {
         clearSelection()
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
@@ -193,7 +196,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     fun unfold(id: String, shown: Boolean) {
         unfolded[id] = shown
         // Without those that are done or gone.
-        unfolded.keys.filter { state.task(it) == null }.forEach(unfolded::remove)
+        unfolded.keys.filter { current.task(it) == null }.forEach(unfolded::remove)
         prefs.edit().putStringSet("unfolded tasks", unfolded.map { (id, shown) -> (if (shown) "+" else "-") + id }.toSet()).apply()
     }
     /** When something else becomes usual. */
@@ -227,7 +230,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     }
     private fun finish(id: String) {
         completing.remove(id) ?: return
-        state.task(id)?.takeIf { !it.isDone }?.let { actions.complete(listOf(it)) }
+        current.task(id)?.takeIf { !it.isDone }?.let { actions.complete(listOf(it)) }
     }
     /** Nothing may be lost when the app closes. */
     fun finishAll() = completing.keys.toList().forEach { id ->
@@ -236,7 +239,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     }
 
     fun delete(tasks: List<Task>) {
-        val gone = tasks.flatMap { listOf(it) + state.data.descendantsOf(it.id) }.map { "/task/${it.id}" }.toSet()
+        val gone = tasks.flatMap { listOf(it) + current.data.descendantsOf(it.id) }.map { "/task/${it.id}" }.toSet()
         actions.delete(tasks)
         while (stack.size > 1 && page in gone) stack.removeAt(stack.lastIndex)
         stack.removeAll { it in gone }
@@ -279,9 +282,9 @@ class Origins(private val ui: Ui) {
         update(all)
     }
 
-    operator fun get(projectId: String): Origin? = all[projectId] ?: ui.state.project(projectId)?.editing?.let { Origin(it.template, it.day, true, it.given) }
+    operator fun get(projectId: String): Origin? = all[projectId] ?: ui.current.project(projectId)?.editing?.let { Origin(it.template, it.day, true, it.given) }
     operator fun set(projectId: String, origin: Origin?) = update(if (origin == null) all - projectId else all + (projectId to origin))
-    fun editing(templateId: String): String? = ui.state.data.projects.find { project -> this[project.id]?.let { it.editing && it.template == templateId } == true }?.id
+    fun editing(templateId: String): String? = ui.current.data.projects.find { project -> this[project.id]?.let { it.editing && it.template == templateId } == true }?.id
 
     private fun update(next: Map<String, Origin>) {
         all = next

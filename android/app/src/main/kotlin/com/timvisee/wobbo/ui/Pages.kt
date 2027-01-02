@@ -48,19 +48,20 @@ private fun Ui.viewSheet(page: Page, projectId: String?) = sheet("View") { close
     val project = state.project(projectId)
     if (projectId != null && project == null) return@sheet close()
     val view = state.viewOf(page, project)
-    fun change(next: View) = actions.changeView(page, next, project)
+    /** From what it is by then, as other choices can have been made since. */
+    fun change(next: (View) -> View) = actions.changeView(page, next(current.viewOf(page, current.project(projectId))), project)
     Column(Modifier.padding(sheetPadding).padding(bottom = 14.dp)) {
         if (project != null) LayoutPicker(project.layout, Modifier.padding(bottom = 8.dp)) { actions.update(project, jsonOf("layout" to it)) }
-        Select("Sort by", page.sorts.map { it to it.title }, view.sort) { change(view.copy(sort = it)) }
-        if (page.groups.isNotEmpty()) Select("Group by", page.groups.map { it to it.title }, view.group) { change(view.copy(group = it)) }
-        if (page != Page.Waiting && (state.uses(Feature.Waiting) || view.waiting || state.waitingTasks.isNotEmpty())) Toggle("Show waiting tasks", checked = view.waiting) { change(view.copy(waiting = it)) }
+        Select("Sort by", page.sorts.map { it to it.title }, view.sort) { change { now -> now.copy(sort = it) } }
+        if (page.groups.isNotEmpty()) Select("Group by", page.groups.map { it to it.title }, view.group) { change { now -> now.copy(group = it) } }
+        if (page != Page.Waiting && (state.uses(Feature.Waiting) || view.waiting || state.waitingTasks.isNotEmpty())) Toggle("Show waiting tasks", checked = view.waiting) { change { now -> now.copy(waiting = it) } }
         // Not a question when there is nobody else.
-        if ((page == Page.Today || page == Page.Upcoming) && (!view.others || state.data.projects.any { state.isShared(it.id) })) Toggle("Show tasks of others", checked = view.others) { change(view.copy(others = it)) }
+        if ((page == Page.Today || page == Page.Upcoming) && (!view.others || state.data.projects.any { state.isShared(it.id) })) Toggle("Show tasks of others", checked = view.others) { change { now -> now.copy(others = it) } }
         if (project != null) {
-            Toggle("Show completed tasks", checked = view.completed) { change(view.copy(completed = it)) }
+            Toggle("Show completed tasks", checked = view.completed) { change { now -> now.copy(completed = it) } }
             if (view.completed) Select("Completed", listOf("section" to "In their section", "below" to "Below everything"), state.settings.completedIn) { actions.updateSettings("completed_in" to it) }
         }
-        if (changesOf(page, view).isNotEmpty()) TextLink("Back to the usual view") { change(page.usual) }
+        if (changesOf(page, view).isNotEmpty()) TextLink("Back to the usual view") { change { page.usual } }
     }
 }
 
@@ -70,12 +71,12 @@ fun LayoutPicker(value: String, modifier: Modifier = Modifier, onPick: (String) 
 /** Mentions tasks that are left out, so that those are never a surprise. */
 fun LazyListScope.waitingHint(count: Int, page: Page, project: Project? = null, /** Left out for being assigned to someone else. */ others: Int = 0) {
     if (count > 0) item("waiting") { WaitingHint(count, page, project, Modifier.padding(horizontal = 14.dp)) }
-    if (others > 0) item("others") { Hint("$others for others", Symbol.Users, Modifier.padding(horizontal = 14.dp)) { actions.changeView(page, state.viewOf(page).copy(others = true)) } }
+    if (others > 0) item("others") { Hint("$others for others", Symbol.Users, Modifier.padding(horizontal = 14.dp)) { actions.changeView(page, current.viewOf(page).copy(others = true)) } }
 }
 
 @Composable
 fun WaitingHint(count: Int, page: Page, project: Project? = null, modifier: Modifier = Modifier) {
-    Hint("$count waiting", Symbol.Wait, modifier) { actions.changeView(page, state.viewOf(page, project).copy(waiting = true), project) }
+    Hint("$count waiting", Symbol.Wait, modifier) { actions.changeView(page, current.viewOf(page, project).copy(waiting = true), project) }
 }
 
 @Composable

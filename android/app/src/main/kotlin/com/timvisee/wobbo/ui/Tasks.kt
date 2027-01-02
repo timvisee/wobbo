@@ -267,7 +267,7 @@ fun Ui.schedule(tasks: List<Task>, done: () -> Unit = {}) {
 }
 
 fun Ui.reschedule(ids: List<String>, change: (Schedule) -> Schedule) {
-    val tasks = ids.mapNotNull(state::task)
+    val tasks = ids.mapNotNull(current::task)
     actions.update(tasks, "rescheduled") { json.encodeToJsonElement(Schedule.serializer(), change(it.schedule)) as kotlinx.serialization.json.JsonObject }
 }
 
@@ -278,7 +278,7 @@ typealias Drop = (ids: List<String>, moved: Task, others: List<Task>) -> Unit
 
 /** The rest of the selection comes along, right below the one that was dragged. */
 fun Drop.withSelected(ui: Ui, ids: List<String>, moved: Task) {
-    val others = if (moved.id !in ui.selection) emptyList() else ui.selected(ui.state).filter { it.id != moved.id }.sortedWith(byPosition)
+    val others = if (moved.id !in ui.selection) emptyList() else ui.selected(ui.current).filter { it.id != moved.id }.sortedWith(byPosition)
     val along = others.filter { it.parentId == moved.parentId }.map { it.id }
     invoke(ids.filter { it !in along }.flatMap { if (it == moved.id) listOf(it) + along else listOf(it) }, moved, others)
     if (moved.id in ui.selection) ui.clearSelection()
@@ -420,7 +420,7 @@ fun LazyListScope.groups(list: GroupList) = list.into(this)
 // What can be done with tasks.
 
 /** The menu of a task, or of all that are selected. */
-fun Ui.taskMenu(task: Task) = sheet(task.name, project = { state.task(task.id)?.projectId ?: task.projectId }) { close ->
+fun Ui.taskMenu(task: Task) = sheet(task.name, project = { current.task(task.id)?.projectId ?: task.projectId }) { close ->
     val state = state
     val current = state.task(task.id) ?: task
     val next = nextTurn(current, state.membersOf(current.projectId))
@@ -498,7 +498,7 @@ fun SelectionBar(modifier: Modifier = Modifier) {
                     ui.pickLabels(labels) { next ->
                         val (added, removed) = (next - before.toSet()) to (before - next.toSet())
                         before = next
-                        ui.actions.update(tasks.mapNotNull { ui.state.task(it.id) }) { jsonOf("labels" to ((it.labels + added).distinct() - removed.toSet())) }
+                        ui.actions.update(tasks.mapNotNull { ui.current.task(it.id) }) { jsonOf("labels" to ((it.labels + added).distinct() - removed.toSet())) }
                     }
                 }
                 if (single != null) {

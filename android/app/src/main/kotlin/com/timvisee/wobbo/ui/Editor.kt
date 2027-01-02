@@ -2,13 +2,6 @@
 
 package com.timvisee.wobbo.ui
 
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyRow
-import kotlinx.serialization.Serializable
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +10,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,6 +25,9 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.DontMemoize
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,12 +60,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.State
 import com.timvisee.wobbo.data.person
 import com.timvisee.wobbo.data.sectionsOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 
@@ -147,7 +152,7 @@ private fun namesFor(before: String, state: State, projectId: String, subtask: B
         else -> if (subtask) emptyList() else state.data.sectionsOf(projectId).map { it.name }
     }
     val query = fold(word.drop(1))
-    return word to names.filter { query in fold(it) && !it.equals(word.drop(1), true) }.sortedByDescending { fold(it).startsWith(query) }.take(30)
+    return word to names.distinct().filter { query in fold(it) && !it.equals(word.drop(1), true) }.sortedByDescending { fold(it).startsWith(query) }.take(30)
 }
 
 private fun Tones.colorOf(match: Match, parsed: Parsed) = if (match.kind == Kind.Priority) priority(parsed.priority ?: 4) else accent
@@ -170,7 +175,9 @@ fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: 
     val tones = tones
     var layout by remember { mutableStateOf<() -> TextLayoutResult?>({ null }) }
     val latest by rememberUpdatedState(parsed)
-    val submit by rememberUpdatedState(onSubmit)
+    // References to the same function are equal, also when what it uses changed since.
+    val submit = remember { arrayOf(onSubmit) }
+    SideEffect { submit[0] = onSubmit }
     val scope = rememberCoroutineScope()
     // Undoing goes around the transformation of what is typed.
     LaunchedEffect(typed) { snapshotFlow { typed.text }.collect { typed.changed(it, typed.caret) } }
@@ -190,7 +197,7 @@ fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: 
                 // Return on a keyboard, as a name has a single line. That changes the text, which has to wait for this.
                 if (added == 1) {
                     revertAllChanges()
-                    scope.launch { submit() }
+                    scope.launch { submit[0]() }
                     return@InputTransformation
                 }
                 become(next.replace('\n', ' '), selection.end)
@@ -202,7 +209,7 @@ fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: 
         typed.field,
         modifier.focusRequester(focus).onFocusChanged { onFocus(it.isFocused) }.onPreviewKeyEvent { event ->
             val isReturn = event.key == Key.Enter || event.key == Key.NumPadEnter
-            if (isReturn && event.type == KeyEventType.KeyDown) submit()
+            if (isReturn && event.type == KeyEventType.KeyDown) submit[0]()
             isReturn
         }.semantics { contentDescription = "Task name" }.pointerInput(Unit) {
             awaitEachGesture {
@@ -218,7 +225,7 @@ fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: 
             }
         },
         textStyle = style.copy(color = tones.text), cursorBrush = SolidColor(tones.accent), onTextLayout = { layout = it }, inputTransformation = change, outputTransformation = shown,
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = action), onKeyboardAction = { submit() }, decorator = { field ->
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = action), onKeyboardAction = { submit[0]() }, decorator = { field ->
         Box {
             if (typed.text.isEmpty()) Text(hint, color = tones.muted, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The text itself can only have square backgrounds.
@@ -338,6 +345,7 @@ private class Entry(text: String, ignored: List<Span>, state: State, link: (Task
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> Unit) {
     val ui = ui
@@ -385,6 +393,17 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
         delay(80)
         runCatching { focus.requestFocus() }
     }
+    // Go on typing after choosing something, which is on top of this.
+    val typing = WindowInsets.isImeVisible
+    val onTop = ui.sheets.lastOrNull()?.adds == true
+    val keyboard = LocalSoftwareKeyboardController.current
+    val wasTyping = remember { booleanArrayOf(false) }
+    if (onTop && typing) wasTyping[0] = true
+    LaunchedEffect(onTop) {
+        if (!onTop || !wasTyping[0]) return@LaunchedEffect
+        delay(150)
+        keyboard?.show()
+    }
     /** Whether what is kept is from here. */
     val kept = remember { booleanArrayOf(false) }
     fun keep() {
@@ -429,7 +448,9 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
             val ids = ui.actions.addTasks(inputs)
             given.before?.let { before -> ui.actions.placeBefore(ids, before) }
             ui.markFresh(ids)
-            ui.tell("${inputs.size} tasks added")
+            val target = entry(pasted[0], emptyList()).projectId
+            val where = if (target == given.projectId) "" else " to ${state.project(target)?.name}"
+            ui.tell("${inputs.size} tasks added$where", "Undo") { ui.actions.takeBack(ids) }
             return reset()
         }
         // The last letters may not be on screen yet.
@@ -451,6 +472,8 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
         reset()
     }
 
+    // A new one each time, as the field would keep the first one with the choices of that moment.
+    val send: () -> Unit = @DontMemoize { submit() }
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp)) {
             if (pasted.isNotEmpty()) {
@@ -472,7 +495,7 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
                         true
                     } else false
                 },
-                onSubmit = ::submit,
+                onSubmit = send,
             )
             if (describing) {
                 MultilineField(description, { description = it }, "Description", Modifier.fillMaxWidth(), descriptionFocus, mentions = Mentions(now.projectId))

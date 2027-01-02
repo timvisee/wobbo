@@ -12,12 +12,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,7 +55,7 @@ private fun TaskContent(task: Task) {
     val latest by rememberUpdatedState(task)
     val server = ui.space.account.server
     /** A name as it is in the field, where other tasks are `&` and their name. */
-    fun typedOf(name: String) = toTyped(name, { Link.taskIn(it, server) }) { ui.state.mentioned(it) }
+    fun typedOf(name: String) = toTyped(name, { Link.taskIn(it, server) }) { ui.current.mentioned(it) }
     var refs by remember(task.id) { mutableStateOf(typedOf(task.content).second) }
     val typed = remember(task.id) { typedOf(task.content).let { (text, refs) -> Typed(text, recognized(text, state, task, refs)) } }
     var description by remember(task.id) { mutableStateOf(task.description) }
@@ -67,7 +69,7 @@ private fun TaskContent(task: Task) {
     fun showName(name: String) {
         val (text, others) = typedOf(name)
         refs = others
-        typed.set(text, recognized(text, ui.state, latest, others))
+        typed.set(text, recognized(text, ui.current, latest, others))
     }
     // Follow edits by others, but not while typing.
     LaunchedEffect(task.content, typedOf(task.content).first) { if (naming == null && typed.text != typedOf(task.content).first) showName(task.content) }
@@ -77,19 +79,19 @@ private fun TaskContent(task: Task) {
     fun saveName() {
         val before = naming ?: return
         naming = null
-        val now = ui.state.task(task.id) ?: latest
+        val now = ui.current.task(task.id) ?: latest
         if (typed.text == before) return showName(now.content)
-        val found = parse(typed.text, ui.state.context(now.projectId, now.parentId != null, ignored = typed.ignored, self = now, refs = refs, link = { linkTo(server, it) })).let { it.copy(content = fitting(it.content)) }
+        val found = parse(typed.text, ui.current.context(now.projectId, now.parentId != null, ignored = typed.ignored, self = now, refs = refs, link = { linkTo(server, it) })).let { it.copy(content = fitting(it.content)) }
         var input = JsonObject(emptyMap())
         // Typing only details, over the name, keeps the name.
         if (found.content.isNotEmpty() && found.content != now.content) input += jsonOf("content" to found.content)
-        if (found.matches.any { it.kind in listOf(Kind.Date, Kind.Time, Kind.Repeat) }) input += json.encodeToJsonElement(reschedule(now.schedule, found, ui.state.today)) as JsonObject
+        if (found.matches.any { it.kind in listOf(Kind.Date, Kind.Time, Kind.Repeat) }) input += json.encodeToJsonElement(reschedule(now.schedule, found, ui.current.today)) as JsonObject
         if (found.priority != null) input += jsonOf("priority" to found.priority)
         if (found.labels.isNotEmpty()) input += jsonOf("labels" to (now.labels + found.labels).distinct())
         if (found.projectId != null && found.projectId != now.projectId) input += jsonOf("project_id" to found.projectId, "section_id" to found.sectionId)
         else if (found.sectionId != null) input += jsonOf("section_id" to found.sectionId)
         if (found.assigneeId != null) input += jsonOf("assignee_id" to found.assigneeId)
-        val until = formatWait(found.waitUntil, found.waitsFor, ui.state.today) { ui.state.task(it)?.content }
+        val until = formatWait(found.waitUntil, found.waitsFor, ui.current.today) { ui.current.task(it)?.content }
         if (found.waitUntil != null) input += jsonOf("wait_until" to found.waitUntil)
         if (found.waitsFor != null) input += jsonOf("waits_for" to found.waitsFor)
         if (until.isNotEmpty()) ui.actions.update(listOf(now), "hidden $until") { input }
@@ -99,7 +101,7 @@ private fun TaskContent(task: Task) {
     fun saveDescription() {
         val before = describing ?: return
         describing = null
-        val now = ui.state.task(task.id) ?: latest
+        val now = ui.current.task(task.id) ?: latest
         if (description == before) description = now.description
         else if (description.trim() != now.description) ui.actions.update(now, jsonOf("description" to description.trim()))
     }
@@ -113,7 +115,7 @@ private fun TaskContent(task: Task) {
     }
     // It can also go on after that.
     LaunchedEffect(typed.text) {
-        val content = ui.state.task(task.id)?.content?.let { typedOf(it).first }
+        val content = ui.current.task(task.id)?.content?.let { typedOf(it).first }
         if (naming == null && content != null && typed.text != content) naming = content
     }
 
@@ -140,7 +142,7 @@ private fun TaskContent(task: Task) {
             val unsent = comment.trim()
             if (unsent.isNotEmpty()) {
                 val from = latest
-                if (ui.state.task(from.id) != null) ui.tell("Your comment isn’t sent yet", "Open") { ui.openTask(from.id) }
+                if (ui.current.task(from.id) != null) ui.tell("Your comment isn’t sent yet", "Open") { ui.openTask(from.id) }
                 else ui.tell("Your comment on “${from.name}” isn’t sent yet", "Send") {
                     ui.prefs.edit().remove(draft).apply()
                     ui.actions.addComment(from, unsent)
@@ -196,7 +198,7 @@ private fun TaskContent(task: Task) {
                             // One that repeats has a next time, and subtasks are part of something.
                             if (task.recurrence == null && task.parentId == null && ui.page == "/task/${task.id}") ui.launch {
                                 delay(430)
-                                if (ui.page == "/task/${task.id}" && ui.state.task(task.id)?.isDone != false) ui.back()
+                                if (ui.page == "/task/${task.id}" && ui.current.task(task.id)?.isDone != false) ui.back()
                             }
                         }
                         if (!renaming && naming == null && hasMarks(task.content)) Row(Modifier.weight(1f)) {
@@ -245,7 +247,8 @@ private fun TaskContent(task: Task) {
             }
         }
         Line()
-        Row(Modifier.background(tones.background).navigationBarsPadding().padding(horizontal = sides()).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        DisposableEffect(Unit) { onDispose { ui.barHeight = 0 } }
+        Row(Modifier.onSizeChanged { ui.barHeight = it.height }.background(tones.background).navigationBarsPadding().padding(horizontal = sides()).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             Box(Modifier.weight(1f).clip(shapes.large).background(tones.hover).padding(horizontal = 14.dp, vertical = 11.dp).heightIn(max = 130.dp)) { MultilineField(comment, { comment = it }, "Comment", Modifier.fillMaxWidth(), isLimited = true, mentions = Mentions(task.projectId, task.id)) }
             if (comment.isNotBlank()) Box(
                 Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tones.accent).clickable(role = Role.Button) {
@@ -287,8 +290,8 @@ private fun WaitNote(task: Task, blocker: Task?) {
 }
 
 @Composable
-private fun Property(name: String, onClick: () -> Unit, lead: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(onClickLabel = "Change", role = Role.Button, onClick = onClick).semantics(true) { contentDescription = name }.heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 7.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+private fun Property(name: String, /** What it is, to read out. */ value: String, onClick: () -> Unit, lead: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = "Change", role = Role.Button, onClick = onClick).semantics(true) { contentDescription = "$name: $value" }.heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 7.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
 ) {
     Box(Modifier.width(22.dp), Alignment.Center) { lead() }
     Column(Modifier.weight(1f), content = content)
@@ -304,17 +307,18 @@ private fun Properties(task: Task, before: () -> Unit) {
     // What was typed in the name counts for what opens.
     val open = { run: (Task) -> Unit ->
         before()
-        run(ui.state.task(task.id) ?: task)
+        run(ui.current.task(task.id) ?: task)
     }
     val project = state.project(task.projectId)
     val section = state.data.sections.find { it.id == task.sectionId }
     val ripe = if (task.isDone) null else ripeness(task.schedule, today)
     Column(Modifier.padding(vertical = 5.dp)) {
-        Property("Project", { open { task -> ui.pickProject(task.projectId, task.sectionId) { to, into -> ui.actions.move(listOf(task), to, into) } } }, { ProjectMark(project) }) {
+        Property("Project", (project?.name ?: "") + (section?.let { " / ${it.name}" } ?: ""), { open { task -> ui.pickProject(task.projectId, task.sectionId) { to, into -> ui.actions.move(listOf(task), to, into) } } }, { ProjectMark(project) }) {
             Text((project?.name ?: "") + (section?.let { " / ${it.name}" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val color = if (task.isDone || task.dueDate == null || task.isFlexible) tones.text else if (task.dueDate < today) tones.overdue else if (task.dueDate == today) tones.today else tones.text
-        Property("Date", { open { task -> ui.pickDate(task.schedule) { change -> ui.reschedule(listOf(task.id), change) } } }, { Icon(Symbol.Calendar, if (task.dueDate == null) tones.muted else color) }) {
+        val dated = if (ripe != null) "${describeRipeness(task, today)}, ${describeRule(task.recurrence!!)}, around ${formatSchedule(task.schedule, today)}" else listOf(formatSchedule(task.schedule, today).ifEmpty { "None" }, task.recurrence?.let(::describeRule).orEmpty()).filter { it.isNotEmpty() }.joinToString()
+        Property("Date", dated, { open { task -> ui.pickDate(task.schedule) { change -> ui.reschedule(listOf(task.id), change) } } }, { Icon(Symbol.Calendar, if (task.dueDate == null) tones.muted else color) }) {
             if (ripe != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(describeRipeness(task, today))
@@ -329,21 +333,21 @@ private fun Properties(task: Task, before: () -> Unit) {
         if (state.isShared(task.projectId)) {
             val assignee = task.assigneeId?.let { state.data.person(task.projectId, it) }
             val next = nextTurn(task, state.membersOf(task.projectId))
-            Property(if (next != null) "Turn" else "Assignee", { open { task -> ui.assign(task) } }, { if (assignee != null) Avatar(assignee.id, assignee.name) else Icon(Symbol.User, tones.muted) }) {
+            Property(if (next != null) "Turn" else "Assignee", (assignee?.name ?: "Nobody") + (next?.let { ", then ${it.name}" } ?: ""), { open { task -> ui.assign(task) } }, { if (assignee != null) Avatar(assignee.id, assignee.name) else Icon(Symbol.User, tones.muted) }) {
                 Text(assignee?.name ?: "Assign", color = if (assignee != null) tones.text else tones.muted)
                 if (next != null) Small("then ${next.name}")
             }
         }
-        Property("Priority", { open { task -> ui.pickPriority(task.priority) { ui.actions.update(task, jsonOf("priority" to it)) } } }, { Icon(Symbol.Flag, tones.priority(task.priority), fill = task.priority < 4) }) {
+        Property("Priority", if (task.priority < 4) PRIORITY_NAMES[task.priority] else "None", { open { task -> ui.pickPriority(task.priority) { ui.actions.update(task, jsonOf("priority" to it)) } } }, { Icon(Symbol.Flag, tones.priority(task.priority), fill = task.priority < 4) }) {
             Text(if (task.priority < 4) PRIORITY_NAMES[task.priority] else "Add priority", color = if (task.priority < 4) tones.text else tones.muted)
         }
-        Property("Labels", { open { task -> ui.pickLabels(task.labels) { labels -> ui.state.task(task.id)?.let { ui.actions.update(it, jsonOf("labels" to labels)) } } } }, { Icon(Symbol.Label, tones.muted) }) {
+        Property("Labels", task.labels.joinToString().ifEmpty { "None" }, { open { task -> ui.pickLabels(task.labels) { labels -> ui.current.task(task.id)?.let { ui.actions.update(it, jsonOf("labels" to labels)) } } } }, { Icon(Symbol.Label, tones.muted) }) {
             if (task.labels.isEmpty()) Text("Add labels", color = tones.muted)
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) { for (label in task.labels) Text("@$label", color = labelColor(label)) }
         }
         if (!task.isDone && (task.waitUntil ?: "") > today || (state.blockerOf(task) != null || state.waitsElsewhere(task))) {
             val until = state.waitText(task)
-            Property("Waiting", { open { task -> ui.pickWait(listOf(task)) } }, { Icon(Symbol.Wait, tones.muted) }) { Text(until.replaceFirstChar { it.uppercase() }) }
+            Property("Waiting", until, { open { task -> ui.pickWait(listOf(task)) } }, { Icon(Symbol.Wait, tones.muted) }) { Text(until.replaceFirstChar { it.uppercase() }) }
         }
     }
     Line()
