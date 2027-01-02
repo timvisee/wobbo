@@ -87,7 +87,7 @@ struct NoticesView: View {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 6) {
                 Text(day == state.today ? timeOf(first.at, state) : formatDate(day, today: state.today)).type(.caption).foregroundStyle(tones.muted)
-                if group.isUnread { Circle().fill(tones.accent).frame(width: 8, height: 8).accessibilityLabel("Unread") }
+                if group.isUnread { Circle().fill(tones.fill).frame(width: 8, height: 8).accessibilityLabel("Unread") }
             }
         }
         .contentShape(Rectangle()).accessibilityElement(children: .combine)

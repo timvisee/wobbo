@@ -36,7 +36,7 @@ import Testing
                 let all = palettes(look, dark: dark, accent: accent)
                 for each in [all.page, all.side, all.tasks].compactMap({ $0 }) + projectColors.map({ all.page.tinted($0.name) }) {
                     #expect(contrast(each.text, each.background) >= 7 && contrast(each.muted, each.background) >= 4.4, "\(look.fields) \(dark)")
-                    #expect(contrast(each.accent, each.background) >= 3 && contrast(each.onAccent, each.accent) >= 4.4, "\(look.fields) \(dark)")
+                    #expect(contrast(each.accent, each.background) >= 3 && contrast(each.onAccent, each.fill) >= 4.4, "\(look.fields) \(dark)")
                 }
             }
         }

@@ -109,7 +109,7 @@ public let fonts: [(name: String, title: String)] = [
     ("system", "Standard"), ("inter", "Inter"), ("rounded", "Nunito"), ("serif", "Merriweather"), ("literata", "Literata"), ("legible", "Atkinson"), ("mono", "JetBrains Mono"),
 ]
 public let sizes = ["small", "normal", "large", "larger", "largest"]
-public let accents = ["green", "blue", "violet", "rose", "amber", "slate"]
+public let accents = ["green", "apricot", "blue", "violet", "rose", "amber", "slate"]
 
 public let presets: [(name: String, look: Appearance)] = [
     ("Paper", Appearance(
@@ -146,12 +146,15 @@ public func colorsFor(_ look: Appearance, dark: Bool) -> [String: String] {
 }
 
 private let accentColors: [String: (hue: Double, tint: Double, light: String, dark: String)] = [
-    "green": (168, 1, "#23704f", "#6cc3a3"), "blue": (254, 1, "#2766b8", "#7fb2f0"), "violet": (298, 1, "#6d4bb5", "#b39bea"),
+    "green": (140, 1, "#4c6b35", "#93c08f"), "apricot": (62, 1, "#784b2e", "#ffb27d"), "blue": (254, 1, "#2766b8", "#7fb2f0"), "violet": (298, 1, "#6d4bb5", "#b39bea"),
     "rose": (357, 1, "#b03468", "#ef93b7"), "amber": (78, 1, "#8f5a00", "#e0b04f"), "slate": (250, 0.6, "#4a5866", "#aebccb"),
 ]
+/** For buttons in the light, if what can be read as text looks different. */
+private let fills = ["apricot": "#ffa566"]
+/** As it is on buttons. */
 public func accentColor(_ name: String, dark: Bool) -> String {
     let accent = accentColors[name] ?? accentColors["green"]!
-    return dark ? accent.dark : accent.light
+    return dark ? accent.dark : fills[name] ?? accent.light
 }
 
 /** All colors for whatever is on a background, as `#rrggbb`. */
@@ -159,6 +162,8 @@ public struct Palette: Equatable, Sendable {
     public var dark: Bool
     public var background, side, raised, hover, text, muted, line, lineSoft: String
     public var accent, accentSoft, onAccent, today, danger, soon: String
+    /** Of buttons and such, with `onAccent` on it. The same as the accent, unless that can only be read as text in another shade. */
+    public var fill: String
     /** From urgent to none. */
     public var priorities: [String]
     /** What someone chose for dates instead of `danger` and `soon`. */
@@ -172,6 +177,7 @@ public struct Palette: Equatable, Sendable {
     ) {
         (self.dark, self.background, self.side, self.raised, self.hover, self.text, self.muted, self.line, self.lineSoft) = (dark, background, side, raised, hover, text, muted, line, lineSoft)
         (self.accent, self.accentSoft, self.onAccent, self.today, self.danger, self.soon, self.priorities) = (accent, accentSoft, onAccent, today, danger, soon, priorities)
+        fill = accent
     }
 
     /** With the colors that someone chose, in a shade that can be read here. Priorities are circles and flags, and dates are text. */
@@ -186,7 +192,7 @@ public struct Palette: Equatable, Sendable {
     public var signals: [String] { priorities.prefix(3) + [overdue, today, tomorrow] }
 }
 
-private func onAccent(_ accent: String) -> String { isDark(accent) ? "#ffffff" : fromLch(0.2, 0.03, toLch(accent).h) }
+public func onAccent(_ accent: String) -> String { isDark(accent) ? "#ffffff" : fromLch(0.2, 0.03, toLch(accent).h) }
 
 /** The usual colors, which lean towards the accent. The same as in `app.css`. */
 private func standard(dark: Bool, hue: Double, tint: Double, accent: String) -> Palette {
@@ -245,7 +251,14 @@ public func palettes(_ look: Appearance, dark: Bool, accent name: String) -> Pal
     func part(_ key: String) -> Palette? { colors[key].map { color in surface(color, text.flatMap { contrast($0, color) >= 4.5 ? $0 : nil }, accentOn(color, 5.3)) } }
     var side = page
     side.background = page.side
-    return Palettes(page: page.with(look.signals), side: (part("sidebar") ?? side).with(look.signals), tasks: part("tasks")?.with(look.signals))
+    func filled(_ palette: Palette) -> Palette {
+        guard let fill = fills[name], colors["accent"] == nil, !isDark(palette.background) else { return palette }
+        var next = palette
+        next.fill = readable(fill, on: palette.background, 1.6)
+        next.onAccent = onAccent(next.fill)
+        return next
+    }
+    return Palettes(page: filled(page.with(look.signals)), side: filled((part("sidebar") ?? side).with(look.signals)), tasks: part("tasks").map { filled($0.with(look.signals)) })
 }
 
 extension Palette {

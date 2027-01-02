@@ -137,7 +137,7 @@ struct PlanView: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(main ? tones.onAccent : tones.text)
-            .padding(13).background(main ? tones.accent : tones.hover, in: .rect(cornerRadius: 14)).contentShape(Rectangle())
+            .padding(13).background(main ? tones.fill : tones.hover, in: .rect(cornerRadius: 14)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -157,7 +157,7 @@ struct PlanView: View {
                     planning.finish()
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent).foregroundStyle(tones.onAccent)
+                .buttonStyle(.borderedProminent).tint(tones.fill).foregroundStyle(tones.onAccent)
             }
             .buttonStyle(.borderless)
         }
@@ -172,7 +172,7 @@ struct PlanView: View {
             VStack(spacing: 8) {
                 HStack(spacing: 4) {
                     ForEach(0..<dots, id: \.self) { i in
-                        Circle().fill(i < done ? tones.accent.opacity(0.4) : i >= done + planned ? tones.line : pace.map { i >= $0.count } == true ? tones.soon : tones.accent).frame(width: 9, height: 9)
+                        Circle().fill(i < done ? tones.fill.opacity(0.4) : i >= done + planned ? tones.line : pace.map { i >= $0.count } == true ? tones.soon : tones.fill).frame(width: 9, height: 9)
                     }
                 }
                 .accessibilityHidden(true)
@@ -234,7 +234,7 @@ private struct Swiped: ViewModifier {
     private func mark(_ text: String, _ direction: CGFloat) -> some View {
         let isArmed = shift * direction > reach
         return Text(text).type(.subheadline, .semibold).foregroundStyle(isArmed ? tones.onAccent : tones.text).padding(.horizontal, 14).padding(.vertical, 5)
-            .background(isArmed ? tones.accent : tones.hover, in: .capsule).padding(.horizontal, 14).offset(y: -9).opacity(min(1, max(0, shift * direction / reach))).accessibilityHidden(true)
+            .background(isArmed ? tones.fill : tones.hover, in: .capsule).padding(.horizontal, 14).offset(y: -9).opacity(min(1, max(0, shift * direction / reach))).accessibilityHidden(true)
     }
 }
 

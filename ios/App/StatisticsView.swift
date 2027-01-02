@@ -95,7 +95,7 @@ struct StatisticsView: View {
         Chart {
             ForEach(starts, id: \.self) { start in
                 BarMark(x: .value("Start", start), y: .value("Completed", counts[start] ?? 0), width: .ratio(0.72)).cornerRadius(3)
-                    .foregroundStyle(tones.accent.opacity(chosen == nil || chosen == start ? 1 : 0.45)).accessibilityLabel(name(start)).accessibilityValue("\(counts[start] ?? 0)")
+                    .foregroundStyle(tones.fill.opacity(chosen == nil || chosen == start ? 1 : 0.45)).accessibilityLabel(name(start)).accessibilityValue("\(counts[start] ?? 0)")
             }
             if let goal { RuleMark(y: .value("Goal", goal)).foregroundStyle(tones.soon).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }
         }
@@ -152,7 +152,7 @@ private struct Meter: View {
     let height: CGFloat
     let track: Color
     var body: some View {
-        GeometryReader { area in Capsule().fill(tones.accent).frame(width: part == 0 ? 0 : max(height, area.size.width * part)) }.frame(height: height).background(track, in: .capsule)
+        GeometryReader { area in Capsule().fill(tones.fill).frame(width: part == 0 ? 0 : max(height, area.size.width * part)) }.frame(height: height).background(track, in: .capsule)
     }
 }
 
@@ -199,7 +199,7 @@ private struct Heatmap: View {
                     for (x, week) in weeks.enumerated() {
                         for (y, day) in week.days.enumerated() {
                             let level = levelOf(counts[day] ?? 0, steps), box = Path(roundedRect: CGRect(x: CGFloat(x) * cell, y: CGFloat(y) * cell, width: cell - 2, height: cell - 2), cornerRadius: 3)
-                            context.fill(box, with: .color(level == 0 ? tones.hover : tones.accent.opacity(0.25 * Double(level))))
+                            context.fill(box, with: .color(level == 0 ? tones.hover : tones.fill.opacity(0.25 * Double(level))))
                             if day == chosen { context.stroke(box, with: .color(tones.text), lineWidth: 1.5) }
                         }
                     }

@@ -327,7 +327,8 @@ struct AppearanceSettings: View {
                 HStack(spacing: 12) {
                     ForEach(accents, id: \.self) { name in
                         Button { space.updateSettings(["accent": .string(name)]) } label: {
-                            Circle().fill(Color(hex: WobboCore.accentColor(name, dark: dark))).frame(width: 36, height: 36).overlay { if accent == name { Image(systemName: "checkmark").bold().foregroundStyle(dark ? .black : .white) } }
+                            let color = WobboCore.accentColor(name, dark: dark)
+                            Circle().fill(Color(hex: color)).frame(width: 36, height: 36).overlay { if accent == name { Image(systemName: "checkmark").bold().foregroundStyle(Color(hex: onAccent(color))) } }
                         }
                         .buttonStyle(.plain).accessibilityLabel(name.capitalized).accessibilityAddTraits(accent == name ? .isSelected : [])
                     }

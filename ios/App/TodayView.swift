@@ -239,7 +239,7 @@ private struct GettingStarted: View {
             ForEach(steps) { step in
                 Button(action: step.run) {
                     HStack(spacing: 12) {
-                        Image(systemName: step.isDone ? "checkmark" : step.icon).foregroundStyle(step.isDone ? tones.onAccent : tones.accent).frame(width: 36, height: 36).background(step.isDone ? tones.accent : tones.accentSoft, in: .rect(cornerRadius: 9 * theme.round))
+                        Image(systemName: step.isDone ? "checkmark" : step.icon).foregroundStyle(step.isDone ? tones.onAccent : tones.accent).frame(width: 36, height: 36).background(step.isDone ? tones.fill : tones.accentSoft, in: .rect(cornerRadius: 9 * theme.round))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(step.title)
                             Footnote(step.text)

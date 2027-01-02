@@ -17,7 +17,7 @@ enum Mood: CaseIterable {
     }
 }
 
-private let ink = Color(rgb: 0x3A1420), coral = Color(rgb: 0xFF7E67), shade = Color(rgb: 0xEC6250), sunny = Color(rgb: 0xFFC94D), leaf = Color(rgb: 0x4FB286), sky = Color(rgb: 0x6C8CF5)
+private let ink = Color(rgb: 0x43190F), apricot = Color(rgb: 0xFFA566), shade = Color(rgb: 0xF27650), sunny = Color(rgb: 0xFFC94D), leaf = Color(rgb: 0x4FB286), sky = Color(rgb: 0x6C8CF5)
 
 struct Mascot: View {
     @Environment(\.accessibilityReduceMotion) private var still
@@ -71,9 +71,9 @@ struct Mascot: View {
     }
 
     private func face(_ pen: Pen) {
-        pen.fill("M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z", coral)
+        pen.fill("M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z", apricot)
         pen.fill("M22.3 70C25 93 39 105 60 105C81 105 95 93 97.7 70C92 88 78 96 60 96C42 96 28 88 22.3 70Z", shade, 0.55)
-        for x in [35.0, 85] { pen.context.fill(Path(ellipseIn: CGRect(x: x - 5.5, y: 67.2, width: 11, height: 7.6)), with: .color(Color(rgb: 0xF4543F).opacity(0.35))) }
+        for x in [35.0, 85] { pen.context.fill(Path(ellipseIn: CGRect(x: x - 5.5, y: 67.2, width: 11, height: 7.6)), with: .color(Color(rgb: 0xEE4F5E).opacity(0.26))) }
         if mood == .sleepy { return pen.line("M39 57Q45 62 51 57M69 57Q75 62 81 57M55 77Q60 80 65 77", ink, 5) }
         pen.dot(46, 56, 5.6, ink)
         if mood == .puzzled || mood == .working { pen.dot(76, 56, 5.6, ink) } else { pen.line("M64 56L69.6 61.6L81 49", ink, 6.2) }
@@ -84,7 +84,7 @@ struct Mascot: View {
         case .happy:
             pen.fill("M44 71H76C76 83 69 89 60 89C51 89 44 83 44 71Z", ink)
             pen.line("M44 71H76C76 83 69 89 60 89C51 89 44 83 44 71Z", ink, 4)
-            pen.line("M54 85Q60 80 66 85", coral, 5)
+            pen.line("M54 85Q60 80 66 85", apricot, 5)
         default: pen.line("M43 74C51 86 69 86 77 74", ink, 6.2)
         }
         if mood == .working {
@@ -100,8 +100,8 @@ struct Mascot: View {
             pen.line("M27 17L30 22", sunny, 5)
             pen.line("M60 5V10", leaf, 5)
             pen.line("M93 17L90 22", sky, 5)
-            pen.dot(8, 24, 2.5, coral)
-            pen.dot(112, 24, 2.5, coral)
+            pen.dot(8, 24, 2.5, apricot)
+            pen.dot(112, 24, 2.5, apricot)
         case .sleepy:
             pen.line("M95 27H103L95 36H103", gray, 3.5)
             pen.line("M108 10H114L108 17H114", gray, 3)
@@ -179,7 +179,7 @@ private struct Kind {
         next -= step
         if next <= 0 {
             next = .random(in: 0.5...1.4)
-            rockets.append(Rocket(x: .random(in: 0.05...0.95) * size.width, y: size.height * 0.7, top: .random(in: 0.15...0.4) * size.height, color: [sunny, coral, Color(rgb: 0x8FD8B8), Color(rgb: 0x9DB4FF), Color(rgb: 0xE3B3FF), .white].randomElement()!))
+            rockets.append(Rocket(x: .random(in: 0.05...0.95) * size.width, y: size.height * 0.7, top: .random(in: 0.15...0.4) * size.height, color: [sunny, apricot, Color(rgb: 0x8FD8B8), Color(rgb: 0x9DB4FF), Color(rgb: 0xE3B3FF), .white].randomElement()!))
         }
         for i in rockets.indices {
             rockets[i].age += step

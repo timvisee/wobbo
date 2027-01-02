@@ -16,6 +16,7 @@ struct Tones: Equatable {
     var line: Color { Color(hex: palette.line) }
     var accent: Color { Color(hex: palette.accent) }
     var accentSoft: Color { Color(hex: palette.accentSoft) }
+    var fill: Color { Color(hex: palette.fill) }
     var onAccent: Color { Color(hex: palette.onAccent) }
     var today: Color { Color(hex: palette.today) }
     var danger: Color { Color(hex: palette.danger) }

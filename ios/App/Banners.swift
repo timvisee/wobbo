@@ -21,7 +21,7 @@ struct DoubleBanner: View {
                 Text("You have this project twice").type(.subheadline, .semibold)
                 Text("One is yours and one is of \(double.owner). Merge them to work in the same project together.").type(.subheadline)
                 HStack {
-                    Button("Merge…") { send("POST", input.merging(["preview": true]) { $1 }) { about = describeMerge($0, owner: double.owner) } }.buttonStyle(.borderedProminent).foregroundStyle(tones.onAccent)
+                    Button("Merge…") { send("POST", input.merging(["preview": true]) { $1 }) { about = describeMerge($0, owner: double.owner) } }.buttonStyle(.borderedProminent).tint(tones.fill).foregroundStyle(tones.onAccent)
                     Button("Keep both") { keeping = true }.buttonStyle(.bordered)
                 }
                 .disabled(busy)
