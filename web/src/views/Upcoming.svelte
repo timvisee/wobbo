@@ -132,7 +132,7 @@
   .strip .today strong { color: var(--accent); }
   .strip .current { background: var(--accent-soft); }
   .dots { display: flex; gap: 2px; height: 5px; margin-top: 2px; }
-  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--fill); }
   /* Not below the days. */
   :global(main:has(> .page > .strip)) { scroll-padding-top: 78px; }
   h2:focus { outline: none; }

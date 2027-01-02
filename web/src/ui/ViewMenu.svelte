@@ -68,7 +68,7 @@
 <style>
   .view { display: contents; }
   .changed :global(.pill) { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-  .mark { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .mark { width: 7px; height: 7px; border-radius: 50%; background: var(--fill); }
   .panel { width: 248px; padding: 12px; display: grid; gap: 10px; }
   label { display: grid; grid-template-columns: 78px 1fr; align-items: center; }
   .field { min-width: 0; padding: 6px 8px; }

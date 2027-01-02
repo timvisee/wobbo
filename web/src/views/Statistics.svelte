@@ -151,7 +151,7 @@
   dd small { margin-left: 6px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
   .tiles .note { font-weight: 400; line-height: inherit; letter-spacing: 0; font-size: 13px; color: var(--muted); }
   .meter { height: 6px; margin: 4px 0 5px; border-radius: 3px; background: var(--accent-soft); overflow: hidden; }
-  .meter span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 0.3s; }
+  .meter span { display: block; height: 100%; border-radius: 3px; background: var(--fill); transition: width 0.3s; }
   .ranges { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 22px; border-radius: 9px; background: var(--bg-hover); }
   .ranges button { padding: 5px 13px; border-radius: 7px; font-size: 14px; }
   .ranges [aria-pressed='true'] { background: var(--bg-chosen); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
@@ -161,5 +161,5 @@
   li { display: grid; grid-template-columns: minmax(90px, 200px) 1fr; align-items: center; gap: 14px; padding: 5px 0; }
   .name { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .track { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
-  .bar { height: 14px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--accent); }
+  .bar { height: 14px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--fill); }
 </style>

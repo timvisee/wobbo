@@ -94,7 +94,7 @@
   .grid button { height: 30px; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; }
   .grid .past { color: var(--muted); }
   .grid .today { color: var(--today); font-weight: 700; }
-  .shortcuts .current, .grid .current { background: var(--accent) !important; color: var(--on-accent); }
+  .shortcuts .current, .grid .current { background: var(--fill) !important; color: var(--on-accent); }
   .current .muted { color: inherit; }
   @media (hover: none) { .grid button { height: 37px; } }
 </style>

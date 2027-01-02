@@ -63,10 +63,10 @@
   li:not(:last-child)::after { content: ''; position: absolute; inset: auto var(--side) 0; border-bottom: 1px solid var(--line-soft); }
   .reopen { position: relative; flex: none; display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; border-radius: 50%; background: var(--color); color: var(--bg); }
   .reopen::after { content: ''; position: absolute; inset: -10px; }
-  .reopen:hover { background: var(--accent); }
+  .reopen:hover { background: var(--fill); }
   /* Instead of a circle that is checked already, until it is selected. */
   .choosing .reopen { border-radius: 5px; background: none; color: transparent; box-shadow: inset 0 0 0 1.5px var(--color); }
-  .choosing .selected .reopen { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+  .choosing .selected .reopen { background: var(--fill); color: var(--on-accent); box-shadow: none; }
   .choosing li { cursor: pointer; }
   .choosing .delete { visibility: hidden; }
   li.selected { border-radius: 8px; background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }

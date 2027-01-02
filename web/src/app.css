@@ -2,8 +2,8 @@
   color-scheme: light dark;
   /* The neutral colors lean towards the accent. Only their hue differs, so that
      the contrast is always the same. */
-  --hue: 168;
-  --tint: 1;
+  --hue: 62;
+  --tint: 1.6;
   --bg: light-dark(#ffffff, oklch(0.235 calc(0.0094 * var(--tint)) var(--hue)));
   --bg-side: light-dark(oklch(0.970 calc(0.0062 * var(--tint)) var(--hue)), oklch(0.213 calc(0.0096 * var(--tint)) var(--hue)));
   --bg-raised: light-dark(#ffffff, oklch(0.280 calc(0.0110 * var(--tint)) var(--hue)));
@@ -16,11 +16,14 @@
   --muted: light-dark(oklch(0.500 calc(0.0236 * var(--tint)) var(--hue)), oklch(0.708 calc(0.0221 * var(--tint)) var(--hue)));
   --line: light-dark(oklch(0.916 calc(0.0114 * var(--tint)) var(--hue)), oklch(0.348 calc(0.0178 * var(--tint)) var(--hue)));
   --line-soft: light-dark(oklch(0.949 calc(0.0075 * var(--tint)) var(--hue)), oklch(0.306 calc(0.0155 * var(--tint)) var(--hue)));
-  --accent: light-dark(#23704f, #6cc3a3);
-  --accent-soft: light-dark(#e2efe9, #24403a);
-  --on-accent: light-dark(#ffffff, #10201a);
+  --accent: light-dark(#4c6b35, #a9c98a);
+  --accent-soft: light-dark(color-mix(in oklab, var(--accent) 13%, var(--bg)), color-mix(in oklab, var(--accent) 17%, var(--bg)));
+  /* Buttons and such, with --on-accent on it. The same as the accent, unless that can only
+     be read as text in another shade. */
+  --fill: var(--accent);
+  --on-accent: light-dark(#ffffff, #141d0c);
   --danger: light-dark(#ad2c30, #f08482);
-  --today: light-dark(#23704f, #6cc3a3);
+  --today: var(--accent);
   --soon: light-dark(#8a5a00, #dfb45c);
   --overdue: var(--danger);
   --tomorrow: var(--soon);
@@ -40,8 +43,9 @@
   scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
 }
 /* Accents. Also used for the choices in the settings. */
-[data-accent] { --accent-soft: light-dark(color-mix(in oklab, var(--accent) 13%, var(--bg)), color-mix(in oklab, var(--accent) 17%, var(--bg))); --today: var(--accent); }
-[data-accent='green'] { --hue: 168; --tint: 1; --accent: light-dark(#23704f, #6cc3a3); --on-accent: light-dark(#ffffff, #10201a); }
+[data-accent] { --accent-soft: light-dark(color-mix(in oklab, var(--accent) 13%, var(--bg)), color-mix(in oklab, var(--accent) 17%, var(--bg))); --today: var(--accent); --fill: var(--accent); }
+[data-accent='green'] { --hue: 62; --tint: 1.6; --accent: light-dark(#4c6b35, #a9c98a); --on-accent: light-dark(#ffffff, #141d0c); }
+[data-accent='apricot'] { --hue: 62; --tint: 1.6; --accent: light-dark(#784b2e, #ffb27d); --fill: light-dark(#ffa566, #ffb27d); --on-accent: light-dark(#43190f, #2b130a); }
 [data-accent='blue'] { --hue: 254; --tint: 1; --accent: light-dark(#2766b8, #7fb2f0); --on-accent: light-dark(#ffffff, #0f1d2e); }
 [data-accent='violet'] { --hue: 298; --tint: 1; --accent: light-dark(#6d4bb5, #b39bea); --on-accent: light-dark(#ffffff, #1b1330); }
 [data-accent='rose'] { --hue: 357; --tint: 1; --accent: light-dark(#b03468, #ef93b7); --on-accent: light-dark(#ffffff, #2d0f1c); }
@@ -75,13 +79,13 @@
   color: var(--side-text); background-color: var(--side-bg);
   --bg: var(--side-bg); --bg-side: var(--side-bg-side); --bg-raised: var(--side-bg-raised); --bg-hover: var(--side-bg-hover); --bg-row: var(--side-bg-row); --bg-column: var(--side-bg-column);
   --text: var(--side-text); --muted: var(--side-muted); --line: var(--side-line); --line-soft: var(--side-line-soft); --today: var(--side-today); --soon: var(--side-soon); --danger: var(--side-danger); --overdue: var(--side-overdue); --tomorrow: var(--side-tomorrow);
-  --accent: var(--side-accent); --accent-soft: var(--side-accent-soft); --on-accent: var(--side-on-accent); --p1: var(--side-p1); --p2: var(--side-p2); --p3: var(--side-p3); --p4: var(--side-p4);
+  --accent: var(--side-accent); --accent-soft: var(--side-accent-soft); --fill: var(--side-fill); --on-accent: var(--side-on-accent); --p1: var(--side-p1); --p2: var(--side-p2); --p3: var(--side-p3); --p4: var(--side-p4);
 }
 :root[data-tasks] :where(main, #dnd-action-dragged-el) .task {
   color: var(--task-text);
   --bg: var(--task-bg); --bg-side: var(--task-bg-side); --bg-raised: var(--task-bg-raised); --bg-hover: var(--task-bg-hover); --bg-row: var(--task-bg-row); --bg-column: var(--task-bg-column);
   --text: var(--task-text); --muted: var(--task-muted); --line: var(--task-line); --line-soft: var(--task-line-soft); --today: var(--task-today); --soon: var(--task-soon); --danger: var(--task-danger); --overdue: var(--task-overdue); --tomorrow: var(--task-tomorrow);
-  --accent: var(--task-accent); --accent-soft: var(--task-accent-soft); --on-accent: var(--task-on-accent); --p1: var(--task-p1); --p2: var(--task-p2); --p3: var(--task-p3); --p4: var(--task-p4);
+  --accent: var(--task-accent); --accent-soft: var(--task-accent-soft); --fill: var(--task-fill); --on-accent: var(--task-on-accent); --p1: var(--task-p1); --p2: var(--task-p2); --p3: var(--task-p3); --p4: var(--task-p4);
 }
 :root[data-tasks] :where(main, #dnd-action-dragged-el) .task:not(.selected) { background-color: var(--bg); }
 :root[data-tasks] :where(main, #dnd-action-dragged-el) .task:not(.card, .selected):is(:hover, :has(.main:focus-visible)) { background-color: var(--bg-row); }
@@ -188,14 +192,14 @@ details[open] > summary:not(:has(svg))::before { transform: translateY(-2px) rot
   }
   :where([type='radio']) { border-radius: 50%; }
   :where([type='checkbox'], [type='radio']):where(:hover, label:hover > *):where(:not(:checked, :disabled)) { border-color: var(--accent); }
-  :where([type='checkbox'], [type='radio']):where(:checked) { border-color: var(--accent); background: var(--accent); }
+  :where([type='checkbox'], [type='radio']):where(:checked) { border-color: var(--fill); background: var(--fill); }
   :where([type='checkbox'], [type='radio']):where(:disabled) { opacity: 0.5; cursor: default; }
   :where([type='checkbox'], [type='radio']):where(:focus-visible) { outline-offset: 2px; }
   /* Both have this, as it also puts them at the height of the text next to it. */
   :where([type='checkbox'], [type='radio'])::before { content: ''; width: 5px; height: 9px; margin-top: 2px; }
   :where([type='checkbox'])::before { border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg) scale(0); transition: transform 0.12s ease-out; }
   :where([type='checkbox']):where(:checked)::before { transform: translateY(-2px) rotate(45deg); }
-  :where([type='radio']):where(:checked) { background: radial-gradient(var(--on-accent) 3px, var(--accent) 3.8px); }
+  :where([type='radio']):where(:checked) { background: radial-gradient(var(--on-accent) 3px, var(--fill) 3.8px); }
 
   /* What is on or off right away, without a button to save it. */
   :is(.setting > [type='checkbox'], [type='checkbox'][role='switch']) { min-width: 36px; min-height: 22px; justify-items: start; padding: 0 2px; border-radius: 99px; }
@@ -226,7 +230,7 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 .row:has(> input.field, > select.field) > .btn { align-self: stretch; }
 .btn:hover:not(:disabled) { background: color-mix(in oklab, var(--text) 6%, var(--bg-hover)); }
 .btn:active:not(:disabled) { background: color-mix(in oklab, var(--text) 12%, var(--bg-hover)); }
-.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary { background: var(--fill); color: var(--on-accent); }
 /* Away from the color of the text on it, which stays easy to read. */
 .btn.primary:hover:not(:disabled) { background: oklch(from var(--accent) calc(l + (l - 0.62) * 0.4) c h); }
 .btn.primary:active:not(:disabled) { background: oklch(from var(--accent) calc(l + (l - 0.62) * 0.7) c h); }

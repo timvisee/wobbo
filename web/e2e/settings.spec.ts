@@ -140,7 +140,7 @@ test('text stays readable in every color', async ({ app }) => {
   const { page } = app
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
-    const ratios = await page.evaluate(() => ['green', 'blue', 'violet', 'rose', 'amber', 'slate'].flatMap((accent) => {
+    const ratios = await page.evaluate(() => ['green', 'apricot', 'blue', 'violet', 'rose', 'amber', 'slate'].flatMap((accent) => {
       document.documentElement.dataset.accent = accent
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
       const light = (name: string) => {

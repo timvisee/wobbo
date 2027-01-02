@@ -343,7 +343,7 @@
   .task.away { translate: 110%; transition: translate 0.2s ease-out; }
   .behind { display: flex; align-items: center; gap: 8px; margin: 0 -6px; padding: 0 16px; border-radius: 8px; overflow: hidden; background: var(--bg-hover); color: var(--muted); font-size: 14px; font-weight: 600; }
   .behind.left { justify-content: flex-end; }
-  .behind.armed { background: var(--accent); color: var(--on-accent); }
+  .behind.armed { background: var(--fill); color: var(--on-accent); }
   .behind.armed :global(svg) { animation: pop 0.2s ease-out; }
   .task:not(.card)::after { content: ''; position: absolute; inset: auto 8px 0; border-bottom: 1px solid var(--line-soft); }
   .card { margin: 0; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; box-shadow: 0 1px 2px rgb(20 40 32 / 0.05); }

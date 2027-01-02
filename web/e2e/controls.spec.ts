@@ -22,7 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // Leaves a bit for how colors are rounded.
         if (contrast < 4.45) problems.push(`${name}: ${a} on ${b} is ${contrast.toFixed(2)}`)
       }
-      for (const accent of ['green', 'blue', 'violet', 'rose', 'amber', 'slate']) {
+      for (const accent of ['green', 'apricot', 'blue', 'violet', 'rose', 'amber', 'slate']) {
         document.documentElement.dataset.accent = accent
         // Without a tint, and with those that a project can have.
         for (const hue of ['', '23', '53', '88', '143', '184', '255', '298', '348']) {
@@ -33,7 +33,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
           for (const text of ['text', 'muted', 'accent', 'danger', 'today', 'soon']) {
             for (const under of ['bg', 'bg-side', 'bg-raised', 'bg-hover', 'bg-row', 'bg-column', 'accent-soft']) check(`${accent} ${hue}`, `var(--${text})`, `var(--${under})`)
           }
-          check(accent, 'var(--on-accent)', 'var(--accent)')
+          check(accent, 'var(--on-accent)', 'var(--fill)')
         }
       }
       return problems

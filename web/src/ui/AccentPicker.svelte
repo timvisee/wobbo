@@ -25,7 +25,7 @@
 
 <style>
   .colors { display: flex; flex-wrap: wrap; gap: 9px; }
-  label { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: transparent; cursor: pointer; }
+  label { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--fill); color: transparent; cursor: pointer; }
   label:has(:checked) { color: var(--on-accent); }
   label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   input { position: absolute; opacity: 0; pointer-events: none; }

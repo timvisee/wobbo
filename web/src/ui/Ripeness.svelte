@@ -10,6 +10,6 @@
 <style>
   i { display: inline-block; flex: none; width: 30px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); }
   b { display: block; height: 100%; border-radius: 3px; background: var(--p4); }
-  .good b { background: var(--accent); }
+  .good b { background: var(--fill); }
   .late b { background: var(--soon); }
 </style>

@@ -103,8 +103,10 @@ export function colorsFor(look: Look, mode: Mode): Colors {
 }
 
 // The same as in app.css, for light and for dark.
-const ACCENT_COLORS: Record<string, { hue: number; tint: number; light: string; dark: string }> = {
-  green: { hue: 168, tint: 1, light: '#23704f', dark: '#6cc3a3' },
+// `fill` is for buttons, if what can be read as text looks different.
+const ACCENT_COLORS: Record<string, { hue: number; tint: number; light: string; dark: string; fill?: string }> = {
+  green: { hue: 62, tint: 1.6, light: '#4c6b35', dark: '#a9c98a' },
+  apricot: { hue: 62, tint: 1.6, light: '#784b2e', dark: '#ffb27d', fill: '#ffa566' },
   blue: { hue: 254, tint: 1, light: '#2766b8', dark: '#7fb2f0' },
   violet: { hue: 298, tint: 1, light: '#6d4bb5', dark: '#b39bea' },
   rose: { hue: 357, tint: 1, light: '#b03468', dark: '#ef93b7' },
@@ -130,7 +132,7 @@ const signalsOn = (background: string, signals: Signals = {}) =>
   Object.fromEntries(Object.entries(signals).map(([name, color]) => [name, readable(color, background, name.startsWith('p') ? 3 : 4.5)])) as Signals
 
 /** All colors for whatever is on a background. */
-function surface(background: string, text: string | undefined, accent: string, chosen?: Signals) {
+function surface(background: string, text: string | undefined, accent: string, fill: string, chosen?: Signals) {
   const mode = modeOf(background)
   const dark = mode === 'dark'
   const [l, c, h] = toLch(background)
@@ -164,7 +166,8 @@ function surface(background: string, text: string | undefined, accent: string, c
     'line-soft': toward(strong ? 0.28 : lift + (dark ? 0.1 : 0.07)),
     accent,
     'accent-soft': mix(background, accent, soft),
-    'on-accent': onAccent(accent),
+    fill,
+    'on-accent': onAccent(fill),
     today: readable(accent, background, 4.5),
     p4: toward(0.48),
     ...signals,
@@ -187,12 +190,14 @@ function main(look: Look, mode: Mode, accentName: string) {
   const background = colors.background ?? (mode === 'light' ? '#ffffff' : fromLch([0.235, 0.0094 * named.tint, named.hue]))
   const text = colors.text && readable(colors.text, background, LEAST_TEXT)
   const accentOn = (surface: string, least: number) => readable(colors.accent ?? named[modeOf(surface)], surface, least)
-  return { colors, background, text, accentOn, accent: accentOn(background, colors.accent ? LEAST_ACCENT : 3) }
+  const fillOn = (surface: string, accent: string) => (!colors.accent && named.fill && modeOf(surface) === 'light' ? readable(named.fill, surface, LEAST_ACCENT) : accent)
+  const accent = accentOn(background, colors.accent ? LEAST_ACCENT : 3)
+  return { colors, background, text, accentOn, fillOn, accent, fill: fillOn(background, accent) }
 }
 
 /** Turns a look into CSS. Without anything chosen it leaves everything to app.css. */
 export function applied(look: Look, mode: Mode, accentName: string, darkSidebar = false): Applied {
-  const { colors, background, text, accentOn, accent } = main(look, mode, accentName)
+  const { colors, background, text, accentOn, fillOn, accent, fill } = main(look, mode, accentName)
   // Unless they chose a color for it, or a dark background for everything.
   if (darkSidebar && mode === 'light' && !colors.sidebar && modeOf(background) === 'light') {
     const [, chroma, hue] = toLch(accent)
@@ -206,10 +211,10 @@ export function applied(look: Look, mode: Mode, accentName: string, darkSidebar 
 
   if (colors.accent) {
     const [, chroma, hue] = toLch(accent)
-    set('', { hue: hue.toFixed(0), tint: Math.min(1, chroma / 0.06).toFixed(2), accent, 'on-accent': onAccent(accent) })
+    set('', { hue: hue.toFixed(0), tint: Math.min(1, chroma / 0.06).toFixed(2), accent, fill, 'on-accent': onAccent(fill) })
   }
   if (colors.background || colors.text) {
-    set('', surface(background, text, accent, look.signals))
+    set('', surface(background, text, accent, fill, look.signals))
     data.scheme = modeOf(background)
   } else set('', signalsOn(background, look.signals) as Record<string, string>)
   for (const [key, prefix] of [['sidebar', 'side'], ['tasks', 'task']] as const) {
@@ -218,7 +223,8 @@ export function applied(look: Look, mode: Mode, accentName: string, darkSidebar 
     // Text that can't be read here is only for the rest of the page.
     const usable = text && contrast(text, color) >= 4.5 ? text : undefined
     // Stands out a bit more than needed, as it is also used on a shade of itself.
-    set(`${prefix}-`, surface(color, usable, accentOn(color, 5.3), look.signals))
+    const shade = accentOn(color, 5.3)
+    set(`${prefix}-`, surface(color, usable, shade, fillOn(color, shade), look.signals))
     data[key === 'sidebar' ? 'side' : 'tasks'] = modeOf(color)
   }
 
@@ -232,15 +238,15 @@ export function applied(look: Look, mode: Mode, accentName: string, darkSidebar 
 
 /** The colors to start from when choosing one. */
 export function shownColors(look: Look, mode: Mode, accentName: string): Record<ColorKey, string> {
-  const { colors, background, text, accent } = main(look, mode, accentName)
-  const all = surface(background, text, accent)
+  const { colors, background, text, accent, fill } = main(look, mode, accentName)
+  const all = surface(background, text, accent, fill)
   return { background, sidebar: colors.sidebar ?? all['bg-side'], tasks: colors.tasks ?? background, text: colors.text ?? all.text, accent: colors.accent ?? accent }
 }
 
 /** What priorities and dates look like now. */
 export function shownSignals(look: Look, mode: Mode, accentName: string): Record<SignalKey, string> {
-  const { background, text, accent } = main(look, mode, accentName)
-  const { p1, p2, p3, overdue, today, tomorrow } = surface(background, text, accent, look.signals)
+  const { background, text, accent, fill } = main(look, mode, accentName)
+  const { p1, p2, p3, overdue, today, tomorrow } = surface(background, text, accent, fill, look.signals)
   return { p1, p2, p3, overdue, today, tomorrow }
 }
 

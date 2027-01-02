@@ -85,7 +85,7 @@
   .line:first-child { border-color: var(--line); }
   .columns { position: absolute; inset: 0; display: flex; }
   .slot { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; }
-  .column { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--accent); }
+  .column { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--fill); }
   .slot.active { background: var(--bg-hover); }
   .target { position: absolute; inset-inline: 0; height: 1.5px; pointer-events: none; background: repeating-linear-gradient(90deg, var(--muted) 0 6px, transparent 6px 10px); }
   .target-name { position: absolute; left: 0; padding: 0 5px 0 0; background: var(--bg); font-size: 12px; color: var(--muted); pointer-events: none; }

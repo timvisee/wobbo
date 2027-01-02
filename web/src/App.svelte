@@ -470,7 +470,7 @@
   .wide { grid-template-columns: 1fr; }
   .wide aside { display: none; }
   .show { position: absolute; top: 10px; left: 10px; z-index: 5; background: var(--bg); }
-  .show .new { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .show .new { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--fill); }
   .start { display: grid; place-items: center; height: 100dvh; }
   .failed { display: grid; place-content: center; justify-items: center; height: 100dvh; }
   .failed .btn { margin-top: -40px; }

@@ -121,7 +121,7 @@
   :global(#dnd-action-dragged-el) { background: var(--bg-raised); }
   :global(#dnd-action-dragged-el[data-count])::before {
     content: attr(data-count); position: absolute; top: -9px; right: -7px; z-index: 1; min-width: 22px; padding: 1px 6px; border-radius: 11px;
-    background: var(--accent); color: var(--on-accent); font-size: 12.5px; font-weight: 700; text-align: center;
+    background: var(--fill); color: var(--on-accent); font-size: 12.5px; font-weight: 700; text-align: center;
   }
   :global(#dnd-action-dragged-el:has(> .collapse)) { box-shadow: var(--shadow); }
   :global(#dnd-action-dragged-el .actions) { visibility: hidden; }

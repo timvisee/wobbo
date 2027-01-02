@@ -303,7 +303,7 @@
   .mark { position: absolute; top: -14px; z-index: 1; padding: 4px 13px; border-radius: 99px; background: var(--bg-hover); color: var(--text); font-weight: 700; pointer-events: none; }
   .mark.today { left: 14px; }
   .mark.tomorrow { right: 14px; }
-  .mark.armed { background: var(--accent); color: var(--on-accent); }
+  .mark.armed { background: var(--fill); color: var(--on-accent); }
   .top { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; }
   .why { font-weight: 650; color: var(--accent); }
   .overdue { color: var(--overdue); }
@@ -330,7 +330,7 @@
   /* On a phone this would stay, as if it's the answer for the next task too. */
   @media (hover: hover) { .choices > button:hover, .later > :global(button:hover) { border-color: var(--accent); transform: translateY(-2px); } }
   .choices > button > :global(svg), .later > :global(button > svg) { margin-bottom: 5px; color: var(--accent); }
-  .main { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent); }
+  .main { background: var(--fill) !important; border-color: var(--fill) !important; color: var(--on-accent); }
   .main :global(svg), .main .hint, .main kbd { color: inherit !important; }
   .hint { max-width: 100%; font-size: 12.5px; color: var(--muted); }
   kbd { position: absolute; top: 6px; right: 9px; color: var(--muted); font: 11.5px ui-monospace, monospace; }
@@ -341,7 +341,7 @@
   .fullness p { max-width: 400px; text-wrap: balance; }
   .dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .dots i { width: 11px; height: 11px; border: 1.5px solid var(--line); border-radius: 50%; transition: background 0.25s, border-color 0.25s; }
-  .dots .planned { background: var(--accent); border-color: var(--accent); }
+  .dots .planned { background: var(--fill); border-color: var(--fill); }
   .dots .done { background: var(--accent-soft); border-color: var(--accent); }
   .dots .extra { background: var(--soon); border-color: var(--soon); }
 

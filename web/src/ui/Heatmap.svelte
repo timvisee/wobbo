@@ -87,10 +87,10 @@
   .week { display: grid; grid-template: 17px / minmax(0, 1fr); align-content: start; gap: 3px; min-width: 0; }
   .month { height: 17px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
   i { display: block; aspect-ratio: 1; border-radius: 3px; background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--line-soft); }
-  [data-level='1'] { background: color-mix(in oklab, var(--accent) 30%, var(--bg)); }
-  [data-level='2'] { background: color-mix(in oklab, var(--accent) 52%, var(--bg)); }
-  [data-level='3'] { background: color-mix(in oklab, var(--accent) 76%, var(--bg)); }
-  [data-level='4'] { background: var(--accent); }
+  [data-level='1'] { background: color-mix(in oklab, var(--fill) 30%, var(--bg)); }
+  [data-level='2'] { background: color-mix(in oklab, var(--fill) 52%, var(--bg)); }
+  [data-level='3'] { background: color-mix(in oklab, var(--fill) 76%, var(--bg)); }
+  [data-level='4'] { background: var(--fill); }
   i.active { outline: 2px solid var(--text); outline-offset: 1px; }
   .tooltip { position: absolute; z-index: 1; transform: translate(-50%, calc(-100% - 6px)); display: grid; justify-items: center; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raised); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.35; white-space: nowrap; pointer-events: none; }
   .tooltip span { color: var(--muted); }

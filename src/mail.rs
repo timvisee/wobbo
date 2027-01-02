@@ -89,7 +89,8 @@ impl Accent {
             "rose" => ("#b03468", "#ef93b7"),
             "amber" => ("#8f5a00", "#e0b04f"),
             "slate" => ("#4a5866", "#aebccb"),
-            _ => ("#23704f", "#6cc3a3"),
+            "apricot" => ("#ffa566", "#ffb27d"),
+            _ => ("#4c6b35", "#a9c98a"),
         };
         let with_text = |color: &str| (color.to_owned(), text_on(color));
         Self {

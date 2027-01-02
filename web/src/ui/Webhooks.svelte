@@ -273,7 +273,7 @@
   ol li + li { border-top: 1px solid var(--line-soft); }
   .none { margin-top: 10px; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-  .dot.good { background: var(--accent); }
+  .dot.good { background: var(--fill); }
   .dot.bad { background: var(--danger); }
   .btn { margin-top: 14px; }
   .new { display: grid; gap: 8px; margin-top: 14px; padding: 13px 15px; border: 1px solid var(--accent); border-radius: 10px; }

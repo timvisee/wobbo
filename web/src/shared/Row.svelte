@@ -130,7 +130,7 @@
   .checking .check { background: var(--color); border-color: var(--color); color: var(--bg); animation: pop 0.25s ease-out; }
   .checking .content { color: var(--muted); text-decoration: line-through; }
   .checking { opacity: 0.55; transition: opacity 0.2s 0.2s; }
-  .done .check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .done .check { background: var(--fill); border-color: var(--fill); color: var(--on-accent); }
   .bullet { display: grid; place-items: center; flex: none; width: 8px; height: 8px; margin: 8px 4px 0; border-radius: 50%; }
   .done .bullet { width: 18px; height: 18px; margin: 3px 0 0; color: var(--bg); }
   .content { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }

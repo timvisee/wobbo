@@ -171,7 +171,11 @@ impl Options {
         if !["system", "light", "dark"].contains(&self.theme.as_str()) {
             return Err(Error::bad("Unknown theme"));
         }
-        if !["green", "blue", "violet", "rose", "amber", "slate"].contains(&self.accent.as_str()) {
+        if ![
+            "green", "apricot", "blue", "violet", "rose", "amber", "slate",
+        ]
+        .contains(&self.accent.as_str())
+        {
             return Err(Error::bad("Unknown color"));
         }
         for (value, name, min, max) in [

@@ -12,6 +12,7 @@ import type { View } from './views'
 
 export const ACCENTS = {
   green: 'Green',
+  apricot: 'Apricot',
   blue: 'Blue',
   violet: 'Violet',
   rose: 'Rose',

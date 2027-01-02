@@ -157,12 +157,12 @@ test('text and controls can be read with every color', async ({ app }) => {
       if (found < least) hard.push(`${theme} ${accent}: ${front} on ${back} is ${found.toFixed(2)}`)
     }
     const surfaces = ['bg', 'bg-side', 'bg-raised', 'bg-row', 'bg-column', 'bg-hover']
-    for (const theme of ['light', 'dark']) for (const accent of ['green', 'blue', 'violet', 'rose', 'amber', 'slate']) {
+    for (const theme of ['light', 'dark']) for (const accent of ['green', 'apricot', 'blue', 'violet', 'rose', 'amber', 'slate']) {
       Object.assign(document.documentElement.dataset, { theme, accent })
       for (const back of surfaces) for (const front of ['text', 'muted', 'accent', 'danger', 'today', 'soon']) check(front, back, 4.4)
       for (const back of surfaces.slice(0, 5)) for (const front of ['p1', 'p2', 'p3', 'p4']) check(front, back, 3)
       for (const front of ['text', 'muted', 'accent']) check(front, 'accent-soft', 4.4)
-      check('on-accent', 'accent', 4.5)
+      check('on-accent', 'fill', 4.5)
     }
     return hard
   })

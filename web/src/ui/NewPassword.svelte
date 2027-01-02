@@ -72,7 +72,7 @@
   .meter { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 3px; }
   .meter i { height: 4px; border-radius: 2px; background: var(--line); transition: background 0.2s; }
   .meter .on { background: var(--soon); }
-  .good .on { background: var(--accent); }
+  .good .on { background: var(--fill); }
   .bad .on { background: var(--danger); }
   p { display: flex; gap: 5px; font-size: 13px; line-height: 1.4; color: var(--muted); }
   p :global(svg) { margin-top: 1.5px; }

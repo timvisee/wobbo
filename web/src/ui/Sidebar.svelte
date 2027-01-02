@@ -325,7 +325,7 @@
   .adding .icon-btn { color: var(--accent); }
   .add { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 9px; border-radius: 8px; color: var(--accent); font-weight: 700; }
   .add:hover { background: var(--bg-hover); }
-  .add span { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+  .add span { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--fill); color: var(--on-accent); }
   .add kbd { margin-left: auto; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); font: 12px ui-monospace, monospace; }
   @media (hover: none), (max-width: 760px) { .add kbd { display: none; } }
   @media (max-width: 760px) { .hide { display: none; } }

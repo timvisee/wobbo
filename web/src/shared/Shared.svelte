@@ -384,7 +384,7 @@
   .add { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 16px; border: 1px solid var(--line); border-radius: 26px; background: var(--bg-raised); box-shadow: 0 3px 16px rgb(20 40 32 / 0.1); }
   .add:focus-within { border-color: var(--accent); }
   .add .text { flex: 1; min-width: 0; padding: 8px 0; font-size: 16px; }
-  .plus { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+  .plus { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--fill); color: var(--on-accent); }
 
   .box { justify-content: center; }
   .box header { padding-top: 40px; }

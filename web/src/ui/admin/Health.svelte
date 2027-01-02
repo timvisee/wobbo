@@ -37,7 +37,7 @@
   .bad .mark { background: color-mix(in srgb, var(--danger) 13%, transparent); color: var(--danger); }
   li { display: grid; grid-template-columns: 10px 118px 1fr auto; align-items: baseline; gap: 2px 12px; padding: 9px 16px; border-top: 1px solid var(--line-soft); font-size: 14.5px; line-height: 1.45; }
   strong { font-weight: 500; }
-  .dot { background: var(--accent); }
+  .dot { background: var(--fill); }
   .note .dot { background: transparent; border: 2px solid var(--muted); }
   li.bad .dot { background: var(--danger); }
   .what { min-width: 0; overflow-wrap: anywhere; }

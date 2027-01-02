@@ -141,7 +141,7 @@
 
 <style>
   .bell { position: relative; display: grid; }
-  .badge { position: absolute; top: -6px; left: 9px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
+  .badge { position: absolute; top: -6px; left: 9px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--fill); color: var(--on-accent); font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; }
   .notices { width: min(390px, calc(100vw - 18px)); padding: 6px; }
   header { display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px 10px; }
   h2 { font-size: 15px; }
@@ -156,6 +156,6 @@
   .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .text.whole { display: block; }
   .side { display: grid; justify-items: end; gap: 6px; flex: none; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fill); }
   .more { display: block; margin: 6px auto; }
 </style>

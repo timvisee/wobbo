@@ -99,5 +99,5 @@
   .more hr { margin-top: 0; }
   .more .end { max-width: 110px; color: var(--muted); }
   .place { display: grid; place-items: center; width: 20px; height: 20px; margin-left: auto; border: 1px solid var(--line); border-radius: 50%; font-size: 12px; font-weight: 650; }
-  .on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .on { background: var(--fill); border-color: var(--fill); color: var(--on-accent); }
 </style>

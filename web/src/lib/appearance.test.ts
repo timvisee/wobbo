@@ -27,10 +27,10 @@ test('leaves the usual look alone', () => {
 test('everything can be read on any background', () => {
   for (const mode of MODES) for (const color of COLORS) for (const text of [undefined, ...COLORS]) {
     const look: Look = { [mode]: { background: color, sidebar: color, tasks: color, text } }
-    for (const each of MODES) {
-      const { style } = applied(look, each, 'amber')
+    for (const each of MODES) for (const accent of ['amber', 'apricot']) {
+      const { style } = applied(look, each, accent)
       expect(contrast(style['--text'], style['--bg']), `${text} on ${color} in ${each}`).toBeGreaterThanOrEqual(text ? 3 : 4.5)
-      expect(contrast(style['--on-accent'], style['--accent'])).toBeGreaterThanOrEqual(4.5)
+      for (const on of ['', 'side-', 'task-']) expect(contrast(style[`--${on}on-accent`], style[`--${on}fill`])).toBeGreaterThanOrEqual(4.5)
       expect(contrast(style['--danger'], style['--bg'])).toBeGreaterThanOrEqual(4.5)
       for (const on of ['side', 'task']) expect(contrast(style[`--${on}-text`], style[`--${on}-bg`])).toBeGreaterThanOrEqual(4.5)
       if (!text) for (const on of ['', 'side-', 'task-']) expect(contrast(style[`--${on}muted`], style[`--${on}bg`])).toBeGreaterThanOrEqual(4.4)
@@ -101,7 +101,7 @@ test('priorities and dates can have other colors, which can always be read', () 
   for (const signals of [...Object.values(SIGNAL_SETS), { p1: '#ffffff', tomorrow: '#000000' }]) for (const mode of ['light', 'dark'] as const) for (const background of [undefined, '#f3e7cf', '#0c1222']) {
     const look = clean({ signals, light: { background }, dark: { background } })
     const { style } = applied(look, mode, 'green')
-    const on = style['--bg'] ?? (mode === 'light' ? '#ffffff' : '#1a201d')
+    const on = style['--bg'] ?? (mode === 'light' ? '#ffffff' : '#231d17')
     for (const name of Object.keys(signals)) expect(contrast(style[`--${name}`], on), name).toBeGreaterThanOrEqual(name.startsWith('p') ? 2.9 : 4.4)
   }
   // Only what is chosen.
