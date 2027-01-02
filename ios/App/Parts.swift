@@ -205,9 +205,12 @@ struct TaskRow: View {
         var spoken: String?
         var icon: String?
         var color: Color?
+        /** The color of a project. */
+        var dot: Color?
         @MainActor var view: some View {
             HStack(spacing: 3) {
                 if let icon { Image(icon: icon).imageScale(.small) }
+                if let dot { Circle().fill(dot).frame(width: 7, height: 7).padding(.trailing, 1) }
                 if !text.isEmpty { Text(text) }
             }
             .foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
@@ -224,10 +227,15 @@ struct TaskRow: View {
         } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", spoken: task.isFlexible ? nil : "Repeats", icon: "repeat")) }
         if task.isFlexible, !task.isDone, isGoodTime(task, today: state.today) { all.append(Detail(text: describeRipeness(task, today: state.today))) }
         if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: waitIcon)) }
+        let held = task.isDone ? 0 : state.waiting(for: task.id).count
+        if held > 0 { all.append(Detail(text: "\(held) waiting for this", icon: waitIcon)) }
         let below = state.subtasks(of: task.id)
         if !below.isEmpty { all.append(Detail(text: "\(below.count(where: \.isDone))/\(below.count)", spoken: "\(below.count(where: \.isDone)) of \(below.count) subtasks done", icon: "checklist")) }
         if task.commentCount > 0 { all.append(Detail(text: "\(task.commentCount)", spoken: task.commentCount == 1 ? "1 comment" : "\(task.commentCount) comments", icon: "bubble")) }
-        if showProject, let project = state.project(task.projectId), !project.isInbox { all.append(Detail(text: project.name)) }
+        if showProject, let project = state.project(task.projectId), !project.isInbox {
+            let emoji = state.look(of: project.id)?.emoji
+            all.append(Detail(text: emoji.map { "\($0) \(project.name)" } ?? project.name, spoken: project.name, dot: emoji == nil ? Color(rgb: projectColor(project.color)) : nil))
+        }
         return all + task.labels.map { Detail(text: "@\($0)", color: tones.label($0, state)) }
     }
 }
@@ -288,7 +296,7 @@ struct CheckButton: View {
         Button(action: toggle) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .contentTransition(.symbolEffect(.replace))
-                .font(.title2.weight(task.priority < 4 ? .bold : .regular)).foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(tones.priority(task.priority)))
+                .font(.title2.weight(task.priority < 4 ? .bold : .regular)).foregroundStyle(tones.priority(task.priority))
                 .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle().inset(by: -6))
         }
         .buttonStyle(.plain).besideText(style).sensoryFeedback(.success, trigger: done) { !$0 && $1 }

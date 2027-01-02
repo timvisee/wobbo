@@ -133,7 +133,7 @@ struct ActivityView: View {
         }
         .id(query)
         .refreshable { await space.synchronize() }
-        .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Activity")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu("Filter", systemImage: projectId == nil && person == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") {
@@ -245,7 +245,7 @@ struct TrashView: View {
         }
         .loads("/trash", into: $loaded, missing: $missing)
         .refreshable { await space.synchronize() }
-        .navigationTitle("Trash").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Trash")
         .toolbar { if trash?.isEmpty == false { ToolbarItem(placement: .primaryAction) { Button("Empty trash", role: .destructive) { emptying = true }.foregroundStyle(tones.danger) } } }
         .alert("Empty the trash?", isPresented: $emptying) {
             Button("Empty trash", role: .destructive) { remove("/trash", trash ?? []) }

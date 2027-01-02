@@ -29,7 +29,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - iOS: what you choose with the buttons for a new task wins over what you typed, and the next task starts without it.
 - iOS: undo deleting a project or reopening a task.
 - iOS: dates and waiting have the same choices as in the other apps, such as the weekend and a last day for what repeats.
-- iOS: a task shows what waits for it, and lists show descriptions and the colors of labels.
+- iOS: a task shows what waits for it, and lists show descriptions, the colors of labels, and the emoji or color of projects.
 - iOS: drag tasks to another section or day, go to the next task from an open one, and see the next two weeks at a glance in Upcoming.
 - iOS: find a project by name when moving a task.
 - iOS: put projects in order, merge a project that you have twice, and find or delete completed tasks.
