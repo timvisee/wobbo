@@ -100,6 +100,32 @@ Those of the phone, `website/assets/phone-*.webp`, come from the [Android app](a
 sign in to a server with the examples of `wobbo demo` on an emulator of 1080 by 2400 pixels, take a picture with
 `adb exec-out screencap -p` in light and dark, and make it 720 pixels wide.
 
+### The tour
+
+[wobbo.app/tour](https://wobbo.app/tour/) shows Wobbo on a computer, on Android and on an iPhone, in light and dark.
+Keep it up to date: when a feature is new or looks different, change its stop and take its pictures again.
+
+`web/screenshots/tour.mjs` has all rooms and stops, with the texts and how to get there in each app. The page and the
+pictures are both made from it:
+
+```sh
+cd web
+npm run tour:computer                 # starts its own server with examples, -- -g board for one stop
+npm run tour:android                  # or some of them: npm run tour:android board list
+npm run tour:iphone
+npm run tour:page                     # writes website/tour/index.html
+```
+
+For the phones, start a server with the examples of `wobbo demo` first, and set `TOUR_SERVER` to its address if it
+isn't `http://127.0.0.1:4010`. On Android, sign in to it in the beta app on an emulator. The iPhone uses `x86sim`, with
+the app installed. A picture that looks the same as before isn't written again, which keeps the repository small.
+
+The house and the rooms are drawn in `web/screenshots/tour-drawings.mjs`. A room with `everywhere` has the same pictures
+for every device, for what is only on the web. The pictures of syncing use an imitation of Todoist.
+
+`tour.css` and `tour.js` next to the page are written by hand. Add `?on=android` or `?on=iphone` to the address to
+begin with that device.
+
 ## Publish a version
 
 1. Change `version` in `Cargo.toml` and run `cargo check` to update `Cargo.lock`.

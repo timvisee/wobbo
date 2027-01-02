@@ -123,7 +123,7 @@ mark { color: transparent; background: var(--tone); border-radius: 3px; box-shad
 .phone { display: flow-root; position: relative; background: light-dark(#2a1117, #0b0406); border-radius: 12.5% / 5.8%; box-shadow: 0 0 0 1px light-dark(#2a1117, #6a4149), 0 24px 60px light-dark(#7a2c1a40, #000a); }
 .phone img { width: 94%; margin: 3%; border-radius: 10.2% / 4.6%; }
 /* The camera. */
-.phone::after { content: ''; position: absolute; top: 2.5%; left: 50%; width: 5.4%; aspect-ratio: 1; translate: -50%; border-radius: 50%; background: #0b0406; }
+.phone::after { content: ''; position: absolute; top: 2.85%; left: 50%; width: 5.4%; aspect-ratio: 1; translate: -50%; border-radius: 50%; background: #0b0406; }
 .both { position: relative; padding: 0 9% 5% 0; }
 .both .phone { position: absolute; right: 0; bottom: 0; width: 25%; }
 
@@ -203,6 +203,33 @@ footer p { margin-right: auto; font-size: 16px; }
 .steps p + .code { margin-top: 12px; }
 
 /* The face goes below the text when they don't fit next to each other. */
+.visit { text-align: center; padding-bottom: clamp(70px, 9vw, 130px); }
+.visit .lead { margin-inline: auto; }
+.visit .buttons { justify-content: center; }
+.visit .trio { margin-top: 44px; }
+.visit .trio .android { left: 0; }
+.visit .trio .iphone { right: 0; }
+/* A computer with an Android phone and an iPhone in front of it, here and on the tour. */
+.trio { position: relative; display: flex; justify-content: center; align-items: flex-end; }
+.trio .screen { width: 74%; }
+.trio .screen img { border-radius: inherit; }
+.trio .phone { position: absolute; bottom: -7%; width: 17.5%; z-index: 1; }
+.trio .android { left: max(5vw, 18px); rotate: -2.5deg; }
+.trio .iphone { right: max(5vw, 18px); rotate: 2.5deg; }
+.trio > * { z-index: 1; }
+.trio > .phone { z-index: 2; }
+
+.trio .screen { display: block; overflow: hidden; }
+.phone { display: flow-root; }
+.phone.iphone { border-radius: 16.5% / 7.6%; }
+.phone.iphone img { border-radius: 14.5% / 6.7%; }
+/* It's in the picture already. */
+.phone.iphone::after { display: none; }
+@media (max-width: 860px) {
+  .trio .screen { width: 84%; }
+  .trio .phone { width: 22%; }
+}
+
 @media (max-width: 960px) {
   .hello { min-height: 0; }
   .hello .words { padding-bottom: 12px; }

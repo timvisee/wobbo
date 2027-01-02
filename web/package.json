@@ -10,6 +10,10 @@
     "test:browser": "playwright test",
     "screenshots": "playwright test --config screenshots.config.ts docs",
     "website": "rolldown ../website/demo.ts --file ../website/assets/demo.js --format iife --minify",
+    "tour:computer": "playwright test --config screenshots.config.ts tour",
+    "tour:android": "node screenshots/tour-phones.mjs android",
+    "tour:iphone": "node screenshots/tour-phones.mjs iphone",
+    "tour:page": "node screenshots/tour-page.mjs",
     "website:pictures": "playwright test --config screenshots.config.ts website"
   },
   "devDependencies": {

@@ -1,0 +1,307 @@
+/* The tour, see "The tour" in docs/development.md. */
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* One that is hidden isn't loaded either. */
+.shot, .stop { display: none; }
+[data-device=computer] .shot.computer, [data-device=android] .shot.android, [data-device=iphone] .shot.iphone, .shot.always { display: block; }
+[data-device=computer] .stop[data-on~=computer], [data-device=android] .stop[data-on~=android], [data-device=iphone] .stop[data-on~=iphone] { display: block; }
+
+/* The front door. */
+.entrance { background: linear-gradient(var(--skin), var(--skin-low)); color: var(--on-skin); position: relative; }
+.welcome { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: clamp(20px, 5vw, 80px); align-items: center; padding-block: clamp(12px, 3vw, 40px) clamp(28px, 4vw, 56px); }
+.entrance > .wide { padding-inline: max(5vw, 18px); max-width: calc(1240px + 2 * max(5vw, 18px)); }
+.house { display: block; width: 100%; max-width: 600px; justify-self: end; overflow: visible; }
+.house a { cursor: pointer; outline: none; }
+.house .earth { fill: light-dark(#f4745d, #1f0a11); }
+.house .wall { fill: light-dark(#fff8f5, #5a2a36); }
+/* Below the ground there is less light. */
+.house .wall.under { fill: light-dark(#7d4b3d, #34141d); }
+.house .room.under { fill: light-dark(#cf9f88, #ba8449); }
+.house .roof, .house .chimney { fill: light-dark(#3a1420, #120609); }
+.house .room { fill: light-dark(#ffe3d3, #f6c36a); transition: fill 0.25s; }
+.house a:hover .room, .house a:focus-visible .room { fill: light-dark(#ffd36b, #ffe2a6); }
+.house a:focus-visible .room { stroke: #3a1420; stroke-width: 4; }
+.house .things { transition: transform 0.25s ease-out; transform-box: fill-box; transform-origin: 50% 100%; }
+.house a:hover .things { transform: translateY(-3px) rotate(-1.5deg); }
+.house text { fill: #3a1420; font: 700 17px Figtree, system-ui, sans-serif; text-anchor: middle; }
+.smoke circle { fill: light-dark(#fff8f5, #6a4149); opacity: 0; }
+.dweller { transform: translate(300px, 164px); transition: transform 0.7s cubic-bezier(0.5, -0.1, 0.4, 1.25); pointer-events: none; }
+
+/* The devices stand half outside. */
+.entrance::after { content: ''; position: absolute; inset: auto 0 0; height: 22%; background: var(--page); z-index: 0; }
+
+/* The rooms. */
+.in { background: var(--wall); scroll-margin-top: -40px; }
+.window { --wall: var(--page); padding-top: clamp(84px, 11vw, 170px); }
+.desk { --wall: light-dark(#fff0cf, #2b2112); }
+.workshop { --wall: light-dark(#e3eefb, #131f33); }
+.living { --wall: light-dark(#d8ece6, #0f2b2d); }
+.wardrobe { --wall: light-dark(#ffe0d8, #351620); }
+.kitchen { --wall: light-dark(#e9f1d6, #1f2913); }
+.attic { --wall: light-dark(#ece4f7, #221a33); }
+.cellar { --wall: light-dark(#e6e3df, #1d2126); }
+.door { --wall: light-dark(#d5eaf6, #12283a); }
+.in { position: relative; overflow-x: clip; --iron: light-dark(#3a1420, #84505e); --floor: light-dark(#3a142014, #ffffff12); }
+/* The scene stands on a floor that goes from wall to wall. */
+.sign { position: relative; display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: clamp(20px, 4vw, 64px); align-items: end; }
+.sign > div { padding-bottom: clamp(28px, 4vw, 60px); }
+.sign::after { content: ''; position: absolute; top: 100%; left: -50vw; right: -50vw; height: 10px; background: var(--floor); }
+.sign p:first-child { display: inline-block; font-weight: 700; font-size: 16px; padding: 5px 14px 6px; margin-bottom: 18px; border-radius: 8px; background: light-dark(#3a1420, #ffe6de); color: light-dark(#fff1ec, #3a1420); rotate: -1.6deg; }
+.sign .lead { color: var(--soft); max-width: 44ch; margin-top: 14px; }
+.further { margin-top: 14px; }
+.scene text { -webkit-user-select: none; user-select: none; font-family: Figtree, system-ui, sans-serif; font-weight: 700; }
+.startled { opacity: 0; }
+.bug.one { transform: translateX(-18px); }
+.bug.two { transform: translateX(3px) scaleX(-1); }
+.scene { display: block; width: 100%; overflow: visible; }
+.view { fill: light-dark(#a5d3e8, #22335c); }
+.orb { fill: light-dark(#ffe27a, #f3ecd2); }
+.halo { fill: light-dark(#ffe27a66, #f3ecd222); }
+.night { fill: light-dark(#fff0, #fff); }
+.water path { stroke-dasharray: 4 6; }
+.cloud { fill: light-dark(#fff, #4a5f93); }
+.lit { stop-color: #ffdf7e; stop-opacity: 0.7; }
+.unlit { stop-color: #ffdf7e; stop-opacity: 0; }
+.glow { fill: light-dark(#ffd36b38, #ffd36b45); }
+
+.stops { margin-top: clamp(44px, 5vw, 72px); display: grid; gap: clamp(36px, 4vw, 60px) clamp(22px, 2.6vw, 38px); grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: start; }
+.stop { grid-column: span 3; }
+.stops[data-count='3'] .stop { grid-column: span 2; }
+.stops:not([data-count='1']) .stop.wide-stop { grid-column: 1 / -1; }
+.caption { margin-bottom: 18px; max-width: 52ch; }
+.caption p { color: var(--soft); margin-top: 3px; }
+.wide-stop .caption h3 { font-size: 24px; }
+/* Below it, so that pictures next to each other line up. Rooms that are the same everywhere look like this for phones too. */
+:is([data-device=computer] .in, .in.same) :is(.stop:not(.wide-stop), [data-count='1'] .stop) { flex-direction: column-reverse; gap: 16px; }
+[data-device=computer] .stop[data-on~=computer]:not(.wide-stop), [data-device=computer] [data-count='1'] .stop, .same .stop:not(.wide-stop) { display: flex; }
+:is([data-device=computer] .in, .in.same) :is(.stop:not(.wide-stop), [data-count='1'] .stop) .caption { margin: 0; }
+.shot { text-decoration: none; cursor: zoom-in; }
+.shot picture { transition: transform 0.25s ease-out; }
+.shot:hover picture { transform: translateY(-5px); }
+.shot:focus-visible { outline-offset: 8px; border-radius: 16px; }
+.stops .screen { display: block; overflow: hidden; }
+.tablet { display: block; }
+
+/* Phones stand next to each other, and a tablet gets its own row. */
+:root:not([data-device=computer]) .in:not(.same) .stops { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 44px clamp(24px, 3.6vw, 52px); }
+:root:not([data-device=computer]) .in:not(.same) .stop { flex: 0 1 calc((100% - 3 * clamp(24px, 3.6vw, 52px)) / 4); min-width: 200px; }
+:root:not([data-device=computer]) .in:not(.same) .stop.on-tablet { flex-basis: 100%; order: 9; max-width: 1040px; }
+:root:not([data-device=computer]) .in:not(.same) .stop:not(.always) { display: none; }
+:root[data-device=android] .in:not(.same) .stop:not(.always)[data-on~=android], :root[data-device=iphone] .in:not(.same) .stop:not(.always)[data-on~=iphone] { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 20px; }
+:root:not([data-device=computer]) .in:not(.same) .caption { margin: 0; }
+:root:not([data-device=computer]) .in:not(.same) .caption h3 { font-size: 20px; }
+
+/* Where you are in the house. */
+.map { position: fixed; z-index: 4; right: 14px; bottom: 18px; width: 82px; opacity: 0; translate: 0 20px; pointer-events: none; transition: opacity 0.3s, translate 0.3s; view-transition-name: map; padding: 0; }
+.map.on { opacity: 1; translate: none; pointer-events: auto; }
+.map .house { filter: drop-shadow(0 6px 16px #0004); }
+.map .room { fill: light-dark(#e9c7bb, #43202a); }
+.map .house a:hover .room { fill: light-dark(#ffe3d3, #7d4450); }
+.map .room.under { fill: light-dark(#c39a88, #2c1119); }
+.map .house a.here .room { fill: #ffd36b; }
+.map .house { overflow: visible; }
+.map .smoke circle { fill: light-dark(#8f7a78, #cdb6b0); transform-box: fill-box; transform-origin: 50% 50%; }
+.map .things { opacity: 0.35; }
+.map a.here .things { opacity: 1; }
+.map .wall { fill: light-dark(#fff8f5, #2a1018); }
+.map .dweller { scale: none; }
+@media (min-width: 1560px) { .map { width: 132px; right: 20px; } }
+@media (max-width: 1399px), (max-height: 560px) { .map { display: none; } }
+
+/* All pictures at once, on the way out. */
+.gallery { height: clamp(320px, 44vw, 640px); overflow: hidden; display: grid; place-content: center; perspective: 1500px; background: light-dark(#f4745d, #1a0a10); }
+.gallery:empty { display: none; }
+.gallery > div { display: grid; gap: 22px; transform: rotateX(34deg) rotateZ(-13deg) scale(1.15); }
+.gallery > div > div { display: flex; gap: 22px; justify-content: center; }
+.gallery .shot { flex: none; }
+.gallery picture { box-shadow: 0 18px 40px #0005; }
+.gallery .screen { display: block; width: clamp(240px, 27vw, 430px); overflow: hidden; }
+.gallery .phone { width: clamp(110px, 12vw, 190px); }
+
+/* They come up when they get into view. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .stops .shot { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 45%; }
+    .stop:nth-child(even) .shot { animation-name: rise-more; }
+    .wide-stop .shot:is(.computer, .always) { animation-name: lift; animation-range: entry 0% cover 42%; transform-origin: 50% 100%; }
+    .scene { animation: walk-in linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; }
+    .trio .android { animation: lean-left linear both; animation-timeline: scroll(); animation-range: 0 700px; }
+    .trio .iphone { animation: lean-right linear both; animation-timeline: scroll(); animation-range: 0 700px; }
+    .gallery { view-timeline: --gallery; }
+    .gallery > div > div { animation: pass linear both; animation-timeline: --gallery; }
+    .gallery > div > div:nth-child(even) { animation-direction: reverse; }
+  }
+}
+@keyframes rise { from { transform: translateY(70px) scale(0.96); } }
+@keyframes rise-more { from { transform: translateY(130px) scale(0.94); } }
+@keyframes lift { from { transform: perspective(1400px) translateY(60px) rotateX(24deg) scale(0.9); } }
+@keyframes walk-in { from { transform: translateX(70px); } }
+@keyframes lean-left { from { transform: translate(14%, 7%) rotate(-5deg); } }
+@keyframes lean-right { from { transform: translate(-14%, 7%) rotate(5deg); } }
+@keyframes pass { from { transform: translateX(-11%); } to { transform: translateX(11%); } }
+
+/* A bit of life. Only what is in view moves, see tour.js. */
+@media (prefers-reduced-motion: no-preference) {
+  .alive .breath { animation: breathe 3.4s ease-in-out infinite; transform-origin: 60px 105px; }
+  .alive .blink { animation: blink 2.6s steps(1) infinite; }
+  .alive .steam path { stroke-dasharray: 10 8; animation: steam 2.4s linear infinite; }
+  .alive .sway, .alive .swing { animation: sway 4.5s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+  .alive .tip { animation: sway 6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+  .alive .hung { animation: sway 5s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0; }
+  .alive .hung.later { animation-delay: -1.7s; }
+  .alive .water path { stroke-dasharray: 4 6; animation: water 0.7s linear infinite; }
+  .alive .flip { animation: flip 13s linear infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+  /* The arm and the pan, around the shoulder. */
+  .alive .toss { animation: toss 13s ease-in-out infinite; transform-origin: 93px 68px; }
+  .alive .peek { animation: peek 9s ease-in-out infinite; }
+  .alive .turn { animation: turn 9s step-end infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+  .alive .wink { animation: wink 5s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+  .alive .wink.late { animation-delay: 0.9s; }
+  .alive .spider { animation: spider 7s ease-in-out infinite; }
+  .alive .thread { animation: thread 7s ease-in-out infinite; transform-origin: 157px 181px; }
+  .alive .startled { animation: startled 9s linear infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+  .alive .bug.one { animation: bug 9s linear infinite; }
+  .alive .one .hop { animation: leap 9s linear infinite; }
+  .alive .two .hop { animation: hop 9s linear infinite; }
+  .alive .jingle { animation: sway 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0; }
+  .alive .drift { animation: drift 16s ease-in-out infinite alternate; }
+  .alive .curtain { animation: curtain 6s ease-in-out infinite; transform-box: fill-box; transform-origin: 0 0; }
+  .alive .smoke circle { animation: smoke 5s linear infinite; }
+  .alive .smoke circle:nth-child(2) { animation-delay: -1.7s; }
+  .alive .smoke circle:nth-child(3) { animation-delay: -3.3s; }
+  /* Larger, or you wouldn't see it on the map. */
+  .map.on .smoke circle { animation: wisp 6s linear infinite; }
+  .map.on .smoke circle:nth-child(2) { animation-delay: -2s; }
+  .map.on .smoke circle:nth-child(3) { animation-delay: -4s; }
+}
+@keyframes breathe { 50% { transform: scale(1.02, 0.97); } }
+@keyframes blink { 60% { opacity: 0.25; } 70% { opacity: 1; } }
+@keyframes steam { to { stroke-dashoffset: -36; } }
+@keyframes sway { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.6deg); } }
+/* The third time, it doesn't come back. */
+@keyframes flip {
+  0%, 8% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.7, 0.5, 1); }
+  11.5% { transform: translateY(-36px) rotate(95deg); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.4); }
+  15% { transform: rotate(180deg); }
+  16% { transform: scale(1.05, 0.8) rotate(180deg); }
+  17.5%, 27% { transform: rotate(180deg); animation-timing-function: cubic-bezier(0.2, 0.7, 0.5, 1); }
+  30.5% { transform: translateY(-36px) rotate(275deg); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.4); }
+  34% { transform: rotate(360deg); }
+  35% { transform: scale(1.05, 0.8) rotate(360deg); }
+  36.5%, 48% { transform: rotate(360deg); opacity: 1; }
+  53% { transform: translateY(-135px) rotate(640deg); opacity: 1; }
+  54.5% { transform: translateY(-165px) rotate(710deg); opacity: 0; }
+  54.6%, 90% { transform: scale(0.2, 0.6); opacity: 0; }
+  91% { opacity: 1; }
+  95%, 100% { transform: none; opacity: 1; }
+}
+/* Down, up, and along with it when it lands. */
+@keyframes toss {
+  0%, 4%, 18.5%, 23%, 37.5%, 43%, 60%, 100% { transform: none; }
+  6.5%, 25.5% { transform: rotate(8deg); }
+  8%, 27% { transform: rotate(-11deg); }
+  12%, 15%, 31%, 34% { transform: none; }
+  16%, 35% { transform: rotate(5deg); }
+  46% { transform: rotate(11deg); }
+  48% { transform: rotate(-20deg); }
+  54% { transform: rotate(-6deg); }
+}
+/* It looks around, sees the hammer, and goes back in. */
+@keyframes peek { 0%, 12% { transform: translateY(28px); } 20%, 38.2% { transform: none; } 39%, 41.5% { transform: translateY(-2px); } 43%, 100% { transform: translateY(28px); } }
+@keyframes startled { 0%, 38.2% { transform: scale(0.7); opacity: 0; } 39%, 42% { transform: none; opacity: 1; } 44%, 100% { transform: scale(1.1); opacity: 0; } }
+@keyframes turn { 0% { transform: scaleX(-1); } 36%, 100% { transform: none; } }
+@keyframes wink { 0%, 50%, 62%, 100% { transform: none; } 53%, 59% { transform: scaleY(0.12); } }
+@keyframes spider { 0%, 100% { transform: none; } 50% { transform: translateY(9px); } }
+/* As much longer as the spider goes down: 26 and 9. */
+@keyframes thread { 0%, 100% { transform: none; } 50% { transform: scaleY(1.346); } }
+/* One walks up to the other, jumps over it, and back again. The other one tries the lid. */
+@keyframes bug {
+  0%, 3% { transform: translateX(-22px); }
+  14%, 19% { transform: translateX(-17px); }
+  26%, 33% { transform: translateX(21px); }
+  33.1%, 36% { transform: translateX(21px) scaleX(-1); }
+  42%, 66% { transform: translateX(21px) scaleX(-1); }
+  73%, 90% { transform: translateX(-17px) scaleX(-1); }
+  97% { transform: translateX(-22px) scaleX(-1); }
+  97.1%, 100% { transform: translateX(-22px); }
+}
+@keyframes leap {
+  0%, 16%, 27.5%, 63%, 74.5%, 100% { transform: none; }
+  18.5%, 26.5%, 65.5%, 73.5% { transform: scale(1.12, 0.72); }
+  19%, 66% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1); }
+  22.5%, 69.5% { transform: translateY(-13px); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.4); }
+  26%, 73% { transform: none; }
+}
+@keyframes hop {
+  0%, 26%, 30%, 44%, 50.6%, 57.2%, 76%, 80%, 100% { transform: none; }
+  28%, 78% { transform: translateY(-3px); }
+  20%, 24%, 67%, 71% { transform: scale(1.08, 0.75); }
+  45.5%, 52%  { transform: scale(1.12, 0.72); }
+  46%, 52.5% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1); }
+  48%, 54.5% { transform: translateY(-13px); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.4); }
+  50%, 56.5% { transform: none; }
+}
+@keyframes water { to { stroke-dashoffset: -10; } }
+@keyframes drift { to { transform: translateX(46px); } }
+@keyframes curtain { 50% { transform: scaleX(0.94) skewX(-1deg); } }
+@keyframes wisp { 0% { opacity: 0; transform: none; } 18% { opacity: 0.55; } 100% { opacity: 0; transform: translate(42px, -96px) scale(2.3); } }
+@keyframes smoke { 0% { opacity: 0; transform: none; } 15% { opacity: 0.7; } 100% { opacity: 0; transform: translate(34px, -74px); } }
+
+/* The end. */
+.keys { padding-top: clamp(70px, 9vw, 130px); padding-bottom: calc(var(--scene) * 0.3); }
+.keys .stars { display: block; fill: light-dark(#fff0, #fffc); }
+.home-again { outline: none; }
+.home-again:hover .room, .home-again:focus-visible .room { fill: light-dark(#ffd36b, #ffe2a6); }
+.home-again:focus-visible .wall { stroke: #ff7e67; stroke-width: 10; }
+
+/* The switch stays within reach of a thumb. */
+.switch { position: fixed; z-index: 5; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; translate: -50%; display: flex; gap: 4px; padding: 5px; border-radius: 99px; background: #3a1420; color: #ffe6de; box-shadow: 0 0 0 1px #ffffff26, 0 14px 40px #0006; view-transition-name: switch; }
+.switch[hidden] { display: none; }
+fieldset { display: flex; gap: 2px; border: 0; margin: 0; padding: 0; }
+fieldset label { cursor: pointer; }
+fieldset svg { flex: none; }
+fieldset input { position: absolute; opacity: 0; pointer-events: none; }
+fieldset span { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 17px; border-radius: 99px; font-weight: 600; font-size: 16px; transition: background-color 0.2s; }
+fieldset label:hover span { background: #ffffff1a; }
+fieldset input:checked + span { background: #ff8b76; color: #3a1420; }
+fieldset input:focus-visible + span { outline: 3px solid #ffe6de; outline-offset: 2px; }
+.switch button, dialog button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.switch button:hover, dialog button:hover { background: #ffffff1f; }
+.switch button[aria-pressed=true] { background: #ffc94d; color: #3a1420; }
+
+/* Larger. */
+dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; margin: 0; padding: 12px max(12px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-bottom)); background: #1a080fF2; color: #ffe6de; overflow: hidden; }
+dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; }
+dialog::backdrop { background: #1a080f; }
+.bar { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
+.bar fieldset { margin-inline: auto; }
+.bar button { background: #ffffff1a; }
+.look { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; min-height: 0; }
+#large-picture { position: relative; height: 100%; min-height: 0; }
+#large-picture picture { display: block; position: static; width: auto; background: none; box-shadow: none; padding: 0; overflow: visible; }
+#large-picture picture::after { display: none; }
+#large-picture img { position: absolute; inset: 0; margin: auto; width: auto; height: auto; max-width: 100%; max-height: 100%; border-radius: 12px; }
+#large-picture .phone img { border-radius: 34px; }
+.what { text-align: center; max-width: 60ch; margin-inline: auto; }
+.what h2 { font-size: 26px; }
+.what p { margin-top: 4px; color: #dbb0a8; }
+
+@media (max-width: 860px) {
+  .welcome { grid-template-columns: minmax(0, 1fr); }
+  .house { justify-self: center; max-width: 460px; }
+  .sign { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .sign > div { padding-bottom: 22px; }
+  .scene { max-width: 520px; }
+  :is([data-device=computer] .in, .in.same) .stops .stop { grid-column: 1 / -1; }
+  /* Swipe from phone to phone, with the next one in view. */
+  :root:not([data-device=computer]) .in:not(.same) .stops { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scroll-snap-type: x mandatory; margin-inline: calc(-1 * max(5vw, 18px)); padding: 14px max(5vw, 18px) 40px; scroll-padding-inline: max(5vw, 18px); gap: 24px; scrollbar-width: none; }
+  :root:not([data-device=computer]) .in:not(.same) .stop { flex: 0 0 min(70vw, 290px); scroll-snap-align: start; }
+  /* In the middle of the phones next to it, which are 2.15 times as high as they are wide. */
+  :root:not([data-device=computer]) .in:not(.same) .stop.on-tablet { flex-basis: min(88vw, 620px); min-height: calc(2.15 * min(70vw, 290px)); display: flex; flex-direction: column-reverse; justify-content: center; gap: 30px; }
+  :root:not([data-device=computer]) .in:not(.same) { padding-bottom: 32px; }
+}
+@media (max-width: 560px) {
+  fieldset span { padding: 0 13px; font-size: 15px; gap: 6px; }
+  .look { grid-template-columns: minmax(0, 1fr); }
+  .look > button { display: none; }
+}
+@media (max-width: 480px) { fieldset span svg { display: none; } }

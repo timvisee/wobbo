@@ -6,7 +6,7 @@
 
 A todo app for yourself, your household or your team, that you host yourself.
 
-[Features](docs/features.md) · [Screenshots](docs/screenshots.md) · [Set up a server](docs/server.md) · [API](docs/api.md) · [All documentation](docs/README.md)
+[Look around](https://wobbo.app/tour/) · [Features](docs/features.md) · [Screenshots](docs/screenshots.md) · [Set up a server](docs/server.md) · [API](docs/api.md) · [All documentation](docs/README.md)
 
 </div>
 
