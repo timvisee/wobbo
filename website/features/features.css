@@ -11,6 +11,12 @@
 .ask svg { flex: none; width: 1.5rem; }
 .ask input { flex: 1; height: 100%; border: 0; outline: 0; padding: 0; background: none; color: inherit; font: 500 1.25rem Figtree, system-ui, sans-serif; }
 .ask input::placeholder { color: var(--soft); opacity: 1; }
+.ask input { min-width: 0; }
+.ask input::-webkit-search-cancel-button { display: none; }
+.ask button { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-right: -0.75rem; border: 0; border-radius: 50%; background: none; color: var(--soft); cursor: pointer; }
+.ask button:hover { background: var(--line); color: var(--ink); }
+.ask button:focus-visible { outline: 3px solid #ff7e67; outline-offset: -3px; }
+.ask button svg { width: 1.25rem; }
 .ask output { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .all { display: grid; grid-template-columns: 11.875rem minmax(0, 1fr); gap: clamp(2rem, 6vw, 6rem); width: auto; margin-inline: max(5vw, 1.125rem, calc(50vw - 38.75rem)); max-width: none; padding-block: clamp(2.5rem, 5vw, 4rem) clamp(3.5rem, 8vw, 6.875rem); }
@@ -34,7 +40,7 @@
 .not li::before { background: none; border: 2.5px solid var(--dot); }
 .not li::after { display: none; }
 .none { display: flex; align-items: center; gap: 1.75rem; padding-top: 3rem; }
-.none[hidden], .ask[hidden], .list [hidden] { display: none; }
+.none[hidden], .ask[hidden], .ask button[hidden], .list [hidden] { display: none; }
 .none h2 { font-size: clamp(1.6875rem, 3vw, 2.375rem); }
 .none p { margin-top: 0.5rem; color: var(--soft); }
 /* Stays as high as the window, so the page doesn't jump while you type. */
