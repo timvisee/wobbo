@@ -18,6 +18,7 @@
   import { colorStatusBar, swipes, type Swipe } from './lib/touch'
   import { ADMIN_TABS, TABS } from './lib/tabs'
   import { templateDialog } from './lib/template-actions.svelte'
+  import { nameOf } from './lib/prose'
   import { announce, toast, undoLast } from './lib/toasts.svelte'
   import AppBar from './ui/AppBar.svelte'
   import AskDialog from './ui/AskDialog.svelte'
@@ -161,16 +162,20 @@
   // The open task was completed, deleted or is no longer shared. Otherwise it is
   // a link to one that we don't have, or not yet.
   let shown: string | undefined
+  /** What it was called, unless it was completed here. */
+  let openName = ''
   let elsewhere = $state<string>()
   $effect(() => {
     if (task) {
       // What we have may be outdated until then.
       if (connection.loaded) shown = task.id
+      openName = task.completed_at ? '' : nameOf(task)
       elsewhere = undefined
     } else if (!store.user || !route.task) {
       // Someone may open it again from the completed ones.
       elsewhere = shown = undefined
     } else if (shown === route.task) {
+      if (openName) toast(`“${openName}” isn’t here anymore. It was completed, deleted or moved.`)
       untrack(() => openTask(null))
     } else if (connection.loaded || !connection.online) {
       elsewhere = route.task

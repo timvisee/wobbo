@@ -268,3 +268,45 @@ test('goes together with personal colors', async ({ app }) => {
     }
   }
 })
+
+test('keeps what someone else changes in a project while its dialogs are open', async ({ app, browser }) => {
+  const { page, dialog } = app
+  const { id } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
+  const { token } = await app.api('POST', `/projects/${id}/invites`)
+  const bob = await newPerson(browser, app.url)
+  await bob.signUp('Bob', 'bob@example.com', `/invite/${token}`).catch(() => {})
+  await bob.api('POST', `/invites/${token}/accept`).catch(() => {})
+  await app.api('PATCH', `/projects/${id}`, { members_edit: true })
+  const shared = async () => {
+    const { name, color, layout, look } = (await app.state()).projects.find((project) => project.id === id)!
+    return [name, color, layout, look?.tint ?? null, look?.emoji ?? null]
+  }
+
+  await app.open(`/project/${id}`, 'House')
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await bob.api('PATCH', `/projects/${id}`, { name: 'Villa', color: 'red' })
+  await expect(page.locator('main h1')).toHaveText('Villa')
+  await dialog.getByRole('button', { name: 'Board' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(shared).toEqual(['Villa', 'red', 'board', null, null])
+
+  await page.getByLabel('Project actions').click()
+  await page.getByRole('button', { name: 'Look…' }).click()
+  await bob.api('PUT', `/projects/${id}/look`, { look: { emoji: '🎉' } })
+  // The page shows what is chosen in the dialog, so wait for something else that came after it.
+  await bob.api('POST', '/tasks', { content: 'Sweep', project_id: id })
+  await expect(page.locator('main').getByText('Sweep')).toBeVisible()
+  await dialog.getByRole('radio', { name: 'blue' }).check()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(shared).toEqual(['Villa', 'red', 'board', 'blue', '🎉'])
+
+  // Nobody is left wondering where a task went.
+  const task = await app.addTask('Paint', { project_id: id })
+  await page.goto(`${app.url}/project/${id}?task=${task.id}`)
+  await expect(dialog).toBeVisible()
+  await bob.api('POST', `/tasks/${task.id}/complete`, { today: '2027-01-01' })
+  await expect(page.getByText('“Paint” isn’t here anymore.')).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await bob.page.context().close()
+})

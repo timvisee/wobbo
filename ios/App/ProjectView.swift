@@ -284,6 +284,8 @@ struct ProjectSheet: View {
     @State private var name: String
     @State private var color: String
     @State private var layout: String
+    /** As it was when this opened. Only what someone changes is sent, as others can change the rest meanwhile. */
+    @State private var opened: Project?
     /** Whether the name and color are only for this person. */
     @State private var onlyMe = false
     @State private var others = false
@@ -296,6 +298,7 @@ struct ProjectSheet: View {
         // Another one each time, to tell them apart.
         _color = State(initialValue: project?.color ?? projectColors.filter { $0.name != "gray" }.randomElement()!.name)
         _layout = State(initialValue: project?.layout ?? "list")
+        _opened = State(initialValue: project)
     }
 
     var body: some View {
@@ -342,18 +345,17 @@ struct ProjectSheet: View {
 
     private func save() {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let project {
-            var input: Fields = ["layout": .string(layout)]
-            if onlyMe {
-                input["own_name"] = name == project.nameForAll ? .null : .string(name)
-                input["own_color"] = color == project.colorForAll ? .null : .string(color)
-            } else {
-                (input["name"], input["color"]) = (.string(name), .string(color))
+        if let project, let opened {
+            var input: Fields = [:]
+            if layout != opened.layout { input["layout"] = .string(layout) }
+            if name != (onlyMe ? opened.name : opened.nameForAll) { input[onlyMe ? "own_name" : "name"] = onlyMe && name == project.nameForAll ? .null : .string(name) }
+            if color != (onlyMe ? opened.color : opened.colorForAll) { input[onlyMe ? "own_color" : "color"] = onlyMe && color == project.colorForAll ? .null : .string(color) }
+            if !onlyMe {
                 // Or they wouldn't see what they just changed.
                 if project.ownName != nil || project.ownColor != nil { (input["own_name"], input["own_color"]) = (.null, .null) }
             }
-            if isOwner, isTogether { input["members_edit"] = .bool(others) }
-            space.update(project, input)
+            if isOwner, isTogether, others != opened.membersEdit { input["members_edit"] = .bool(others) }
+            if !input.isEmpty { space.update(project, input) }
         } else { created(space.addProject(name: name, color: color, layout: layout)) }
         dismiss()
     }

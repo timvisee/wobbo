@@ -216,3 +216,13 @@ fun Palette.tinted(tint: String?): Palette {
         accentSoft = mix(background, accent, if (dark) 0.17 else 0.13),
     )
 }
+
+/** Only what someone changed in [mine] since [before], in how it looks [now], as others can change it meanwhile. */
+fun mergeLook(before: Look?, mine: Look?, now: Look?): Look? {
+    val (old, new, current) = listOf(before, mine, now).map { it ?: Look() }
+    val sameHeader = Triple(new.header, new.image, new.position ?: 0) == Triple(old.header, old.image, old.position ?: 0)
+    return (if (sameHeader) current else new).copy(
+        tint = if (new.tint == old.tint) current.tint else new.tint,
+        emoji = if (new.emoji == old.emoji) current.emoji else new.emoji,
+    ).takeIf { !it.isPlain }
+}

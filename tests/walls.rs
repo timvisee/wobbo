@@ -205,9 +205,20 @@ async fn shows_only_some_labels() {
     let mut ben = server.register("ben", Some(&token(&invite))).await;
     let rename =
         json!({ "name": "cooking", "previous": "kitchen", "color": "red", "favorite": false });
+    let own = json!({ "name": "kitchen", "color": "blue", "favorite": true });
+    anna.ok("PUT", "/labels", own).await;
     ben.ok("PUT", "/labels", rename).await;
     let view = screen.ok("GET", &path, NONE).await;
     assert_eq!(names(&view), ["Cook", "Mow"]);
+    // With the color that Anna chose for it.
+    let state = anna.ok("GET", "/state", NONE).await;
+    let labels = state["labels"].as_array().unwrap();
+    let renamed = labels.iter().find(|l| l["name"] == "cooking").unwrap();
+    assert_eq!(
+        (&renamed["color"], &renamed["favorite"]),
+        (&json!("blue"), &json!(true))
+    );
+    assert!(!labels.iter().any(|l| l["name"] == "kitchen"));
 
     // But never to show tasks that the other one can't see.
     let own = anna.project("Own").await;

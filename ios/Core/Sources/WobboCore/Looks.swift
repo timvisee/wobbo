@@ -264,3 +264,13 @@ extension Palette {
         return next
     }
 }
+
+/** Only what someone changed in `mine` since `before`, in how it looks `now`, as others can change it meanwhile. */
+public func mergeLook(_ before: Look?, _ mine: Look?, _ now: Look?) -> Look? {
+    let before = before ?? Look(), mine = mine ?? Look(), now = now ?? Look()
+    let sameHeader = mine.header == before.header && mine.image == before.image && (mine.position ?? 0) == (before.position ?? 0)
+    var look = sameHeader ? now : mine
+    look.tint = mine.tint == before.tint ? now.tint : mine.tint
+    look.emoji = mine.emoji == before.emoji ? now.emoji : mine.emoji
+    return look.isPlain ? nil : look
+}

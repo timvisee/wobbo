@@ -23,6 +23,8 @@
   )
 
   const shared = $derived(project && { name: project.shared_name ?? project.name, color: project.shared_color ?? project.color })
+  /** As it was when this opened. Only what someone changes is sent, as others can change it meanwhile. */
+  const opened = untrack(() => project && { layout: project.layout, members_edit: !!project.members_edit, me: { name: project.name, color: project.color }, all: { ...shared! } })
   const owner = $derived(!project || project.owner_id === store.user?.id)
   const together = $derived(!!project && !project.is_inbox && membersOf(project.id).length > 1)
   /** Whether they can change it for everyone. */
@@ -33,10 +35,10 @@
 
   function choose(me: boolean) {
     // What they changed already is for whom they choose now.
-    const now = onlyMe ? project! : shared!
+    const now = onlyMe ? opened!.me : opened!.all
     const untouched = input.name === now.name && input.color === now.color
     onlyMe = me
-    if (untouched) Object.assign(input, me ? { name: project!.name, color: project!.color } : shared)
+    if (untouched) Object.assign(input, me ? opened!.me : opened!.all)
   }
 
   function submit(event: SubmitEvent) {
@@ -45,13 +47,18 @@
     if (!input.name) return
     if (project) {
       const { name, color, layout } = input
-      updateProject(project, {
-        layout,
-        ...(onlyMe ? { own_name: name === shared!.name ? null : name, own_color: color === shared!.color ? null : color } : { name, color }),
+      const before = onlyMe ? opened!.me : opened!.all
+      const named = name !== before.name
+      const colored = color !== before.color
+      const changes: Partial<Project> = {
+        ...(layout !== opened!.layout && { layout }),
+        ...(named && (onlyMe ? { own_name: name === shared!.name ? null : name } : { name })),
+        ...(colored && (onlyMe ? { own_color: color === shared!.color ? null : color } : { color })),
         // Or they wouldn't see what they just changed.
         ...(!onlyMe && (project.own_name || project.own_color) && { own_name: null, own_color: null }),
-        ...(owner && together && { members_edit: others }),
-      })
+        ...(owner && together && others !== opened!.members_edit && { members_edit: others }),
+      }
+      if (Object.keys(changes).length) updateProject(project, changes)
     }
     const id = project ? undefined : addProject({ ...input })
     onclose()

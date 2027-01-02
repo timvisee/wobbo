@@ -78,3 +78,14 @@ export function stripJpeg(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   }
   return result
 }
+
+/** Only what someone changed since `before`, in how it looks `now`. */
+export function mergeLook(before: Look, mine: Look, now: Look): Look {
+  const { header, image, position } = before
+  const sameHeader = mine.header === header && mine.image === image && mine.position === position
+  return {
+    ...(sameHeader ? now : mine),
+    tint: mine.tint === before.tint ? now.tint : mine.tint,
+    emoji: mine.emoji === before.emoji ? now.emoji : mine.emoji,
+  }
+}

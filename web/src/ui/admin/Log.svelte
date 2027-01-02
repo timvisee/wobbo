@@ -55,7 +55,7 @@
   <a class="btn" href="/api/admin/log.csv?{query}" download="wobbo-log.csv"><Icon name="download" size={16} />Download</a>
 </div>
 {#if page?.entries.length}
-  <table>
+  <div class="log"><table>
     <thead><tr><th>When</th><th>Who</th><th>What</th><th>From</th></tr></thead>
     <tbody>
       {#each page.entries as entry (entry.id)}
@@ -67,7 +67,7 @@
         </tr>
       {/each}
     </tbody>
-  </table>
+  </table></div>
   {#if page.next}<button type="button" class="btn more" aria-busy={busy} disabled={busy} onclick={more}>Show older</button>{/if}
 {:else if page}
   <Empty icon="shield" title={area || words || log.person ? 'Nothing found' : 'Nothing happened yet'} text="Signing in, sharing, access for apps and changes by administrators show up here." />
@@ -81,10 +81,11 @@
   table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.4; }
   th { text-align: left; font-size: 13px; color: var(--muted); }
   th, td { padding: 8px 18px 8px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; overflow-wrap: anywhere; }
+  .log { container-type: inline-size; }
   .when { white-space: nowrap; }
   .bad { color: var(--danger); }
   .more { margin: 16px auto 0; }
-  @media (max-width: 760px) {
+  @container (max-width: 820px) {
     thead { display: none; }
     tr { display: grid; grid-template-columns: 1fr auto; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
     td { padding: 0; border: 0; }

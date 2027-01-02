@@ -610,6 +610,20 @@ pub async fn share(
     let other = other.ok_or_else(|| {
         Error::bad("There is no account with this email address. Create an invite link instead.")
     })?;
+    let members: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM project_members WHERE project_id = $1 AND user_id = $2",
+    )
+    .bind(&id)
+    .bind(&other)
+    .fetch_one(&mut *tx)
+    .await?;
+    if members > 0 {
+        return Err(Error::bad(if other == user.id {
+            "You are in this project already"
+        } else {
+            "They are in this project already"
+        }));
+    }
     add_member(&mut tx, &id, &other).await?;
     let action = format!("Shared a project with {email}");
     audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;

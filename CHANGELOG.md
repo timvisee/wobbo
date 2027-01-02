@@ -61,6 +61,10 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Links to other tasks go to the copy after using a template, copying a task, importing or merging, and importing keeps waiting for tasks in other projects.
 - Typing `#`, `/` or `+` works when two projects, sections or people have the same name.
 - The `z` key right after completing a task undoes that one, and not the one before.
+- Changing a project or its look only saves what you changed, and no longer takes back what someone else did meanwhile.
+- Renaming a shared label keeps the color and favorite that others chose for it.
+- Administrators can no longer lock everyone out with a very low number of requests per minute.
+- An open task that someone else completes or deletes no longer disappears without a word.
 - Guests keep what they are typing when the link gets a password or changes.
 - *Only for me* and *For everyone* keep the name and color that you just chose.
 - High contrast: recognized words, chores and the dots of *Plan my day* are visible.

@@ -83,7 +83,7 @@
     <h2><Icon name="shield" />Guessing and flooding</h2>
     {@render number('max_wrong', 'Wrong passwords', 'For one account from one address. After that they have to wait. An address gets 5 times this for all accounts together, and an account 10 times this from everywhere.', 3, 100)}
     {@render number('wait_minutes', 'Minutes to wait', 'After too many wrong passwords or codes. People who are signed in already don’t notice.', 1, 1440)}
-    {@render number('max_requests', 'Requests per minute', 'From one address, to stop floods. People on the same network can share an address. Use 0 for no limit.', 0, 1_000_000)}
+    {@render number('max_requests', 'Requests per minute', 'From one address, to stop floods. People on the same network can share an address. Use 0 for no limit, or at least 100.', 0, 1_000_000)}
   </section>
   <section>
     <h2><Icon name="bell" />Problems</h2>

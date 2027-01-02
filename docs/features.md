@@ -239,7 +239,7 @@ without setting anything up:
 - someone joins a project of yours.
 
 Choose one to open the task. That marks it as read, just like opening the task in another way, completing it or moving
-it to another date. This is the same on all your devices. Notifications are removed after 90 days, and when their task is deleted.
+it to another date. A comment stays unread until you open its task. This is the same on all your devices. Notifications are removed after 90 days, and when their task is deleted.
 
 To also know about these while Wobbo is closed, turn on reminders.
 

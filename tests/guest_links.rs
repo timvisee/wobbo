@@ -543,10 +543,12 @@ async fn only_the_owner_manages_links() {
             .await;
         bob.err("DELETE", &link, NONE, expected).await;
         // The second time as a member.
-        let members = format!("/projects/{}/members", home.project);
-        home.anna
-            .ok("POST", &members, json!({ "email": "bob@example.com" }))
-            .await;
+        if expected == 404 {
+            let members = format!("/projects/{}/members", home.project);
+            let who = json!({ "email": "bob@example.com" });
+            home.anna.ok("POST", &members, who.clone()).await;
+            home.anna.err("POST", &members, who, 400).await;
+        }
     }
     let list = home.anna.ok("GET", &links, NONE).await;
     assert_eq!(list[0]["can"]["add"], false);

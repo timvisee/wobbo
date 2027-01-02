@@ -27,6 +27,9 @@ use crate::{
 /// What the log says for commands on the server itself.
 pub const COMMAND_LINE: &str = "Command line";
 
+/// With less, the app itself wouldn't work anymore, also not to change this back.
+const MIN_REQUESTS: i64 = 100;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Options {
     /// What people know this server as.
@@ -142,6 +145,11 @@ impl Options {
         }
         if self.name.trim().is_empty() {
             return Err(Error::bad("The name can't be empty"));
+        }
+        if self.max_requests != 0 && self.max_requests < MIN_REQUESTS {
+            return Err(Error::bad(format!(
+                "Requests per minute must be at least {MIN_REQUESTS}, or 0 for no limit"
+            )));
         }
         if !["system", "light", "dark"].contains(&self.theme.as_str()) {
             return Err(Error::bad("Unknown theme"));
@@ -397,7 +405,11 @@ pub async fn limit_requests(
     request: Request,
     next: Next,
 ) -> Result<Response> {
-    let max = app.options().max_requests;
+    // Older versions accepted less.
+    let max = match app.options().max_requests {
+        0 => 0,
+        max => max.max(MIN_REQUESTS),
+    };
     if max > 0 {
         let key = format!("requests {}", network(&ip));
         if let Err(error) = app.guests.check(key, max as u32, 60_000) {

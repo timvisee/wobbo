@@ -2,7 +2,7 @@
   // Choose how a project looks. The page behind shows it too, until this closes.
   import { onDestroy, untrack } from 'svelte'
   import { newId } from '../lib/actions'
-  import { EMOJI, SOME_HEADERS, isDrawing, tintOf, titleOf, type Look } from '../lib/looks'
+  import { EMOJI, SOME_HEADERS, isDrawing, mergeLook, tintOf, titleOf, type Look } from '../lib/looks'
   import { imageOf, loadImage, lookOf, preview, setLook, sharedLook, showImage, shrink } from '../lib/looks.svelte'
   import { membersOf, store } from '../lib/store.svelte'
   import { COLORS, color } from '../lib/theme.svelte'
@@ -19,6 +19,8 @@
 
   const filled = (look?: Look | null): Look => ({ tint: null, header: null, image: null, position: 50, emoji: null, ...$state.snapshot(look) })
   let look = $state<Look>(untrack(() => filled(project.look)))
+  /** As it was when this opened, for who sees it. */
+  const opened = untrack(() => $state.snapshot({ me: project.look ?? null, all: sharedLook(project) ?? null })) as { me: Look | null; all: Look | null }
   /** New pictures, by their ID. */
   const added: Record<string, string> = {}
   let problem = $state('')
@@ -40,9 +42,9 @@
 
   function choose(me: boolean) {
     // What they changed already is for whom they choose now.
-    const untouched = same(result(look), result(filled(onlyMe ? project.look : sharedLook(project))))
+    const untouched = same(result(look), result(filled(onlyMe ? opened.me : opened.all)))
     onlyMe = me
-    if (untouched) look = filled(me ? project.look : sharedLook(project))
+    if (untouched) look = filled(me ? opened.me : opened.all)
   }
 
   const shade = $derived(color(look.tint ?? project.color))
@@ -81,8 +83,9 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
-    const next = result($state.snapshot(look) as Look)
     const current = onlyMe ? project.look : sharedLook(project)
+    // Others can change it too in the meantime.
+    const next = result(mergeLook(filled(onlyMe ? opened.me : opened.all), $state.snapshot(look) as Look, filled(current)))
     if (!same(next, result(filled(current))) || (!onlyMe && project.own_look)) void setLook(project, next, onlyMe, next?.image ? added[next.image] : undefined)
     onclose()
   }

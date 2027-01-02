@@ -218,3 +218,15 @@ private let today = "2026-01-07" // A Wednesday.
     #expect(Api.sessionCookie("other=1; Path=/, session=abc; HttpOnly") == "abc")
     #expect(Api.sessionCookie(nil) == nil)
 }
+
+@Test func keepsWhatSomeoneElseChangedInALook() {
+    var before = Look(), mine = Look(), now = Look()
+    (before.tint, before.header) = ("pink", "hills")
+    (now.tint, now.header, now.emoji) = ("pink", "city", "🎉")
+    #expect(mergeLook(before, before, now) == now)
+    (mine.tint, mine.header) = ("blue", "hills")
+    #expect(mergeLook(before, mine, now).map { [$0.tint, $0.header, $0.emoji] } == ["blue", "city", "🎉"])
+    (mine.header, mine.image, mine.position) = ("image", "x", 20)
+    #expect(mergeLook(before, mine, now).map { [$0.header, $0.image, $0.emoji] } == ["image", "x", "🎉"])
+    #expect(mergeLook(before, nil, before) == nil)
+}

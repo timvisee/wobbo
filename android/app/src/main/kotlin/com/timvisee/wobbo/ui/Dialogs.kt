@@ -73,13 +73,19 @@ fun Ui.editProject(project: Project? = null) = sheet(if (project != null) "Edit 
         val typed = name.trim()
         if (typed.isEmpty()) return
         if (project != null) {
-            val named =
-                if (onlyMe) jsonOf("own_name" to typed.takeIf { it != project.nameForAll }, "own_color" to color.takeIf { it != project.colorForAll })
-                else jsonOf("name" to typed, "color" to color)
+            // Only what they changed, as others can change the rest meanwhile.
+            val isNamed = typed != if (onlyMe) project.name else project.nameForAll
+            val isColored = color != if (onlyMe) project.color else project.colorForAll
+            val named = buildMap {
+                if (layout != project.layout) putAll(jsonOf("layout" to layout))
+                if (isNamed) putAll(if (onlyMe) jsonOf("own_name" to typed.takeIf { it != project.nameForAll }) else jsonOf("name" to typed))
+                if (isColored) putAll(if (onlyMe) jsonOf("own_color" to color.takeIf { it != project.colorForAll }) else jsonOf("color" to color))
+            }
             // Or they wouldn't see what they just changed.
             val plain = if (!onlyMe && (project.ownName != null || project.ownColor != null)) jsonOf("own_name" to null, "own_color" to null) else emptyMap()
-            val open = if (owner && together) jsonOf("members_edit" to others) else emptyMap()
-            actions.update(project, JsonObject(jsonOf("layout" to layout) + named + plain + open))
+            val open = if (owner && together && others != project.membersEdit) jsonOf("members_edit" to others) else emptyMap()
+            val input = named + plain + open
+            if (input.isNotEmpty()) actions.update(project, JsonObject(input))
         }
         val id = project?.id ?: actions.addProject(typed, color, layout)
         close()
@@ -274,6 +280,8 @@ fun Ui.pickEmoji(chosen: String?, onPick: (String) -> Unit) = sheet("Emoji", ful
 fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { close ->
     val project = state.project(id) ?: return@sheet close()
     var look by remember { mutableStateOf(project.look ?: Look()) }
+    /** As it was when this opened. */
+    val opened = remember { project }
     val together = !project.isInbox && state.membersOf(id).size > 1
     /** Whether they can change it for everyone. */
     val allowed = project.ownerId == state.me || project.membersEdit
@@ -283,7 +291,7 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
         val own = look.header == "image" && look.image != null
         return if (look.isPlain) null else look.copy(image = look.image.takeIf { own }, position = if (own) look.position ?: 50 else 0)
     }
-    fun current(me: Boolean) = if (me) project.look else project.lookForAll
+    fun Project.seen(me: Boolean) = (if (me) look else lookForAll)?.let(::cleaned)
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     /** The picture that `bytes` is of. */
     var picked by remember { mutableStateOf<String?>(null) }
@@ -353,7 +361,7 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
         if (together) {
             if (allowed) Select("Show this to", listOf(false to "Everyone", true to "Only me"), onlyMe) {
                 // What they changed already is for whom they choose now.
-                if (cleaned(look) == current(onlyMe)) look = current(it) ?: Look()
+                if (cleaned(look) == opened.seen(onlyMe)) look = opened.seen(it) ?: Look()
                 onlyMe = it
             }
             Small(if (onlyMe) "Only you see this look." else "Everyone in this project sees this, except those who chose their own.")
@@ -361,9 +369,9 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Button("Save", kind = Weight.Primary) {
-                val next = cleaned(look)
+                val next = mergeLook(opened.seen(onlyMe), cleaned(look), project.seen(onlyMe))
                 close()
-                if (next != current(onlyMe) || (!onlyMe && project.ownLook)) {
+                if (next != project.seen(onlyMe) || (!onlyMe && project.ownLook)) {
                     // Going back to the picture of the others can be done without the new one.
                     val added = bytes.takeIf { next?.image != null && next.image == picked }
                     if (added != null) launch { space.keepPicture(next!!.image!!, added) }

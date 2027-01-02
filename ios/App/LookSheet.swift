@@ -24,6 +24,8 @@ struct LookSheet: View {
     @Environment(\.dismiss) private var dismiss
     let project: Project
     @State private var look = Look()
+    /** As it was when this opened, for who sees it. */
+    @State private var opened: (me: Look?, all: Look?)
     @State private var picked: PhotosPickerItem?
     @State private var picture: Data?
     /** The one that `picture` is of. */
@@ -110,6 +112,7 @@ struct LookSheet: View {
         .sheet(isPresented: $findingEmoji) { EmojiPicker(chosen: look.emoji) { look.emoji = $0 } }
         .onAppear {
             onlyMe = isTogether && (!isAllowed || project.ownLook)
+            opened = (project.look, project.lookForAll)
             look = current ?? Look()
         }
         .onChange(of: picked) { _, item in
@@ -150,7 +153,7 @@ struct LookSheet: View {
     }
 
     private func save() {
-        let next = cleaned
+        let next = mergeLook(onlyMe ? opened.me : opened.all, cleaned, current)
         if next != current || (!onlyMe && project.ownLook) { space.setLook(project, next, onlyMe: onlyMe, picture: next?.image != nil && next?.image == pickedId ? picture : nil) }
         dismiss()
     }

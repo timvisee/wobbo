@@ -518,10 +518,11 @@ async fn administrators_choose_the_limits() {
         json!({ "max_wrong": 2 }),
         json!({ "wait_minutes": 0 }),
         json!({ "max_requests": -1 }),
+        json!({ "max_requests": 5 }),
     ] {
         anna.err("PATCH", "/admin/options", bad, 400).await;
     }
-    let options = json!({ "max_wrong": 3, "wait_minutes": 7, "max_requests": 20 });
+    let options = json!({ "max_wrong": 3, "wait_minutes": 7, "max_requests": 100 });
     anna.ok("PATCH", "/admin/options", options).await;
 
     let body = json!({ "email": "anna@example.com", "password": "guess guess" });
@@ -547,7 +548,7 @@ async fn administrators_choose_the_limits() {
         let answer = request(&server, from, "GET", "/auth", &[], Value::Null);
         answer.await.0.as_u16()
     };
-    for _ in 0..17 {
+    for _ in 0..97 {
         assert_eq!(look("192.0.2.1:1").await, 200);
     }
     assert_eq!(look("192.0.2.1:1").await, 429);

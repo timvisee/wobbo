@@ -27,8 +27,10 @@
     oncancel?: () => void
     /** How many people there are, as one may have used a link. */
     used?: number
+    /** Who to send it to, if that's known. */
+    to?: string
   }
-  let { path, adding = $bindable(false), oncancel, used }: Props = $props()
+  let { path, adding = $bindable(false), oncancel, used, to = '' }: Props = $props()
 
   const HOUR = 3_600_000
   const DAY = 24 * HOUR
@@ -58,6 +60,9 @@
     }
     loading = false
   }
+  $effect(() => {
+    if (adding && to) email = to
+  })
   $effect(() => {
     void used
     untrack(load)

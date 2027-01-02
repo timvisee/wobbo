@@ -31,6 +31,9 @@
   })
   let adding = $state(false)
   let problem = $state('')
+  const unknown = $derived(problem.startsWith('There is no account'))
+  /** Who got no further than that, for the invite. */
+  let invited = $state('')
   async function share(address: string, name = address) {
     if (adding) return false
     adding = true
@@ -78,13 +81,13 @@
         </div>
       {/if}
       {#if !inviting}
-        <button type="button" class="link row" onclick={() => { inviting = true; problem = '' }}><Icon name="link" size={16} />Create an invite link</button>
+        <button type="button" class="link row" onclick={() => { invited = unknown ? email : ''; inviting = true; problem = '' }}><Icon name="link" size={16} />Create an invite link</button>
       {:else}
         <p class="small muted">
           {store.user?.is_admin ? 'Whoever opens the link can create an account if they have none.' : 'The link is only for people who already have an account.'}
         </p>
       {/if}
-      <Invites path="/projects/{project.id}/invites" bind:adding={inviting} used={members.length} />
+      <Invites path="/projects/{project.id}/invites" bind:adding={inviting} used={members.length} to={invited} />
     {/if}
     {#if members.length > MANY}<input class="field" type="search" placeholder="Find someone among {members.length} people" aria-label="Find someone" bind:value={query} />{/if}
     <ul>

@@ -53,6 +53,33 @@ async fn remove(conn: &mut Conn, user_id: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Someone else renamed a label. Its color and being a favorite move along, unless
+/// the new one has those already.
+async fn follow(conn: &mut Conn, user_id: &str, from: &str, to: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO labels (user_id, name, color, favorite)
+         SELECT user_id, CAST($3 AS TEXT), color, favorite FROM labels
+         WHERE user_id = $1 AND name = $2 ON CONFLICT DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(from)
+    .bind(to)
+    .execute(&mut *conn)
+    .await?;
+    // They can still have the old one on tasks that aren't shared.
+    sqlx::query(
+        "DELETE FROM labels WHERE user_id = $1 AND name = $2 AND NOT EXISTS (
+             SELECT 1 FROM task_labels l JOIN tasks t ON t.id = l.task_id
+             JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
+             WHERE l.name = $2)",
+    )
+    .bind(user_id)
+    .bind(from)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Let everyone who shares a project with the user load the changes.
 async fn notify(app: &App, user_id: &str) -> Result<()> {
     let mut users: Vec<String> = sqlx::query_scalar(
@@ -87,6 +114,18 @@ pub async fn save(
     let mut tx = app.write().await?;
     if let Some(previous) = input.previous.filter(|previous| *previous != name) {
         walls::rename_label(&mut tx, &user.id, &previous, &name).await?;
+        // Who else has these tasks, and chose a color for the label.
+        let others: Vec<String> = sqlx::query_scalar(
+            "SELECT s.user_id FROM labels s WHERE s.name = $1 AND s.user_id <> $2 AND EXISTS (
+                 SELECT 1 FROM task_labels l JOIN tasks t ON t.id = l.task_id
+                 JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $2
+                 JOIN project_members o ON o.project_id = t.project_id AND o.user_id = s.user_id
+                 WHERE l.name = $1)",
+        )
+        .bind(&previous)
+        .bind(&user.id)
+        .fetch_all(&mut *tx)
+        .await?;
         let sql = format!(
             "INSERT INTO task_labels (task_id, name) SELECT task_id, CAST($3 AS TEXT)
              FROM task_labels WHERE {TASKS} ON CONFLICT DO NOTHING"
@@ -98,6 +137,9 @@ pub async fn save(
             .execute(&mut *tx)
             .await?;
         remove(&mut tx, &user.id, &previous).await?;
+        for other in others {
+            follow(&mut tx, &other, &previous, &name).await?;
+        }
     }
     sqlx::query(
         "INSERT INTO labels (user_id, name, color, favorite) VALUES ($1, $2, $3, $4)
