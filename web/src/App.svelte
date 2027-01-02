@@ -12,7 +12,7 @@
   import { hint, isOff } from './lib/shortcuts.svelte'
   import { openByItself, openedFor } from './lib/app-link.svelte'
   import { startReminders } from './lib/reminders.svelte'
-  import { confirmDeleteLabel } from './lib/actions'
+  import { confirmDeleteLabel, gone } from './lib/actions'
   import { clearSelection, isChoosing, selectAll, selectedCompleted, selectedTasks } from './lib/selection.svelte'
   import { change, connection, start } from './lib/sync.svelte'
   import { colorStatusBar, swipes, type Swipe } from './lib/touch'
@@ -175,7 +175,7 @@
       // Someone may open it again from the completed ones.
       elsewhere = shown = undefined
     } else if (shown === route.task) {
-      if (openName) toast(`“${openName}” isn’t here anymore. It was completed, deleted or moved.`)
+      if (openName && !gone.has(route.task)) toast(`“${openName}” isn’t here anymore. It was completed, deleted or moved.`)
       untrack(() => openTask(null))
     } else if (connection.loaded || !connection.online) {
       elsewhere = route.task

@@ -119,7 +119,12 @@ impl Options {
                 *current = value.clone();
             }
         }
-        serde_json::from_value(all)
+        let mut options: Self = serde_json::from_value(all)?;
+        // Older versions accepted less.
+        if (1..MIN_REQUESTS).contains(&options.max_requests) {
+            options.max_requests = MIN_REQUESTS;
+        }
+        Ok(options)
     }
 
     fn check(&self) -> Result<()> {
@@ -145,11 +150,6 @@ impl Options {
         }
         if self.name.trim().is_empty() {
             return Err(Error::bad("The name can't be empty"));
-        }
-        if self.max_requests != 0 && self.max_requests < MIN_REQUESTS {
-            return Err(Error::bad(format!(
-                "Requests per minute must be at least {MIN_REQUESTS}, or 0 for no limit"
-            )));
         }
         if !["system", "light", "dark"].contains(&self.theme.as_str()) {
             return Err(Error::bad("Unknown theme"));
@@ -287,6 +287,12 @@ impl App {
                 Value::String(text) => Value::String(text.trim().to_owned()),
                 value => value,
             };
+            let asked = value.as_i64().unwrap_or_default();
+            if name == "max_requests" && (1..MIN_REQUESTS).contains(&asked) {
+                return Err(Error::bad(format!(
+                    "Requests per minute must be at least {MIN_REQUESTS}, or 0 for no limit"
+                )));
+            }
             if value.is_null() {
                 changes.remove(&name);
             } else {
@@ -405,11 +411,7 @@ pub async fn limit_requests(
     request: Request,
     next: Next,
 ) -> Result<Response> {
-    // Older versions accepted less.
-    let max = match app.options().max_requests {
-        0 => 0,
-        max => max.max(MIN_REQUESTS),
-    };
+    let max = app.options().max_requests;
     if max > 0 {
         let key = format!("requests {}", network(&ip));
         if let Err(error) = app.guests.check(key, max as u32, 60_000) {

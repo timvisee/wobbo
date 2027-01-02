@@ -91,7 +91,7 @@ struct LookSheet: View {
                         if isAllowed {
                             Picker("Show this to", selection: Binding(get: { onlyMe }, set: { value in
                                 // What they changed already is for whom they choose now.
-                                if cleaned == current { look = (value ? project.look : project.lookForAll) ?? Look() }
+                                if cleaned == before { look = (value ? opened.me : opened.all) ?? Look() }
                                 onlyMe = value
                             })) {
                                 Text("Everyone").tag(false)
@@ -130,6 +130,7 @@ struct LookSheet: View {
     private var isTogether: Bool { !project.isInbox && space.state.isShared(project.id) }
     /** Whether they can change it for everyone. */
     private var isAllowed: Bool { project.ownerId == space.state.me || project.membersEdit }
+    private var before: Look? { onlyMe ? opened.me : opened.all }
     private var current: Look? { onlyMe ? project.look : project.lookForAll }
     /** Without what doesn't matter. */
     private var cleaned: Look? {
@@ -153,7 +154,7 @@ struct LookSheet: View {
     }
 
     private func save() {
-        let next = mergeLook(onlyMe ? opened.me : opened.all, cleaned, current)
+        let next = mergeLook(before, cleaned, current)
         if next != current || (!onlyMe && project.ownLook) { space.setLook(project, next, onlyMe: onlyMe, picture: next?.image != nil && next?.image == pickedId ? picture : nil) }
         dismiss()
     }

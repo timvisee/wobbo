@@ -24,6 +24,10 @@ struct RootView: View {
         _paths = State(initialValue: home == "inbox" ? [.today: state.data.inbox.map { [.project($0.id)] } ?? []] : [:])
     }
 
+    // With only what they need, as they would keep this view and themselves around otherwise.
+    private var adds: Act<NewTask> { opener.does { [adding = $adding] in adding.wrappedValue = $0 } }
+    private var opens: Act<Route> { opening.does { [paths = $paths, page = $page] in paths.wrappedValue[page.wrappedValue, default: []].append($0) } }
+
     var body: some View {
         TabView(selection: $page) {
             tab(.today, "Today", "star") { TodayView() }
@@ -33,7 +37,7 @@ struct RootView: View {
         }
         // Here, as switching between tabs would start the wait over.
         .background { TroubleWatch(trouble: trouble) }
-        .environment(\.add, opener.does { adding = $0 }).environment(selection).environment(\.calendar, space.state.calendar)
+        .environment(\.add, adds).environment(selection).environment(\.calendar, space.state.calendar)
         .onChange(of: page) { selection.clear() }
         .onChange(of: model.target, initial: true) { _, target in
             guard let target, model.space === space else { return }
@@ -55,7 +59,7 @@ struct RootView: View {
             // Something else can have been asked for in the meantime.
             if model.target == target { model.target = nil }
         }
-        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add, opener.does { adding = $0 }).environment(\.open, opening.does { paths[page, default: []].append($0) }).environment(\.calendar, space.state.calendar) }
+        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add, adds).environment(\.open, opens).environment(\.calendar, space.state.calendar) }
         .themed(space.state.settings.look, accent: space.state.accent)
         .alert("Something wasn’t saved", isPresented: $isTelling, presenting: space.problems.first) { problem in
             if let content = problem.content {

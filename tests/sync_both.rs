@@ -1489,6 +1489,9 @@ async fn merges_a_project_that_is_here_twice() {
     let path = format!("/projects/{}", own.as_str().unwrap());
     let mine = json!({ "own_name": "Yard", "own_color": "red" });
     ben.ok("PATCH", &path, mine).await;
+    // He is the only one there, so this is his.
+    let look = json!({ "look": { "tint": "blue", "emoji": "🌱" } });
+    ben.ok("PUT", &format!("{path}/look"), look).await;
     let path = format!("/projects/{}/sections", own.as_str().unwrap());
     let beds = ben.ok("POST", &path, json!({ "name": "Beds" })).await;
     let dig = json!({ "content": "Dig", "project_id": own, "section_id": beds["id"] });
@@ -1541,6 +1544,8 @@ async fn merges_a_project_that_is_here_twice() {
         assert_eq!(all[0]["id"], garden);
         assert_eq!(all[0]["own_name"], "Yard");
         assert_eq!(all[0]["own_color"], "red");
+        assert_eq!(all[0]["look"]["emoji"], "🌱");
+        assert_eq!(projects(&mut anna).await[0]["look"], Value::Null);
         assert_eq!(projects(&mut anna).await[0]["name"], "Garden");
         let found = tasks(&mut anna).await;
         let mut names: Vec<_> = found

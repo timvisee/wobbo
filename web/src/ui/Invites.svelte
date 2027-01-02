@@ -61,7 +61,7 @@
     loading = false
   }
   $effect(() => {
-    if (adding && to) email = to
+    if (adding && to && store.server.mail) email = to
   })
   $effect(() => {
     void used

@@ -761,6 +761,31 @@ impl<'a> Merging<'a> {
 
     /// The name, color and look that they chose for only themselves, unless the other has those too.
     async fn keep_own(&self, conn: &mut Conn) -> Result<()> {
+        // Without others, the look of the project is the one that they chose.
+        let alone = sqlx::query(
+            "UPDATE project_members SET own_look = (SELECT look FROM projects WHERE id = $1)
+             WHERE project_id = $1 AND user_id = $2 AND own_look IS NULL
+                AND (SELECT COUNT(*) FROM project_members WHERE project_id = $1) = 1
+                AND (SELECT look FROM projects WHERE id = $1) IS NOT NULL
+                AND (SELECT own_look FROM project_members WHERE project_id = $3 AND user_id = $2)
+                    IS NULL",
+        )
+        .bind(self.from)
+        .bind(self.user_id)
+        .bind(self.into)
+        .execute(&mut *conn)
+        .await?;
+        if alone.rows_affected() > 0 {
+            sqlx::query("UPDATE projects SET look = NULL WHERE id = $1")
+                .bind(self.from)
+                .execute(&mut *conn)
+                .await?;
+            sqlx::query("UPDATE project_images SET user_id = $1 WHERE project_id = $2")
+                .bind(self.user_id)
+                .bind(self.from)
+                .execute(&mut *conn)
+                .await?;
+        }
         sqlx::query(
             "UPDATE project_images SET project_id = $1 WHERE project_id = $2 AND user_id = $3
                 AND EXISTS (SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $3

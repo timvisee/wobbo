@@ -73,16 +73,16 @@ struct Pages<Content: View>: View {
         }
         .onChange(of: path) { selection?.clear() }
         // Links to other tasks stay in the app.
-        .environment(\.openURL, links.does { url in
+        .environment(\.openURL, links.does { [path = $path, space] url in
             guard let id = space.taskIn(url.absoluteString) else { return .systemAction }
-            if path.last != .task(id) { path.append(.task(id)) }
+            if path.wrappedValue.last != .task(id) { path.wrappedValue.append(.task(id)) }
             return .handled
         })
-        .environment(\.open, opening.does { route in if path.last != route { path.append(route) } })
-        .environment(\.replace, replacing.does { route in
+        .environment(\.open, opening.does { [path = $path] route in if path.wrappedValue.last != route { path.wrappedValue.append(route) } })
+        .environment(\.replace, replacing.does { [path = $path] route in
             var still = Transaction()
             still.disablesAnimations = true
-            withTransaction(still) { if path.isEmpty { path = [route] } else { path[path.count - 1] = route } }
+            withTransaction(still) { path.wrappedValue = path.wrappedValue.dropLast() + [route] }
         })
     }
 }
