@@ -74,7 +74,7 @@ test('a long text that could not be saved can be sent again', async ({ app }) =>
   const saved = async () => (await app.api('GET', '/admin/options')).options.announcement
   await expect.poll(saved).toBe('The server moves on Sunday')
   // Clicking on the name goes to the field, not to the button that resets it.
-  await expect(page.getByRole('button', { name: 'Reset Announcement' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Reset.*Announcement/ })).toBeVisible()
   await page.getByText('Announcement', { exact: true }).click()
   await expect(text).toBeFocused()
   expect(await saved()).toBe('The server moves on Sunday')

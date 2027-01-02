@@ -27,7 +27,7 @@ test('tells administrators that a backup failed, until it works again', async ({
 
   rmSync(backups)
   await page.goto(`${server.url}/admin/maintenance`)
-  await page.getByRole('button', { name: /^Run Back/ }).first().click()
+  await page.getByRole('button', { name: /^Run now: Back/ }).first().click()
   await expect.poll(() => existsSync(backups)).toBe(true)
   await expect(bar).toHaveCount(0)
   await page.context().close()

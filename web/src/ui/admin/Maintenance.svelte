@@ -93,7 +93,7 @@
       <p class="muted small">{job.available ? ABOUT[job.name].text : job.name === 'sync' ? 'Syncing with other apps is turned off in the settings.' : 'This doesn’t work with a database in memory.'}</p>
       {#if job.available}<p class={['small', { waits: true, failed: job.last?.failed && !job.running }]} aria-busy={job.running} role="status">{status(job)}</p>{/if}
     </div>
-    {#if job.available}<button type="button" class="btn" disabled={job.running} aria-label="Run {ABOUT[job.name].title}" onclick={() => start(job.name)}>Run now</button>{/if}
+    {#if job.available}<button type="button" class="btn" disabled={job.running} aria-label="Run now: {ABOUT[job.name].title}" onclick={() => start(job.name)}>Run now</button>{/if}
   </li>
 {/snippet}
 {#snippet saved(backup: Backup, what: string)}

@@ -41,7 +41,7 @@
         <button type="button" class="link" aria-label="Save {title} again" onclick={(event) => { event.preventDefault(); void save(key, unsaved[key]) }}>Try again</button>
       {/if}
       {#if shown!.changed.includes(key)}
-        <button type="button" class="link" aria-label="Reset {title}" onclick={(event) => { event.preventDefault(); void save(key, null) }}>Reset to {defaultText(shown!.defaults[key])}</button>
+        <button type="button" class="link" aria-label="Reset to {defaultText(shown!.defaults[key])}: {title}" onclick={(event) => { event.preventDefault(); void save(key, null) }}>Reset to {defaultText(shown!.defaults[key])}</button>
       {/if}</span>
   </span>
 {/snippet}
