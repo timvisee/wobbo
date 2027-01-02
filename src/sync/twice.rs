@@ -754,8 +754,52 @@ impl<'a> Merging<'a> {
         .bind(favorite)
         .bind(self.into)
         .bind(self.user_id)
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+        self.keep_own(conn).await
+    }
+
+    /// The name, color and look that they chose for only themselves, unless the other has those too.
+    async fn keep_own(&self, conn: &mut Conn) -> Result<()> {
+        sqlx::query(
+            "UPDATE project_images SET project_id = $1 WHERE project_id = $2 AND user_id = $3
+                AND EXISTS (SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $3
+                    AND own_look IS NULL)",
+        )
+        .bind(self.into)
+        .bind(self.from)
+        .bind(self.user_id)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query(
+            "UPDATE project_members SET
+                own_name = COALESCE(own_name, (SELECT m.own_name FROM project_members m
+                    WHERE m.project_id = $1 AND m.user_id = $2)),
+                own_color = COALESCE(own_color, (SELECT m.own_color FROM project_members m
+                    WHERE m.project_id = $1 AND m.user_id = $2)),
+                own_look = COALESCE(own_look, (SELECT m.own_look FROM project_members m
+                    WHERE m.project_id = $1 AND m.user_id = $2))
+             WHERE project_id = $3 AND user_id = $2",
+        )
+        .bind(self.from)
+        .bind(self.user_id)
+        .bind(self.into)
+        .execute(&mut *conn)
+        .await?;
+        // The picture is at the other now, and its name says that it was merged.
+        sqlx::query(
+            "UPDATE project_members SET own_name = NULL, own_color = NULL, own_look = NULL
+             WHERE project_id = $1 AND user_id = $2",
+        )
+        .bind(self.from)
+        .bind(self.user_id)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query("DELETE FROM project_images WHERE project_id = $1 AND user_id = $2")
+            .bind(self.from)
+            .bind(self.user_id)
+            .execute(conn)
+            .await?;
         Ok(())
     }
 }

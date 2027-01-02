@@ -52,7 +52,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Planning your day: a card that you were swiping could disappear when something got in between, such as a screenshot.
 - Undoing a completed repeating task makes tasks wait for it again, also in projects that you aren't in.
 - Undoing *Stop waiting* works for a task in a project that you aren't in.
-- Merging a project that you have twice leaves archived sections in the archive, and needs a recent sync of your own.
+- Merging a project that you have twice leaves archived sections in the archive, keeps the name and look of your own, and needs a recent sync of your own.
 - *Delete all* deletes all completed tasks, and not only the last 200.
 - Undoing a repeating task keeps what someone else completed after it.
 - A template that you are changing no longer goes to another account while syncing, and you can keep it as a project when the template is gone.
