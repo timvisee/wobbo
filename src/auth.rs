@@ -58,6 +58,8 @@ pub struct User {
     pub has_calendar: Flag,
     /// Tells the app who is new, to help them get started.
     pub created_at: i64,
+    /// When a demo account is deleted. Nothing for others.
+    pub demo_until: Option<i64>,
     #[sqlx(try_from = "String")]
     pub settings: Settings,
 }
@@ -111,7 +113,7 @@ impl Settings {
     }
 }
 
-const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings, u.created_at,
+const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings, u.created_at, u.demo_until,
         CASE WHEN u.password_hash IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_password,
         CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,
         CASE WHEN EXISTS (SELECT 1 FROM two_step x WHERE x.user_id = u.id AND x.enabled_at IS NOT NULL)
@@ -120,11 +122,15 @@ const SELECT_USER: &str = "SELECT u.id, u.email, u.name, u.is_admin, u.settings,
      FROM users u";
 
 impl User {
-    /// Load a user, unless the account is disabled.
+    /// Load a user, unless the account is disabled or its demo ended.
     pub async fn find(conn: &mut Conn, id: &str) -> Result<Option<Self>> {
-        let sql = format!("{SELECT_USER} WHERE u.id = $1 AND u.disabled = 0");
+        let sql = format!(
+            "{SELECT_USER} WHERE u.id = $1 AND u.disabled = 0
+             AND (u.demo_until IS NULL OR u.demo_until > $2)"
+        );
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(id)
+            .bind(now())
             .fetch_optional(conn)
             .await?)
     }
@@ -139,7 +145,8 @@ impl FromRequestParts<App> for User {
         let hash = hash_token(&token);
         let user: Self = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{SELECT_USER} JOIN sessions s ON s.user_id = u.id
-             WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled = 0"
+             WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.disabled = 0
+             AND (u.demo_until IS NULL OR u.demo_until > $2)"
         )))
         .bind(&hash)
         .bind(now())
@@ -165,6 +172,7 @@ impl FromRequestParts<App> for User {
         match parts.headers.get("x-wobbo-user") {
             Some(expected) if expected != user.id.as_str() => Err(expired()),
             _ => {
+                crate::demo_accounts::limit_changes(app, &user, parts)?;
                 crate::changes::set_actor(&user.id);
                 Ok(user)
             }
@@ -511,7 +519,8 @@ pub async fn start_session(
     let token = random_token();
     sqlx::query(
         "INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, created_at, last_used_at)
-         VALUES ($1, $2, $3, $4, $5, $5)",
+         SELECT $1, id, CASE WHEN demo_until < $3 THEN demo_until ELSE $3 END, $4, $5, $5
+         FROM users WHERE id = $2",
     )
         .bind(hash_token(&token))
         .bind(user_id)
@@ -556,6 +565,8 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
         "maintenance": options.closed(),
         // Older servers can't hand over signing in to an app.
         "app": true,
+        "demo": crate::demo_accounts::describe(&app),
+        "hide_sign_in": app.config.hide_sign_in,
         "sso": sso.map(|oidc| &oidc.name),
         "sso_button": sso.map(|oidc| &oidc.button),
         "sso_auto": sso.is_some_and(|oidc| oidc.auto_redirect),
@@ -1084,7 +1095,7 @@ async fn mail_reset(app: &App, email: &str) -> Result<()> {
     let user: Option<(String, i64)> = sqlx::query_as(
         "SELECT id, CASE WHEN password_hash IS NULL AND oidc_subject IS NOT NULL
              THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END
-         FROM users WHERE email = $1 AND disabled = 0",
+         FROM users WHERE email = $1 AND disabled = 0 AND demo_until IS NULL",
     )
     .bind(email)
     .fetch_optional(&mut *tx)

@@ -40,6 +40,25 @@ pub struct Config {
     pub secret_key: Option<String>,
     /// The API to sync with. Only differs in tests.
     pub sync_api: String,
+    /// Lets visitors open accounts to try things out.
+    pub demo: Option<Demo>,
+    /// Show only the demo on the sign-in page, unless the address ends with `?sign-in`.
+    pub hide_sign_in: bool,
+}
+
+/// See `demo_accounts.rs`.
+#[derive(Clone, Debug)]
+pub struct Demo {
+    /// How long an account stays.
+    pub hours: i64,
+    /// For the made up addresses of the accounts.
+    pub email_domain: String,
+    /// New accounts in a day, from one address. Zero for no limit.
+    pub per_address: u32,
+    /// At the same time. Zero for no limit.
+    pub max_accounts: i64,
+    /// Whether these accounts can make the server send email.
+    pub email: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -233,6 +252,15 @@ fn list(name: &str) -> Result<Vec<String>> {
     Ok(items)
 }
 
+/// A whole number. Without a maximum that people notice, as that is up to them.
+fn number(name: &str, default: u32, min: u32) -> Result<u32> {
+    let Some(text) = var(name)? else {
+        return Ok(default);
+    };
+    let number = text.parse().ok().filter(|number| *number >= min);
+    number.with_context(|| format!("WOBBO_{name} must be a number from {min}, not {text:?}"))
+}
+
 fn flag(name: &str, default: bool) -> Result<bool> {
     match var(name)?.as_deref() {
         None => Ok(default),
@@ -309,7 +337,12 @@ impl Config {
             smtp,
             secret_key: var("SECRET_KEY")?,
             sync_api: var("SYNC_API")?.unwrap_or_else(|| crate::sync::API.into()),
+            demo: Demo::from_env()?,
+            hide_sign_in: flag("HIDE_SIGN_IN", false)?,
         };
+        if config.hide_sign_in && config.demo.is_none() {
+            bail!("WOBBO_HIDE_SIGN_IN=true requires WOBBO_DEMO=true");
+        }
         let host = (config.public_url.strip_prefix("https://"))
             .or_else(|| config.public_url.strip_prefix("http://"))
             .context("WOBBO_PUBLIC_URL must start with https:// or http://")?;
@@ -352,6 +385,27 @@ impl Config {
 
     pub fn secure_cookies(&self) -> bool {
         self.public_url.starts_with("https://")
+    }
+}
+
+impl Demo {
+    fn from_env() -> Result<Option<Self>> {
+        let demo = Self {
+            hours: number("DEMO_HOURS", 24, 1)?.into(),
+            email_domain: var("DEMO_EMAIL_DOMAIN")?
+                .unwrap_or_else(|| "example.com".into())
+                .to_lowercase(),
+            per_address: number("DEMO_PER_ADDRESS", 50, 0)?,
+            max_accounts: number("DEMO_MAX_ACCOUNTS", 2000, 0)?.into(),
+            email: flag("DEMO_EMAIL", false)?,
+        };
+        let domain = &demo.email_domain;
+        if domain.len() > 200
+            || domain.contains(|c: char| !c.is_alphanumeric() && !"-.".contains(c))
+        {
+            bail!("WOBBO_DEMO_EMAIL_DOMAIN must be a name such as example.com, not {domain:?}");
+        }
+        Ok(flag("DEMO", false)?.then_some(demo))
     }
 }
 

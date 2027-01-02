@@ -56,12 +56,15 @@ async fn set_token(app: &App, user: &User, hash: Option<String>) -> Result<()> {
 pub async fn feed(State(app): State<App>, Path(file): Path<String>) -> Result<impl IntoResponse> {
     let token = file.strip_suffix(".ics").unwrap_or(&file);
     let mut tx = app.db.begin().await?;
-    let user_id: String =
-        sqlx::query_scalar("SELECT id FROM users WHERE calendar_token_hash = $1 AND disabled = 0")
-            .bind(hash_token(token))
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(Error::not_found)?;
+    let user_id: String = sqlx::query_scalar(
+        "SELECT id FROM users WHERE calendar_token_hash = $1 AND disabled = 0
+             AND (demo_until IS NULL OR demo_until > $2)",
+    )
+    .bind(hash_token(token))
+    .bind(now())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(Error::not_found)?;
     let projects: HashMap<String, String> = sqlx::query_as(
         "SELECT p.id, COALESCE(m.own_name, p.name) FROM projects p
          JOIN project_members m ON m.project_id = p.id AND m.user_id = $1

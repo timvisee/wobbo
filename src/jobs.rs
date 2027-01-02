@@ -200,9 +200,16 @@ impl App {
     /// Run what is due, until the server stops.
     pub async fn run_jobs(self) {
         let mut often = tokio::time::interval(Duration::from_secs(10 * 60));
+        let mut every_minute = tokio::time::interval(Duration::from_secs(60));
         while !self.shutdown.is_cancelled() {
             tokio::select! {
                 _ = self.shutdown.cancelled() => return,
+                _ = every_minute.tick() => {
+                    if !self.options().maintenance && let Err(error) = self.end_demos().await {
+                        tracing::warn!("failed to delete demo accounts: {error:?}");
+                    }
+                    continue;
+                }
                 _ = often.tick() => {}
             }
             if let Err(error) = self.run_due_jobs().await {
@@ -399,6 +406,11 @@ impl App {
             (
                 "DELETE FROM invites WHERE expires_at < $1 OR uses >= max_uses",
                 now,
+            ),
+            ("DELETE FROM demo_codes WHERE expires_at < $1", now),
+            (
+                "DELETE FROM audit_log WHERE by_demo = 1 AND at < $1",
+                now - crate::demo_accounts::KEEP_LOG_MS,
             ),
             (
                 "DELETE FROM audit_log WHERE at < $1",

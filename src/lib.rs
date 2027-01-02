@@ -15,6 +15,8 @@ mod calendar;
 mod changes;
 mod delivery;
 mod demo;
+mod demo_accounts;
+mod demo_tasks;
 mod error;
 mod events;
 mod guests;
@@ -188,10 +190,13 @@ impl App {
 
     /// Make someone administrator, for when nobody is anymore.
     pub async fn make_admin(&self, email: &str) -> anyhow::Result<()> {
-        let done = sqlx::query("UPDATE users SET is_admin = 1, disabled = 0 WHERE email = $1")
-            .bind(email.trim().to_lowercase())
-            .execute(&self.db)
-            .await?;
+        let done = sqlx::query(
+            "UPDATE users SET is_admin = 1, disabled = 0, demo_until = NULL
+             WHERE email = $1",
+        )
+        .bind(email.trim().to_lowercase())
+        .execute(&self.db)
+        .await?;
         anyhow::ensure!(
             done.rows_affected() > 0,
             "there is no account with this email address"
@@ -333,6 +338,9 @@ impl App {
             .route("/auth/forgot", post(auth::forgot_password))
             .route("/auth/sso", get(oidc::start))
             .route("/auth/sso/callback", get(oidc::callback))
+            .route("/auth/demo", post(demo_accounts::open))
+            .route("/auth/demo/code", post(demo_accounts::sign_in))
+            .route("/me/demo/code", post(demo_accounts::create_code))
             .route("/me", patch(auth::update_me))
             .route("/me/password", post(auth::change_password))
             .route("/me/email", post(auth::change_email))
@@ -532,6 +540,7 @@ impl App {
             )
             .route("/admin/users/{id}/sign-out", post(admin::sign_out_user))
             .route("/admin/users/{id}/reset", post(admin::reset_user))
+            .route("/admin/users/{id}/keep", post(demo_accounts::keep))
             .route("/admin/users/{id}/two-step", delete(two_step::clear_for))
             .layer(middleware::from_fn_with_state(
                 self.clone(),

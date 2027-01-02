@@ -29,9 +29,9 @@ const MAX_WRONG: u32 = 5;
 /// As authenticator apps expect it.
 const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 /// For backup codes, without letters that look like something else.
-const READABLE: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+pub const READABLE: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
-fn random_text(alphabet: &[u8; 32], length: usize) -> String {
+pub fn random_text(alphabet: &[u8; 32], length: usize) -> String {
     let mut bytes = vec![0; length];
     getrandom::fill(&mut bytes).expect("system randomness is available");
     let pick = |byte: &u8| char::from(alphabet[usize::from(byte % 32)]);

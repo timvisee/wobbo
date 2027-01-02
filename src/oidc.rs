@@ -558,7 +558,15 @@ async fn resolve(
     if let Some((id, disabled, subject)) = existing {
         // Linking on email alone would hand over accounts to whoever controls
         // the address at the provider, so it is opt-in.
-        if !config.link_by_email || !identity.email_verified || subject.is_some() {
+        // These addresses are made up.
+        let demo: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE id = $1 AND demo_until IS NOT NULL",
+        )
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let may_link = config.link_by_email && identity.email_verified && demo == 0;
+        if !may_link || subject.is_some() {
             return Err(Error::conflict(if app.config.password_login {
                 "There is already an account with your email address. Sign in with your password, then connect single sign-on in your settings."
             } else {
@@ -711,6 +719,8 @@ mod tests {
             smtp: None,
             secret_key: None,
             sync_api: String::new(),
+            demo: None,
+            hide_sign_in: false,
         }
     }
 

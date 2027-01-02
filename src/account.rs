@@ -18,10 +18,12 @@ use crate::{
 };
 
 /// Who a shared project of $1 goes to: the member with the oldest account, as
-/// IDs are in order of creation.
+/// IDs are in order of creation. Nobody gets those of a demo
+/// account, which end along with it.
 const NEXT: &str = "(SELECT MIN(m.user_id) FROM project_members m
      JOIN users u ON u.id = m.user_id AND u.disabled = 0
-     WHERE m.project_id = projects.id AND m.user_id <> $1)";
+     WHERE m.project_id = projects.id AND m.user_id <> $1
+         AND (SELECT demo_until FROM users WHERE id = $1) IS NULL)";
 
 /// Delete an account with everything that is only theirs. Shared projects go on,
 /// with someone else as owner. Returns who was in those.

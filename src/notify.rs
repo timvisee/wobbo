@@ -33,6 +33,7 @@ use crate::{
     config::Webhooks,
     db::{Conn, DAY_MS, Flag, new_id, now},
     delivery::{Outcome, allows_local, check_url},
+    demo_accounts,
     error::{Error, Result},
     mail::{self, Accent, Letter},
     notices, projects, push, tasks, waiting,
@@ -449,7 +450,8 @@ pub async fn address_without_email(
         return Ok(None);
     }
     let to = sqlx::query_scalar(
-        "SELECT email FROM users WHERE id = $1 AND disabled = 0 AND NOT EXISTS
+        "SELECT email FROM users WHERE id = $1 AND disabled = 0 AND demo_until IS NULL
+            AND NOT EXISTS
             (SELECT 1 FROM notify_targets WHERE user_id = $1 AND kind = 'email')",
     )
     .bind(user_id)
@@ -1775,7 +1777,7 @@ pub async fn show(State(app): State<App>, user: User, headers: HeaderMap) -> Res
         // Why the last one didn't arrive in this browser.
         "push_problem": here.flatten(),
         // Missing when the server can't send email.
-        "email": app.mail.enabled().then(|| json!({
+        "email": (app.mail.enabled() && !user.is_without_mail(&app)).then(|| json!({
             "address": user.email,
             "on": email.is_some(),
             "problem": email.flatten(),
@@ -1916,6 +1918,9 @@ pub async fn save_email(State(app): State<App>, user: User) -> Result<StatusCode
     if !app.mail.enabled() {
         return Err(Error::bad("Email isn't set up on this server"));
     }
+    if user.is_without_mail(&app) {
+        user.require_no_demo()?;
+    }
     let mut tx = app.write().await?;
     sqlx::query(
         "INSERT INTO notify_targets (id, user_id, kind, url, secret, created_at)
@@ -1999,6 +2004,11 @@ pub async fn save_push(
     require_on(&app)?;
     let local = allows_local(&app, user.is_admin.0);
     let url = check_url(&input.endpoint, local)?;
+    if user.is_demo() && !demo_accounts::is_push_service(&url) {
+        return Err(Error::bad(
+            "A demo account can only send notifications to a browser",
+        ));
+    }
     if push::Receiver::new(&input.p256dh, &input.auth).is_err() {
         return Err(Error::bad("This browser gave a key that can't be used"));
     }

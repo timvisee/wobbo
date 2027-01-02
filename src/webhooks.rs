@@ -24,6 +24,7 @@ use crate::{
     config::Webhooks,
     db::{Conn, DAY_MS, Flag, new_id, now},
     delivery::{self, Outcome},
+    demo_accounts,
     error::{Error, Result},
     options::has_room,
     projects::require_member,
@@ -523,7 +524,8 @@ pub async fn create(
         .bind(&user.id)
         .fetch_one(&mut *tx)
         .await?;
-    if !has_room(count, 1, app.options().max_webhooks) {
+    let max = user.at_most(app.options().max_webhooks, demo_accounts::MAX_WEBHOOKS);
+    if !has_room(count, 1, max) {
         return Err(Error::bad("You have too many webhooks, delete some first"));
     }
     let (id, secret) = (new_id(), new_secret());

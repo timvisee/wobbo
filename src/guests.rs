@@ -359,6 +359,11 @@ pub struct Limits {
 
 impl Limits {
     pub fn check(&self, key: String, max: u32, period: i64) -> Result<()> {
+        self.spend(key, 1, max, period)
+    }
+
+    /// The same for an amount of something.
+    pub fn spend(&self, key: String, amount: u32, max: u32, period: i64) -> Result<()> {
         let now = now();
         let mut counts = self.counts.lock().unwrap();
         // Not each time, or many addresses at once would make this slow.
@@ -371,7 +376,7 @@ impl Limits {
         if now - entry.1 >= period {
             *entry = (0, now, period);
         }
-        entry.0 = entry.0.saturating_add(1);
+        entry.0 = entry.0.saturating_add(amount);
         if entry.0 > max {
             return Err(Error::Client(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -552,6 +557,8 @@ impl Guest {
             // For the day after, without a connection.
             "timezone": self.owner.settings.text("timezone").unwrap_or("UTC"),
             "accent": self.owner.settings.text("accent"),
+            // Tells visitors what to think of it.
+            "demo_until": self.owner.demo_until,
             "sections": [],
             "tasks": [],
         });

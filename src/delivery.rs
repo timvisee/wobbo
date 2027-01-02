@@ -201,7 +201,8 @@ pub fn allows_local(app: &App, is_admin: bool) -> bool {
     match app.options().webhooks {
         Webhooks::Off | Webhooks::Public => false,
         Webhooks::Admins => is_admin,
-        Webhooks::Everyone => true,
+        // Visitors shouldn't get to what else is on that network.
+        Webhooks::Everyone => is_admin || app.config.demo.is_none(),
     }
 }
 

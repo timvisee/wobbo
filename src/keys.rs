@@ -21,6 +21,7 @@ use crate::{
     audit::{self, Area},
     auth::{User, clean_text, hash_token, random_token},
     db::{Conn, Flag, new_id, now},
+    demo_accounts,
     error::{Error, Result},
     options::has_room,
     projects::require_member,
@@ -223,6 +224,7 @@ impl FromRequestParts<App> for Key {
         let user = User::find(&mut conn, &row.user_id)
             .await?
             .ok_or_else(invalid)?;
+        crate::demo_accounts::limit_changes(app, &user, parts)?;
         crate::changes::set_actor(&user.id);
         // Precise enough, without writing for every request.
         if row.last_used_at.is_none_or(|at| at < now() - 60_000) {
@@ -298,7 +300,8 @@ pub async fn create(
         .bind(&user.id)
         .fetch_one(&mut *tx)
         .await?;
-    if !has_room(count, 1, app.options().max_keys) {
+    let max = user.at_most(app.options().max_keys, demo_accounts::MAX_KEYS);
+    if !has_room(count, 1, max) {
         return Err(Error::bad("You have too many keys, delete some first"));
     }
     let token = format!("{PREFIX}{}", random_token());

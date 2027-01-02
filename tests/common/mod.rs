@@ -58,6 +58,8 @@ pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
         smtp: None,
         secret_key: Some("a secret for tests".into()),
         sync_api: "http://127.0.0.1:1".into(),
+        demo: None,
+        hide_sign_in: false,
     };
     change(&mut config);
     App::new(config).await.unwrap()
@@ -109,6 +111,7 @@ impl Client<'_> {
         if !body.is_null() {
             request = request.header(header::CONTENT_TYPE, "application/json");
             content = body.to_string();
+            request = request.header(header::CONTENT_LENGTH, content.len());
         }
         let request = request.body(Body::from(content)).unwrap();
         let response = self.server.0.clone().oneshot(request).await.unwrap();

@@ -17,6 +17,7 @@ use crate::{
     audit::{self, Area},
     auth::{Settings, User, clean_email, clean_text, hash_token},
     db::{Conn, Flag, client_id, id_taken, now},
+    demo_accounts,
     error::{Error, Result},
     labels, look, notices, problems,
     sync::twice,
@@ -284,7 +285,7 @@ pub struct Everything {
 /// comments. The client filters and sorts locally, which keeps it fast.
 pub async fn everything(app: &App, user: User) -> Result<Everything> {
     let mut server = app.options().public();
-    server["mail"] = app.mail.enabled().into();
+    server["mail"] = (app.mail.enabled() && !user.is_without_mail(app)).into();
     let mut tx = app.db.begin().await?;
     if user.is_admin.0 {
         server["problems"] = problems::describe(&mut tx).await?;
@@ -607,9 +608,13 @@ pub async fn share(
             .bind(&email)
             .fetch_optional(&mut *tx)
             .await?;
-    let other = other.ok_or_else(|| {
+    let unknown = || {
         Error::bad("There is no account with this email address. Create an invite link instead.")
-    })?;
+    };
+    let other = other.ok_or_else(unknown)?;
+    if !demo_accounts::may_share(&app, &mut tx, &user, &other).await? {
+        return Err(unknown());
+    }
     let members: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM project_members WHERE project_id = $1 AND user_id = $2",
     )

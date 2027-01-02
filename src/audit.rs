@@ -49,8 +49,9 @@ pub const FAILED_SIGN_IN: &str = "Failed to sign in";
 /// Remember what a user did.
 pub async fn record(conn: &mut Conn, area: Area, user_id: &str, action: &str) -> Result<()> {
     sqlx::query(
-        "INSERT INTO audit_log (id, at, area, user_id, user_name, user_email, ip, action)
-         SELECT $1, $2, $3, u.id, u.name, u.email, $4, $5 FROM users u WHERE u.id = $6",
+        "INSERT INTO audit_log (id, at, area, user_id, user_name, user_email, ip, action, by_demo)
+         SELECT $1, $2, $3, u.id, u.name, u.email, $4, $5,
+             CASE WHEN u.demo_until IS NULL THEN 0 ELSE 1 END FROM users u WHERE u.id = $6",
     )
     .bind(new_id())
     .bind(now())

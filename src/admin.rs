@@ -44,6 +44,8 @@ struct Account {
     #[sqlx(try_from = "i64")]
     two_step: Flag,
     last_active_at: Option<i64>,
+    /// When a demo account is deleted.
+    demo_until: Option<i64>,
     /// Where they are signed in.
     sessions: i64,
     projects: i64,
@@ -103,6 +105,7 @@ pub async fn users(
         "" => "1 = 1",
         "admins" => "u.is_admin = 1",
         "disabled" => "u.disabled = 1",
+        "demo" => "u.demo_until IS NOT NULL",
         _ => return Err(Error::bad("Unknown filter")),
     };
     let matches = "($1 = '%%' OR lower(u.name) LIKE $1 ESCAPE '\\' OR u.email LIKE $1 ESCAPE '\\')";
@@ -130,6 +133,7 @@ pub async fn users(
         "users": users,
         "total": total,
         "password_login": app.config.password_login,
+        "demo": app.config.demo.is_some(),
         "admin_by_group": app.config.admin_by_group(),
     })))
 }
@@ -155,7 +159,7 @@ async fn accounts(conn: &mut Conn, ids: &[String]) -> Result<Vec<Account>> {
              CASE WHEN u.oidc_subject IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END AS has_sso,
              CASE WHEN EXISTS (SELECT 1 FROM two_step x WHERE x.user_id = u.id AND x.enabled_at IS NOT NULL)
                  THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS two_step,
-             u.last_active_at,
+             u.last_active_at, u.demo_until,
              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > $1) AS sessions,
              (SELECT COUNT(*) FROM project_members m JOIN projects p ON p.id = m.project_id
                 WHERE m.user_id = u.id AND p.is_inbox = 0) AS projects,
@@ -188,8 +192,21 @@ pub async fn name_of(conn: &mut Conn, id: &str) -> Result<String> {
     Ok(format!("{name} ({email})"))
 }
 
+/// Refuse for accounts that nobody should keep or get into another way.
+async fn require_normal(conn: &mut Conn, id: &str) -> Result<()> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = $1 AND demo_until IS NULL")
+            .bind(id)
+            .fetch_one(conn)
+            .await?;
+    if count == 0 {
+        return Err(Error::bad("Make this demo account a regular one first"));
+    }
+    Ok(())
+}
+
 /// Someone else may have changed your own access at the same time.
-async fn still_admin(conn: &mut Conn, admin: &User) -> Result<()> {
+pub async fn still_admin(conn: &mut Conn, admin: &User) -> Result<()> {
     let count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM users WHERE id = $1 AND is_admin = 1 AND disabled = 0",
     )
@@ -222,6 +239,7 @@ pub async fn update_user(
     still_admin(&mut tx, &admin.0).await?;
     let name = name_of(&mut tx, &id).await?;
     if let Some(is_admin) = input.is_admin {
+        require_normal(&mut tx, &id).await?;
         let subject: Option<Option<String>> =
             sqlx::query_scalar("SELECT oidc_subject FROM users WHERE id = $1")
                 .bind(&id)
@@ -283,6 +301,7 @@ pub async fn reset_user(
     auth::require_password_login(&app)?;
     let mut tx = app.write().await?;
     let name = name_of(&mut tx, &id).await?;
+    require_normal(&mut tx, &id).await?;
     let token = auth::create_reset(&mut tx, &id).await?;
     let action = format!("Created a password reset link for {name}");
     audit::record(&mut tx, Area::Accounts, &admin.0.id, &action).await?;
@@ -347,11 +366,14 @@ pub async fn delete_user(
     let mut tx = app.write().await?;
     still_admin(&mut tx, &admin.0).await?;
     let name = name_of(&mut tx, &id).await?;
-    let disabled: i64 = sqlx::query_scalar("SELECT disabled FROM users WHERE id = $1")
-        .bind(&id)
-        .fetch_one(&mut *tx)
-        .await?;
-    // Which can't be done to yourself either.
+    let disabled: i64 = sqlx::query_scalar(
+        "SELECT CASE WHEN demo_until IS NULL THEN disabled ELSE CAST(1 AS BIGINT) END
+         FROM users WHERE id = $1",
+    )
+    .bind(&id)
+    .fetch_one(&mut *tx)
+    .await?;
+    // Which can't be done to yourself either. Those for the demo go anyway.
     if disabled == 0 {
         return Err(Error::bad("Disable this account first"));
     }

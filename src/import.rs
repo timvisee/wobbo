@@ -436,7 +436,8 @@ pub async fn import(
                 false,
             )
             .await?;
-            look::restore(&mut tx, &import_id, project.look, project.image).await?;
+            let image = project.image.filter(|_| !user.is_demo());
+            look::restore(&mut tx, &import_id, project.look, image).await?;
             sqlx::query("UPDATE projects SET archived = $1 WHERE id = $2")
                 .bind(project.archived as i64)
                 .bind(&import_id)

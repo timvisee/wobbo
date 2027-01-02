@@ -212,6 +212,9 @@ pub async fn update(
     Json(input): Json<Change>,
 ) -> Result<StatusCode> {
     let look = input.look.map(Look::clean).transpose()?.flatten();
+    if input.data.is_some() {
+        user.require_no_demo()?;
+    }
     let data = input.data.map(|data| check_image(&data).map(|()| data));
     let data = data.transpose()?;
     let mut tx = app.write().await?;
@@ -256,6 +259,9 @@ pub async fn update_own(
 ) -> Result<StatusCode> {
     let look = input.look.map(Look::clean).transpose()?.flatten();
     let mut look = look.unwrap_or_default();
+    if input.data.is_some() {
+        user.require_no_demo()?;
+    }
     let data = input.data.map(|data| check_image(&data).map(|()| data));
     let data = data.transpose()?;
     let mut tx = app.write().await?;

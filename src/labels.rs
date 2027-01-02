@@ -104,6 +104,26 @@ pub struct SaveLabel {
     pub favorite: bool,
 }
 
+pub async fn insert(
+    conn: &mut Conn,
+    user_id: &str,
+    name: &str,
+    color: &str,
+    favorite: bool,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO labels (user_id, name, color, favorite) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id, name) DO UPDATE SET color = $3, favorite = $4",
+    )
+    .bind(user_id)
+    .bind(name)
+    .bind(color)
+    .bind(favorite as i64)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn save(
     State(app): State<App>,
     user: User,
@@ -141,16 +161,7 @@ pub async fn save(
             follow(&mut tx, &other, &previous, &name).await?;
         }
     }
-    sqlx::query(
-        "INSERT INTO labels (user_id, name, color, favorite) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (user_id, name) DO UPDATE SET color = $3, favorite = $4",
-    )
-    .bind(&user.id)
-    .bind(&name)
-    .bind(color)
-    .bind(input.favorite as i64)
-    .execute(&mut *tx)
-    .await?;
+    insert(&mut tx, &user.id, &name, color, input.favorite).await?;
     tx.commit().await?;
     notify(&app, &user.id).await?;
     Ok(StatusCode::NO_CONTENT)

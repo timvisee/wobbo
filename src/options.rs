@@ -21,6 +21,7 @@ use crate::{
     auth::{Admin, ClientIp, network},
     config::{Config, Webhooks},
     db::{Conn, DAY_MS},
+    demo_accounts,
     error::{Error, Result},
 };
 
@@ -353,6 +354,30 @@ impl App {
         project_id: &str,
         adding: usize,
     ) -> Result<()> {
+        let demo: Option<String> = sqlx::query_scalar(
+            "SELECT u.id FROM projects p JOIN users u ON u.id = p.owner_id
+             WHERE p.id = $1 AND u.demo_until IS NOT NULL",
+        )
+        .bind(project_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some(owner) = demo {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT (SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id = t.project_id
+                     WHERE p.owner_id = $1)
+                 + (SELECT COUNT(*) FROM deleted_tasks t JOIN projects p ON p.id = t.project_id
+                     WHERE p.owner_id = $1)",
+            )
+            .bind(owner)
+            .fetch_one(&mut *conn)
+            .await?;
+            let max = demo_accounts::MAX_TASKS;
+            if !has_room(count, adding, max) {
+                return Err(Error::bad(format!(
+                    "A demo account can have at most {max} tasks"
+                )));
+            }
+        }
         let max = self.options().max_tasks;
         if max == 0 {
             return Ok(());
@@ -376,14 +401,29 @@ impl App {
         if self.has_room_for_project(conn, user_id).await? {
             return Ok(());
         }
+        let max = self.most_projects(conn, user_id).await?;
         Err(Error::bad(format!(
-            "You can have at most {} projects on this server",
-            self.options().max_projects
+            "You can have at most {max} projects on this server"
         )))
     }
 
+    /// Zero is no limit.
+    async fn most_projects(&self, conn: &mut Conn, user_id: &str) -> Result<i64> {
+        let demo: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE id = $1 AND demo_until IS NOT NULL",
+        )
+        .bind(user_id)
+        .fetch_one(conn)
+        .await?;
+        Ok(match (self.options().max_projects, demo) {
+            (max, 0) => max,
+            (0, _) => demo_accounts::MAX_PROJECTS,
+            (max, _) => max.min(demo_accounts::MAX_PROJECTS),
+        })
+    }
+
     pub async fn has_room_for_project(&self, conn: &mut Conn, user_id: &str) -> Result<bool> {
-        let max = self.options().max_projects;
+        let max = self.most_projects(conn, user_id).await?;
         if max == 0 {
             return Ok(true);
         }

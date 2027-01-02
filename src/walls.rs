@@ -450,6 +450,7 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
         "people": names, "projects": projects, "label_colors": colors, "tasks": tasks,
         // Tells the page to load itself again after an update.
         "version": assets::version("wall.html"),
+        "demo_until": owner.demo_until,
     }))
 }
 

@@ -90,6 +90,9 @@ fn mail_to(app: &App, user: &User, input: &NewInvite) -> Result<Option<String>> 
     if email.is_empty() {
         return Ok(None);
     }
+    if user.is_without_mail(app) {
+        user.require_no_demo()?;
+    }
     if !app.mail.enabled() {
         return Err(Error::bad("Email isn't set up on this server"));
     }
