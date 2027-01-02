@@ -1,4 +1,6 @@
 /* The tour, see "The tour" in docs/development.md. */
+/* Only the face on the light header, which is almost the color of the icon. */
+.badge rect { fill: light-dark(#ff7e6700, #ff7e67); }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* One that is hidden isn't loaded either. */
 .shot, .stop { display: none; }

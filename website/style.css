@@ -52,13 +52,13 @@ nav a { text-decoration: none; font-weight: 600; font-size: 1rem; padding-block:
 nav a:hover { text-decoration: underline; }
 nav .logo { margin-right: auto; font: 400 1.5625rem/1 var(--serif); display: flex; align-items: center; gap: 0.625rem; }
 nav .logo:hover { text-decoration: none; }
-nav .logo { transition: color 0.2s; }
+nav[aria-label=Pages] a { transition: color 0.2s; }
 .badge { width: 2.125rem; height: auto; flex: none; transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.6, 1); }
 .badge rect { fill: #ff7e67; transition: fill 0.2s; }
 .badge circle { fill: #3a1420; transform-box: fill-box; transform-origin: center; }
 .badge path { fill: none; stroke: #3a1420; stroke-width: 40; stroke-linecap: round; stroke-linejoin: round; }
 /* Lights up and blinks. Pressing and letting go are other animations, so he blinks again for those. */
-nav .logo:is(:hover, :focus-visible) { color: oklch(from currentColor calc(l + 0.13) calc(c * 1.5) h); }
+nav[aria-label=Pages] a:is(:hover, :focus-visible) { color: oklch(from currentColor calc(l + 0.13) calc(c * 1.5) h); }
 nav .logo:is(:hover, :focus-visible) .badge { transform: rotate(-4deg) scale(1.07); }
 nav .logo:is(:hover, :focus-visible) rect { fill: #ffa08e; }
 nav .logo:is(:hover, :focus-visible) circle { animation: logo-blink 0.4s 0.08s; }
