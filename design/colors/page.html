@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wobbo warm colors</title>
+<meta name="claude:search" content="A second round of brand colors for Wobbo, a todo app with a round mascot: warm and cozy ones around apricot. Pick a color and the whole page follows: a working landing page, pictures of the app, icon and logo, in light and dark. Also shows the app with each accent that people can choose, and shows which colors similar apps use. Color picker, brand palette explorer.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+@font-face { font-family: 'Young Serif'; src: url(shared/young-serif.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Figtree; src: url(shared/figtree.woff2) format('woff2'); font-weight: 300 900; font-display: swap; }
+:root { --serif: 'Young Serif', Georgia, serif; scroll-padding-top: 84px; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--page, #fff8f5); color: var(--ink, #3a1420); font: 17px/1.5 Figtree, system-ui, sans-serif; overflow-x: clip; transition: background .25s, color .25s; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; } ul, ol { list-style: none; }
+h1, h2 { font-family: var(--serif); font-weight: 400; line-height: 1.07; text-wrap: balance; }
+h1 { font-size: clamp(34px, 5vw, 52px); } h2 { font-size: clamp(28px, 3.6vw, 42px); } h3 { font-size: 19px; line-height: 1.3; }
+img, svg { display: block; max-width: 100%; height: auto; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+section, header { padding: clamp(40px, 6vw, 84px) max(5vw, 16px); } section > *, header > * { max-width: 1240px; margin-inline: auto; }
+.soft { color: var(--soft); } .lead { max-width: 64ch; margin-top: 12px; margin-inline: 0; } section > .lead, header > .lead { margin-inline: auto; max-width: 1240px; } .lead span { display: block; max-width: 66ch; }
+.tint { background: var(--tint); transition: background .25s; }
+/* Nine stripes, each with its own Wobbo. */
+#line { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#line button { background: var(--c); color: var(--i); padding: clamp(80px, 12vw, 165px) 0 20px; display: grid; justify-items: center; gap: 10px; font-weight: 700; font-size: 16px; transition: padding .25s; }
+#line svg { width: min(190px, 88%); }
+#line [aria-pressed=true] { padding-top: clamp(50px, 8vw, 110px); padding-bottom: clamp(50px, 5vw, 75px); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
+#line button:focus-visible { outline-offset: -5px; }
+#bar { position: sticky; top: 0; z-index: 5; background: var(--card); box-shadow: 0 1px 0 var(--line); padding: 8px max(5vw, 16px); }
+#bar > div { max-width: 1240px; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#dots { display: flex; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+#dots button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; } #dots i { width: 30px; height: 30px; border-radius: 9px; background: var(--c); }
+#dots [aria-pressed=true] { box-shadow: inset 0 0 0 2.5px var(--ink); }
+#now { font: 400 22px/1 var(--serif); margin-right: auto; }
+.seg[hidden] { display: none; } .seg { display: inline-flex; flex-wrap: wrap; background: var(--tint); border-radius: 14px; padding: 3px; flex: none; } .seg button { min-height: 44px; padding: 0 15px; border-radius: 11px; font-weight: 600; font-size: 16px; }
+#about > * { margin-inline: 0; width: 100%; }
+.tint .seg { background: var(--page); }
+.seg [aria-pressed=true] { background: var(--button); color: var(--onbutton); }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 24px; }
+#about { padding-inline: max(5vw, 16px, calc(50vw - 620px)); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(24px, 5vw, 72px); align-items: start; }
+#about h2 + p { font-size: 21px; margin-top: 6px; } #about h3 { margin-top: 20px; }
+.chips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 18px; overflow: hidden; } .chips div { padding: 54px 10px 10px; font-size: 14px; line-height: 1.3; } .chips b { display: block; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; margin-top: 24px; } .facts dt { color: var(--soft); font-size: 15px; } .facts dd { font-weight: 700; font-size: 19px; }
+.near { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 4px; } .near span { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; } .near i { width: 22px; height: 22px; border-radius: 7px; }
+#frame { background: var(--line); border-radius: 18px; overflow: hidden; position: relative; margin-inline: auto; box-shadow: 0 0 0 1px var(--line); } #frame iframe { border: 0; transform-origin: 0 0; display: block; position: absolute; inset: 0 auto auto 0; }
+.app { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px; } .app figure { grid-column: span 3; } .app .big { grid-column: span 4; } .app .tall { grid-column: span 2; } .app img { border-radius: 12px; box-shadow: 0 0 0 1px var(--line), 0 14px 36px #0002; width: 100%; } .app .tall img { height: 100%; object-fit: cover; object-position: top; } .app .tall { display: flex; flex-direction: column; } .app .tall div { flex: 1; position: relative; min-height: 0; } .app .tall img { position: absolute; inset: 0; }
+figcaption { font-size: 15px; color: var(--soft); margin-top: 8px; }
+#ways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; } #ways img { width: 100%; border-radius: 10px; margin-bottom: 12px; box-shadow: 0 0 0 1px var(--line); } #ways figcaption { font-weight: 700; color: inherit; font-size: 17px; margin: 0; }
+.brand { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; } .brand > div { border-radius: 20px; min-height: 210px; display: grid; place-items: center; align-content: center; padding: 22px; }
+.logo { display: flex; align-items: center; gap: 10px; font: 400 clamp(36px, 4.6vw, 54px)/1 var(--serif); } .logo img { width: 1.6em; }
+.sizes { display: flex; align-items: end; gap: 18px; flex-wrap: wrap; } .moods { display: flex; flex-wrap: wrap; justify-content: center; } .moods img { width: 96px; }
+.note { display: flex; gap: 12px; align-items: center; background: #fff; color: #1b1b1f; border-radius: 20px; padding: 13px 15px; width: 100%; font-size: 15px; line-height: 1.35; } .note b { display: block; }
+#shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 16px 10px; } #shelf li { display: grid; justify-items: center; align-content: start; gap: 6px; font-size: 13px; line-height: 1.2; text-align: center; } #shelf i, #shelf svg { width: 62px; height: 62px; border-radius: 15px; } #shelf .me { font-weight: 800; } #shelf .me svg { outline: 3px solid var(--ink); outline-offset: 3px; }
+#grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; } #grid button { display: block; text-align: left; width: 100%; font-weight: 700; } #grid img { width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); margin-bottom: 7px; } #grid [aria-pressed=true] img { box-shadow: 0 0 0 4px var(--ink); } #grid.narrow { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.know { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px clamp(24px, 4vw, 60px); margin-top: 28px; }
+.rank { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 28px; } .rank button { background: var(--c); color: var(--i); border-radius: 22px; padding: 22px; text-align: left; display: grid; gap: 8px; align-content: start; } .rank svg { width: 130px; margin-left: -12px; } .rank b { font: 400 27px/1.1 var(--serif); }
+@media (max-width: 760px) {
+  #line { grid-template-columns: repeat(2, minmax(0, 1fr)); } #line button, #line [aria-pressed=true] { padding: 18px 0; } #line svg { width: 110px; }
+  #now { display: none; } #ways { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } #about, .brand, .avoid, .know, .rank { grid-template-columns: minmax(0, 1fr); } #grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .app figure, .app .big { grid-column: 1 / -1; } .app .tall { grid-column: 2 / 6; } .app .tall img { position: static; } .chips div { padding: 40px 7px 8px; font-size: 13px; }
+  .seg { flex: 0 1 auto; } #mode { flex: none; } .seg button, #bar .seg button { padding: 0 11px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header><h1>Three warm ones left</h1><p class="lead"><span>Apricot, ripe apricot and toffee, now all with the same cheeks, belly and colors around them, so that only the shade differs. Buttons in the app are a warm green. Coral is here to compare.</span></p></header>
+<div id="line" role="group" aria-label="Colors"></div>
+<div id="bar"><div><span id="now" aria-live="polite"></span><div id="dots" role="group" aria-label="Color"></div><div class="seg" id="mode" role="group" aria-label="Theme of the examples"><button data-v="0">Light</button><button data-v="1">Dark</button></div></div></div>
+<section><div class="top"><h2>All next to each other</h2><div class="seg" id="what" role="group" aria-label="What to compare"><button data-v="hills">In the hills</button><button data-v="site">Landing</button></div></div><div id="grid"></div></section>
+<section id="about" class="tint"></section>
+<section><div class="top"><h2>The landing page</h2><div class="seg" id="size" role="group" aria-label="Screen"><button data-v="wide">Computer</button><button data-v="phone">Phone</button></div></div><div id="frame"><iframe id="site" title="The landing page in this color"></iframe></div><p class="soft" style="margin-top:12px">This is the real page, so scroll in it and play with it. It always shows a summer day, or night in dark.</p></section>
+<section class="tint"><div class="top"><h2>The app</h2><div class="seg" id="own" role="group" aria-label="Color of the buttons in the app"><button data-v="mix">Warm green</button><button data-v="own">Wobbo’s color</button><button data-v="now">As it is now</button></div></div><div class="app" id="app"></div></section>
+<section><div class="top"><div><h2>Everyone can choose the buttons</h2><p class="lead"><span>People can already pick an accent in the appearance settings, and that keeps working. Warm green would replace the green of today as the one you start with, and Wobbo’s own color would be a new choice.</span></p></div></div><div id="ways"></div></section>
+<section class="tint"><div class="top"><h2>Icon, logo and moods</h2></div><div class="brand" id="brand"></div></section>
+<section><div class="top"><div><h2>Between the other apps</h2><p class="lead"><span>The leading color of 33 todo, chore and habit apps, from their icon in the App Store. Look for Wobbo: the more he stands out, the better.</span></p></div></div><ul id="shelf"></ul></section>
+<section class="tint"><h2>What changed since round one</h2><ul class="know">
+<li><h3>Cheeks with a hint of pink</h3><p>They were there, but almost the same color as his skin. Now they’re a touch rosier, and still subtle.</p></li>
+<li><h3>A second color in the belly and arms</h3><p>It leans towards red or orange instead of only being darker, like light from a low sun.</p></li>
+<li><h3>Cozier company</h3><p>Plum for the kitchen on the landing page, and creamier backgrounds in the app.</p></li>
+<li><h3>Not more yellow</h3><p>Mango and marmalade look lovely, but those are Donetick and OurHome, both apps for chores. So apricot went brighter and a touch redder instead.</p></li>
+</ul></section>
+<section><h2>What I would pick</h2><div class="rank" id="rank"></div></section>
+<section class="tint"><h2>How to read this</h2><p class="lead"><span class="soft">The pictures are of the real app with example tasks, recolored. Those on a phone show the web app, also where the website normally has the Android and iPhone apps. Only the color of Wobbo and the accent change: priorities, projects and the landscape stay as they are. “Distance” is measured in OKLab, times 100: as a rule of thumb, 5 looks alike and 12 is clearly something else. Coral shows the app as it is today.</span></p></section>
+<script>
+{
+/*DATA*/
+const $ = (id) => document.getElementById(id), root = document.documentElement, system = matchMedia('(prefers-color-scheme: dark)')
+const has = (id) => ALL.find((c) => c.id === id)
+let color = has(location.hash.slice(1)) ?? has('ripe'), chosen = null, size = innerWidth < 700 ? 'phone' : 'wide', what = 'hills', own = 'mix'
+const dark = () => chosen ?? (root.dataset.theme ? +(root.dataset.theme === 'dark') : +system.matches)
+const pic = (c, name) => globalThis.PICS?.[c.id]?.[name] ?? 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+const way = (c, how) => how === 'own' ? c : how === 'mix' ? { id: 'mix' } : ALL[0]
+const shot = (c, name) => pic(c, name + (dark() ? '-dark' : ''))
+const icon = (c, px) => `<svg viewBox="0 0 512 512" width="${px}" height="${px}" aria-hidden="true"><rect width="512" height="512" rx="116" fill="${c.skin}"/><circle cx="172" cy="206" r="34" fill="${c.ink}"/><path d="M282 206l34 34 68-76M150 316c50 74 162 74 212 0" fill="none" stroke="${c.ink}" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+const face = (c) => `<svg viewBox="52 130 408 270" aria-hidden="true" fill="none" stroke="${c.ink}" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"><g fill="${c.blush}" opacity="${c.cheeks}" stroke="none"><ellipse cx="94" cy="292" rx="38" ry="26"/><ellipse cx="418" cy="292" rx="38" ry="26"/></g><circle cx="172" cy="206" r="34" fill="${c.ink}" stroke="none"/><path d="M282 206l34 34 68-76M150 316c50 74 162 74 212 0"/></svg>`
+const pressed = (box, test) => { for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', test(b)) }
+$('line').innerHTML = ALL.map((c) => `<button data-c="${c.id}" style="--c:${c.skin};--i:${c.ink}">${face(c)}${c.name}</button>`).join('')
+$('dots').innerHTML = ALL.map((c) => `<button data-c="${c.id}" aria-label="${c.name}" title="${c.name}" style="--c:${c.skin}"><i></i></button>`).join('')
+$('rank').innerHTML = [['ripe', 'My pick. Calm, but with enough color to cheer you up, also as a small icon.'], ['apricot', 'If relaxed is what counts most. Keep in mind that Donetick looks a lot like it.'], ['toffee', 'If you want cozy more than cheerful.']]
+  .map(([id, why]) => { const c = has(id); return `<button data-c="${id}" style="--c:${c.skin};--i:${c.ink}">${face(c)}<b>${c.name}</b><span>${why}</span></button>` }).join('')
+function fit() {
+  const frame = $('frame'), site = $('site'), phone = size === 'phone', space = frame.parentElement.clientWidth - parseFloat(getComputedStyle(frame.parentElement).paddingLeft) * 2
+  const w = phone ? 390 : 1280, h = phone ? 780 : 800, k = Math.min(phone ? 1 : 9, Math.min(1240, space) / w)
+  site.style.width = w + 'px'; site.style.height = h + 'px'; site.style.transform = `scale(${k})`
+  frame.style.width = w * k + 'px'; frame.style.height = h * k + 'px'
+}
+function grid() {
+  $('grid').className = what === 'phone' ? 'narrow' : ''
+  $('grid').innerHTML = ALL.map((c) => `<button data-c="${c.id}" aria-pressed="${c === color}"><img src="${shot(c, what)}" alt="" loading="lazy" width="${what === 'phone' ? 540 : 1280}" height="${what === 'hills' ? 670 : 764}">${c.name}</button>`).join('')
+  pressed($('what'), (b) => b.dataset.v === what)
+}
+function draw() {
+  const c = color, d = dark()
+  for (const [k, v] of Object.entries(c.vars[d])) root.style.setProperty('--' + k, v)
+  document.body.style.colorScheme = d ? 'dark' : 'light'
+  const dot = $('dots').children[ALL.indexOf(c)]; $('dots').scrollLeft = dot.offsetLeft - $('dots').offsetLeft - 60
+  $('now').textContent = c.name
+  for (const id of ['line', 'dots']) pressed($(id), (b) => b.dataset.c === c.id)
+  pressed($('mode'), (b) => +b.dataset.v === d); pressed($('size'), (b) => b.dataset.v === size)
+  $('about').innerHTML = `<div><h2>${c.name}</h2><p class="soft">${c.mood}</p><h3>Why yes</h3><p>${c.good}</p><h3>Why not</h3><p>${c.bad}</p></div>
+<div><div class="chips">${[['Wobbo', c.skin, c.ink], ['Ink', c.ink, '#fff'], ['Buttons', c.accent[0], '#fff'], ['In dark', c.accent[1], '#14161a'], ['Kitchen', c.band, '#fff']].map(([n, b, f]) => `<div style="background:${b};color:${f}"><b>${n}</b>${b}</div>`).join('')}</div>
+<dl class="facts"><div style="grid-column:1/-1"><dt>Nearest apps, by distance</dt><dd class="near">${c.near.map((n) => `<span><i style="background:${n.color}"></i>${n.name} ${n.far}</span>`).join('')}</dd></div><div><dt>Apps around it, within 12</dt><dd>${c.around} of ${OTHERS.length}</dd></div><div><dt>Contrast of the face</dt><dd>${c.face} to 1</dd></div><div><dt>Contrast of buttons on white</dt><dd>${c.text} to 1</dd></div><div><dt>Distance from buttons to overdue</dt><dd>${c.overdue}${c.overdue < 8 ? ', too close' : c.overdue < 12 ? ', a bit close' : ', fine'}</dd></div></dl></div>`
+  const src = `${c.id}-${d ? 'dark' : 'light'}.html`
+  if ($('site').getAttribute('src') !== src) $('site').src = src
+  $('app').innerHTML = [['today', 'Today', 'big'], ['phone', 'On a phone', 'tall'], ['plan', 'Plan my day'], ['board', 'A project as a board'], ['stats', 'Statistics'], ['wall', 'Wall display']].map(([n, t, k = '']) => `<figure class="${k}"><div><img src="${shot(way(c, own), n)}" alt="${t} in ${c.name.toLowerCase()}" loading="lazy" width="${n === 'phone' ? 540 : 1280}" height="${n === 'phone' ? 1200 : 800}"></div><figcaption>${t}</figcaption></figure>`).join('')
+  $('own').hidden = c === ALL[0]; pressed($('own'), (b) => b.dataset.v === own)
+  $('ways').innerHTML = [['mix', 'plan', 'Warm green, to start with'], ['own', 'plan', 'Wobbo’s color, new'], ['mix', 'plan-blue', 'Blue'], ['mix', 'plan-violet', 'Violet'], ['mix', 'plan-rose', 'Rose'], ['mix', 'plan-amber', 'Amber'], ['mix', 'plan-slate', 'Slate'], ['now', 'plan', 'The green of today']].filter(([how]) => how !== 'own' || c !== ALL[0]).map(([how, name, t]) => `<figure><img src="${shot(way(c, how), name)}" alt="Plan my day" width="1280" height="800"><figcaption>${t}</figcaption></figure>`).join('')
+  const logo = `<span class="logo"><img src="${pic(c, 'wobbo-hello')}" alt="" width="86" height="86">Wobbo</span>`
+  $('brand').innerHTML = `<div style="background:#fff;color:${c.ink}">${logo}</div><div style="background:${c.ink};color:#fff">${logo}</div><div style="background:${c.skin};color:${c.ink}"><span class="logo">Wobbo</span></div>
+<div style="background:#fff"><span class="sizes">${[96, 56, 32, 18].map((px) => icon(c, px)).join('')}</span></div><div style="background:linear-gradient(160deg,#5d6f8f,#a9a0b8)"><span class="note">${icon(c, 42)}<span><b>Take out the bins</b>Home, today at 19:30</span></span></div><div style="background:var(--card)"><span class="moods">${['calm', 'happy', 'puzzled', 'sleepy'].map((m) => `<img src="${pic(c, `wobbo-${m}`)}" alt="" width="96" height="96">`).join('')}</span></div>`
+  const turn = (h) => (h + 10) % 360
+  $('shelf').innerHTML = [...OTHERS, { ...c, me: 1 }].sort((a, b) => turn(a.hue) - turn(b.hue)).map((o) => o.me ? `<li class="me">${icon(c, 62)}Wobbo</li>` : `<li><i style="background:${o.color}"></i>${o.name}</li>`).join('')
+  grid(); fit()
+}
+document.addEventListener('click', ({ target }) => {
+  const pick = target.closest('[data-c]'), seg = target.closest('.seg button')
+  if (pick) { const far = pick.closest('#rank'); color = has(pick.dataset.c); history.replaceState(null, '', '#' + color.id); draw(); if (far) $('bar').nextElementSibling.scrollIntoView() }
+  if (!seg) return
+  const box = seg.parentElement.id
+  if (box === 'mode') chosen = +seg.dataset.v, draw()
+  if (box === 'own') own = seg.dataset.v, draw()
+  if (box === 'size') size = seg.dataset.v, pressed($('size'), (b) => b === seg), fit()
+  if (box === 'what') what = seg.dataset.v, grid()
+})
+addEventListener('hashchange', () => { const c = has(location.hash.slice(1)); if (c) color = c, draw() })
+addEventListener('resize', fit)
+system.addEventListener('change', draw)
+const theme = new MutationObserver(draw)
+theme.observe(root, { attributeFilter: ['data-theme'] })
+draw()
+// The pictures of a color are in one file. Those of the chosen one come first.
+const load = (id) => new Promise((done) => { const s = document.createElement('script'); s.src = id + '.js'; s.onload = s.onerror = done; document.head.append(s) })
+const all = async () => { for (const c of [color, ALL[0], ...ALL.filter((c) => c !== color && c !== ALL[0])]) if (!globalThis.PICS?.[c.id]) { await load(c.id); if (c === color || c === ALL[0]) draw(); else grid() } }
+load('mix').then(draw).then(all)
+}
+</script>
+</body>
+</html>
