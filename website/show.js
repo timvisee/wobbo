@@ -54,9 +54,17 @@
     list.style.maxHeight = `${height}px`
     more(height)
   }
-  const more = (height) => list.classList.toggle('peeking', list.scrollTop + height < list.scrollHeight - 4)
+  /** Fades the sides where there is more to scroll to. */
+  const fade = (part, before, after) => {
+    // Browsers can stop a part of a pixel before the end.
+    for (const [side, left] of [['--before', before], ['--after', after]]) part.style.setProperty(side, `${left < 2 ? 0 : Math.min(44, left)}px`)
+  }
+  const more = (height) => fade(list, list.scrollTop, list.scrollHeight - list.scrollTop - height)
+  const examples = get('demo-examples'), pills = () => fade(examples, examples.scrollLeft, examples.scrollWidth - examples.clientWidth - examples.scrollLeft)
+  examples.addEventListener('scroll', pills, { passive: true })
+  new ResizeObserver(pills).observe(examples)
   list.addEventListener('scroll', () => more(list.clientHeight), { passive: true })
-  new MutationObserver(() => { fit(); list.scrollTop = 0 }).observe(list, { childList: true })
+  new MutationObserver(fit).observe(list, { childList: true })
   // The text may take more lines with the real fonts.
   document.fonts.ready.then(() => { fit(); if (!calm.matches) measure() })
 

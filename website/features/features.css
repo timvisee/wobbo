@@ -50,7 +50,8 @@
 
 @media (max-width: 860px) {
   .all { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; padding-top: 1.5rem; }
-  .all > nav { position: static; display: flex; gap: 1.25rem; overflow-x: auto; margin-inline: calc(-1 * max(5vw, 1.125rem)); padding-inline: max(5vw, 1.125rem); scrollbar-width: none; }
+  .all > nav { position: static; display: flex; gap: 1.25rem; overflow-x: auto; margin-inline: calc(-1 * max(5vw, 1.125rem)); padding-inline: max(5vw, 1.125rem); scrollbar-width: none;
+    --mask: linear-gradient(90deg, transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent); -webkit-mask: var(--mask); mask: var(--mask); }
   .all > nav a { flex: none; padding-block: 0.6875rem; }
   .asking .all > nav { display: none; }
 }

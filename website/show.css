@@ -22,7 +22,7 @@
 .stage .try .text p { color: inherit; }
 .stage .demo { color: var(--ink); box-shadow: 0 24px 60px light-dark(#0f3c5a33, #0008); }
 .stage #demo-list { min-height: 8.375rem; max-height: 8.375rem; overflow: hidden auto; scrollbar-width: none; transition: max-height 0.3s; }
-.stage #demo-list.peeking { -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent); mask: linear-gradient(#000 calc(100% - 44px), transparent); }
+.stage #demo-list { overflow-anchor: none; --mask: linear-gradient(transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent); -webkit-mask: var(--mask); mask: var(--mask); }
 
 /* Wobbo, close and from a distance. */
 #wobbo { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -90,7 +90,8 @@
 @media (max-width: 560px) {
   .stage { --scene: 71.875rem; }
   .stage .try .text p { display: none; }
-  #demo-examples { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -0.875rem; }
+  #demo-examples { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -0.875rem; padding-inline: 0.875rem;
+    --mask: linear-gradient(90deg, transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent); -webkit-mask: var(--mask); mask: var(--mask); }
   #demo-examples button { flex: none; }
   .stage #demo-list { min-height: 4.4375rem; max-height: 4.4375rem; margin-top: 0.5rem; }
 }

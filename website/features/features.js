@@ -34,6 +34,16 @@
   // Coming back to the page, browsers fill in what was typed.
   if (field.value) find()
 
+  // On a small screen, the subjects are on one line. Its sides fade where there are more.
+  const subjects = document.querySelector('.all > nav')
+  const fade = () => {
+    const before = subjects.scrollLeft, after = subjects.scrollWidth - subjects.clientWidth - before
+    for (const [side, left] of [['--before', before], ['--after', after]]) subjects.style.setProperty(side, `${left < 2 ? 0 : Math.min(56, left)}px`)
+  }
+  subjects.addEventListener('scroll', fade, { passive: true })
+  new ResizeObserver(fade).observe(subjects)
+  document.fonts.ready.then(fade)
+
   const links = new Map([...document.querySelectorAll('.all > nav a')].map((link) => [link.hash.slice(1), link]))
   const watcher = new IntersectionObserver((seen) => {
     for (const { target, isIntersecting } of seen) links.get(target.id)?.classList.toggle('here', isIntersecting)

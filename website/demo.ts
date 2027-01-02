@@ -5,7 +5,7 @@ import { parse, type Kind } from '../web/src/lib/quickadd'
 
 const PROJECTS = ['Home', 'Work', 'Groceries', 'Trip to Norway'].map((name) => ({ id: name, name }))
 const PEOPLE = ['Robin', 'Sam', 'Alex'].map((name) => ({ id: name, name, email: `${name.toLowerCase()}@example.com` }))
-const KINDS: Record<Kind, string> = { wait: 'when', repeat: 'when', date: 'when', time: 'when', priority: 'priority', project: 'project', section: 'project', label: 'label', person: 'person' }
+const KINDS: Record<Kind, string> = { wait: 'when', task: 'project', repeat: 'when', date: 'when', time: 'when', priority: 'priority', project: 'project', section: 'project', label: 'label', person: 'person' }
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const input = get<HTMLInputElement>('demo-input')
@@ -39,6 +39,26 @@ function draw() {
   mirror.scrollLeft = input.scrollLeft
 }
 
+const rows = () => [...list.children] as HTMLElement[]
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+
+/** What is done goes below the rest, and back to its own place when it isn't. */
+function sort() {
+  const before = new Map(rows().map((row) => [row, row.offsetTop]))
+  const rank = (row: HTMLElement) => (row.classList.contains('done') ? 1e6 : 0) - Number(row.dataset.at)
+  const focused = document.activeElement as HTMLElement | null, { scrollTop } = list
+  list.append(...rows().sort((a, b) => rank(a) - rank(b)))
+  list.scrollTop = scrollTop
+  // Moving it takes the focus away.
+  if (focused !== document.activeElement) focused?.focus({ preventScroll: true })
+  if (calm.matches) return
+  for (const [row, top] of before) {
+    const far = top - row.offsetTop
+    if (far) row.animate([{ transform: `translateY(${far}px)` }, { transform: 'none' }], { duration: 350, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' })
+  }
+}
+
+let count = 0
 function add(text: string, fresh = false) {
   const task = read(text)
   if (!task.content) return
@@ -47,7 +67,11 @@ function add(text: string, fresh = false) {
   check.type = 'button'
   check.setAttribute('aria-label', `Complete ${task.content}`)
   check.setAttribute('aria-pressed', 'false')
-  check.onclick = () => check.setAttribute('aria-pressed', String(row.classList.toggle('done')))
+  check.onclick = () => {
+    row.classList.remove('fresh')
+    check.setAttribute('aria-pressed', String(row.classList.toggle('done')))
+    sort()
+  }
   const details = element('small', '')
   const say = (text: string | false | undefined, className = '') => text && details.append(element('span', text, className))
   say(task.wait_until && `Hidden until ${formatDate(task.wait_until, task.today)}`, 'when')
@@ -59,8 +83,9 @@ function add(text: string, fresh = false) {
   const text_ = element('div', '')
   text_.append(element('b', task.content), details)
   row.append(check, text_)
+  row.dataset.at = String(++count)
   list.prepend(row)
-  while (list.children.length > 5) list.lastElementChild!.remove()
+  list.scrollTop = 0
 }
 
 add('Book the ferry next friday #Trip to Norway p2')
