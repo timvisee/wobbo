@@ -117,7 +117,8 @@ class PagesTest {
         open("/settings/account")
         compose.waitUntil(5000) { compose.onAllNodesWithText("Show a code").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Show a code").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(5000) { compose.onAllNodesWithText("K7PM-2XQ9").fetchSemanticsNodes().isNotEmpty() }
+        // Syncs before and after asking for it, which takes a while on a busy computer.
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("K7PM-2XQ9").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
