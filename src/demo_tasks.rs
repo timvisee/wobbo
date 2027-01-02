@@ -327,7 +327,7 @@ impl Filler<'_> {
     /// A board for three, with tasks that wait for each other.
     async fn trip(&mut self) -> Result<()> {
         let (user, sam, alex) = (self.user, self.sam, self.alex);
-        let look = ("blue", "hills", "🏔️");
+        let look = ("blue", "mountains", "🏔️");
         let sections = &["Ideas", "To arrange", "Booked"];
         let (trip, sections) = self
             .project("Trip to Norway", look, "board", &[sam, alex], sections)

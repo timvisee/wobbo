@@ -95,8 +95,11 @@ test('scrolls to the end of the sign-in page on small screens', async ({ page, d
     await page.goto(demo.url + '/?sign-in')
     const last = page.getByRole('button', { name: 'Forgot your password?' })
     await expect(last).not.toBeInViewport()
-    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
-    await expect(last).toBeInViewport({ ratio: 1 })
+    // The page can still grow while it loads.
+    await expect(async () => {
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+      await expect(last).toBeInViewport({ ratio: 1, timeout: 500 })
+    }).toPass()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   }
 })

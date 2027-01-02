@@ -340,7 +340,7 @@ async fn groceries(robin: &mut Person, sam: &mut Person) -> Result<()> {
 
 /// A board, with tasks that wait for each other.
 async fn trip(robin: &mut Person, sam: &mut Person) -> Result<()> {
-    let look = json!({ "tint": "blue", "header": "hills", "emoji": "🏔️" });
+    let look = json!({ "tint": "blue", "header": "mountains", "emoji": "🏔️" });
     let project =
         json!({ "name": "Trip to Norway", "color": "blue", "layout": "board", "look": look });
     let (trip, sections) = robin
