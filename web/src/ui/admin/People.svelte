@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ago } from '../../lib/activity'
   import { ask, type Account, type People } from '../../lib/admin'
+  import { timeLeft } from '../../lib/demo'
   import { format, localDate } from '../../lib/dates'
   import { askFirst } from '../../lib/question.svelte'
   import { store } from '../../lib/store.svelte'
@@ -15,7 +16,7 @@
   import Loading from '../Loading.svelte'
 
   const SORTS = { active: 'Last active', joined: 'Newest first', name: 'Name', completed: 'Most completed', tasks: 'Most open tasks' }
-  const FILTERS = { '': 'Everyone', admins: 'Administrators', disabled: 'Disabled' }
+  const FILTERS = { '': 'Everyone', admins: 'Administrators', disabled: 'Disabled', demo: 'Demo accounts' }
   let data = $state.raw<People>()
   /** With the links that still work, and the form for a new one. */
   let dialog = $state(false)
@@ -23,6 +24,8 @@
   let reset = $state<{ name: string; link: string }>()
   let deleting = $state<Account>()
   let typed = $state('')
+  /** A demo account to turn into a normal one. */
+  let keeping = $state<Account>()
   let text = $state('')
   /** What to search for, once typing stops. */
   let words = $state('')
@@ -90,12 +93,22 @@
     event.preventDefault()
     if (await act('DELETE', deleting!, '', undefined, `The account of ${deleting!.name} is deleted`)) deleting = undefined
   }
+  async function keepAccount(event: SubmitEvent) {
+    event.preventDefault()
+    const user = keeping!
+    const result = await act('POST', user, '/keep', { email: typed }) as { token: string | null } | undefined
+    if (!result) return
+    keeping = undefined
+    toast(`${user.name} has a regular account now`)
+    if (result.token) reset = { name: user.name, link: `${location.origin}/reset/${result.token}` }
+  }
   async function signOutEveryone() {
     if (!(await askFirst({ title: 'Sign out everyone else?', text: 'On all of their devices. They can sign in again.', button: 'Sign out everyone', danger: true }))) return
     if (await ask('POST', '/admin/sign-out')) toast('Everyone else is signed out')
     await load()
   }
   const facts = (user: Account) => [
+    user.demo_until && `Deleted in ${timeLeft(user.demo_until, Date.now())}`,
     user.last_active_at ? `Active ${ago(user.last_active_at, Date.now(), store.today)}` : 'Never signed in',
     `Joined ${format(localDate(user.created_at), { day: 'numeric', month: 'short', year: 'numeric' })}`,
     user.has_sso && 'Single sign-on',
@@ -120,7 +133,7 @@
   <div class="row tools">
     <input class="field" type="search" placeholder="Find someone" aria-label="Find someone" bind:value={text} />
     <select class="field" aria-label="Which" bind:value={only}>
-      {#each Object.entries(FILTERS) as [value, name] (value)}<option {value}>{name}</option>{/each}
+      {#each Object.entries(FILTERS).filter(([value]) => value !== 'demo' || data?.demo || only === 'demo') as [value, name] (value)}<option {value}>{name}</option>{/each}
     </select>
     <select class="field" aria-label="Order" bind:value={sort}>
       {#each Object.entries(SORTS) as [value, name] (value)}<option {value}>{name}</option>{/each}
@@ -133,6 +146,7 @@
         <div class="grow">
           <p class="truncate"><strong>{user.name}</strong>
             {#if user.id === store.user?.id}<span class="tag">You</span>{/if}
+            {#if user.demo_until}<span class="tag demo">Demo</span>{/if}
             {#if user.is_admin}<span class="tag accent">Administrator</span>{/if}
             {#if user.disabled}<span class="tag danger">Disabled</span>{/if}</p>
           <p class="small muted truncate">{user.email}</p>
@@ -152,10 +166,12 @@
               <div class="menu" onclick={close}>
                 <a href="/admin/log" onclick={() => (log.person = { id: user.id, name: user.name })}><Icon name="list" size={16} />Show in the log</a>
                 <!-- Otherwise this is up to the provider for single sign-on. -->
-                {#if !(data?.admin_by_group && user.has_sso)}
+                {#if user.demo_until}
+                  <button type="button" onclick={() => { typed = ''; keeping = user }}><Icon name="user" size={16} />Make regular account…</button>
+                {:else if !(data?.admin_by_group && user.has_sso)}
                   <button type="button" onclick={() => set(user, { is_admin: !user.is_admin }, `${user.name} is ${user.is_admin ? 'no longer' : 'now'} an administrator`)}><Icon name="shield" size={16} />{user.is_admin ? 'Remove administrator' : 'Make administrator'}</button>
                 {/if}
-                {#if data?.password_login}
+                {#if data?.password_login && !user.demo_until}
                   <button type="button" onclick={() => resetPassword(user)}><Icon name="key" size={16} />Create password reset link</button>
                 {/if}
                 {#if user.two_step}
@@ -166,7 +182,7 @@
                 {/if}
                 <hr />
                 <button type="button" class={{ danger: !user.disabled }} onclick={() => set(user, { disabled: !user.disabled }, user.disabled ? `${user.name} can sign in again` : `${user.name} is signed out, and can’t sign in anymore`)}><Icon name="lock" size={16} />{user.disabled ? 'Enable account' : 'Disable account'}</button>
-                {#if user.disabled}
+                {#if user.disabled || user.demo_until}
                   <button type="button" class="danger" onclick={() => { typed = ''; deleting = user }}><Icon name="trash" size={16} />Delete account…</button>
                 {/if}
               </div>
@@ -192,6 +208,16 @@
 {#if reset}
   <Modal title="Password reset" onclose={() => (reset = undefined)}>
     <div class="body"><p>Send this link to {reset.name}. It works once, for 24 hours.</p><CopyLink link={reset.link} /></div>
+  </Modal>
+{/if}
+{#if keeping}
+  <Modal title="Make {keeping.name} a regular account?" onclose={() => (keeping = undefined)}>
+    <form class="body" onsubmit={keepAccount}>
+      <p>It isn’t deleted anymore, and gets everything that other accounts have. Everything in it stays.</p>
+      <label class="stack">Their email address<input class="field" type="email" required autocomplete="off" bind:value={typed} /></label>
+      {#if data?.password_login}<p class="muted small">You get a link to send to them, to choose a password.</p>{/if}
+      <button class="btn primary">Make regular account</button>
+    </form>
   </Modal>
 {/if}
 {#if deleting}
@@ -222,6 +248,7 @@
   .disabled :is(.grow, dl) { opacity: 0.6; }
   .tag { margin-left: 5px; padding: 1px 7px; border-radius: 99px; background: var(--bg-hover); font-size: 12px; color: var(--muted); }
   .tag.accent { background: var(--accent-soft); color: var(--accent); }
+  .tag.demo { background: color-mix(in srgb, var(--soon) 18%, transparent); color: var(--text); }
   .tag.danger { color: var(--danger); }
   dl { display: grid; grid-template-columns: repeat(4, 62px); margin: 0; text-align: right; }
   dt { font-size: 12px; color: var(--muted); }

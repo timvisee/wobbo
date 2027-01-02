@@ -112,7 +112,7 @@
         {#if look.image}
           <label title="Your picture"><input type="radio" name="header" class="visually-hidden" value="image" bind:group={look.header} aria-label="Your picture" /><span class="tile"><img src={imageOf(look)} alt="" /></span></label>
         {/if}
-        <label class="upload"><input type="file" accept="image/*" class="visually-hidden" onchange={pick} disabled={busy} aria-label="Choose a picture" /><span class="tile"><Icon name="plus" size={16} />{busy ? 'One moment' : look.image ? 'Another' : 'Picture'}</span></label>
+        {#if !store.user?.demo_until}<label class="upload"><input type="file" accept="image/*" class="visually-hidden" onchange={pick} disabled={busy} aria-label="Choose a picture" /><span class="tile"><Icon name="plus" size={16} />{busy ? 'One moment' : look.image ? 'Another' : 'Picture'}</span></label>{/if}
         <button type="button" class="tile more" aria-haspopup="dialog" aria-label="More headers" onclick={() => (browsing = true)}><Icon name="plus" size={16} />More</button>
       </div>
       {#if look.header === 'image'}

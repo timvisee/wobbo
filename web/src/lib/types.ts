@@ -15,6 +15,8 @@ export interface User {
   /** Signing in with the password takes a code too. */
   two_step: boolean
   created_at: number
+  /** When a demo account is deleted. Nothing for others. */
+  demo_until?: number | null
   /** See `settings()`, which fills in the defaults. */
   settings?: Partial<Settings>
 }
@@ -122,6 +124,10 @@ export interface AuthInfo {
   sso_auto: boolean
   /** To sign out at the provider too. */
   sso_logout: string | null
+  /** Visitors can open an account for a while, which could have this name. */
+  demo?: { hours: number; name: string } | null
+  /** Show only the demo, unless the address ends with `?sign-in`. */
+  hide_sign_in?: boolean
   /** What administrators want visitors to read. */
   text: string
   name: string

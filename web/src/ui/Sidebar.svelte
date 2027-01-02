@@ -22,6 +22,7 @@
   import { hint, lettersWork } from '../lib/shortcuts.svelte'
   import type { Project } from '../lib/types'
   import Avatar from './Avatar.svelte'
+  import DemoPill from './DemoPill.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import ProjectMark from './ProjectMark.svelte'
   import Popover from './Popover.svelte'
@@ -176,6 +177,7 @@
 {/snippet}
 
 <nav aria-label="Main">
+  {#if store.user!.demo_until}<DemoPill until={store.user!.demo_until} />{/if}
   <div class="top row">
     <Popover class="account">
       {#snippet button()}<Avatar id={store.user!.id} name={store.user!.name} size={26} /><strong class="truncate">{store.user!.name}</strong><Icon name="down" size={14} />{/snippet}

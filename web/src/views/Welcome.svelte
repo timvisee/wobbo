@@ -11,6 +11,7 @@
   import { countChanges } from '../lib/local'
   import { start } from '../lib/sync.svelte'
   import { toast } from '../lib/toasts.svelte'
+  import DemoWelcome from '../ui/DemoWelcome.svelte'
   import Icon from '../ui/Icon.svelte'
   import Linkify from '../ui/Linkify.svelte'
   import Loading from '../ui/Loading.svelte'
@@ -110,6 +111,11 @@
   countChanges().then((count) => (waiting = count))
 
   const canCreate = $derived(auth.open_signup || !!invite?.allow_signup)
+  /** Not for who follows a link, or is already busy with something else. */
+  const isPlain = $derived(!isInvite && !isReset && !isConfirm && !auth.needs_setup && !auth.maintenance)
+  const demo = $derived(isPlain && !creating && !forgot && !askingCode ? auth.demo : undefined)
+  /** The rest is only for who knows about it, such as an administrator. */
+  const onlyDemo = $derived(!!demo && !!auth.hide_sign_in && !new URLSearchParams(location.search).has('sign-in'))
   const register = $derived(auth.needs_setup || (creating && canCreate))
   /** They choose a password after opening a link in an email. */
   const mailsLink = $derived(register && !auth.needs_setup && auth.verify_email)
@@ -117,7 +123,7 @@
   const asking = $derived((isReset ? expired : forgot) && !register)
   /** A link to choose a new password that works. */
   const choosing = $derived(isReset && !!resetting && !expired)
-  const hasForm = $derived(auth.password_login && !(asking && !auth.forgot_password) && (!isReset || choosing || asking) && !(isInvite && retry) && (!isConfirm || (!!confirming && !expired)))
+  const hasForm = $derived(auth.password_login && !onlyDemo && !(asking && !auth.forgot_password) && (!isReset || choosing || asking) && !(isInvite && retry) && (!isConfirm || (!!confirming && !expired)))
   async function askForLink() {
     busy = true
     error = ''
@@ -132,6 +138,7 @@
   // Type right away, except where that makes a keyboard cover half of the page.
   $effect(() => {
     void [register, asking, choosing, askingCode, backup]
+    if (demo) return
     if (matchMedia('(pointer: fine)').matches) (form?.querySelector<HTMLInputElement>(given && !register && !asking ? '[type=password]' : 'input:not([readonly])') ?? form?.querySelector('input'))?.focus()
   })
 
@@ -145,7 +152,7 @@
       keep('signed-out', 'yes', sessionStorage)
       return auth.sso_logout
     }
-    if (auth.sso_auto && !signedOut && !error && !location.search.includes('sso_error') && !isInvite && !isReset && !isConfirm) return ssoLink(location.pathname + location.search)
+    if (auth.sso_auto && !auth.demo && !signedOut && !error && !location.search.includes('sso_error') && !isInvite && !isReset && !isConfirm) return ssoLink(location.pathname + location.search)
   })
   if (leaving) location.replace(leaving)
 
@@ -222,7 +229,7 @@
   <main>
     <Mascot mood={auth.maintenance ? 'working' : (isReset || isInvite || isConfirm) && expired ? 'puzzled' : 'hello'} size={84} />
     <h1>
-      {#if opening}Opening your {isInvite ? 'invite' : 'link'}{:else if (isReset || isConfirm) && expired}This link no longer works{:else if isReset}Choose a new password{:else if isConfirm}{confirming?.new ? 'Choose a password' : 'Confirm your email address'}{:else if sentTo && mailsLink}Check your email{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else if askingCode}Enter your code{:else}Sign in to {serverName()}{/if}
+      {#if opening}Opening your {isInvite ? 'invite' : 'link'}{:else if (isReset || isConfirm) && expired}This link no longer works{:else if isReset}Choose a new password{:else if isConfirm}{confirming?.new ? 'Choose a password' : 'Confirm your email address'}{:else if sentTo && mailsLink}Check your email{:else if asking}Forgot your password?{:else if auth.needs_setup}Set up {serverName()}{:else if register}Create your account{:else if askingCode}Enter your code{:else if demo}Try {serverName()}{:else}Sign in to {serverName()}{/if}
     </h1>
     {#if auth.needs_setup && !isReset}
       <p class="muted">This server is new, and has no accounts yet.</p>
@@ -248,6 +255,10 @@
     {#if retry}<button type="button" class="btn primary" onclick={openLink}>Try again</button>{/if}
     {#if isInvite && expired}<p class="muted">Used it before? Then you have an account, and can sign in here. Otherwise, ask whoever sent it for a new one.</p>{/if}
 
+    {#if demo}
+      <DemoWelcome {demo} ondone={() => { if (signedOut && !isApp) go('/', true) }} />
+      {#if hasForm || (auth.sso && !onlyDemo)}<p class="or muted small">or sign in</p>{/if}
+    {/if}
     {#if leaving}
       <Loading small text="One moment…" />
     {:else if opening}
@@ -290,21 +301,21 @@
       <button type="button" class="link small" onclick={() => { askingCode = backup = false; code = password = error = '' }}>Back to signing in</button>
       {#if backup}<p class="muted small">Lost those too? An administrator can turn this off for you.</p>{/if}
     {/if}
-    {#if auth.sso && !isReset && !isConfirm && !leaving && !asking && !askingCode}
+    {#if auth.sso && !onlyDemo && !isReset && !isConfirm && !leaving && !asking && !askingCode}
       {#if auth.password_login}<p class="or muted small">or</p>{/if}
       <a class={['btn sso', { primary: !auth.password_login }]} href={ssoLink(signedOut && !isInvite && !isApp ? '/' : location.pathname + location.search + location.hash)}>{auth.sso_button}</a>
     {/if}
     {#if (isReset && !opening && !choosing) || (isConfirm && !opening && !(confirming && !expired))}
       <a class={['link small', { btn: expired && (isConfirm || !auth.forgot_password) }]} href="/">{store.user ? 'Go to your tasks' : 'Go to the sign-in page'}</a>
     {/if}
-    {#if auth.password_login && !register && !isReset && !isConfirm && !leaving && !opening && !askingCode}
+    {#if auth.password_login && !onlyDemo && !register && !isReset && !isConfirm && !leaving && !opening && !askingCode}
       <button type="button" class="link small" onclick={() => { forgot = !forgot; sentTo = ''; error = '' }}>{asking ? 'Back to signing in' : 'Forgot your password?'}</button>
     {/if}
-    {#if auth.password_login && !auth.needs_setup && canCreate && !isReset && !isConfirm && !asking && !opening && !askingCode}
+    {#if auth.password_login && !onlyDemo && !auth.needs_setup && canCreate && !isReset && !isConfirm && !asking && !opening && !askingCode}
       <button type="button" class="link small" onclick={() => { creating = !creating; sentTo = error = '' }}>
         {register ? 'I already have an account' : 'Create an account'}
       </button>
-    {:else if !canCreate && !isInvite && !isReset && !isConfirm && !asking && !auth.sso && !auth.maintenance && !auth.needs_setup}
+    {:else if !canCreate && !demo && !isInvite && !isReset && !isConfirm && !asking && !auth.sso && !auth.maintenance && !auth.needs_setup}
       <p class="new muted small">New here? You need an invite from the administrator.</p>
     {/if}
   </main>

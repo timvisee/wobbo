@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { store } from '../lib/store.svelte'
   // What to be reminded of, and where. Each way to get notifications is a row
   // of its own, and what to send is the same for all of them.
   import { givesFocusBack } from '../lib/focus'
@@ -119,7 +120,7 @@
       <input type="checkbox" disabled={mailing} checked={data.email.on} onchange={(event) => toggleEmail(event.currentTarget)} />
     </label>
   {/if}
-  {#if data?.allowed}
+  {#if data?.allowed && !store.user?.demo_until}
     <div class="setting">
       <span class="grow"><strong>With ntfy</strong>
         <span class="muted small url">{data.ntfy?.url ?? 'A free app for phones and computers, that also works without HTTPS'}</span>

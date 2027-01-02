@@ -62,13 +62,15 @@ export interface Account {
   has_sso: boolean
   two_step: boolean
   created_at: number
+  /** When a demo account is deleted. */
+  demo_until: number | null
   last_active_at: number | null
   sessions: number
   projects: number
   open_tasks: number
   completed: number
 }
-export interface People { users: Account[]; /** Of everyone who matches. */ total: number; password_login: boolean; admin_by_group: boolean }
+export interface People { users: Account[]; /** Of everyone who matches. */ total: number; password_login: boolean; admin_by_group: boolean; /** Whether visitors can open demo accounts. */ demo: boolean }
 
 const UNITS = ['bytes', 'kB', 'MB', 'GB', 'TB']
 export function formatBytes(bytes: number): string {

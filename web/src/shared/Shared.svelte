@@ -262,6 +262,7 @@
   </main>
 {:else}
   <div class={['sheet', { box: !can.view, wide: can.view && wide.value }]} {...tintOf(view.look)}>
+    {#if view.demo_until}<a class="demo small" href="/"><strong>Demo.</strong> Someone trying out Wobbo made this page. Don’t enter anything private.</a>{/if}
     {#if isDrawing(view.look?.header)}<div class="banner"><LookHeader look={view.look!} color={color(view.look!.tint ?? 'gray')} /></div>{/if}
     <header>
       {#if can.view}
@@ -347,6 +348,8 @@
 <style>
   :global(:root) { background: var(--bg-side); }
   .sheet { --pad: 20px; display: flex; flex-direction: column; max-width: 620px; min-height: 100dvh; margin: 0 auto; padding: 0 var(--pad); background: var(--bg); }
+  .demo { margin: 0 calc(-1 * var(--pad)); padding: 9px var(--pad); background: color-mix(in srgb, var(--soon) 18%, var(--bg)); text-align: center; }
+  .demo:hover { text-decoration: underline; }
   .banner { --header: 110px; margin: 0 calc(-1 * var(--pad)) -12px; overflow: hidden; }
   .fill { display: none; float: right; margin: 0 -8px 0 12px; }
   header { padding: 34px 0 16px; }

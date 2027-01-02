@@ -28,6 +28,7 @@
   import Labels from '../ui/Labels.svelte'
   import Notifications from '../ui/Notifications.svelte'
   import Sessions from '../ui/Sessions.svelte'
+  import DemoDevices from '../ui/DemoDevices.svelte'
   import TwoStep from '../ui/TwoStep.svelte'
   import Templates from '../ui/Templates.svelte'
   import WallDisplays from '../ui/WallDisplays.svelte'
@@ -173,7 +174,8 @@
         <button class="btn primary" disabled={!name.trim() || name.trim() === user.name}>Save name</button>
       </form>
     </section>
-    {#if auth?.password_login}
+    {#if user.demo_until}<DemoDevices />{/if}
+    {#if auth?.password_login && !user.demo_until}
       {#if user.has_password}
         <section>
           <h2><Icon name="mail" />Email address</h2>
@@ -212,7 +214,7 @@
       </section>
       {#if user.has_password}<TwoStep />{/if}
     {/if}
-    {#if auth?.sso}
+    {#if auth?.sso && !user.demo_until}
       <section>
         <h2><Icon name="key" />Single sign-on</h2>
         {#if changingSso}

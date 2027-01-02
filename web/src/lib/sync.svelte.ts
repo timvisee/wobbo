@@ -673,6 +673,8 @@ export const onSignedOut = new Set<() => void>()
 let session = 0
 /** The session ended. Changes that were not sent stay until the next one. */
 async function signedOut() {
+  const until = store.user?.demo_until
+  if (until && until <= Date.now()) toast('Your demo is over, so its account is deleted', { seconds: 60 })
   session++
   for (const save of onSignedOut) save()
   dismissUndo()

@@ -43,6 +43,8 @@ export interface WallView {
   projects: { name: string | null; color: string }[]
   label_colors: Record<string, string>
   tasks: WallTask[]
+  /** Someone who tries out Wobbo made it. */
+  demo_until?: number | null
   version: string
 }
 

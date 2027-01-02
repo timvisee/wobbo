@@ -25,6 +25,8 @@ export interface View {
   /** Theirs, to know the day without a connection. Not in what older versions stored. */
   timezone?: string
   accent: string | null
+  /** Someone who tries out Wobbo made it, so it can say anything. */
+  demo_until?: number | null
   /** The look of the project, without its picture. */
   look?: Look | null
   sections: { id: string; name: string }[]
