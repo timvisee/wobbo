@@ -46,6 +46,14 @@ class LinksTest {
     }
 
     @Test
+    fun `opens pages of its own server`() {
+        fun page(url: String) = Link.pageIn(url, "https://todo.example.com")
+        assertEquals("/plan", page("https://todo.example.com/plan"))
+        assertEquals("/project/a1", page("http://todo.example.com/project/a1"))
+        for (other in listOf("https://todo.example.com", "https://todo.example.com/shared/x", "https://todo.example.com/plan?from=app", "https://example.com/plan", "mailto:a@b.com")) assertNull(other, page(other))
+    }
+
+    @Test
     fun `knows which pages it has`() {
         for (page in listOf("/", "/today", "/task/t1", "/project/a1", "/label/a%20b")) assertEquals(page, Link("https://a.com", page).inApp)
         for (page in listOf("/settings/api", "/admin", "/invite/x", "/news/today")) assertNull(page, Link("https://a.com", page).inApp)

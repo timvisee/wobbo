@@ -13,6 +13,16 @@ export function taskIn(url: string): string | undefined {
   return new URL(url).searchParams.get('task') ?? undefined
 }
 
+/** The same ones as in the apps. Others, such as a guest link, open next to this. */
+const PAGES = ['today', 'inbox', 'upcoming', 'project', 'label', 'assigned', 'waiting', 'completed', 'plan', 'trash', 'activity', 'statistics']
+
+/** Whether an address is a page of this server, for who is signed in. */
+export function isPage(url: string): boolean {
+  if (!url.startsWith(`${location.origin}/`)) return false
+  const { pathname, search } = new URL(url)
+  return !search && PAGES.includes(pathname.split('/')[1])
+}
+
 /** A name can have marks that mean something in Markdown. */
 export const linkTo = ({ id, name }: { id: string; name: string }) =>
   `[${name.slice(0, 400).replaceAll('[', '(').replaceAll(']', ')').replace(/[\\`*_~]/g, '\\$&')}](${taskUrl(id)})`

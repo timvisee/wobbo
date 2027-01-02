@@ -255,6 +255,7 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     fun web(path: String) = link("${space.account.server}$path${if ('?' in path) '&' else '?'}from=app&user=${space.account.userId}")
     fun link(url: String) {
         com.timvisee.wobbo.data.Link.taskIn(url, space.account.server)?.let { return openTask(it) }
+        com.timvisee.wobbo.data.Link.pageIn(url, space.account.server)?.let { return open(it) }
         val uri = Uri.parse(url)
         try {
             if (uri.scheme == "http" || uri.scheme == "https") tabs.launchUrl(context, uri)

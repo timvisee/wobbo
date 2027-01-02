@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { fitting, linkTo, taskIn, toTyped } from './references'
+import { fitting, isPage, linkTo, taskIn, toTyped } from './references'
 import { inlineOf, nameOf, plainOf } from './prose'
 import { parse, recognized } from './quickadd'
 
@@ -34,6 +34,11 @@ test('a name goes to the field and back', () => {
   expect(parse('Ask about &Buy blue paint today', context)).toMatchObject({ content: `Ask about ${linkTo({ id: 'other', name: 'Buy blue paint' })}`, due_date: '2026-01-07' })
   expect(fitting(`${'x'.repeat(1990)} ${link}`)).toBe(`${'x'.repeat(1990)} Buy blue paint`)
   expect(nameOf({ content: `**Ask** about ${link}` })).toBe('Ask about Buy blue paint')
+})
+
+test('knows its own pages', () => {
+  for (const page of ['today', 'plan', 'project/a1']) expect(isPage(`${here}/${page}`)).toBe(true)
+  for (const url of [here, `${here}/shared/x`, `${here}/admin`, `${here}/plan?x=1`, 'https://elsewhere.example/plan']) expect(isPage(url)).toBe(false)
 })
 
 test('knows its own tasks', () => {

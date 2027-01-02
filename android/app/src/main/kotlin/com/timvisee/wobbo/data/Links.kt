@@ -50,6 +50,12 @@ data class Link(val server: String, val page: String, val user: String? = null) 
             return address.queryParameter("task")?.takeIf { isSame(url, server) }
         }
 
+        /** The page that an address is of, if it's one of this server that the app has. */
+        fun pageIn(url: String, server: String): String? {
+            val address = url.toHttpUrlOrNull()?.takeIf { it.query == null } ?: return null
+            return Link(server, address.encodedPath).takeIf { it.isLikely && isSame(url, server) }?.inApp
+        }
+
         /** Apart from HTTPS, as the account decides how to connect. */
         private fun isSame(one: String, other: String): Boolean {
             fun place(url: HttpUrl) = url.host to url.port.takeIf { it != HttpUrl.defaultPort(url.scheme) }

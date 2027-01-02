@@ -1,7 +1,7 @@
 <script lang="ts">
   // Text within a line, in which addresses and Markdown work.
   import { inlineOf, nameOf, shortUrl, type Inline } from '../lib/prose'
-  import { taskIn } from '../lib/references'
+  import { isPage, taskIn } from '../lib/references'
   import { openTask } from '../lib/router.svelte'
   import { mentioned as findTask, store } from '../lib/store.svelte'
 
@@ -17,7 +17,7 @@
   }
 </script>
 
-{#snippet show(parts: Inline[])}{#each parts as part}{#if part.kind === 'text'}{part.text}{:else if part.kind === 'code'}<code>{part.text}</code>{:else if part.kind === 'bold'}<strong>{@render show(part.parts)}</strong>{:else if part.kind === 'italic'}<em>{@render show(part.parts)}</em>{:else if part.kind === 'struck'}<s>{@render show(part.parts)}</s>{:else if name && taskIn(part.url) && !(other(part.url) && findTask(taskIn(part.url)!))}{#if part.parts}{@render show(part.parts)}{:else}{shortUrl(part.url)}{/if}{:else if other(part.url)}{const id = $derived(other(part.url)!)}{const task = $derived(findTask(id))}<a href={part.url} class={{ done: task?.completed_at, mention: task, low: !name }} title={task ? 'Open this task' : undefined} draggable="false" onclick={(event) => open(event, id)}>{#if task}{nameOf(task)}{:else if part.parts}{@render show(part.parts)}{:else}{shortUrl(part.url)}{/if}</a>{:else}<a href={part.url} title={part.parts || shortUrl(part.url) !== part.url ? part.url : undefined} target="_blank" rel="noopener noreferrer" draggable="false">{#if part.parts}{@render show(part.parts)}{:else}{shortUrl(part.url)}{/if}</a>{/if}{/each}{/snippet}
+{#snippet show(parts: Inline[])}{#each parts as part}{#if part.kind === 'text'}{part.text}{:else if part.kind === 'code'}<code>{part.text}</code>{:else if part.kind === 'bold'}<strong>{@render show(part.parts)}</strong>{:else if part.kind === 'italic'}<em>{@render show(part.parts)}</em>{:else if part.kind === 'struck'}<s>{@render show(part.parts)}</s>{:else if name && taskIn(part.url) && !(other(part.url) && findTask(taskIn(part.url)!))}{#if part.parts}{@render show(part.parts)}{:else}{shortUrl(part.url)}{/if}{:else if other(part.url)}{const id = $derived(other(part.url)!)}{const task = $derived(findTask(id))}<a href={part.url} class={{ done: task?.completed_at, mention: task, low: !name }} title={task ? 'Open this task' : undefined} draggable="false" onclick={(event) => open(event, id)}>{#if task}{nameOf(task)}{:else if part.parts}{@render show(part.parts)}{:else}{shortUrl(part.url)}{/if}</a>{:else}<a href={part.url} title={part.parts || shortUrl(part.url) !== part.url ? part.url : undefined} target={store.user && isPage(part.url) ? undefined : '_blank'} rel="noopener noreferrer" draggable="false">{#if part.parts}{@render show(part.parts)}{:else}{shortUrl(part.url)}{/if}</a>{/if}{/each}{/snippet}
 
 {@render show(parts)}
 

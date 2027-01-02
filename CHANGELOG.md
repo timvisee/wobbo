@@ -14,6 +14,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Better
 
+- Links in tasks to pages of your own server, such as *Plan my day*, open right in the app.
 - Lists show the emoji of a project, and completed tasks keep the color of their priority, in all apps.
 - With the keyboard, you go on where you were in more places, such as after undo, deleting from the details of a task, or hiding the sidebar. `z` undoes the last thing for a minute longer than its message.
 - Links to Wobbo show a picture when you share them in a chat. Shared lists, wall displays and invites have their own, with their name in it.
