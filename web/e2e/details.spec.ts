@@ -201,3 +201,26 @@ test('selects several tasks by tapping', async ({ browser, server, browserName }
   await app.saved((state) => state.tasks.map((task) => task.content)).toEqual(['Two'])
   await app.page.context().close()
 })
+
+test('asking the server goes on after a change in between', async ({ app }) => {
+  const { page } = app
+  await page.goto(app.url + '/settings/account')
+  await page.getByLabel('Name', { exact: true }).fill('Anna B')
+  let hold = true
+  let reached = () => {}
+  let go = () => {}
+  const isHeld = new Promise<void>((resolve) => (reached = resolve))
+  const released = new Promise<void>((resolve) => (go = resolve))
+  await page.route('**/api/state', async (route) => {
+    if (hold) { hold = false; reached(); await released }
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await isHeld
+  await page.getByRole('button', { name: /^Add task/ }).first().click()
+  await page.keyboard.type('Bread')
+  await page.keyboard.press('Enter')
+  go()
+  await expect(page.getByText('Name saved')).toBeVisible()
+  await expect.poll(async () => (await app.state()).tasks.some(({ content }) => content === 'Bread')).toBe(true)
+})

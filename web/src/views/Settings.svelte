@@ -34,6 +34,7 @@
   import WallDisplays from '../ui/WallDisplays.svelte'
   import { letterKeys, lettersWork } from '../lib/shortcuts.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
+  import LockOut from '../ui/LockOut.svelte'
 
   let { tab: asked }: { tab: string } = $props()
   /** Others, such as those that only the Android app has, are the first. */
@@ -166,6 +167,7 @@
     <section>
       <div class="row"><Avatar id={user.id} name={user.name} size={44} /><div class="grow name"><strong>{user.name}</strong><p class="muted small">{user.email}{user.is_admin ? ', administrator' : ''}</p></div></div>
     </section>
+    {#if user.demo_until}<DemoDevices />{/if}
     <section>
       <h2><Icon name="user" />Name</h2>
       <p class="muted">Shown to people you share projects with.</p>
@@ -174,7 +176,6 @@
         <button class="btn primary" disabled={!name.trim() || name.trim() === user.name}>Save name</button>
       </form>
     </section>
-    {#if user.demo_until}<DemoDevices />{/if}
     {#if auth?.password_login && !user.demo_until}
       {#if user.has_password}
         <section>
@@ -201,7 +202,7 @@
               <label class="stack">Current password<input class="field" type="password" required autocomplete="current-password" aria-describedby={passwordError ? 'password-error' : undefined} bind:value={currentPassword} {@attach (element) => element.focus()} /></label>
             {/if}
             <NewPassword label="New password" personal={[user.name, user.email]} bind:value={password} bind:this={newPassword} />
-            <label class="row small revoke"><input type="checkbox" bind:checked={revokeKeys} />Someone else got in: also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links</label>
+            <LockOut bind:checked={revokeKeys} />
             {#if passwordError}<p id="password-error" class="error small" role="alert">{passwordError}</p>{/if}
             <div class="row"><button class="btn primary">Save password</button><button type="button" class="btn" onclick={stopPassword}>Cancel</button></div>
           </form>
@@ -375,8 +376,6 @@
 
 <style>
   .name { min-width: 0; overflow-wrap: anywhere; }
-  .revoke { flex-wrap: nowrap; align-items: flex-start; line-height: 1.4; }
-  .revoke input { flex: none; margin-top: 2px; }
   .page { max-width: 680px; }
   section { margin-bottom: 34px; }
   h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin-bottom: 3px; }

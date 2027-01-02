@@ -17,6 +17,7 @@
   import Loading from '../ui/Loading.svelte'
   import Mascot from '../ui/Mascot.svelte'
   import NewPassword from '../ui/NewPassword.svelte'
+  import LockOut from '../ui/LockOut.svelte'
   import Landscape, { groundOf, inkOf, lightAt } from '../ui/Landscape.svelte'
   import Weather from '../ui/Weather.svelte'
   import { isNewYear, seasonAt } from '../lib/season'
@@ -289,7 +290,7 @@
         {#if (register && !mailsLink && !isConfirm) || choosing || (isConfirm && confirming!.new)}
           <NewPassword label={choosing ? 'New password' : 'Password'} personal={choosing ? [resetting!.name, resetting!.email] : isConfirm ? [confirming!.name, confirming!.email] : [name, email]} bind:value={password} bind:this={newPassword} />
           {#if choosing && resetting!.two_step}<label class="stack">Code from your authenticator app, or a backup code<input class="field" name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" bind:value={code} /></label>{/if}
-          {#if choosing}<label class="revoke small"><input type="checkbox" bind:checked={revokeKeys} />Someone else got in: also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links</label>{/if}
+          {#if choosing}<LockOut bind:checked={revokeKeys} />{/if}
         {:else if !asking && !askingCode && !register && !isConfirm}
           <label class="stack">Password<input class="field" type="password" required autocomplete="current-password" bind:value={password} /></label>
         {/if}
@@ -322,8 +323,6 @@
 </div>
 
 <style>
-  .revoke { display: flex; align-items: flex-start; gap: 9px; line-height: 1.4; }
-  .revoke input { flex: none; margin-top: 2px; }
   .first { display: flex; gap: 11px; padding: 11px 13px; border-radius: 11px; background: var(--accent-soft); font-size: 14.5px; line-height: 1.45; }
   .first :global(svg) { flex: none; margin-top: 1px; color: var(--accent); }
   /* Keeps the form close to the view on very wide screens. */

@@ -28,6 +28,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Archiving a project can be undone.
 - Without a connection, statistics and the count of today include what you just completed.
 - Phones: search results show more of the name.
+- Choosing a new password asks in plain words whether someone else got in, and lists what it turns off.
 - Changing a template goes on from any device, and its tasks stay out of your lists there.
 - Sharing a project says right below the field what is wrong with an address.
 - Phones: messages no longer cover the name of an open task.
@@ -94,6 +95,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Long names and words no longer run off the screen on a phone.
 - Administration counts projects that are shared with someone as theirs too.
 - Guests and wall displays no longer get completed tasks of archived sections.
+- Android and iOS: sharing, saving your name and other things that need the server no longer say that you're offline when something else changed at the same moment.
 - Android: the description of a task is visible again while you type it. In 0.1.2 it had no height.
 - Android: sending a new task with the keyboard uses the date, priority and project that you chose with the buttons.
 - Android: *View*, sharing and archived sections show a change right away, and choices no longer undo each other.
