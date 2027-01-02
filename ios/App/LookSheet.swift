@@ -22,7 +22,7 @@ struct LookSheet: View {
     @Environment(Space.self) private var space
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
-    let project: Project
+    private let given: Project
     @State private var look = Look()
     /** As it was when this opened, for who sees it. */
     @State private var opened: (me: Look?, all: Look?)
@@ -34,6 +34,11 @@ struct LookSheet: View {
     @State private var problem = ""
     @State private var browsing = false
     @State private var findingEmoji = false
+
+    init(project: Project) { given = project }
+
+    /** As it is now, as what opened this may still have an older one. */
+    private var project: Project { space.state.project(given.id) ?? given }
 
     /** A few, and the one that is chosen. */
     private var offered: [Header] { ((look.header.map { someHeaders.contains($0) ? [] : [$0] } ?? []) + someHeaders).compactMap { headers[$0] } }
