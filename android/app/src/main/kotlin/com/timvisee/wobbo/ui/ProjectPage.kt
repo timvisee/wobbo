@@ -217,7 +217,7 @@ private fun ProjectContent(project: Project, look: Look?) {
                 }
             } },
             footer = if (column.completed.isEmpty() || isFolded) null else { { CompletedInside(column.completed, completed?.tasks.orEmpty()) } },
-            drop = column.drop, ordered = view.sort == Sort.Manual,
+            drop = column.drop, ordered = view.sort == Sort.Manual && view.group in listOf(GroupBy.Section, GroupBy.None),
         )
     }
     val shown = rememberGroups(list, groups, view.waiting)

@@ -67,7 +67,8 @@ class PagesTest {
             "projects": [
                 {"id": "inbox", "name": "Inbox", "is_inbox": true, "owner_id": "anna"},
                 {"id": "home", "name": "Home", "owner_id": "anna", "look": {"emoji": "🏡", "scene": "garden"}},
-                {"id": "trip", "name": "Trip", "owner_id": "sam", "layout": "board", "favorite": true}
+                {"id": "trip", "name": "Trip", "owner_id": "sam", "layout": "board", "favorite": true},
+                {"id": "work", "name": "Work", "owner_id": "anna", "position": 9}
             ],
             "sections": [{"id": "kitchen", "project_id": "home", "name": "Kitchen"}, {"id": "ideas", "project_id": "trip", "name": "Ideas"}],
             "members": {"trip": [{"id": "anna", "name": "Anna"}, {"id": "sam", "name": "Sam"}]},
@@ -76,6 +77,7 @@ class PagesTest {
                 {"id": "bins", "project_id": "home", "content": "Take out the bins", "description": "https://example.com/bins", "due_date": "$today", "due_time": "19:30", "recurrence": "FREQ=WEEKLY", "priority": 1, "labels": ["errand"]},
                 {"id": "stove", "project_id": "home", "section_id": "kitchen", "content": "Fix the stove", "description": "- [ ] Buy parts\n- [x] Look at it", "due_date": "${addDays(today, -2)}", "comment_count": 1},
                 {"id": "parts", "project_id": "home", "section_id": "kitchen", "parent_id": "stove", "content": "Buy parts"},
+                {"id": "pan", "project_id": "home", "section_id": "kitchen", "content": "Scrub the pan", "position": 9},
                 {"id": "oven", "project_id": "home", "content": "Clean the oven", "description": "https://example.com/oven", "waits_for": "stove"},
                 {"id": "hike", "project_id": "trip", "section_id": "ideas", "content": "Hike to the glacier", "assignee_id": "anna", "due_date": "${addDays(today, 3)}"}
             ]
@@ -116,6 +118,24 @@ class PagesTest {
                 throw AssertionError("$page doesn't show $text")
             }
         }
+    }
+
+    @Test
+    fun `puts tasks and projects in order without dragging`() {
+        fun move(text: String, name: String) {
+            compose.waitUntil(5000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            val actions = compose.onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            val action = actions.find { it.label == name } ?: throw AssertionError("$text has only ${actions.map { it.label }}")
+            compose.runOnIdle { action.action() }
+        }
+        open("/project/home")
+        move("Scrub the pan", "Move up")
+        eventually("the tasks are sent") { server.changes.any { "$it" == "POST /tasks/reorder" } }
+        assertEquals("""["pan","stove"]""", "${server.changes.single { "$it" == "POST /tasks/reorder" }.json["ids"]}")
+        open("/browse")
+        move("Home", "Move down")
+        eventually("the projects are sent") { server.changes.any { "$it" == "POST /projects/reorder" } }
+        assertEquals("""["work","home"]""", "${server.changes.single { "$it" == "POST /projects/reorder" }.json["ids"]}")
     }
 
     @Test
