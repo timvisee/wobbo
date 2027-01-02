@@ -191,7 +191,7 @@
               <p class="problem small" role="alert">{webhook.problem} Turn it on again once that’s fixed.</p>
             {/if}
             <div class="row controls small">
-              <label class="row"><input type="checkbox" role="switch" checked={webhook.enabled} onchange={(event) => toggle(webhook, event.currentTarget)} aria-label="{webhook.name} is on" />On</label>
+              <label class="row"><input type="checkbox" role="switch" checked={webhook.enabled} onchange={(event) => toggle(webhook, event.currentTarget)} aria-label="{webhook.name} is on" />{webhook.enabled ? 'On' : 'Off'}</label>
               <button type="button" class="link" aria-busy={testing === webhook.id} disabled={!!testing} onclick={() => test(webhook)}>{testing === webhook.id ? 'Sending…' : 'Send a test'}</button>
               <button type="button" class="link" aria-expanded={open === webhook.id} onclick={() => show(webhook)}>Deliveries</button>
               <span class={['status', webhook.last?.error ? 'failed' : 'muted']}>

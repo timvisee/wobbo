@@ -10,6 +10,9 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Better
 
+- Changing a template goes on from any device, and its tasks stay out of your lists there.
+- Sharing a project says right below the field what is wrong with an address.
+- Phones: messages no longer cover the name of an open task.
 - iOS: a task that waits for another one shows that at the top, and a tap opens the other task.
 - iOS: the menu of a project starts with what you use most.
 - iOS: a comment that you didn't send yet is kept, also when the app closes.
@@ -29,6 +32,9 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Undoing a completed repeating task makes tasks wait for it again, also in projects that you aren't in.
 - Undoing *Stop waiting* works for a task in a project that you aren't in.
 - Merging a project that you have twice leaves archived sections in the archive, and needs a recent sync of your own.
+- *Delete all* deletes all completed tasks, and not only the last 200.
+- Long names and words no longer run off the screen on a phone.
+- Administration counts projects that are shared with someone as theirs too.
 - Guests and wall displays no longer get completed tasks of archived sections.
 - Android: the description of a task is visible again while you type it. In 0.1.2 it had no height.
 - Android: after changing the look for everyone, *Undo* could lose your own picture.

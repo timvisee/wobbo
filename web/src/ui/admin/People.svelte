@@ -139,9 +139,9 @@
           <p class="small muted">{facts(user)}</p>
         </div>
         <dl>
-          <div><dt>Open</dt><dd>{user.open_tasks.toLocaleString()}</dd></div>
+          <div title="Open tasks in those projects, and in their inbox"><dt>Open</dt><dd>{user.open_tasks.toLocaleString()}</dd></div>
           <div title="In the last 30 days"><dt>Done</dt><dd>{user.completed.toLocaleString()}</dd></div>
-          <div><dt>Projects</dt><dd>{user.projects.toLocaleString()}</dd></div>
+          <div title="Their own, and those shared with them"><dt>Projects</dt><dd>{user.projects.toLocaleString()}</dd></div>
           <div title="Where they are signed in"><dt>Devices</dt><dd>{user.sessions.toLocaleString()}</dd></div>
         </dl>
         {#if user.id !== store.user?.id}
@@ -232,6 +232,9 @@
     .head h2 { flex-basis: 100%; }
     .tools input { flex-basis: 100%; }
     .tools select { flex: 1; width: auto; min-width: 0; }
+  }
+  /* Also next to the sidebar on a tablet. */
+  @media (max-width: 1000px) {
     li { flex-wrap: wrap; }
     dl { order: 1; width: 100%; padding-left: 48px; grid-template-columns: repeat(4, 1fr); text-align: left; }
   }

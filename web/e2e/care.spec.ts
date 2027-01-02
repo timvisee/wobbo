@@ -1,4 +1,4 @@
-import { expect, test } from './app'
+import { day, expect, test } from './app'
 
 // It would answer instead of these tests.
 test.use({ serviceWorkers: 'block' })
@@ -78,4 +78,56 @@ test('a long text that could not be saved can be sent again', async ({ app }) =>
   await page.getByText('Announcement', { exact: true }).click()
   await expect(text).toBeFocused()
   expect(await saved()).toBe('The server moves on Sunday')
+})
+
+test('long names and words stay on the screen', async ({ app }) => {
+  const { page } = app
+  await page.setViewportSize({ width: 390, height: 780 })
+  const word = 'Donaudampfschifffahrtsgesellschaftskapitänskajütenschlüssel'
+  const { id: project_id } = await app.api('POST', '/projects', { name: word, color: 'teal', layout: 'list' })
+  await app.addTask(word + word, { project_id, due_date: await day(app, 0), labels: [word.slice(0, 50)] })
+  const fits = () => expect.poll(() => page.evaluate(() => [...document.querySelectorAll('main [data-task], main [data-task] *, dialog[open] .content > *')].filter((element) => element.checkVisibility() && element.getBoundingClientRect().right > innerWidth + 1).length)).toBe(0)
+  await app.open('/today', 'Today')
+  await expect(app.row(word)).toBeVisible()
+  await fits()
+  await app.open(`/project/${project_id}`, word)
+  await page.getByRole('button', { name: 'Share' }).first().click()
+  await expect(app.dialog.getByLabel('Email address')).toBeVisible()
+  await fits()
+})
+
+test('sharing says what is wrong next to the field, and invites keep the keyboard', async ({ app }) => {
+  const { page, dialog } = app
+  const { id } = await app.api('POST', '/projects', { name: 'Garden', color: 'teal', layout: 'list' })
+  await app.open(`/project/${id}`, 'Garden')
+  await page.getByRole('button', { name: 'Share' }).first().click()
+  await dialog.getByLabel('Email address').fill('nobody@example.com')
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('There is no account with this email address')
+  await dialog.getByLabel('Email address').fill('no')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Create an invite link' }).click()
+  await expect(dialog.getByLabel('Expires')).toBeFocused()
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  await expect(dialog.getByText('Works once')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /Copy/ })).toBeFocused()
+})
+
+test('deleting all completed tasks includes those that aren’t shown yet', async ({ app }) => {
+  const { page } = app
+  const today = await day(app, 0)
+  await page.evaluate(async (today) => {
+    const send = (path: string, body: unknown) => fetch('/api' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    for (let i = 0; i < 205; i++) {
+      const { id } = await (await send('/tasks', { content: `Task ${i}` })).json()
+      await send(`/tasks/${id}/complete`, { today })
+    }
+  }, today)
+  await app.open('/completed', 'Completed')
+  await expect(page.getByRole('button', { name: 'Show more' })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete all' }).click()
+  await expect(app.dialog.getByText('Delete 205 completed tasks?')).toBeVisible()
+  await app.sure('Delete tasks')
+  await expect(page.getByText('Nothing completed yet')).toBeVisible()
+  await expect.poll(async () => (await app.api('GET', '/trash')).length, { timeout: 20_000 }).toBe(205)
 })

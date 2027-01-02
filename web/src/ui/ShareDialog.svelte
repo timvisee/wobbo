@@ -30,10 +30,12 @@
     return [...others.values()].slice(0, 6)
   })
   let adding = $state(false)
+  let problem = $state('')
   async function share(address: string, name = address) {
     if (adding) return false
     adding = true
-    const done = await request('POST', `/projects/${project.id}/members`, { email: address })
+    problem = ''
+    const done = await request('POST', `/projects/${project.id}/members`, { email: address }, ({ message }) => (problem = message))
     adding = false
     if (done) toast(`Shared with ${name}`)
     return !!done
@@ -64,9 +66,10 @@
     {#if owner && tab === 'links'}<GuestLinks {project} />{:else}
     {#if owner}
       <form class="row" onsubmit={add}>
-        <input class="field" type="email" required data-autofocus placeholder="Email address of someone here" aria-label="Email address" bind:value={email} />
+        <input class="field" type="email" required data-autofocus placeholder="Email address of someone here" aria-label="Email address" aria-describedby={problem ? 'share-problem' : undefined} bind:value={email} oninput={() => (problem = '')} />
         <button class="btn primary" disabled={adding}>Add</button>
       </form>
+      {#if problem}<p class="problem small" id="share-problem" role="alert">{problem}</p>{/if}
       {#if known.length}
         <div class="known" role="group" aria-label="People from your other projects">
           {#each known as member (member.id)}
@@ -111,10 +114,11 @@
   .tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px; border-radius: 8px; font-weight: 600; font-size: 14px; color: var(--muted); }
   .tabs button:hover { color: var(--text); }
   .tabs [aria-pressed='true'] { background: var(--bg-chosen); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
-  .content { display: grid; gap: 12px; padding: 10px 18px 18px; }
+  .content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 10px 18px 18px; }
   .known { display: flex; flex-wrap: wrap; gap: 7px; }
   .known button { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 4px 10px 4px 5px; border: 1px solid var(--line); border-radius: 99px; font-size: 14px; }
   .known button:hover { background: var(--bg-hover); }
   .known button > :global(svg) { color: var(--muted); }
   li { padding: 6px 0; line-height: 1.3; }
+  .problem { margin-top: -4px; color: var(--danger); }
 </style>

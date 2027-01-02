@@ -1,7 +1,7 @@
 <script lang="ts">
   // The open invite links for an account or a project, and creating new ones.
   import { givesFocusBack } from '../lib/focus'
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { api } from '../lib/api'
   import { formatMoment } from '../lib/dates'
   import { askFirst } from '../lib/question.svelte'
@@ -41,6 +41,7 @@
   let uses = $state(1)
   let email = $state('')
   let busy = $state(false)
+  let list = $state<HTMLElement>()
 
   /** What a `datetime-local` field understands. */
   const local = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
@@ -61,7 +62,7 @@
     event.preventDefault()
     busy = true
     const expires_at = period ? Date.now() + period : new Date(moment).getTime()
-    const made = await request<{ mail_error?: string }>('POST', path, { expires_at, max_uses: uses, email: email || undefined })
+    const made = await request<{ token: string; mail_error?: string }>('POST', path, { expires_at, max_uses: uses, email: email || undefined })
     if (made) {
       if (made.mail_error) toast(`The link is ready, but the email wasn’t sent. ${made.mail_error}`, { error: true })
       else if (email) toast(`Sent to ${email}`)
@@ -70,6 +71,9 @@
       period = 7 * DAY
       uses = 1
       await load()
+      await tick()
+      // The form is gone, and the link is there to copy.
+      list?.querySelector<HTMLElement>(`[data-token="${CSS.escape(made.token)}"] .btn`)?.focus()
     }
     busy = false
   }
@@ -83,7 +87,7 @@
 {#if adding}
   <form onsubmit={create} {@attach givesFocusBack}>
     <label class="stack">Expires
-      <select class="field" bind:value={period} onchange={() => (moment ||= local(Date.now() + 7 * DAY))}>
+      <select class="field" data-autofocus {@attach (element) => element.focus()} bind:value={period} onchange={() => (moment ||= local(Date.now() + 7 * DAY))}>
         {#each PERIODS as [value, name] (value)}<option {value}>{name}</option>{/each}
       </select>
     </label>
@@ -109,9 +113,9 @@
 {#if loading}<Loading small />{/if}
 {#if error}<p class="muted" role="alert">The invite links couldn’t be loaded: {error}</p>{/if}
 {#if invites.length}
-  <ul>
+  <ul bind:this={list}>
     {#each invites as { token, expires_at, max_uses, uses } (token)}
-      <li {@attach givesFocusBack}>
+      <li data-token={token} {@attach givesFocusBack}>
         <div class="row">
           <div class="grow"><CopyLink link="{location.origin}/invite/{token}" opens="Invite link" /></div>
           <button type="button" class="icon-btn" title="Revoke" aria-label="Revoke invite" onclick={() => revoke(token)}><Icon name="trash" /></button>

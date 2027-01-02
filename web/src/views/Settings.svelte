@@ -163,7 +163,7 @@
 
   {#if tab === 'account'}
     <section>
-      <div class="row"><Avatar id={user.id} name={user.name} size={44} /><div class="grow"><strong>{user.name}</strong><p class="muted small">{user.email}{user.is_admin ? ', administrator' : ''}</p></div></div>
+      <div class="row"><Avatar id={user.id} name={user.name} size={44} /><div class="grow name"><strong>{user.name}</strong><p class="muted small">{user.email}{user.is_admin ? ', administrator' : ''}</p></div></div>
     </section>
     <section>
       <h2><Icon name="user" />Name</h2>
@@ -372,6 +372,7 @@
 </div>
 
 <style>
+  .name { min-width: 0; overflow-wrap: anywhere; }
   .revoke { flex-wrap: nowrap; align-items: flex-start; line-height: 1.4; }
   .revoke input { flex: none; margin-top: 2px; }
   .page { max-width: 680px; }

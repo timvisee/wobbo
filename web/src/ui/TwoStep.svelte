@@ -116,7 +116,7 @@
         {#if doing === 'set-up'}<p class="muted">You need an authenticator app on your phone, or a password manager that has one.</p>
         {:else if doing === 'codes'}<p class="muted">Your current backup codes stop working.</p>
         {:else}<p class="muted">From then on your password is enough to sign in.</p>{/if}
-        <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" bind:value={password} {@attach focus} /></label>
+        <label class="stack">Your password, to confirm<input class="field" type="password" required autocomplete="current-password" bind:value={password} data-autofocus {@attach focus} /></label>
         {#if doing !== 'set-up'}<label class="stack">Code from your app, or a backup code<input class="field" required maxlength="20" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" bind:value={code} /></label>{/if}
       {:else if step === 'scan'}
         <p>Scan this with your authenticator app.</p>

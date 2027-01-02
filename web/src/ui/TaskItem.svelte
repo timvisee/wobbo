@@ -363,7 +363,7 @@
   .done .check, .completing .check { background: var(--color); color: var(--bg); }
   .completing .check { animation: pop 0.25s ease-out; }
   .done .content, .completing .content { text-decoration: line-through; color: var(--muted); }
-  .main, .over { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .main, .over { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .linked { position: relative; }
   .cover { position: absolute; inset: 0; }
   .over { position: relative; }
@@ -375,7 +375,7 @@
   .until span { overflow-wrap: anywhere; }
   .children p { padding: 5px 8px; }
   .meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
-  .meta > span { display: inline-flex; align-items: center; gap: 4px; }
+  .meta > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
   /* Next to the first line of what is long. */
   .meta > :is(.until, .narrow) { align-items: flex-start; }
   .until > :global(svg) { margin-top: 0.2em; }

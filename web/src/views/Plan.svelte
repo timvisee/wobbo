@@ -272,7 +272,7 @@
   @container (min-width: 981px) { .scene { border-radius: 0 0 28px 28px; } }
   /* Next to the house and the sun. */
   header { position: relative; padding: 38px 40px 0 54%; }
-  h1 { font-size: 32px; }
+  h1 { font-size: 32px; overflow-wrap: anywhere; }
   header p { margin-top: 4px; font-size: 16px; opacity: 0.9; }
   /* A phone held sideways, where the card would cover the greeting. */
   @media (max-height: 480px) and (min-width: 761px) { header { padding: 26px 24px 0 34px; } h1 { font-size: 26px; } }

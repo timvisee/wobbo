@@ -31,9 +31,13 @@
   const tasks = $derived(completed.tasks)
   const groups = $derived(Object.entries(Object.groupBy(tasks ?? [], (task) => localDate(task.completed_at!))))
 
+  /** To delete at once. */
+  const MOST = 1000
   async function removeAll() {
-    const all = $state.snapshot(tasks!)
-    const what = all.length === 1 ? 'this completed task' : `${all.length} completed tasks`
+    // Also those that aren't on screen yet.
+    const all = completed.hasMore ? await completed.all(MOST) : $state.snapshot(tasks!)
+    if (!all?.length) return
+    const what = all.length === 1 ? 'this completed task' : `${all.length >= MOST ? 'the last ' : ''}${all.length.toLocaleString()} completed tasks`
     const yes = await askFirst({ title: `Delete ${what}?`, text: `You can restore ${all.length === 1 ? 'it' : 'them'} from the trash for a while. Your statistics stay the same.`, button: all.length === 1 ? 'Delete task' : 'Delete tasks', danger: true })
     if (yes) deleteTasks(all)
   }

@@ -54,8 +54,10 @@
   .toast.error { background: #8f2829; }
   @media (max-width: 760px) { .toasts { inset: auto 12px calc(74px + env(safe-area-inset-bottom) + var(--keyboard, 0px)) 12px; margin-inline: auto; } .toasts:popover-open { justify-items: center; } }
   @media (max-width: 760px) { .toasts.selecting { bottom: calc(136px + env(safe-area-inset-bottom)); } }
-  /* There it would cover the buttons, and there are no tabs to stay clear of. Those at the top of a task stay free too. */
+  /* There it would cover the buttons, and there are no tabs to stay clear of. */
   @media (max-width: 760px) { :global(dialog) .toasts { inset: calc(60px + env(safe-area-inset-top)) 12px auto; margin-inline: auto; } }
+  /* A task has its name at the top, and no buttons at the bottom. */
+  @media (max-width: 760px) { :global(dialog.full) .toasts { inset: auto 12px calc(14px + env(safe-area-inset-bottom) + var(--keyboard, 0px)); } }
   .toasts.raised { inset: auto auto calc(126px + env(safe-area-inset-bottom) + var(--keyboard, 0px)) 50%; width: max-content; translate: -50%; }
   .toasts.raised:popover-open { justify-items: center; }
   .text { overflow-wrap: anywhere; }
