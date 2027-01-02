@@ -98,6 +98,16 @@ class CoreTest {
     }
 
     @Test
+    fun `a project to change a template`() {
+        val project = json.decodeFromString(Project.serializer(), """{"id":"p","name":"Trip (template)","editing":{"template":"t","day":"2026-07-01","given":{"a":{"day":2,"due_date":"2026-07-03"}}}}""")
+        assertEquals(Editing("t", "2026-07-01", mapOf("a" to Given(2, null, emptyList(), "2026-07-03"))), project.editing)
+        // It's not something to do, also when that was started on another device.
+        val task = Task("a", "p", content = "Pack")
+        assertEquals(emptyList<Task>(), com.timvisee.wobbo.data.State(Data(projects = listOf(project), tasks = listOf(task)), "2026-07-01").open)
+        assertEquals(listOf(task), com.timvisee.wobbo.data.State(Data(projects = listOf(project.copy(editing = null)), tasks = listOf(task)), "2026-07-01").open)
+    }
+
+    @Test
     fun `editing a task`() {
         val friday = Schedule("2026-01-09", "09:00")
         val weekly = friday.copy(recurrence = "FREQ=WEEKLY;BYDAY=FR")

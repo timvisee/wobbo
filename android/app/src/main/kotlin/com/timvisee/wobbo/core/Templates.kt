@@ -60,6 +60,13 @@ data class TemplateData(
 @Serializable
 data class Given(val day: Int? = null, val assigneeId: String? = null, val turns: List<String> = emptyList(), val dueDate: String? = null)
 
+/** What the tasks of a [template] got, from what was sent for each. */
+fun givenTo(template: TemplateData, inputs: List<JsonObject>) = template.tasks.mapIndexed { i, task -> inputs[i]["id"].text!! to Given(task.day, task.assigneeId, task.turns, inputs[i]["due_date"].text) }.toMap()
+
+/** What the server remembers about a project that is only there to change a template. */
+@Serializable
+data class Editing(val template: String, val day: String, val given: Map<String, Given> = emptyMap())
+
 /** Make a template, with dates relative to a day. Changing one keeps what was [given], unless that changed. */
 fun snapshot(project: Project?, sections: List<Section>, tasks: List<Task>, day: String, given: Map<String, Given> = emptyMap()): TemplateData {
     val included = tasks.map { it.id }.toSet()

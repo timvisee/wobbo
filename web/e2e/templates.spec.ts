@@ -1,4 +1,4 @@
-import { day, expect, joinProject, test } from './app'
+import { day, expect, joinProject, newPerson, test } from './app'
 
 test('saves a project as a template and uses it for another day', async ({ app }) => {
   const { page, dialog } = app
@@ -223,4 +223,30 @@ test('settings can be found in the search', async ({ app }) => {
   await expect(page).toHaveURL(/\/settings\/templates$/)
   await search('webhooks', /^API/)
   await expect(page).toHaveURL(/\/settings\/api$/)
+})
+
+test('a template that is being changed stays out of the way on other devices', async ({ app, browser }) => {
+  const { page } = app
+  const data = { version: 1, kind: 'project', color: 'teal', layout: 'list', sections: [], tasks: [{ content: 'Pack bags', day: 0 }] }
+  await app.api('PUT', `/templates/${crypto.randomUUID()}`, { name: 'Trip', data })
+  await app.open('/settings/templates', 'Settings')
+  await page.getByRole('button', { name: 'Edit Trip' }).click()
+  await expect(page.getByText('You’re editing the template “Trip”.')).toBeVisible()
+  await app.savedTask('Pack bags').not.toBeNull()
+
+  const phone = await newPerson(browser, app.url, { viewport: { width: 390, height: 780 } })
+  await phone.page.goto(app.url)
+  await phone.signIn()
+  await phone.open('/today', 'Today')
+  await expect(phone.row('Pack bags')).toHaveCount(0)
+  await phone.open('/settings/templates', 'Settings')
+  await phone.page.getByRole('button', { name: 'Edit Trip' }).click()
+  await expect(phone.page.getByText('You’re editing the template “Trip”.')).toBeVisible()
+  expect((await app.state()).projects).toHaveLength(2)
+  // All buttons fit.
+  const cancel = (await phone.page.locator('main').getByRole('button', { name: 'Cancel' }).boundingBox())!
+  expect(cancel.x + cancel.width).toBeLessThanOrEqual(390)
+  await phone.page.getByRole('button', { name: 'Save template' }).click()
+  await app.saved((state) => state.projects.length).toBe(1)
+  await phone.page.context().close()
 })

@@ -366,7 +366,9 @@ async fn view(conn: &mut Conn, display: &Display, owner: &User) -> Result<Value>
     let chosen = display.projects(conn).await?;
     let mut projects = projects::load_all(conn, &owner.id).await?;
     projects.retain(|project| {
-        !project.archived.0 && chosen.as_ref().is_none_or(|ids| ids.contains(&project.id))
+        !project.archived.0
+            && project.editing.is_none()
+            && chosen.as_ref().is_none_or(|ids| ids.contains(&project.id))
     });
     let mut members: HashMap<&str, Vec<String>> = HashMap::new();
     let mut people = vec![];

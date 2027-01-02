@@ -63,7 +63,7 @@ export function snapshot({ kind, color, layout, look, sections, tasks }: Source,
     if (from && item.day !== undefined && from.day !== undefined && from.due_date === task.due_date) item.day = from.day
     // Others have no access to the project that is only there to change it.
     if (from?.assignee_id && !item.assignee_id) item.assignee_id = from.assignee_id
-    if (from?.turns && !item.turns && item.recurrence) item.turns = from.turns
+    if (from?.turns?.length && !item.turns && item.recurrence) item.turns = from.turns
     if (task.wait_until) item.wait = daysBetween(day, task.wait_until)
     const section = sections.findIndex(({ id }) => id === task.section_id)
     if (parent !== undefined) item.parent = parent

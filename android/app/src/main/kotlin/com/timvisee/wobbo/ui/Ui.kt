@@ -279,9 +279,9 @@ class Origins(private val ui: Ui) {
         update(all)
     }
 
-    operator fun get(projectId: String): Origin? = all[projectId]
+    operator fun get(projectId: String): Origin? = all[projectId] ?: ui.state.project(projectId)?.editing?.let { Origin(it.template, it.day, true, it.given) }
     operator fun set(projectId: String, origin: Origin?) = update(if (origin == null) all - projectId else all + (projectId to origin))
-    fun editing(templateId: String): String? = all.entries.find { it.value.editing && it.value.template == templateId && ui.state.project(it.key) != null }?.key
+    fun editing(templateId: String): String? = ui.state.data.projects.find { project -> this[project.id]?.let { it.editing && it.template == templateId } == true }?.id
 
     private fun update(next: Map<String, Origin>) {
         all = next

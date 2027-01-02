@@ -16,7 +16,10 @@ export const templateDialog = $state<{ open: { use: true; template?: Pick<Templa
 
 export const findTemplate = (id: string | undefined) => store.templates.find((template) => template.id === id)
 
-/** Which template a project was made from, and for which day. Remembered on this device. */
+/**
+ * Which template a project was made from, and for which day. Remembered on this device. Those that are only there to
+ * change a template are also marked on the server, for other devices.
+ */
 interface Origin {
   template: string
   day: string
@@ -50,9 +53,17 @@ function setOrigin(projectId: string, origin?: Origin) {
   updateDrafts()
   keep(ORIGINS, JSON.stringify(origins))
 }
-export const originOf = (projectId: string): Origin | undefined => origins[projectId]
+export function originOf(projectId: string): Origin | undefined {
+  const elsewhere = findProject(projectId)?.editing
+  return origins[projectId] ?? (elsewhere ? { ...elsewhere, editing: true } : undefined)
+}
 export function forgetOrigin(projectId: string) {
   setOrigin(projectId)
+}
+/** Go on with it as a normal project. */
+export function keepProject({ id, name, editing }: Project) {
+  forgetOrigin(id)
+  if (editing) change('PATCH', `/projects/${id}`, { editing: null }, () => { const project = findProject(id); if (project) project.editing = null }, name)
 }
 
 const saveStep = ({ id, name, data }: Template): Step => ({
@@ -118,7 +129,7 @@ interface Options {
 export function applyTemplate(saved: TemplateData, { to, day, template, editing }: Options) {
   const data = $state.snapshot(saved) as TemplateData
   const user = store.user!
-  const project = 'name' in to ? { id: newId(), name: to.name, color: data.color, layout: data.layout, ...(data.look && { look: data.look }) } : undefined
+  const project: (Pick<Project, 'id' | 'name' | 'color' | 'layout' | 'editing'> & { look?: Project['look'] }) | undefined = 'name' in to ? { id: newId(), name: to.name, color: data.color, layout: data.layout, ...(data.look && { look: data.look }) } : undefined
   const project_id = project?.id ?? (to as { project_id: string }).project_id
   // Join sections that are there already.
   const existing = project ? [] : sectionsOf(project_id)
@@ -134,6 +145,8 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
   const inputs = expand(data, day, { project_id, sections, people }, newId)
   const at = Date.now()
   const start = last(store.tasks)
+  const given = editing ? Object.fromEntries(data.tasks.map(({ day, assignee_id, turns }, i) => [inputs[i].id, { day, assignee_id, turns, due_date: inputs[i].due_date }])) : undefined
+  if (template && project && editing) project.editing = { template, day, given }
 
   change('POST', '/templates/use', { project, project_id, sections: newSections, tasks: inputs.map(({ project_id, ...input }) => ({ ...input, at })) }, () => {
     if (project) {
@@ -147,7 +160,6 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
   }, project?.name ?? (data.tasks[0] && nameOf(data.tasks[0])))
 
   if (template && project) {
-    const given = editing ? Object.fromEntries(data.tasks.map(({ day, assignee_id, turns }, i) => [inputs[i].id, { day, assignee_id, turns, due_date: inputs[i].due_date }])) : undefined
     setOrigin(project_id, { template, day, editing, given })
   }
   const { is_inbox } = findProject(project_id)!
@@ -189,7 +201,7 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
 /** Make a project of a template, to change it and save it again. */
 export function editTemplate(template: Template, day: string) {
   // Go on with it when that was started before.
-  const started = Object.keys(origins).find((id) => origins[id].editing && origins[id].template === template.id && findProject(id))
+  const started = store.projects.find(({ id }) => { const origin = originOf(id); return origin?.editing && origin.template === template.id })?.id
   if (started) return go(`/project/${started}`)
   applyTemplate(template.data, { to: { name: `${template.name} (template)`.slice(0, 120) }, day, template: template.id, editing: true })
 }

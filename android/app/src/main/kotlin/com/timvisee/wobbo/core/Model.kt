@@ -66,6 +66,8 @@ data class Project(
     /** Whether `look` is only for this user. What others see is in `sharedLook` then. */
     val ownLook: Boolean = false,
     val sharedLook: Look? = null,
+    /** Set while it is only there to change a template. */
+    val editing: Editing? = null,
 ) {
     val lookForAll get() = if (ownLook) sharedLook else look
 

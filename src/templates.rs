@@ -190,6 +190,7 @@ pub async fn use_template(
         )
         .await?;
         look::copy(&mut tx, &id, project.look).await?;
+        projects::set_editing(&mut tx, &id, project.editing).await?;
         id
     } else {
         let id = input.project_id.unwrap_or_default();

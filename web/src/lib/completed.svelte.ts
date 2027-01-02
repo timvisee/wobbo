@@ -48,10 +48,10 @@ export class CompletedTasks {
       const current = filter()
       if (!current) return
       const search = current.search?.trim()
-      const query = new URLSearchParams({ limit: `${this.#limit}`, ...(current.projectId && { project_id: current.projectId }), ...(search && { search }) })
+      const path = this.#path(this.#limit)
       let stale = false
       const timer = setTimeout(() => {
-        load<Task[]>(`/tasks/completed?${query}`)
+        load<Task[]>(path)
           .then((result) => {
             if (stale) return
             if (result) this.#loaded = result
@@ -73,4 +73,16 @@ export class CompletedTasks {
   }
 
   more = () => void (this.#limit += PORTION)
+
+  #path(limit: number) {
+    const { projectId, search } = this.#filter() ?? {}
+    return `/tasks/completed?${new URLSearchParams({ limit: `${limit}`, ...(projectId && { project_id: projectId }), ...(search?.trim() && { search: search.trim() }) })}`
+  }
+  /** Up to this many, also those that aren't shown yet. Only the ones that are known here without a connection. */
+  async all(most: number): Promise<Task[]> {
+    const shown = $state.snapshot(this.tasks ?? []) as Task[]
+    const found = await load<Task[]>(this.#path(most)).catch(() => undefined)
+    const known = new Set(shown.map(({ id }) => id))
+    return [...shown, ...(found ?? []).filter(({ id }) => !known.has(id) && !gone.has(id) && !this.#local.has(id))].slice(0, most)
+  }
 }

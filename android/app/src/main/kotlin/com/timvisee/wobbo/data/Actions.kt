@@ -526,19 +526,20 @@ class Actions(private val space: Space) {
         tell("Template deleted") { space.change(listOf(saveStep(template))) }
     }
 
-    /** Add what is in a template, to a project or as a new one with a [name]. Returns the project it ends up in, and what was added. */
-    fun useTemplate(template: TemplateData, day: String, name: String? = null, projectId: String? = null, quiet: Boolean = false): Pair<String, List<JsonObject>> {
-        val project = if (name == null) null else Project(newId(), name = name, color = template.color, layout = template.layout, look = template.look?.let { Look(it.tint, it.header, emoji = it.emoji) })
-        val target = project?.id ?: projectId!!
+    /** Add what is in a template, to a project or as a new one with a [name], which can be there for [editing] the template with that ID. Returns the project it ends up in, and what was added. */
+    fun useTemplate(template: TemplateData, day: String, name: String? = null, projectId: String? = null, quiet: Boolean = false, editing: String? = null): Pair<String, List<JsonObject>> {
+        val created = if (name == null) null else Project(newId(), name = name, color = template.color, layout = template.layout, look = template.look?.let { Look(it.tint, it.header, emoji = it.emoji) })
+        val target = created?.id ?: projectId!!
         // Join sections that are there already.
-        val existing = if (project != null) emptyList() else data.sectionsOf(target)
+        val existing = if (created != null) emptyList() else data.sectionsOf(target)
         val added = mutableListOf<Section>()
         val sections = template.sections.map { title -> existing.find { it.name.equals(title, ignoreCase = true) }?.id ?: newId().also { added += Section(it, target, title) } }
-        val people = if (project == null && state.isShared(target)) state.membersOf(target).map { it.id } else emptyList()
+        val people = if (created == null && state.isShared(target)) state.membersOf(target).map { it.id } else emptyList()
         val inputs = expand(template, day, target, sections, people, ::newId)
+        val project = created?.copy(editing = editing?.let { Editing(it, day, givenTo(template, inputs)) })
         val at = System.currentTimeMillis()
         val body = jsonOf(
-            "project" to project?.let { jsonOf("id" to it.id, "name" to it.name, "color" to it.color, "layout" to it.layout) + if (it.look != null) jsonOf("look" to it.look) else JsonObject(emptyMap()) },
+            "project" to project?.let { jsonOf("id" to it.id, "name" to it.name, "color" to it.color, "layout" to it.layout) + (if (it.look != null) jsonOf("look" to it.look) else JsonObject(emptyMap())) + (if (it.editing != null) jsonOf("editing" to json.encodeToJsonElement(Editing.serializer(), it.editing)) else JsonObject(emptyMap())) },
             "project_id" to target, "sections" to added.map { jsonOf("id" to it.id, "name" to it.name) }, "tasks" to inputs.map { JsonObject(it - "project_id") + jsonOf("at" to at) },
         )
         space.change("POST", "/templates/use", body, name ?: template.tasks.firstOrNull()?.content) { data ->

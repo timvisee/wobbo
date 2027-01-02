@@ -64,7 +64,8 @@ pub async fn feed(State(app): State<App>, Path(file): Path<String>) -> Result<im
             .ok_or_else(Error::not_found)?;
     let projects: HashMap<String, String> = sqlx::query_as(
         "SELECT p.id, COALESCE(m.own_name, p.name) FROM projects p
-         JOIN project_members m ON m.project_id = p.id AND m.user_id = $1 WHERE p.archived = 0",
+         JOIN project_members m ON m.project_id = p.id AND m.user_id = $1
+         WHERE p.archived = 0 AND p.editing IS NULL",
     )
     .bind(&user_id)
     .fetch_all(&mut *tx)

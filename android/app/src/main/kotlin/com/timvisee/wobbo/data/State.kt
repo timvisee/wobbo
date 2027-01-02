@@ -26,7 +26,7 @@ fun Data.descendantsOf(id: String): List<Task> {
 fun Data.ancestorsOf(task: Task): List<Task> = generateSequence(task(task.parentId)) { task(it.parentId) }.take(MAX_LEVELS * 2).toList().reversed()
 
 /** The state on a day, with what follows from it. */
-class State(val data: Data, val today: String, /** Projects that are only there to change a template. */ val drafts: Set<String> = emptySet()) {
+class State(val data: Data, val today: String, /** Projects that are only there to change a template, for a server that doesn't say so. */ val drafts: Set<String> = emptySet()) {
     val user get() = data.user
     val me: String get() = data.user?.id ?: ""
     val settings: Settings by lazy { settingsOf(data.user) }
@@ -53,7 +53,7 @@ class State(val data: Data, val today: String, /** Projects that are only there 
 
     /** Open tasks outside of archived projects and sections, and those of a template that is being changed. */
     val open: List<Task> by lazy {
-        val archived = data.projects.filter { it.archived }.map { it.id }.toSet() + drafts
+        val archived = data.projects.filter { it.archived || it.editing != null }.map { it.id }.toSet() + drafts
         data.tasks.filter { !it.isDone && it.projectId !in archived && !isPutAway(it) }
     }
 

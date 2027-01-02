@@ -172,3 +172,48 @@ async fn using_a_template_is_all_or_nothing() {
             .any(|t| t["id"] == *done && t["labels"] == json!(["x"]))
     );
 }
+
+#[tokio::test]
+async fn a_project_to_change_a_template() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let invite = token(&anna.ok("POST", "/invites", json!({})).await);
+    let mut bob = server.register("bob", Some(&invite)).await;
+    let (id, task) = (new_id(), new_id());
+    let editing = json!({ "template": new_id(), "day": "2026-07-01", "given": { (task.clone()): { "day": 2, "due_date": "2026-07-03" } } });
+    anna.ok(
+        "POST",
+        "/templates/use",
+        json!({
+            "project": { "id": id, "name": "Trip (template)", "color": "blue", "layout": "list", "editing": editing },
+            "sections": [],
+            "tasks": [{ "id": task, "content": "Pack", "due_date": "2026-07-03" }],
+        }),
+    )
+    .await;
+    let path = format!("/projects/{id}");
+    anna.ok(
+        "POST",
+        &format!("{path}/members"),
+        json!({ "email": "bob@example.com" }),
+    )
+    .await;
+    let find = |state: &Value| -> Value {
+        let projects = state["projects"].as_array().unwrap();
+        projects
+            .iter()
+            .find(|project| project["id"] == id.as_str())
+            .unwrap()
+            .clone()
+    };
+    // On all devices of its owner, but others don't have the template.
+    assert_eq!(find(&anna.state().await)["editing"], editing);
+    assert!(find(&bob.state().await).get("editing").is_none());
+    bob.err("PATCH", &path, json!({ "editing": null }), 403)
+        .await;
+
+    anna.ok("PATCH", &path, json!({ "name": "Trip" })).await;
+    assert_eq!(find(&anna.state().await)["editing"], editing);
+    anna.ok("PATCH", &path, json!({ "editing": null })).await;
+    assert!(find(&anna.state().await).get("editing").is_none());
+}

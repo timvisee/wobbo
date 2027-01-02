@@ -702,7 +702,7 @@ async fn queue_due(
     // The same tasks as in web/src/lib/reminders.svelte.ts.
     let tasks: Vec<Due> = sqlx::query_as(
         "SELECT m.user_id, t.id, t.due_date || 'T' || t.due_time AS due
-         FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0
+         FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0 AND p.editing IS NULL
          JOIN project_members m ON m.project_id = t.project_id
          WHERE t.completed_at IS NULL AND t.due_time IS NOT NULL
             AND t.due_date >= $1 AND t.due_date <= $2
@@ -902,7 +902,7 @@ async fn read_overview(
         "SELECT t.id, t.content, t.due_date, t.due_time,
             CASE WHEN t.due_date < $2 AND COALESCE(t.recurrence, '') NOT LIKE '%FLEX=1%'
                 THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS overdue
-         FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0
+         FROM tasks t JOIN projects p ON p.id = t.project_id AND p.archived = 0 AND p.editing IS NULL
          JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
          WHERE t.completed_at IS NULL AND t.due_date <= $2
             AND (t.assignee_id IS NULL OR t.assignee_id = m.user_id)
@@ -1224,7 +1224,7 @@ impl App {
                     COALESCE(m.own_name, p.name) AS project, p.is_inbox
                  FROM notify_queue q JOIN tasks t ON t.id = q.task_id
                  LEFT JOIN comments c ON c.id = q.comment_id
-                 JOIN projects p ON p.id = t.project_id AND p.archived = 0
+                 JOIN projects p ON p.id = t.project_id AND p.archived = 0 AND p.editing IS NULL
                  JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
                  WHERE q.target_id = $2 AND q.next_at <= $3
                     AND (q.kind = 'comment' OR t.completed_at IS NULL)

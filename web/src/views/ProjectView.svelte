@@ -14,7 +14,7 @@
   import { dropPlace, keepTint } from '../lib/dragging'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
   import { foldedSections } from '../lib/folding.svelte'
-  import { allSectionsOf, byPosition, drafts, isPutAway, isWaiting, membersOf, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
+  import { allSectionsOf, byPosition, isDraft, isPutAway, isWaiting, membersOf, sectionsOf, sorted, store, task as findTask } from '../lib/store.svelte'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
@@ -273,7 +273,7 @@
             {#if index > 0}<button type="button" onclick={() => { close(); moveSection(index, -1) }}>{#if board}<Icon name="left" size={16} />{:else}<span class="up"><Icon name="down" size={16} /></span>{/if}Move {board ? 'left' : 'up'}</button>{/if}
             {#if index < sections.length - 1}<button type="button" onclick={() => { close(); moveSection(index, 1) }}><Icon name={board ? 'right' : 'down'} size={16} />Move {board ? 'right' : 'down'}</button>{/if}
             <hr />
-            {#if !drafts.projects.includes(project.id)}<button type="button" onclick={() => { close(); archiveSection(section); void tick().then(() => { if (isLost()) toContent() }) }}><Icon name="archive" size={16} />Archive</button>{/if}
+            {#if !isDraft(project)}<button type="button" onclick={() => { close(); archiveSection(section); void tick().then(() => { if (isLost()) toContent() }) }}><Icon name="archive" size={16} />Archive</button>{/if}
             <button type="button" class="danger" onclick={() => { close(); confirmDeleteSection(section) }}><Icon name="trash" size={16} />Delete</button>
           </div>
         {/snippet}

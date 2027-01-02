@@ -157,9 +157,10 @@ async fn accounts(conn: &mut Conn, ids: &[String]) -> Result<Vec<Account>> {
                  THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS two_step,
              u.last_active_at,
              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > $1) AS sessions,
-             (SELECT COUNT(*) FROM projects p WHERE p.owner_id = u.id AND p.is_inbox = 0) AS projects,
-             (SELECT COUNT(*) FROM projects p JOIN tasks t ON t.project_id = p.id
-                WHERE p.owner_id = u.id AND t.completed_at IS NULL) AS open_tasks,
+             (SELECT COUNT(*) FROM project_members m JOIN projects p ON p.id = m.project_id
+                WHERE m.user_id = u.id AND p.is_inbox = 0) AS projects,
+             (SELECT COUNT(*) FROM project_members m JOIN tasks t ON t.project_id = m.project_id
+                WHERE m.user_id = u.id AND t.completed_at IS NULL) AS open_tasks,
              (SELECT COUNT(*) FROM completions c
                 WHERE c.user_id = u.id AND c.completed_at > $2) AS completed
          FROM users u WHERE u.id IN ({})",

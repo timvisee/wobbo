@@ -816,8 +816,8 @@ private fun Ui.applyTemplate(template: Template, into: String?) = sheet(template
 fun Ui.editTemplate(template: Template, day: String = firstDay(template.data, state.today)) {
     // Go on with it when that was started before.
     origins.editing(template.id)?.let { return openProject(it) }
-    val (id, inputs) = actions.useTemplate(template.data, day, "${template.name} (template)".take(120), quiet = true)
-    val given = template.data.tasks.mapIndexed { i, task -> inputs[i]["id"].text!! to Given(task.day, task.assigneeId, task.turns, inputs[i]["due_date"].text) }.toMap()
+    val (id, inputs) = actions.useTemplate(template.data, day, "${template.name} (template)".take(120), quiet = true, editing = template.id)
+    val given = givenTo(template.data, inputs)
     origins[id] = Origins.Origin(template.id, day, true, given)
     openProject(id)
 }

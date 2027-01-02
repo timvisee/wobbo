@@ -447,7 +447,7 @@ fun rememberCompleted(projectId: String? = null, find: String = ""): LazyListSco
         item("search") {
             Row(Modifier.padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Field(search, { search = it }, Modifier.weight(1f), hint = "Find a completed task", icon = Symbol.Search, sentences = false)
-                if (!tasks.isNullOrEmpty()) IconButton(Symbol.Trash, if (search.isBlank()) "Delete all" else "Delete these") {
+                if (!tasks.isNullOrEmpty()) IconButton(Symbol.Trash, if (search.isBlank() && !completed.hasMore) "Delete all" else "Delete these") {
                     val one = tasks.size == 1
                     ui.ask(
                         "Delete ${if (one) "this completed task" else "${tasks.size} completed tasks"}?", "You can restore ${if (one) "it" else "them"} from the trash for a while. Your statistics stay the same.", if (one) "Delete task" else "Delete tasks",

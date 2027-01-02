@@ -43,6 +43,8 @@ export interface Project {
   look?: Look | null
   /** Whether everyone in it can change the name, color and look. */
   members_edit?: boolean
+  /** Set while it is only there to change a template, see `template-actions.svelte.ts`. */
+  editing?: { template: string; day: string; given?: import('./templates').Given } | null
   /** What only this user calls it. That is in `name` then, and what others see in `shared_name`. */
   own_name?: string | null
   own_color?: string | null

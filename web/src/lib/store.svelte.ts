@@ -8,7 +8,7 @@ import { isOn } from './features'
 import { localDate } from './dates'
 import { waitable } from './waiting'
 import type { Context } from './quickadd'
-import type { AuthInfo, Data, Schedule, Server, Task } from './types'
+import type { AuthInfo, Data, Project, Schedule, Server, Task } from './types'
 
 /** Until we know better. */
 export const SERVER: Server = { name: 'Wobbo', announcement: '', guest_links: true, theme: 'system', accent: 'green', keep_deleted_days: 30, maintenance: null }
@@ -91,10 +91,12 @@ export function ancestorsOf({ parent_id }: Task): Task[] {
 
 /** Projects that are only there to change a template, on this device. */
 export const drafts = $state<{ projects: string[] }>({ projects: [] })
+/** Whether it's only there to change a template, perhaps on another device. */
+export const isDraft = (project: Project) => !!project.editing || drafts.projects.includes(project.id)
 
 /** Open tasks outside of archived projects and sections, and those of a template that is being changed. */
 const open = $derived.by(() => {
-  const archived = new Set([...drafts.projects, ...store.projects.filter((project) => project.archived).map(({ id }) => id)])
+  const archived = new Set(store.projects.filter((project) => project.archived || isDraft(project)).map(({ id }) => id))
   return store.tasks.filter((task) => task.completed_at === null && !archived.has(task.project_id) && !isPutAway(task))
 })
 export const openTasks = (): readonly Task[] => open

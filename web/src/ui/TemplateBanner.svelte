@@ -4,7 +4,7 @@
   import { askFirst, quoted } from '../lib/question.svelte'
   import { go } from '../lib/router.svelte'
   import { sectionsOf, store } from '../lib/store.svelte'
-  import { findTemplate, forgetOrigin, originOf, saveTemplate, templateDialog } from '../lib/template-actions.svelte'
+  import { findTemplate, forgetOrigin, keepProject, originOf, saveTemplate, templateDialog } from '../lib/template-actions.svelte'
   import { hasDates, longDate, snapshot } from '../lib/templates'
   import type { Project } from '../lib/types'
   import Icon from './Icon.svelte'
@@ -59,7 +59,7 @@
   <div class="banner" role="status">
     <p><strong>The template that you were editing is gone.</strong>You can go on with this as a project.</p>
     <div class="row">
-      <button type="button" class="btn primary" onclick={() => forgetOrigin(project.id)}>Keep the project</button>
+      <button type="button" class="btn primary" onclick={() => keepProject(project)}>Keep the project</button>
       <button type="button" class="btn" onclick={done}>Delete it</button>
     </div>
   </div>
@@ -69,5 +69,6 @@
   .banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; margin-bottom: 18px; border-radius: 10px; background: var(--accent-soft); }
   p { flex: 1 1 300px; }
   strong { display: block; }
+  .row { flex-wrap: wrap; }
   .use { display: flex; align-items: center; gap: 7px; }
 </style>

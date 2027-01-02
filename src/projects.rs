@@ -23,6 +23,38 @@ use crate::{
     tasks, templates, waiting,
 };
 
+/// Which template a project is there to change, and how its tasks were filled in.
+/// Only the apps know what is in it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Editing(Option<serde_json::Map<String, Value>>);
+
+impl From<Option<String>> for Editing {
+    fn from(text: Option<String>) -> Self {
+        Self(text.and_then(|text| serde_json::from_str(&text).ok()))
+    }
+}
+
+impl Editing {
+    pub fn is_none(&self) -> bool {
+        self.0.is_none()
+    }
+}
+
+/// Have a project only be there to change a template, or make it a normal one.
+pub async fn set_editing(conn: &mut Conn, id: &str, editing: Editing) -> Result<()> {
+    let text = editing.0.map(|editing| Value::Object(editing).to_string());
+    if text.as_ref().is_some_and(|text| text.len() > 500_000) {
+        return Err(Error::bad("This is too much for a template"));
+    }
+    sqlx::query("UPDATE projects SET editing = $1 WHERE id = $2")
+        .bind(text)
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// A project as seen by one of its members.
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct Project {
@@ -46,6 +78,10 @@ pub struct Project {
     /// Whether all members can change the name, color and look for everyone.
     #[sqlx(try_from = "i64")]
     pub members_edit: Flag,
+    /// Set while it is only there to change a template. Only for its owner.
+    #[sqlx(try_from = "Option<String>")]
+    #[serde(skip_serializing_if = "Editing::is_none")]
+    pub editing: Editing,
     /// What this member calls it. Only `load_all` shows it instead of the name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub own_name: Option<String>,
@@ -101,7 +137,7 @@ pub struct Section {
 
 const SELECT_PROJECT: &str =
     "SELECT p.id, p.owner_id, p.name, p.color, p.is_inbox, p.archived, p.look,
-        p.members_edit, m.own_name, m.own_color, m.own_look, m.position, m.favorite, m.layout, m.view
+        p.members_edit, CASE WHEN p.owner_id = $1 THEN p.editing END AS editing, m.own_name, m.own_color, m.own_look, m.position, m.favorite, m.layout, m.view
      FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = $1";
 
 /// Load a project, or fail as if it doesn't exist when the user has no access.
@@ -327,6 +363,8 @@ pub struct CreateProject {
     pub color: String,
     pub layout: String,
     pub look: Option<look::Look>,
+    #[serde(default)]
+    pub editing: Editing,
 }
 
 pub async fn create(
@@ -354,6 +392,7 @@ pub async fn create(
     )
     .await?;
     look::copy(&mut tx, &id, input.look).await?;
+    set_editing(&mut tx, &id, input.editing).await?;
     tx.commit().await?;
     app.hub.notify([user.id]);
     Ok(Json(json!({ "id": id })))
@@ -367,6 +406,8 @@ pub struct UpdateProject {
     // Only for the owner.
     pub archived: Option<bool>,
     pub members_edit: Option<bool>,
+    #[serde(default, deserialize_with = "tasks::nullable")]
+    pub editing: Option<Option<Editing>>,
     // Personal. Null is the same as for everyone.
     #[serde(default, deserialize_with = "tasks::nullable")]
     pub own_name: Option<Option<String>>,
@@ -411,6 +452,10 @@ pub async fn update(
         .bind(&id)
         .execute(&mut *tx)
         .await?;
+    }
+    if let Some(editing) = input.editing {
+        require_owner(&mut tx, &user.id, &id).await?;
+        set_editing(&mut tx, &id, editing.unwrap_or_default()).await?;
     }
     if input.own_name.is_some() || input.own_color.is_some() {
         if project.is_inbox.0 {
