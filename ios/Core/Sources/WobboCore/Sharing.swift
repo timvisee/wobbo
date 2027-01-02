@@ -118,6 +118,6 @@ extension Space {
         guard sorted else { return }
         var ids = column.map(\.id).filter { $0 != id }
         ids.insert(id, at: other.flatMap { ids.firstIndex(of: $0) } ?? ids.count)
-        if ids != column.map(\.id) { reorder(ids) }
+        if ids != column.map(\.id) { reorder(ids, moved: id) }
     }
 }

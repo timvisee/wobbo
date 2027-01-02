@@ -238,11 +238,11 @@ extension Space {
         }
     }
 
-    /** Its parents are reopened too. */
-    public func reopen(_ task: Task) {
+    /** Its parents are reopened too. Those can be among `others`, as completed ones are loaded apart. */
+    public func reopen(_ task: Task, others: [Task] = []) {
         // Completing one also completes what is below it, so the highest is enough for those that were done together.
         var chain = [task]
-        while chain.count < maxLevels * 2, let parent = state.task(chain.last!.parentId), parent.isDone { chain.append(parent) }
+        while chain.count < maxLevels * 2, let id = chain.last!.parentId, let parent = state.task(id) ?? others.first(where: { $0.id == id }), parent.isDone { chain.append(parent) }
         let again = chain.enumerated().filter { i, each in i + 1 == chain.count || chain[i + 1].completedAt != each.completedAt }.map(\.element)
         change([reopenStep(task)])
         tell("Task reopened") { [weak self] in
@@ -252,8 +252,8 @@ extension Space {
     }
 
     /** Put tasks that are on screen in another order. */
-    public func reorder(_ shown: [String]) {
-        let ids = withHidden(shown, tasks: state.data.tasks)
+    public func reorder(_ shown: [String], moved: String? = nil) {
+        let ids = withHidden(shown, tasks: state.data.tasks, moved: moved)
         change("POST", "/tasks/reorder", ["ids": JSON(ids)]) { data in
             let places = Dictionary(ids.enumerated().map { ($1, Double($0)) }, uniquingKeysWith: { first, _ in first })
             return data.mapTasks { if let place = places[$0.id] { $0.position = place } }

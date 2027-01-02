@@ -25,6 +25,8 @@ private struct Draft: Codable {
     var priority: Int?
     /** The place that was chosen, and the page where it was started. */
     var chosen: Place?, from: Place?
+    /** What was typed about the place by then. */
+    var over: String?
     struct Place: Codable { var projectId: String?, sectionId: String?, dueDate: String?, label: String?, assigneeId: String? }
     var isEmpty: Bool { text.trimmed.isEmpty && about.trimmed.isEmpty && pasted.isEmpty }
 }
@@ -46,6 +48,8 @@ struct QuickAddSheet: View {
     @State private var chosen: (projectId: String, sectionId: String?)?
     /** What was typed about the place by then. What is chosen wins from that, until it's another one. */
     @State private var over = ""
+    /** A text that was put back, in which nothing moved. */
+    @State private var restored: String?
     /** As high as what is in it, to stay right above the keyboard. */
     @State private var height: CGFloat = 230
     @State private var schedule: Schedule?
@@ -91,6 +95,7 @@ struct QuickAddSheet: View {
             } else { TextField(new.parentId == nil ? "Call mom tomorrow 17:00" : "New subtask", text: $text, axis: .vertical)
                 .type(.title3).lineLimit(1...4).focused($typing).submitLabel(.done).accessibilityIdentifier("new-task")
                 .onChange(of: text) { before, after in
+                    if after == restored { return restored = nil }
                     ignored = moveIgnored(ignored, before: before, after: after)
                     let lines = after.count > before.count + 1 ? linesIn(after) : []
                     if !lines.isEmpty {
@@ -177,17 +182,18 @@ struct QuickAddSheet: View {
     private var draft: Draft {
         Draft(
             text: text, about: about, pasted: pasted, ignored: ignored, schedule: schedule, priority: priority, chosen: chosen.map { .init(projectId: $0.projectId, sectionId: $0.sectionId) },
-            from: .init(projectId: new.projectId, sectionId: new.sectionId, dueDate: new.dueDate, label: new.label, assigneeId: new.assigneeId)
+            from: .init(projectId: new.projectId, sectionId: new.sectionId, dueDate: new.dueDate, label: new.label, assigneeId: new.assigneeId), over: over
         )
     }
 
     /** With the day and places that still make sense. */
     private func restore(_ draft: Draft) {
+        if draft.text != text { restored = draft.text }
         (text, about, pasted, ignored, schedule, priority) = (draft.text, draft.about, draft.pasted, draft.ignored ?? [], draft.schedule, draft.priority)
         func exists(_ place: Draft.Place) -> Bool { state.project(place.projectId) != nil && (place.sectionId == nil || state.section(place.sectionId) != nil) }
         // Someone pointed at the place for it.
         guard page.before == nil, page.parentId == nil else { return }
-        if let place = draft.chosen, exists(place) { chosen = (place.projectId!, place.sectionId) }
+        if let place = draft.chosen, exists(place) { (chosen, over) = ((place.projectId!, place.sectionId), draft.over ?? "") }
         if let from = draft.from {
             (new.projectId, new.sectionId) = exists(from) ? (from.projectId, from.sectionId) : (nil, nil)
             (new.dueDate, new.label, new.assigneeId) = (from.dueDate.map { max($0, state.today) }, from.label, from.assigneeId)
@@ -392,7 +398,10 @@ struct DateSheet: View {
     let done: (Schedule) -> Void
     @State private var typed = ""
 
+    private let before: Schedule
+
     init(schedule: Schedule, done: @escaping (Schedule) -> Void) {
+        before = schedule
         _schedule = State(initialValue: schedule)
         self.done = done
     }
@@ -402,7 +411,7 @@ struct DateSheet: View {
         NavigationStack {
             PageForm {
                 Section {
-                    TextField("Every friday 9:00", text: $typed).autocorrectionDisabled().submitLabel(.done).onSubmit { finish(result) }.accessibilityIdentifier("typed-date")
+                    TextField("Every friday 9:00", text: $typed).autocorrectionDisabled().submitLabel(.done).onSubmit { if result != before { finish(result) } }.accessibilityIdentifier("typed-date")
                     if !typed.isEmpty {
                         let result = result
                         if result == schedule { Text("No date in this").foregroundStyle(.secondary) } else {
@@ -455,7 +464,11 @@ struct DateSheet: View {
             .navigationTitle("Date").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { finish(typed.isEmpty ? schedule : result) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") {
+                    // Several tasks can differ, which looks like no date at all.
+                    let schedule = typed.isEmpty ? schedule : result
+                    if schedule == before { dismiss() } else { finish(schedule) }
+                } }
             }
         }
         .presentationDetents([.large])

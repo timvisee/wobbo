@@ -437,10 +437,16 @@ struct CompletedTasks<Content: View>: View {
 
     /** What was completed on this device may not have reached the server yet. */
     private func merged(_ loaded: [Task]) -> [Task] {
-        let state = space.state
+        // What is loaded can be of the previous search, so this looks like the server does.
+        let state = space.state, words = wordsOf(search)
         return (state.data.tasks + loaded.filter { state.task($0.id) == nil })
-            .filter { task in task.isDone && (search.isEmpty || loaded.contains { $0.id == task.id }) && (projectId == nil || (task.projectId == projectId && !state.isPutAway(task))) && !space.gone.contains(task.id) }.sorted { $0.completedAt! > $1.completedAt! }
+            .filter { task in task.isDone && (words.isEmpty || matches(task, words)) && (projectId == nil || (task.projectId == projectId && !state.isPutAway(task))) && !space.gone.contains(task.id) }.sorted { $0.completedAt! > $1.completedAt! }
     }
+}
+
+private func matches(_ task: Task, _ words: [String]) -> Bool {
+    let text = fold("\(task.content)\n\(task.description)")
+    return words.allSatisfy { text.contains($0) }
 }
 
 private struct CompletedSection: View {
@@ -462,20 +468,22 @@ struct DoneRows: View {
 
     var body: some View {
         let shown = max(count, most)
-        ForEach(tasks.prefix(shown)) { CompletedRow(task: $0, showProject: false) }
+        ForEach(tasks.prefix(shown)) { CompletedRow(task: $0, others: tasks, showProject: false) }
         if tasks.count > shown { Button("Show \(min(50, tasks.count - shown)) more completed") { withAnimation { count = shown + 50 } }.type(.footnote).foregroundStyle(tones.muted).buttonStyle(.borderless).listRowSeparator(.hidden) }
     }
 }
 
-private struct CompletedRow: View {
+struct CompletedRow: View {
     @Environment(Space.self) private var space
     @Environment(\.open) private var open
     let task: Task
+    /** Its parents can be among these. */
+    let others: [Task]
     var showProject = true
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            CheckButton(task: task, done: true) { space.reopen(task) }
+            CheckButton(task: task, done: true) { space.reopen(task, others: others) }
             VStack(alignment: .leading, spacing: 3) {
                 TaskName(task.content).foregroundStyle(.secondary)
                 if showProject, let project = space.state.project(task.projectId), !project.isInbox { Text(project.name).type(.caption).foregroundStyle(.tertiary) }
@@ -501,7 +509,7 @@ struct CompletedView: View {
             let days = Dictionary(grouping: tasks ?? []) { localDate(ms: $0.completedAt!) }, count = tasks?.count ?? 0
             PageList {
                 ForEach(days.keys.sorted(by: >), id: \.self) { date in
-                    Section { ForEach(days[date]!) { CompletedRow(task: $0) } } header: { Heading(formatDate(date, today: space.state.today)) }
+                    Section { ForEach(days[date]!) { CompletedRow(task: $0, others: tasks ?? []) } } header: { Heading(formatDate(date, today: space.state.today)) }
                 }
                 if let more { Button("Show more", action: more).foregroundStyle(.tint).listRowSeparator(.hidden) }
             }

@@ -29,8 +29,10 @@ struct TaskGroups: View {
     var showProject = true
     /** Those that someone wants to see all of. */
     @State private var whole = Set<String>()
+    /** How many completed ones to show in a group. */
+    @State private var done: [String: Int] = [:]
 
-    private enum Kind { case head, task(Task, Int), more(Int), done }
+    private enum Kind { case head, task(Task, Int), more(Int), done(Task), moreDone(Int) }
     private struct Row: Identifiable {
         let id: String
         let group: TaskGroup
@@ -61,7 +63,10 @@ struct TaskGroups: View {
             let count = whole.contains(group.id) || group.tasks.count - 1 <= group.most ? group.tasks.count : group.most
             add(Array(group.tasks.prefix(count)), 0, group, to: &rows)
             if count < group.tasks.count { rows.append(Row(id: "more \(group.id)", group: group, kind: .more(group.tasks.count - count))) }
-            if !group.done.isEmpty { rows.append(Row(id: "done \(group.id)", group: group, kind: .done)) }
+            // The last few are usually enough. Each is a row, or moving a task below them goes wrong.
+            let shown = done[group.id] ?? 5
+            rows += group.done.prefix(shown).map { Row(id: "done \($0.id)", group: group, kind: .done($0)) }
+            if group.done.count > shown { rows.append(Row(id: "more done \(group.id)", group: group, kind: .moreDone(group.done.count - shown))) }
         }
         return rows
     }
@@ -81,7 +86,9 @@ struct TaskGroups: View {
                 )
                 .environment(\.around, shown).moveDisabled(level > 0 || row.group.input == nil)
             case .more(let count): Button("Show \(count) more") { _ = withAnimation { whole.insert(row.group.id) } }.type(.footnote).foregroundStyle(.tint).buttonStyle(.borderless).listRowSeparator(.hidden).moveDisabled(true)
-            case .done: DoneRows(tasks: row.group.done).moveDisabled(true)
+            case .done(let task): CompletedRow(task: task, others: row.group.done, showProject: false).moveDisabled(true)
+            case .moreDone(let count):
+                Button("Show \(min(50, count)) more completed") { withAnimation { done[row.group.id, default: 5] += 50 } }.type(.footnote).foregroundStyle(.secondary).buttonStyle(.borderless).listRowSeparator(.hidden).moveDisabled(true)
             }
         }
         .onMove(perform: groups.contains { $0.input != nil } ? { move(rows, $0, $1) } : nil)
@@ -94,6 +101,8 @@ struct TaskGroups: View {
         guard let at = after.firstIndex(where: { $0.id == rows[index].id }) else { return }
         // Above everything, when that isn't a group by itself.
         guard let group = after[..<at].last(where: { $0.isHead })?.group ?? groups.first(where: { $0.header == nil }), let input = group.input else { return }
+        // Within a group only the order changes. A flexible task is shown today with an earlier date, for one.
+        let isHere = group.tasks.contains { $0.id == task.id }
         let next = after[(at + 1)...].prefix { !$0.isHead }.compactMap(\.top).first { task in group.tasks.contains { $0.id == task.id } }
         // Those that aren't shown yet come after the ones that are.
         let hidden = group.isShown ? whole.contains(group.id) ? nil : group.tasks.dropFirst(group.most).first { $0.id != task.id } : nil
@@ -102,7 +111,7 @@ struct TaskGroups: View {
             ids.insert(task.id, at: next.flatMap { ids.firstIndex(of: $0.id) } ?? ids.count)
             return onOrder(ids)
         }
-        space.place(task.id, input, before: (next ?? hidden)?.id, in: group.tasks, sorted: group.sorted)
+        space.place(task.id, isHere ? [:] : input, before: (next ?? hidden)?.id, in: group.tasks, sorted: group.sorted)
     }
 }
 

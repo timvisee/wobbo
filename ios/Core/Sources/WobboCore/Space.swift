@@ -158,9 +158,17 @@ struct Step {
         change([step])
         let id = queue.lastId
         held.insert(id)
-        Job { [weak self] in
-            try? await Job.sleep(for: .seconds(8))
-            self?.release(id)
+        defer {
+            let told = message
+            Job { [weak self] in
+                try? await Job.sleep(for: .seconds(8))
+                // With VoiceOver that can take longer.
+                for _ in 0..<40 {
+                    guard let self, let told, message === told else { break }
+                    try? await Job.sleep(for: .seconds(1))
+                }
+                self?.release(id)
+            }
         }
         tell(done) { [weak self] in
             guard let self else { return }

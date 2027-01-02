@@ -457,3 +457,9 @@ extension SpaceTests {
     let text = describeMerge(["moved": .int(1), "same": .int(2), "left": .int(0), "comments": .int(0)], owner: "Anna")
     #expect(text == "1 task that is only in yours will move there, where everyone in it can see it. 2 tasks are in both. Where these differ, the one of Anna stays. Your project then goes to the archive, so nothing is lost.")
 }
+
+@Test func movedTasksDontTakeHiddenOnesAlong() {
+    // One that was between two others when it was somewhere else.
+    let tasks = [Task(id: "a", position: 1), Task(id: "moved", position: 1.5), Task(id: "hidden", position: 2), Task(id: "b", position: 3)]
+    #expect(withHidden(["a", "b", "moved"], tasks: tasks, moved: "moved") == ["a", "hidden", "b", "moved"])
+}

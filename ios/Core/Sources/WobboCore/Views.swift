@@ -146,14 +146,15 @@ extension Sort {
 
 /**
  * An order from the screen, with the tasks that aren't on it put back after the one
- * they followed. Such as those that wait, which would end up last otherwise.
+ * they followed. Such as those that wait, which would end up last otherwise. Nothing
+ * followed one that was just moved here.
  */
-func withHidden(_ ids: [String], tasks: [Task]) -> [String] {
+func withHidden(_ ids: [String], tasks: [Task], moved: String? = nil) -> [String] {
     let shown = Set(ids)
-    let listed = tasks.filter { shown.contains($0.id) }
+    let listed = tasks.filter { shown.contains($0.id) && $0.id != moved }
     guard let first = listed.first else { return ids }
     let sections = Set(listed.map(\.sectionId))
-    let before = tasks.filter { $0.projectId == first.projectId && $0.parentId == first.parentId && sections.contains($0.sectionId) }.sorted(by: byPosition)
+    let before = tasks.filter { $0.id != moved && $0.projectId == first.projectId && $0.parentId == first.parentId && sections.contains($0.sectionId) }.sorted(by: byPosition)
     var order = ids
     for (i, task) in before.enumerated() where !shown.contains(task.id) {
         order.insert(task.id, at: i > 0 ? order.firstIndex(of: before[i - 1].id)! + 1 : 0)
