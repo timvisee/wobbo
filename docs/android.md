@@ -13,6 +13,9 @@ Enter the address of your server. Your browser then opens to sign in there, so e
 works, such as single sign-on and two-step sign-in. The app never sees the password you type there. The server has
 to be as new as the app.
 
+No server yet? Tap **Try the demo**. It opens an account with examples on [demo.wobbo.app](https://demo.wobbo.app/), which is deleted after
+a day.
+
 Without HTTPS, the app warns you first, as anyone on the way can then read along.
 
 From Android 17, Android asks whether Wobbo may reach devices on your local network. A server at home

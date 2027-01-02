@@ -1,5 +1,7 @@
 # Documentation
 
+To look around first, [try the demo](https://demo.wobbo.app/). It needs no sign-up.
+
 For everyone:
 
 - [Features](features.md): everything it can do, and how

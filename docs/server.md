@@ -1,7 +1,7 @@
 # Set up a server
 
 Wobbo is a single program with the web interface inside. It keeps everything in
-PostgreSQL or SQLite.
+PostgreSQL or SQLite. To look around first, [try the demo](https://demo.wobbo.app/).
 
 | | Good for |
 | --- | --- |

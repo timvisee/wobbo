@@ -4,7 +4,7 @@
 
 A todo app for yourself, your household or your team, that you host yourself.
 
-[Look around](https://wobbo.app/tour/) · [Features](docs/features.md) · [Screenshots](docs/screenshots.md) · [Set up a server](docs/server.md) · [API](docs/api.md) · [All documentation](docs/README.md)
+**[Try the demo](https://demo.wobbo.app/)** · [Look around](https://wobbo.app/tour/) · [Features](docs/features.md) · [Screenshots](docs/screenshots.md) · [Set up a server](docs/server.md) · [API](docs/api.md) · [All documentation](docs/README.md)
 
 </div>
 
@@ -42,6 +42,11 @@ and stays out of the way otherwise.
 There are [more screenshots](docs/screenshots.md).
 
 ## Try it
+
+The quickest way is the **[demo](https://demo.wobbo.app/)**. Open an account with one click, without signing up. It has examples
+in it, and is deleted after a day.
+
+Or run it on your own computer:
 
 ```sh
 docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo

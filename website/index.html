@@ -31,12 +31,12 @@
 <a href="features/">Features</a>
 <a class="extra" href="kitchen/">Kitchen</a>
 <a class="extra" href="self-host/">Self-host</a>
-<a href="https://github.com/timvisee/wobbo">GitHub</a>
+<a class="extra" href="https://github.com/timvisee/wobbo">GitHub</a>
+<a class="try-demo" href="https://demo.wobbo.app/"><b><span>Try the </span>demo</b><svg viewBox="0 0 50 30" aria-hidden="true"><circle cx="16" cy="10" r="3.2"/><circle class="open" cx="34" cy="10" r="3.2"/><path class="wink" d="M29 10l3.5 3.5L40 6"/><path d="M16 20q9 8 18 0"/></svg></a>
 </div></nav>
 <div class="words"><div class="wide">
 <h1>Hi, I’m Wobbo.<br>I keep the list.</h1>
 <p class="lead">You decide what to do today, and I remember the rest. For yourself, your household or your team.</p>
-<!-- The main button. Make this “Create an account” once there is a public server. -->
 <div class="buttons"><a class="button" href="tour/">Take the tour</a><a class="button plain" href="self-host/">Run it yourself</a><p class="in-development-label"><a href="#home">In development</a></p></div>
 </div></div>
 <svg class="face" id="face" viewBox="0 0 860 600" aria-hidden="true">
@@ -64,7 +64,7 @@
 <g id="sparks"></g></g></g>
 </g></svg>
 <canvas id="air" aria-hidden="true"></canvas><section class="try"><div class="wide">
-<div class="text"><h2>Type it like you say it</h2><p>One line is enough. I pick out the day, the project, the label and who it’s for. Go ahead, this one works.</p></div>
+<div class="text"><h2>Type it like you say it</h2><p>One line is enough. I pick out the day, the project, the label and who it’s for. Go ahead, this one works.</p><p>Want to try the rest too? <a href="https://demo.wobbo.app/">Open the demo</a>. There’s no sign-up, and it’s gone after a day.</p></div>
 <div class="demo"><div id="demo-box" hidden>
 <form id="demo"><div class="field"><div id="demo-mirror" aria-hidden="true"></div><input id="demo-input" aria-label="Add a task" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" value="Pay rent every 1st 9:00 #Home @money p1"></div><button>Add</button></form>
 <div id="demo-examples"><button type="button">Clean the oven every ~2 weeks</button><button type="button">Call the dentist tomorrow at noon p2</button><button type="button">Water the plants every sunday #Home +Sam</button></div></div>
@@ -98,7 +98,7 @@
 </div></section>
 
 <section class="home" id="home"><div class="wide pair">
-<div class="text"><h2>I live at your place</h2><p>Your tasks stay on your own server, not on mine. I’m open source, so you can see everything I do. To look around first, run this. Nothing is kept when you stop it:</p>
+<div class="text"><h2>I live at your place</h2><p>Your tasks stay on your own server, not on mine. I’m open source, so you can see everything I do. To look around first, <a href="https://demo.wobbo.app/">try the demo</a>, or run this. Nothing is kept when you stop it:</p>
 <div class="code"><pre><code>docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo</code></pre><button type="button" data-copy>Copy</button></div>
 <p class="in-development"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.6v.1M10.3 4.2 2.9 17.3a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>I’m still in development, so things may break until my first stable version. Keep backups.</span></p>
 <div class="buttons"><a class="button" href="self-host/">Set it up for real</a></div></div>
@@ -116,7 +116,7 @@
 <ul class="more"><li><h3>Subtasks and comments</h3><p>Break a task down, up to five levels deep, and talk about it right there.</p></li><li><h3>Reminders</h3><p>On your phone or computer, by email or through ntfy, also when the app is closed.</p></li><li><h3>Your calendar</h3><p>A private feed shows your tasks in the calendar that you use already.</p></li><li><h3>Your own look</h3><p>Light, dark, or your own colors, font and spacing. Projects can have a drawing on top.</p></li><li><h3>Undo and trash</h3><p>I tip over sometimes, and so do you. Tasks that you delete stay around for 30 days.</p></li><li><h3>Move in, or out</h3><p>Bring your tasks from another app, Google Tasks or a file. Take everything with you as JSON.</p></li></ul>
 <div class="buttons"><a class="button" href="features/">See all I can do</a></div></div></section>
 <section class="sky evening">
-<div class="wide"><h2>That was today. I’ll remember tomorrow.</h2><p class="lead">It takes a few minutes to set me up. After that, you can sleep on it too.</p><div class="buttons"><a class="button" href="self-host/">Run it yourself</a><a class="button plain" href="https://github.com/timvisee/wobbo">See it on GitHub</a></div></div>
+<div class="wide"><h2>That was today. I’ll remember tomorrow.</h2><p class="lead">It takes a few minutes to set me up. After that, you can sleep on it too.</p><div class="buttons"><a class="button" href="self-host/">Run it yourself</a><a class="button plain" href="https://demo.wobbo.app/">Try the demo</a></div></div>
 <!-- The scene of the sign-in page (web/src/ui/Landscape.svelte) mirrored, in one drawing so that nothing moves apart. -->
 <svg class="land" viewBox="0 440 1600 450" aria-hidden="true">
 <g class="stars" fill="#fff" opacity=".8"><circle cx="90" cy="470" r="2"/><circle cx="250" cy="530" r="1.6"/><circle cx="400" cy="462" r="2.2"/><circle cx="870" cy="500" r="1.7"/><circle cx="1000" cy="560" r="1.6"/><circle cx="1330" cy="480" r="2.2"/><circle cx="1450" cy="560" r="1.6"/><circle cx="1540" cy="490" r="2"/></g>

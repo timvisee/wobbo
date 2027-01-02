@@ -28,7 +28,8 @@
 <a href="../features/">Features</a>
 <a class="extra" href="../kitchen/">Kitchen</a>
 <a class="extra" href="../self-host/" aria-current="page">Self-host</a>
-<a href="https://github.com/timvisee/wobbo">GitHub</a>
+<a class="extra" href="https://github.com/timvisee/wobbo">GitHub</a>
+<a class="try-demo" href="https://demo.wobbo.app/"><b><span>Try the </span>demo</b><svg viewBox="0 0 50 30" aria-hidden="true"><circle cx="16" cy="10" r="3.2"/><circle class="open" cx="34" cy="10" r="3.2"/><path class="wink" d="M29 10l3.5 3.5L40 6"/><path d="M16 20q9 8 18 0"/></svg></a>
 </div></nav>
 <div class="words"><div class="wide"><div><h1>Make some room for me</h1><p class="lead">I’m one program with a database, and fit on a small server. If you have Docker, you can try me right now.</p></div>
 <img class="wobble" src="../assets/wobbo-hello.svg" width="290" height="290" alt=""></div></div>
@@ -36,7 +37,7 @@
 <main id="main">
 <section><div class="wide"><p class="in-development"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.6v.1M10.3 4.2 2.9 17.3a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>I’m still in development, so things may break until my first stable version. Keep backups.</span></p></div>
 <ol class="wide steps">
-<li><div><h2>Look around</h2><p>Open <code>localhost:8080</code> and create an account. Everything is gone once you stop it.</p></div>
+<li><div><h2>Look around</h2><p>The quickest way is <a href="https://demo.wobbo.app/">the demo</a>, which needs no sign-up. Or run me on your own computer: open <code>localhost:8080</code> and create an account. Everything is gone once you stop it.</p></div>
 <div><div class="code"><pre><code>docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo</code></pre><button type="button" data-copy>Copy</button></div><p>Or start with examples in it. This prints three accounts to sign in with:</p><div class="code"><pre><code>docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo sh -c 'wobbo demo &amp;&amp; exec wobbo'</code></pre><button type="button" data-copy>Copy</button></div></div></li>
 <li><div><h2>Set it up for real</h2><p>In a new directory, with Docker Compose. This runs me with PostgreSQL, keeps everything in volumes, and makes a backup every day.</p></div>
 <div><div class="code"><pre><code>curl -O https://raw.githubusercontent.com/timvisee/wobbo/master/compose.yaml

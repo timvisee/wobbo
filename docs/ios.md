@@ -11,6 +11,9 @@ The looks of the app and of projects are the same as on the website, and can be 
 Hold the home screen to add a widget: for today, for a list of your choice, or to add a task. The first and last also fit
 on the lock screen. Tasks can be checked off in the first two. Use **Share** in another app to make a task of a page or text.
 
+No server yet? Tap **Try the demo**. It opens an account with examples on [demo.wobbo.app](https://demo.wobbo.app/), which is deleted after
+a day.
+
 You can sign in to several accounts, also on different servers, under **Browse, Settings**.
 
 ## Where things are

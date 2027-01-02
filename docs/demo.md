@@ -2,7 +2,7 @@
 
 Let anyone try Wobbo on your server, without signing up. Visitors open an account of
 their own with one click. It has a few projects with examples in it, and is deleted
-after a day.
+after a day. See it at [demo.wobbo.app](https://demo.wobbo.app/).
 
 This is different from the command `wobbo demo`, which fills a database with examples
 for [yourself](development.md).

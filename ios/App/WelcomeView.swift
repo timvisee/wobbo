@@ -29,6 +29,13 @@ struct WelcomeView: View {
                 Group { if busy { ProgressView() } else { Text("Sign in") } }.frame(maxWidth: .infinity, minHeight: 28)
             }
             .buttonStyle(.borderedProminent).disabled(busy || typed.isEmpty).accessibilityIdentifier("sign-in")
+            // Who adds an account or has to sign in again has a server.
+            if !model.isAdding, model.ended == nil {
+                HStack(spacing: 6) {
+                    Text("No server yet?").foregroundStyle(.secondary)
+                    Button("Try the demo") { typed = "demo.wobbo.app"; begin() }.buttonStyle(.borderless).fontWeight(.semibold).disabled(busy).accessibilityIdentifier("demo")
+                }.font(.subheadline).frame(minHeight: 44)
+            }
             if model.isAdding { Button("Cancel") { model.isAdding = false } } else if let ended = model.ended {
                 ForEach(model.accounts.filter { $0.session != nil }, id: \.key) { other in Button("Open \(other.label(among: model.accounts))") { model.show(other.key) } }
                 Button("Remove this account", role: .destructive) { removing = true }

@@ -2,6 +2,12 @@
 
 What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/backups.md).
 
+## Unreleased
+
+### New
+
+- Android and iOS: *Try the demo* on the first page, for who has no server yet.
+
 ## 0.1.3 (2027-01-02)
 
 Wobbo is apricot now, anyone can try a server in demo mode, and the iPhone app caught up with the other apps.

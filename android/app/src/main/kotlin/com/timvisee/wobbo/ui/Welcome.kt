@@ -48,6 +48,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
+/** For who has no server yet. */
+private const val DEMO = "demo.wobbo.app"
+
 /** Signing in, which goes on while the browser is open. */
 object Welcoming {
     /** Another account, while there is one. */
@@ -229,6 +232,16 @@ fun Welcome(canCancel: Boolean) {
                 KeptAway()
                 Button("Continue", Modifier.fillMaxWidth(), Weight.Primary, enabled = Welcoming.address.isNotBlank(), busy = Welcoming.busy) { Welcoming.find(context, scope, allow) }
                 Small(if (Welcoming.busy) "Looking for your server…" else "Your browser opens to sign in, and brings you back here.", Modifier.fillMaxWidth(), align = TextAlign.Center)
+                // Who adds an account or opened a link has one.
+                if (!canCancel && Welcoming.next == null) Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
+                    Text("No server yet?", color = tones.muted, style = type.bodyMedium)
+                    TextLink("Try the demo", style = type.labelLarge) {
+                        if (!Welcoming.busy) {
+                            Welcoming.address = DEMO
+                            Welcoming.find(context, scope, allow)
+                        }
+                    }
+                }
             }
         }
         val screen = LocalConfiguration.current

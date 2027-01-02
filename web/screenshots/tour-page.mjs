@@ -70,7 +70,8 @@ const page = `<!DOCTYPE html>
 <a href="../features/">Features</a>
 <a class="extra" href="../kitchen/">Kitchen</a>
 <a class="extra" href="../self-host/">Self-host</a>
-<a href="https://github.com/timvisee/wobbo">GitHub</a>
+<a class="extra" href="https://github.com/timvisee/wobbo">GitHub</a>
+<a class="try-demo" href="https://demo.wobbo.app/"><b><span>Try the </span>demo</b><svg viewBox="0 0 50 30" aria-hidden="true"><circle cx="16" cy="10" r="3.2"/><circle class="open" cx="34" cy="10" r="3.2"/><path class="wink" d="M29 10l3.5 3.5L40 6"/><path d="M16 20q9 8 18 0"/></svg></a>
 </div></nav>
 <div class="wide welcome"><div><h1>Come in, look around.</h1><p class="lead">I’m Wobbo, a home for your tasks. This is where I live. Pick a room, or just wander.</p></div>
 ${house(ROOMS)}</div>
@@ -82,7 +83,7 @@ ${ROOMS.map((room) => `<section class="in ${room.id}${room.everywhere ? ' same' 
 <ul class="stops" data-count="${room.stops.filter((stop) => stop.computer && !stop.wide).length}">
 ${room.stops.map((stop) => stopHtml(stop, room.everywhere)).join('\n')}
 </ul></div></section>`).join('\n')}
-<section class="keys sky"><div class="wide"><h2>That’s the house. Want the keys?</h2><p class="lead">I run on your own server, and moving in takes a few minutes.</p><div class="buttons"><a class="button" href="../self-host/">Run it yourself</a><a class="button plain" href="../features/">See all I can do</a></div></div>
+<section class="keys sky"><div class="wide"><h2>That’s the house. Want the keys?</h2><p class="lead">Try me with examples first, without signing up. Or run me on your own server, which takes a few minutes.</p><div class="buttons"><a class="button" href="https://demo.wobbo.app/">Try the demo</a><a class="button plain" href="../self-host/">Run it yourself</a></div></div>
 ${hills(ROOMS)}</section>
 </main>
 <footer><div class="wide">
