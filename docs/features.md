@@ -117,7 +117,6 @@ crossed out text, code and links.
 | `---` | A line |
 
 A picture becomes a link. Anything else, such as tables, stays as you typed it. Put a `\` before a sign to keep that as it is too.
-Names of tasks are plain text.
 
 On the website, `Ctrl B` and `Ctrl I` make what you selected bold or italic, and pasting an address over a few words
 makes those a link.
@@ -125,8 +124,8 @@ makes those a link.
 ### The look of a project
 
 Choose *Look…* in the menu of a project, to give it a background,
-a drawing or picture at the top, and an emoji. Everyone in the project sees it, and tasks
-that you open from it have the same background.
+a drawing or picture at the top, and an emoji. Tasks that you open from it have the same background.
+In a shared project you choose whether it's for everyone or only for you.
 *More* next to the headers shows all 55 drawings of places, themes and patterns, which you can search by what they are about.
 You can turn this off for yourself in the settings.
 
