@@ -312,9 +312,11 @@ private struct TaskPage: View {
         sheet = which
     }
 
+    /** Of icons, which grow along with the text. */
+    @ScaledMetric(relativeTo: .body) private var iconWidth = 24
     private func row(_ name: String, @ViewBuilder icon: () -> some View, @ViewBuilder content: () -> some View) -> some View {
         HStack(spacing: 12) {
-            icon().frame(width: 24).foregroundStyle(tones.muted).accessibilityLabel(name)
+            icon().frame(width: iconWidth).foregroundStyle(tones.muted).accessibilityLabel(name)
             VStack(alignment: .leading, spacing: 2) { content() }.foregroundStyle(tones.text).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }

@@ -78,11 +78,11 @@ private struct BoardColumn: View {
                 if let section = column.section { title.draggable(sectionMark + section.id) { Text(section.name).type(.headline).padding(12).background(tones.raised).foregroundStyle(tones.text) }.accessibilityHint("Hold and drag to move the section") } else { title }
                 menu
                 if let input = column.input {
-                    Button("Add task to \(column.title)", systemImage: "plus") { 
+                    Button {
                         var new = NewTask(projectId: project.id, sectionId: column.section?.id, dueDate: input["due_date"]?.text, assigneeId: input["assignee_id"]?.text)
                         if case .int(let level)? = input["priority"] { new.priority = Int(level) }
                         add(new)
-                    }.labelStyle(.iconOnly)
+                    } label: { Label("Add task to \(column.title)", systemImage: "plus").easyToTap() }.labelStyle(.iconOnly)
                 }
             }
             .padding(.horizontal, 14).frame(height: 46).accessibilityElement(children: .contain)

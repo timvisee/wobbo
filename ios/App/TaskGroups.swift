@@ -73,7 +73,7 @@ struct TaskGroups: View {
         let rows = rows, shown = rows.compactMap { if case .task(let task, _) = $0.kind { task.id } else { nil } }
         ForEach(rows) { row in
             switch row.kind {
-            case .head: row.group.header.padding(.top, row.id == rows.first?.id ? 2 : 16).padding(.bottom, 4).accessibilityAddTraits(.isHeader).listRowSeparator(.hidden).moveDisabled(true)
+            case .head: row.group.header.padding(.top, row.id == rows.first?.id ? 0 : 8).padding(.bottom, 0).accessibilityAddTraits(.isHeader).listRowSeparator(.hidden).moveDisabled(true)
             case .task(let task, let level):
                 TaskRow(
                     task: task, showProject: showProject && level == 0, showDate: row.group.showDate || level > 0, level: level,

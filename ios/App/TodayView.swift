@@ -120,7 +120,7 @@ struct UpcomingView: View {
         let days = (0..<count).map { day(today, plus: $0) }
         let overdue = shown.filter { isOverdue($0, today: today) }
         let later = shown.filter { $0.dueDate! > days.last! }
-        PageList {
+        ScrollViewReader { list in PageList {
             TaskGroups(groups: [
                 overdue.isEmpty ? nil : TaskGroup(id: "overdue", header: AnyView(OverdueHeader(tasks: overdue)), tasks: overdue),
             ].compactMap { $0 } + days.map { date in
@@ -130,7 +130,7 @@ struct UpcomingView: View {
             WaitingHint(count: all.count - shown.count, page: .upcoming, others: everyones.count - all.count)
         }
         .refreshable { await space.synchronize() }
-        .safeAreaInset(edge: .top, spacing: 0) { DayStripX(days: Array(days.prefix(14)), counts: byDay.mapValues(\.count)) { date in withAnimation { list.scrollTo(TaskGroups.head(date), anchor: .top) } } } }
+        .safeAreaInset(edge: .top, spacing: 0) { DayStrip(days: Array(days.prefix(14)), counts: byDay.mapValues(\.count)) { date in withAnimation { list.scrollTo(TaskGroups.head(date), anchor: .top) } } } }
         .navigationTitle("Upcoming").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .secondaryAction) { ViewMenu(page: .upcoming) }
@@ -144,7 +144,7 @@ struct UpcomingView: View {
             Text(title(date)).type(.headline).foregroundStyle(date == space.state.today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             Text(show(date, .dateTime.day().month().locale(Locale(identifier: "en_GB")))).type(.subheadline).foregroundStyle(.secondary)
             Spacer()
-            Button("Add task on \(formatLongDate(date))", systemImage: "plus") { add(NewTask(dueDate: date)) }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.tint)
+            Button { add(NewTask(dueDate: date)) } label: { Label("Add task on \(formatLongDate(date))", systemImage: "plus").easyToTap() }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.tint)
         }
     }
 
@@ -228,7 +228,7 @@ private struct GettingStarted: View {
             HStack(spacing: 12) {
                 Mascot(mood: left > 0 ? .hello : .happy, size: 56)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("A good place to start").type(.headline)
+                    Text("A good place to start").type(.headline).fixedSize(horizontal: false, vertical: true)
                     Footnote(left > 0 ? "A few things to try, in any order. Hide this once you know your way around." : "That’s all of them, well done!")
                 }
                 Spacer(minLength: 0)

@@ -113,7 +113,7 @@ struct TaskRow: View {
                         let summary = summaryOf(task.description)
                         if !summary.isEmpty { Text(summary).type(.footnote).foregroundStyle(.secondary).lineLimit(1) }
                     }
-                    if !details.isEmpty { HStack(spacing: 8) { ForEach(details, id: \.text) { $0.view } }.type(.caption).lineLimit(1) }
+                    if !details.isEmpty { Wrapped { ForEach(details, id: \.text) { $0.view } }.type(.caption).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -212,6 +212,32 @@ extension View {
     func besideText(_ style: Font.TextStyle = .body) -> some View { modifier(BesideText(style)) }
 }
 
+/** Next to each other, and below that what doesn't fit. */
+struct Wrapped: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 2
+
+    private func places(_ width: CGFloat, _ views: Subviews) -> (places: [CGRect], size: CGSize) {
+        var places: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, height: CGFloat = 0, widest: CGFloat = 0
+        for view in views {
+            let wanted = view.sizeThatFits(.unspecified), size = wanted.width > width ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : wanted
+            if x > 0, x + size.width > width { (x, y, height) = (0, y + height + lineSpacing, 0) }
+            places.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            (x, height, widest) = (x + size.width + spacing, max(height, size.height), max(widest, x + size.width))
+        }
+        return (places, CGSize(width: widest, height: y + height))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, place) in zip(subviews, places(bounds.width, subviews).places) { view.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: ProposedViewSize(place.size)) }
+    }
+}
+
+extension View {
+    /** For an icon in a heading: more to tap than what is seen, without moving the rest. */
+    func easyToTap() -> some View { frame(minWidth: 44, minHeight: 36).contentShape(Rectangle()).padding(.horizontal, -9) }
+}
+
 struct CheckButton: View {
     @Environment(\.tones) private var tones
     /** Of the text next to it. */
@@ -225,7 +251,7 @@ struct CheckButton: View {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .contentTransition(.symbolEffect(.replace))
                 .font(.title2.weight(task.priority < 4 ? .bold : .regular)).foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(tones.priority(task.priority)))
-                .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle())
+                .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle().inset(by: -6))
         }
         .buttonStyle(.plain).besideText(style).sensoryFeedback(.success, trigger: done) { !$0 && $1 }
         .accessibilityLabel("\(done ? "Reopen" : "Complete") \(task.name)")

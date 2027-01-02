@@ -185,7 +185,7 @@ private struct ProjectPage: View {
     }
 
     private func menu(_ section: ProjectSection) -> some View {
-        Menu("Section actions", systemImage: "ellipsis") {
+        Menu {
             let all = space.state.sections(of: project.id).map(\.id), index = all.firstIndex(of: section.id) ?? 0, isBoard = project.isBoard
             Button("Rename", systemImage: "pencil") { startNaming(section) }
             Button("Add section \(isBoard ? "to the left" : "above")", systemImage: "plus") { startNaming(nil, before: section) }
@@ -198,7 +198,7 @@ private struct ProjectPage: View {
                 }
             }
             Button("Delete", systemImage: "trash", role: .destructive) { removing = section }
-        }
+        } label: { Label("Section actions", systemImage: "ellipsis").easyToTap() }
         .labelStyle(.iconOnly)
     }
 
@@ -215,7 +215,7 @@ private struct ProjectPage: View {
             }
             .buttonStyle(.plain).accessibilityLabel(section.name).accessibilityValue(isShown ? "Shown" : "Folded, \(count) \(count == 1 ? "task" : "tasks")")
             menu(section)
-            Button("Add task to \(section.name)", systemImage: "plus") { add(NewTask(projectId: project.id, sectionId: section.id)) }.labelStyle(.iconOnly)
+            Button { add(NewTask(projectId: project.id, sectionId: section.id)) } label: { Label("Add task to \(section.name)", systemImage: "plus").easyToTap() }.labelStyle(.iconOnly)
         }
         .textCase(nil)
     }
