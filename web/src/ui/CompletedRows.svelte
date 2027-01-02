@@ -6,6 +6,7 @@
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, completedRow, isChoosing, isSelectedCompleted, selectCompletedRange, toggleCompleted } from '../lib/selection.svelte'
   import { project } from '../lib/store.svelte'
+  import { priorityColor } from '../lib/theme.svelte'
   import type { Task } from '../lib/types'
   import Icon from './Icon.svelte'
 
@@ -43,7 +44,7 @@
     {const selected = $derived(isSelectedCompleted(task.id))}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
     <li class={['row', { selected }]} data-completed={task.id} {@attach completedRow(task)} {@attach givesFocusBack} {onmousedowncapture} onclickcapture={(event) => onclickcapture(event, task)}>
-      <button type="button" class="reopen" title={isChoosing() ? 'Select' : 'Reopen'} aria-label="{isChoosing() ? 'Select' : 'Reopen'} {nameOf(task)}" aria-pressed={isChoosing() ? selected : undefined} onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)) }}><Icon name="check" size={12} /></button>
+      <button type="button" class="reopen" style:--color={priorityColor(task.priority)} title={isChoosing() ? 'Select' : 'Reopen'} aria-label="{isChoosing() ? 'Select' : 'Reopen'} {nameOf(task)}" aria-pressed={isChoosing() ? selected : undefined} onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)) }}><Icon name="check" size={12} /></button>
       <button type="button" class="open grow muted" data-open onclick={() => { clearSelection(); openTask(task.id) }}>{#if selected}<span class="visually-hidden">Selected:</span> {/if}{nameOf(task)}</button>
       {#if showProject}<span class="muted small truncate where">{project(task.project_id)?.name}</span>{/if}
       <button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {nameOf(task)}" onclick={() => { deleteTasks([$state.snapshot(task)]) }}><Icon name="trash" size={16} /></button>
@@ -60,11 +61,11 @@
   ul.card { --side: 11px; margin: 0; }
   li { gap: 10px; position: relative; padding: 7px var(--side); }
   li:not(:last-child)::after { content: ''; position: absolute; inset: auto var(--side) 0; border-bottom: 1px solid var(--line-soft); }
-  .reopen { position: relative; flex: none; display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; border-radius: 50%; background: var(--p4); color: var(--bg); }
+  .reopen { position: relative; flex: none; display: grid; place-items: center; width: 17px; height: 17px; margin: 0 1px; border-radius: 50%; background: var(--color); color: var(--bg); }
   .reopen::after { content: ''; position: absolute; inset: -10px; }
   .reopen:hover { background: var(--accent); }
   /* Instead of a circle that is checked already, until it is selected. */
-  .choosing .reopen { border-radius: 5px; background: none; color: transparent; box-shadow: inset 0 0 0 1.5px var(--p4); }
+  .choosing .reopen { border-radius: 5px; background: none; color: transparent; box-shadow: inset 0 0 0 1.5px var(--color); }
   .choosing .selected .reopen { background: var(--accent); color: var(--on-accent); box-shadow: none; }
   .choosing li { cursor: pointer; }
   .choosing .delete { visibility: hidden; }

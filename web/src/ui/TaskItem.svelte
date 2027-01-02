@@ -13,7 +13,7 @@
   import { settings } from '../lib/settings.svelte'
   import { clearSelection, isSelected, selectRange, selectedTasks, toggleSelected } from '../lib/selection.svelte'
   import { blockerName, isWaiting, membersOf, person, project, schedule, store, subtasksOf, task as findTask, waitingFor } from '../lib/store.svelte'
-  import { PRIORITY_NAMES, color, labelColor, priorityColor } from '../lib/theme.svelte'
+  import { PRIORITY_NAMES, labelColor, priorityColor } from '../lib/theme.svelte'
   import { onSignedOut } from '../lib/sync.svelte'
   import { suggestSwiping, swipes, type Swipe } from '../lib/touch'
   import type { Schedule, Task } from '../lib/types'
@@ -25,6 +25,7 @@
   import Icon from './Icon.svelte'
   import Links from './Links.svelte'
   import Popover from './Popover.svelte'
+  import ProjectMark from './ProjectMark.svelte'
   import Ripeness from './Ripeness.svelte'
   import Self from './TaskItem.svelte'
   import TaskEditor, { type Defaults } from './TaskEditor.svelte'
@@ -261,7 +262,7 @@
           {#if held}<span title="{held === 1 ? 'A task waits' : `${held} tasks wait`} for this to be done"><Icon name="wait" size={13} />{held} waiting for this</span>{/if}
           {#if task.comment_count}<span><Icon name="comment" size={13} />{task.comment_count}<span class="visually-hidden"> {task.comment_count === 1 ? 'comment' : 'comments'}</span></span>{/if}
           {#each task.labels as label (label)}<span style:color={labelColor(label)}>@{label}</span>{/each}
-          {#if where}<span class="narrow"><span class="dot" style:background={color(where.color)}></span>{where.name}</span>{/if}
+          {#if where}<span class="narrow"><span class="mark"><ProjectMark project={where} small /></span>{where.name}</span>{/if}
         </span>
       {/if}
 {/snippet}
@@ -314,7 +315,7 @@
     {/if}
     {#if where}
       <a class="where small muted" href={where.is_inbox ? '/inbox' : `/project/${where.id}`} draggable="false">
-        <span class="truncate">{where.name}</span><span class="dot" style:background={color(where.color)}></span>
+        <span class="truncate">{where.name}</span><span class="mark"><ProjectMark project={where} small /></span>
       </a>
     {/if}
   </div>
@@ -382,8 +383,10 @@
   /* Next to the first line of what is long. */
   .meta > :is(.until, .narrow) { align-items: flex-start; }
   .until > :global(svg) { margin-top: 0.2em; }
-  .dot { width: 8px; height: 8px; }
-  .narrow .dot { margin-top: 0.42em; }
+  /* Below each other, whatever it is. */
+  .mark { flex: none; display: grid; place-items: center; min-width: 8px; }
+  .narrow .mark { height: 1.5em; }
+  .where .mark { width: 16px; }
   .meta .overdue { color: var(--overdue); }
   .meta .today { color: var(--today); font-weight: 600; }
   .meta .tomorrow { color: var(--tomorrow); }
