@@ -43,13 +43,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.timvisee.wobbo.core.*
 import com.timvisee.wobbo.data.State
 import kotlin.math.abs
@@ -290,6 +293,13 @@ fun PlanPage() {
     }
 }
 
+/** Makes what follows larger on all sides, without taking more space. */
+private fun Modifier.outset(by: Dp) = layout { measurable, constraints ->
+    val more = by.roundToPx() * 2
+    val placeable = measurable.measure(constraints.offset(more, more))
+    layout(placeable.width - more, placeable.height - more) { placeable.place(-more / 2, -more / 2) }
+}
+
 /** To the right is for today, and to the left for tomorrow. */
 @Composable
 private fun Swiped(enabled: Boolean, onThrow: (isGoing: Boolean) -> Unit, onDone: (right: Boolean) -> Unit, content: @Composable () -> Unit) {
@@ -301,11 +311,12 @@ private fun Swiped(enabled: Boolean, onThrow: (isGoing: Boolean) -> Unit, onDone
     val armed by remember(reach) { derivedStateOf { abs(shift.value) > reach } }
     LaunchedEffect(armed) { if (armed) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
     Box(
-        Modifier.onSizeChanged { width = it.width }.graphicsLayer {
+        // What is half transparent is cut off at its edges, and the labels and the shadow are outside of the card.
+        Modifier.onSizeChanged { width = it.width }.outset(16.dp).graphicsLayer {
             translationX = shift.value
             rotationZ = shift.value / width * 9
             alpha = (1.5f - abs(shift.value) / width).coerceIn(0f, 1f)
-        }.draggable(
+        }.padding(16.dp).draggable(
             rememberDraggableState { by -> scope.launch { shift.snapTo(shift.value + by) } }, Orientation.Horizontal, enabled,
             onDragStopped = {
                 val x = shift.value

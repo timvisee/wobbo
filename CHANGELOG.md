@@ -70,6 +70,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Android and iOS: changing your email address says so when you still have to confirm it.
 - A task that repeats until a day no longer stops after once when you move it past that day.
 - Phones: tapping twice to close a task no longer opens what is below it.
+- Android: in *Plan my day*, the label on a card that you swipe is no longer cut off.
 - Planning your day: a card that you were swiping could disappear when something got in between, such as a screenshot.
 - Undoing a completed repeating task makes tasks wait for it again, also in projects that you aren't in.
 - Undoing *Stop waiting* works for a task in a project that you aren't in.
