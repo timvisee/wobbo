@@ -286,7 +286,7 @@ struct ServerNotifications: View {
                         }
                         ErrorText(email.problem.map { "The last one didn’t arrive. \($0)." })
                     }
-                    if status.allowed {
+                    if status.allowed, space.state.user?.demoUntil == nil {
                         SettingRow(title: "With an ntfy topic", about: status.ntfy?.url ?? "For other devices, such as a computer") {
                             Button(status.ntfy == nil ? "Set up" : "Change") { settingUp = true }.sheet(isPresented: $settingUp) { NtfySheet(current: status.ntfy, isLocal: status.local) { Job { await reload() } } }
                         }

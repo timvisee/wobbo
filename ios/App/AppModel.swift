@@ -58,6 +58,10 @@ final class AppModel {
         }
         space.onSignedOut = { [weak self, weak space] in
             guard let self, let space else { return }
+            guard !space.isOver else {
+                Job { await self.remove(space.account.key) }
+                return
+            }
             keep(space.account)
             notifier.forget(space.account, signedOut: false)
             if self.space === space { show(space.account.key) }

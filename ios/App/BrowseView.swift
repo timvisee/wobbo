@@ -34,6 +34,7 @@ struct BrowseView: View {
         let state = space.state, projects = state.activeProjects.filter { !$0.isInbox }, favorites = projects.filter(\.favorite)
         let archived = state.data.projects.filter(\.archived), others = projects.filter { !$0.favorite }, starred = state.labels.filter { state.label($0)?.favorite == true }
         PageForm {
+            if let until = state.user?.demoUntil { DemoPill(until: until) }
             Section {
                 if let inbox = state.activeProjects.first(where: \.isInbox) { item("Inbox", "tray", .project(inbox.id), state.count(of: inbox.id)).contextMenu {
                     Button("Add task", systemImage: "plus") { add(NewTask(projectId: inbox.id)) }

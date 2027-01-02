@@ -62,7 +62,7 @@ struct LookSheet: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {
                             tile("None", look.header == nil) { look.header = nil } content: { Text("None").type(.footnote).foregroundStyle(.secondary) }
-                            PhotosPicker(selection: $picked, matching: .images) { [hover = theme.page.hover] in Image(systemName: "photo.badge.plus").frame(width: 92, height: 54).background(hover, in: .rect(cornerRadius: 10)) }.accessibilityLabel("Choose a picture")
+                            if space.state.user?.demoUntil == nil { PhotosPicker(selection: $picked, matching: .images) { [hover = theme.page.hover] in Image(systemName: "photo.badge.plus").frame(width: 92, height: 54).background(hover, in: .rect(cornerRadius: 10)) }.accessibilityLabel("Choose a picture") }
                             if look.image != nil { tile("Your picture", look.header == "image") { look.header = "image" } content: { LookHeader(look: image, project: project, chosen: chosen) } }
                             Button { browsing = true } label: { Label("More", systemImage: "plus").type(.footnote).foregroundStyle(theme.page.muted).frame(width: 92, height: 54).background(theme.page.hover, in: .rect(cornerRadius: 10)) }.buttonStyle(.plain).accessibilityLabel("More headers")
                             ForEach(offered) { each in tile(each.title, look.header == each.name) { look.header = each.name } content: { HeaderArt(name: each.name, color: projectColorHex(look.tint ?? project.color)) } }

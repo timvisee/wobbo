@@ -230,3 +230,8 @@ private let today = "2026-01-07" // A Wednesday.
     #expect(mergeLook(before, mine, now).map { [$0.header, $0.image, $0.emoji] } == ["image", "x", "🎉"])
     #expect(mergeLook(before, nil, before) == nil)
 }
+
+@Test func demosTellHowLongTheyStay() {
+    func left(_ minutes: Int64) -> String { timeLeft(minutes * 60_000, 0) }
+    #expect([left(1439), left(60), left(59), left(0), left(-5), left(7 * 24 * 60)] == ["23 hours", "1 hour", "59 minutes", "less than a minute", "less than a minute", "7 days"])
+}

@@ -109,7 +109,7 @@ struct AccountView: View {
                     }
                     SettingRow(title: "Name", about: "Shown to people you share projects with") { Button("Change") { (name, naming) = (user.name, true) }.accessibilityLabel("Change name") }
                 }
-                if let auth {
+                if user.demoUntil != nil { DemoDevices(email: user.email) } else if let auth {
                     Section {
                         if auth.passwordLogin {
                             if user.hasPassword { SettingRow(title: "Email address", about: "You sign in with it, and others use it to share projects with you") { Button("Change") { sheet = .email }.accessibilityLabel("Change email address") } }
@@ -196,7 +196,7 @@ struct AccountView: View {
                 }
             }
             if let sessions, sessions.count > 2 { Button("Sign out all other devices") { Job { if await space.request("DELETE", "/me/sessions") != nil { self.sessions?.removeAll { !$0.current }; space.tell("Other devices are signed out") } } } }
-        } header: { Text("Devices") } footer: { Footnote("Everywhere you are signed in. Don’t recognize one? Sign it out, and choose a new password.") }
+        } header: { Text("Devices") } footer: { Footnote("Everywhere you are signed in. Don’t recognize one? Sign it out\(space.state.user?.demoUntil == nil ? ", and choose a new password" : "").") }
     }
 
     private func end(_ session: Session, _ name: String) {

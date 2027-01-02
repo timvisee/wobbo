@@ -81,10 +81,12 @@ public struct User: Codable, Sendable, Equatable {
     public var hasCalendar: Bool
     /** Whether signing in with a password takes a code too. */
     public var twoStep: Bool
+    /** When a demo account is deleted. Nothing for others. */
+    public var demoUntil: Int64?
     /** Only what was chosen, see `Settings`. */
     public var settings: Fields
 
-    enum CodingKeys: String, CodingKey { case id, name, email, settings, isAdmin = "is_admin", createdAt = "created_at", hasPassword = "has_password", hasSso = "has_sso", hasCalendar = "has_calendar", twoStep = "two_step" }
+    enum CodingKeys: String, CodingKey { case id, name, email, settings, demoUntil = "demo_until", isAdmin = "is_admin", createdAt = "created_at", hasPassword = "has_password", hasSso = "has_sso", hasCalendar = "has_calendar", twoStep = "two_step" }
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
@@ -96,6 +98,7 @@ public struct User: Codable, Sendable, Equatable {
         twoStep = try fields.value(.twoStep, or: false)
         isAdmin = try fields.value(.isAdmin, or: false)
         createdAt = try fields.value(.createdAt, or: 0)
+        demoUntil = try fields.decodeIfPresent(Int64.self, forKey: .demoUntil)
         settings = try fields.value(.settings, or: [:])
     }
 

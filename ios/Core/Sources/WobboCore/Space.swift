@@ -601,8 +601,12 @@ struct Step {
         synchronizeSoon()
     }
 
+    /** A demo account that is gone by now, as nobody can sign in to it without another device. */
+    @ObservationIgnored public private(set) var isOver = false
+
     private func signedOut() {
         guard !removed, account.session != nil else { return }
+        isOver = state.user?.demoUntil != nil
         account.session = nil
         connection.loaded = false
         connection.stuck = nil

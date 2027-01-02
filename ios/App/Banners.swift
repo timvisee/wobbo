@@ -131,3 +131,58 @@ struct ArchivedNote: View {
         .type(.subheadline).listRowSeparator(.hidden)
     }
 }
+
+private func milliseconds(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
+
+/** Tells that this account doesn't stay. */
+struct DemoPill: View {
+    @Environment(Space.self) private var space
+    @Environment(\.tones) private var tones
+    @Environment(\.open) private var open
+    @Environment(AppModel.self) private var model
+    let until: Int64
+    @State private var explaining = false
+    @State private var deleting = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { time in
+            let left = timeLeft(until, milliseconds(time.date))
+            Button { explaining = true } label: { Label("Demo · \(left) left", systemImage: "clock").type(.subheadline, .semibold).frame(maxWidth: .infinity).padding(.vertical, 2) }
+                .foregroundStyle(tones.text).listRowBackground(tones.soon.opacity(0.2))
+                .alert("This is a demo account", isPresented: $explaining) {
+                    Button("Use it on another device") { open(.account) }
+                    Button("Delete now…", role: .destructive) { deleting = true }
+                    Button("Close", role: .cancel) {}
+                } message: { Text("Try anything you like. In \(left), on \(moment(until)), it’s deleted with everything in it.") }
+                .alert("Delete this demo now?", isPresented: $deleting) {
+                    Button("Delete demo", role: .destructive) { delete() }
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("With everything in it, on all of your devices. This can’t be undone.") }
+        }
+    }
+
+    private func delete() {
+        guard let email = space.state.user?.email else { return }
+        Job { if await space.request("POST", "/me/delete", ["email": .string(email)]) != nil { await model.remove(space.account.key) } }
+    }
+}
+
+/** What to enter on another device, as a demo account has no password. */
+struct DemoDevices: View {
+    @Environment(Space.self) private var space
+    let email: String
+    @State private var code = ""
+
+    var body: some View {
+        Section {
+            line("Server", host(space.account))
+            line("Demo address", email)
+            if !code.isEmpty { line("Sign-in code", code) }
+            Button(code.isEmpty ? "Show a code" : "New code") { Job { if let made = await space.request("POST", "/me/demo/code") { code = made["code"]?.text ?? "" } } }
+        } header: { Text("Use this demo on another device") } footer: { Footnote("Open the address of this server there and choose “Use my demo on this device”. Then enter this. A code works once, for 10 minutes.") }
+    }
+
+    private func line(_ name: String, _ value: String) -> some View {
+        SettingRow(title: name, about: value) { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value }.labelStyle(.iconOnly).accessibilityLabel("Copy: \(name)") }
+    }
+}

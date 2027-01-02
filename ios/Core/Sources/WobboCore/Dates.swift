@@ -110,6 +110,14 @@ public func localTime(_ at: Date = Date(), zone: TimeZone = .current) -> String 
     let parts = gregorian(zone).dateComponents([.hour, .minute], from: at)
     return clock(parts.hour!, parts.minute!)
 }
+/** How long a demo stays. Rounded down, so that it never promises too much. */
+public func timeLeft(_ until: Int64, _ now: Int64) -> String {
+    let minutes = Int((until - now) / 60_000)
+    if minutes >= 72 * 60 { return plural(minutes / (24 * 60), "day") }
+    if minutes >= 60 { return plural(minutes / 60, "hour") }
+    return minutes >= 1 ? plural(minutes, "minute") : "less than a minute"
+}
+
 func clock(_ hour: Int, _ minute: Int) -> String { String(format: "%02d:%02d", hour, minute) }
 
 /** In milliseconds. */
