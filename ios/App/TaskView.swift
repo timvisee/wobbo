@@ -41,7 +41,7 @@ private struct WaitNote: View {
         let state = space.state, other = state.blocker(of: task), isElsewhere = state.waitsElsewhere(task), until = task.waitUntil.flatMap { $0 > state.today ? inText($0, today: state.today) : nil }
         Button { if let other { open(.task(other.id)) } else { change() } } label: {
             HStack(spacing: 12) {
-                Image(icon: waitIcon).foregroundStyle(tones.accent).accessibilityHidden(true)
+                WaitMark().foregroundStyle(tones.accent).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     if let other {
                         Text("Waiting for").type(.footnote).foregroundStyle(tones.muted)
@@ -333,7 +333,7 @@ private struct TaskPage: View {
         }
         let wait = state.describeWait(until: task.waitUntil, for: task.waitsFor)
         if !task.isDone, !wait.isEmpty {
-            Button { edit(.wait) } label: { row("Waiting") { Image(icon: waitIcon) } content: { Text("Waiting \(wait)") } }
+            Button { edit(.wait) } label: { row("Waiting") { WaitMark() } content: { Text("Waiting \(wait)") } }
         }
     }
 
@@ -361,7 +361,7 @@ private struct TaskPage: View {
         if !all.isEmpty {
             Section("Waiting for this") {
                 ForEach(all) { other in
-                    Button { open(.task(other.id)) } label: { Label { Text(other.name).foregroundStyle(tones.text) } icon: { Image(icon: waitIcon).foregroundStyle(tones.muted) } }
+                    Button { open(.task(other.id)) } label: { Label { Text(other.name).foregroundStyle(tones.text) } icon: { WaitMark().foregroundStyle(tones.muted) } }
                 }
             }
         }
@@ -488,7 +488,7 @@ struct WaitSheet: View {
     }
     private func row(_ text: String, stop: @escaping () -> Void) -> some View {
         HStack {
-            Label { Text(text) } icon: { Image(icon: waitIcon) }
+            Label { Text(text) } icon: { WaitMark() }
             Spacer(minLength: 8)
             Button("Stop waiting", action: stop).accessibilityLabel("Stop waiting until \(text)").buttonStyle(.borderless).foregroundStyle(.tint).type(.subheadline)
         }

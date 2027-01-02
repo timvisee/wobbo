@@ -514,7 +514,7 @@ struct QuickRow: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         layout {
             Label(day.name, systemImage: day.icon).frame(maxWidth: .infinity, alignment: .leading)
-            Text(show(day.date, .dateTime.weekday(.abbreviated).day().month(.abbreviated))).foregroundStyle(.secondary)
+            Text("\(show(day.date, .dateTime.weekday(.abbreviated))) \(shortDate(day.date))").foregroundStyle(.secondary)
         }
     }
 }

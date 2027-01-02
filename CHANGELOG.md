@@ -87,6 +87,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Android: messages no longer cover the field for a comment.
 - Android: after changing the look for everyone, *Undo* could lose your own picture.
 - iOS: menus are readable with a dark background in the light theme.
+- iOS: the hourglass of a waiting task no longer has a black background, and suggested dates are written like the others.
 - iOS: tapping a task twice in a widget could complete the next time of it too.
 - iOS: a time with digits such as ٥ could close the app.
 - iOS: leaving a name or description that you only looked at could take back what someone else changed.

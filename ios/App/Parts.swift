@@ -420,6 +420,20 @@ extension Image {
     init(icon: String) { if icon == waitIcon { self.init(icon) } else { self.init(systemName: icon) } }
 }
 
+/** The same hourglass as a drawing. In the details of a task, the image can get a black background. */
+struct WaitMark: View {
+    @ScaledMetric(relativeTo: .body) private var size = 18
+
+    var body: some View {
+        Path { path in
+            let at = { (x: CGFloat, y: CGFloat) in CGPoint(x: x * size / 24, y: y * size / 24) }
+            for y in [CGFloat(3), 21] { path.move(to: at(5, y)); path.addLine(to: at(19, y)) }
+            for y in [CGFloat(3), 21] { path.addLines([at(7, y), at(7, y + (y == 3 ? 4 : -4)), at(12, 12), at(17, y + (y == 3 ? 4 : -4)), at(17, y)]) }
+        }
+        .stroke(style: StrokeStyle(lineWidth: size / 13, lineCap: .round, lineJoin: .round)).frame(width: size, height: size)
+    }
+}
+
 /** The color of a project, or that it's the inbox. */
 struct ProjectMark: View {
     @Environment(Space.self) private var space
