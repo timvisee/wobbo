@@ -16,6 +16,7 @@ struct Widgets: WidgetBundle {
 
 struct Shown: TimelineEntry {
     let date: Date
+    var theme = Home.theme
     var account: Account?
     var page = "/today"
     var content: PageContent?
@@ -169,7 +170,7 @@ private struct ListFace: View {
     let shown: Shown
 
     private var tones: Palette {
-        let page = palettes(shown.look, dark: scheme == .dark, accent: shown.accent).page
+        let page = palettes(shown.look, dark: shown.theme == "system" ? scheme == .dark : shown.theme == "dark", accent: shown.accent).page
         return shown.content?.tint.map { page.tinted($0) } ?? page
     }
 

@@ -17,6 +17,12 @@ enum Home {
         get { UserDefaults(suiteName: group)?.string(forKey: "account") }
         set { UserDefaults(suiteName: group)?.set(newValue, forKey: "account") }
     }
+
+    /** What was chosen in the app, for the widgets: system, light or dark. */
+    static var theme: String {
+        get { UserDefaults(suiteName: group)?.string(forKey: "theme") ?? "system" }
+        set { UserDefaults(suiteName: group)?.set(newValue, forKey: "theme") }
+    }
 }
 
 enum Device {

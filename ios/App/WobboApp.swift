@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 import WobboCore
 
 @main
@@ -24,6 +25,11 @@ struct WobboApp: App {
             .onAppear { Shortcuts.shared.open = { model.target = $0 } }
             .environment(\.isNight, isNight).background(WindowStyle(isDark: isDark, isSystemDark: $isSystemDark).accessibilityHidden(true))
             .onChange(of: phase, initial: true) { _, phase in model.changed(phase) }
+            .onChange(of: theme, initial: true) {
+                guard Home.theme != theme else { return }
+                Home.theme = theme
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         }
         .backgroundTask(.appRefresh(Notifier.refreshId)) { await model.notifier.refresh() }
     }
