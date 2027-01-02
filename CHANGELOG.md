@@ -47,6 +47,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Undoing something while offline no longer takes back what someone else did for real, and you hear about it when a task that you completed got another date.
 - Signing in again from a phone says so when the browser is signed in as someone else.
 - A new, empty database no longer makes the server delete backups of the one before.
+- Importing a file no longer changes links in tasks and comments that were there already.
 - *Done* on a notification in the browser says so when the task got another date.
 - Phones: screen readers say more, such as priorities, the next task in *Plan my day*, and what is in a field. On Android they can also put tasks and projects in order.
 - iOS: tapping a reminder no longer closes the app.

@@ -215,4 +215,14 @@ async fn a_project_to_change_a_template() {
     assert_eq!(find(&anna.state().await)["editing"], editing);
     anna.ok("PATCH", &path, json!({ "editing": null })).await;
     assert!(find(&anna.state().await).get("editing").is_none());
+
+    // It's an ordinary project for who gets it after her.
+    anna.ok("PATCH", &path, json!({ "editing": editing })).await;
+    let bob_id = common::id(&bob.state().await["user"]);
+    let admin = json!({ "is_admin": true });
+    anna.ok("PATCH", &format!("/admin/users/{bob_id}"), admin)
+        .await;
+    anna.ok("POST", "/me/delete", json!({ "password": "correct horse" }))
+        .await;
+    assert!(find(&bob.state().await).get("editing").is_none());
 }

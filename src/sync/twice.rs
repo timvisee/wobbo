@@ -411,7 +411,7 @@ impl<'a> Merging<'a> {
         let became: HashMap<String, String> = became.collect();
         let mut ids: Vec<String> = mine.iter().map(|task| task.id.clone()).collect();
         ids.extend(became.values().cloned());
-        tasks::relink_all(conn, &ids, &became, None).await?;
+        tasks::relink_all(conn, &ids, &became, None, None).await?;
         self.remember(conn, &mine).await?;
         self.move_syncs(conn, &sections).await?;
         self.archive(conn).await?;

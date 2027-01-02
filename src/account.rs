@@ -43,7 +43,7 @@ pub async fn remove(conn: &mut Conn, id: &str) -> Result<Vec<String>> {
         crate::turns::leave(&mut *conn, project, id).await?;
     }
     let sql = format!(
-        "UPDATE projects SET owner_id = {NEXT}
+        "UPDATE projects SET owner_id = {NEXT}, editing = NULL
          WHERE owner_id = $1 AND is_inbox = 0 AND {NEXT} IS NOT NULL"
     );
     sqlx::query(sqlx::AssertSqlSafe(sql))

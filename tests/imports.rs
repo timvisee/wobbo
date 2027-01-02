@@ -590,3 +590,36 @@ async fn keeps_what_goes_to_other_tasks() {
     let ice = anna.find(ice["id"].as_str().unwrap()).await.unwrap();
     assert!(ice["waits_for"].is_null());
 }
+
+/// The tasks in a file say themselves what their links were.
+#[tokio::test]
+async fn leaves_links_of_others_alone() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let old = "See https://old.example/today?task=old";
+    let plan = task(
+        "Plan",
+        json!({ "source": "plan", "comments": [{ "content": old }] }),
+    );
+    let file = json!({ "projects": [project("wobbo:a", "Party", &[plan.clone()])] });
+    anna.ok("POST", "/import", file).await;
+    let plan_id = id_of(&mut anna, "Plan").await;
+    let id = anna.find(&plan_id).await.unwrap()["project_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let invite = anna
+        .ok("POST", &format!("/projects/{id}/invites"), Value::Null)
+        .await;
+    let invite = invite["token"].as_str().unwrap();
+    let mut bob = server.register("bob", Some(invite)).await;
+    let accept = format!("/invites/{invite}/accept");
+    bob.call("POST", &accept, Value::Null).await;
+    let other = task("Other", json!({ "source": "old" }));
+    let file = json!({ "projects": [project("wobbo:a", "Party", &[plan]), project("wobbo:b", "Shop", &[other])] });
+    bob.ok("POST", "/import", file).await;
+    let comments = anna
+        .ok("GET", &format!("/tasks/{plan_id}/comments"), Value::Null)
+        .await;
+    assert_eq!(comments[0]["content"], old);
+}

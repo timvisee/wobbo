@@ -397,6 +397,8 @@ pub async fn import(
     let mut became: HashMap<String, String> = HashMap::new();
     let mut waits_outside = vec![];
     let mut linked = vec![];
+    // Those that this changes. What others wrote in the rest stays as it is.
+    let mut written: HashSet<String> = HashSet::new();
     for project in input.projects {
         let file_id = project.id.clone();
         let start = handled;
@@ -690,6 +692,11 @@ pub async fn import(
                             }
                             _ => None,
                         };
+                        if fields.contains(&reimport::Field::Name)
+                            || fields.contains(&reimport::Field::Description)
+                        {
+                            written.insert(id.clone());
+                        }
                         if let Some(here) = &mut here {
                             let place = (above.flatten(), section_id);
                             here.update(&mut tx, &user.id, &id, &there, fields, place)
@@ -769,6 +776,7 @@ pub async fn import(
             }
             fields.apply(&mut tx, &user.id, &mut task).await?;
             tasks::insert(&mut tx, &task).await?;
+            written.insert(task.id.clone());
             // Someone may have completed what this is part of.
             if !done && parent.is_some_and(|parent| parent.completed_at.is_some()) {
                 tasks::reopen_above(&mut tx, &task.id).await?;
@@ -821,7 +829,7 @@ pub async fn import(
                 continue;
             };
             became.extend(source.map(|source| (source, id.clone())));
-            linked.extend(has_link.then(|| id.clone()));
+            linked.extend((has_link && written.contains(id)).then(|| id.clone()));
         }
         if open > 0 {
             app.require_room(&mut tx, &project_id, 0).await?;
@@ -860,7 +868,8 @@ pub async fn import(
         .filter_map(|(id, other)| Some((id, became.get(&other)?.clone())))
         .collect();
     waiting::wait_again(&mut tx, None, &waits).await?;
-    tasks::relink_all(&mut tx, &linked, &became, Some(&app.config.public_url)).await?;
+    let site = Some(app.config.public_url.as_str());
+    tasks::relink_all(&mut tx, &linked, &became, site, Some(&user.id)).await?;
     let result = json!({ "tasks": all_added, "completed": all_finished, "updated": all_updated, "known": results });
     // Leaves everything as it was.
     if input.preview {

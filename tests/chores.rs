@@ -353,4 +353,23 @@ async fn late_changes_respect_what_others_did() {
     let fields = json!({ "id": id, "content": "Sweep", "section_id": gone, "recurrence": "FREQ=DAILY", "due_date": "2027-01-05", "turns": [c, a] });
     let body = json!({ "project_id": project, "sections": [], "tasks": [fields] });
     anna.ok("POST", "/templates/use", body).await;
+
+    // Undoing leaves what Bob did for the same day before.
+    let path = format!("/tasks/{}", anna.task(daily(&project, &[])).await);
+    let undo = format!("{path}/reopen?due_date=2027-01-05&own=true");
+    let count = async |bob: &mut Client<'_>| {
+        let file = bob.ok("GET", "/export", Value::Null).await;
+        file.to_string().matches("2027-01-05").count()
+    };
+    bob.ok("POST", &format!("{path}/complete"), complete("2027-01-05"))
+        .await;
+    bob.ok("PATCH", &path, json!({ "due_date": "2027-01-05" }))
+        .await;
+    let before = count(&mut bob).await;
+    anna.ok("POST", &format!("{path}/complete"), complete("2027-01-05"))
+        .await;
+    anna.ok("POST", &undo, json!({})).await;
+    let task = anna.ok("GET", &path, Value::Null).await;
+    assert_eq!(task["due_date"], "2027-01-05");
+    assert_eq!(count(&mut bob).await, before);
 }

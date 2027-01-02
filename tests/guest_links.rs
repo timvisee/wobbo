@@ -656,11 +656,11 @@ async fn checking_off_can_be_undone() {
     }
     // Someone who did the same arrives later. That's fine, and is not theirs to undo.
     let late = json!({ "today": "2027-01-05", "due_date": "2027-01-05" });
-    let task = format!("/tasks/{plants}");
+    let task_path = format!("/tasks/{plants}");
     home.anna
-        .ok("POST", &format!("{task}/complete"), late)
+        .ok("POST", &format!("{task_path}/complete"), late)
         .await;
-    let undo = format!("{task}/reopen?due_date=2027-01-05&own=true");
+    let undo = format!("{task_path}/reopen?due_date=2027-01-05&own=true");
     home.anna.ok("POST", &undo, json!({})).await;
     let task = home.anna.find(&plants).await.unwrap();
     assert_eq!(task["due_date"], "2027-01-12");
@@ -671,6 +671,19 @@ async fn checking_off_can_be_undone() {
     let task = home.anna.find(&plants).await.unwrap();
     assert_eq!(task["due_date"], "2027-01-05");
     assert!(home.anna.find(&child).await.unwrap()["completed_at"].is_i64());
+    // What a guest did after someone else's stays done.
+    let own = json!({ "today": "2027-01-05", "due_date": "2027-01-05" });
+    home.anna
+        .ok("POST", &format!("{task_path}/complete"), own)
+        .await;
+    let next = json!({ "due_date": "2027-01-12" });
+    guest.ok("POST", &complete, next.clone()).await;
+    home.anna.ok("POST", &undo, json!({})).await;
+    let task = home.anna.find(&plants).await.unwrap();
+    assert_eq!(task["due_date"], "2027-01-19");
+    guest.ok("POST", &reopen, next).await;
+    let back = json!({ "due_date": "2027-01-05" });
+    home.anna.ok("PATCH", &task_path, back).await;
     // This isn't a way to pick a date.
     let odd = json!({ "due_date": "2020-01-01" });
     guest.ok("POST", &reopen, odd).await;

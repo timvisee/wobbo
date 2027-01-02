@@ -509,12 +509,14 @@ pub fn relink(text: &str, same: &HashMap<String, String>, site: Option<&str>) ->
     result + rest
 }
 
-/// Change the links in these tasks and their comments, see `relink`.
+/// Change the links in these tasks and their comments, see `relink`. Only in
+/// the comments of `author`, if given.
 pub async fn relink_all(
     conn: &mut Conn,
     ids: &[String],
     same: &HashMap<String, String>,
     site: Option<&str>,
+    author: Option<&str>,
 ) -> Result<()> {
     if same.is_empty() {
         return Ok(());
@@ -541,9 +543,12 @@ pub async fn relink_all(
                 .await?;
         }
         let comments: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, content FROM comments WHERE task_id = $1 AND content LIKE '%/today?task=%'",
+            "SELECT id, content FROM comments
+             WHERE task_id = $1 AND content LIKE '%/today?task=%' 
+                 AND (CAST($2 AS TEXT) IS NULL OR user_id = $2)",
         )
         .bind(id)
+        .bind(author)
         .fetch_all(&mut *conn)
         .await?;
         for (comment, content) in comments {
@@ -1768,32 +1773,35 @@ pub async fn reopen(
         }
     }
     if let (Some(due_date), None) = (&input.due_date, task.completed_at) {
-        let completions: Vec<(Option<String>, i64)> = sqlx::query_as(
-            "SELECT before, completed_at FROM completions WHERE task_id = $1 AND due_date = $2
-             ORDER BY completed_at DESC",
+        // Only the last one, as someone else may have done the same date before.
+        let completion: Option<(String, Option<String>, i64)> = sqlx::query_as(
+            "SELECT id, before, completed_at FROM completions
+             WHERE task_id = $1 AND due_date = $2
+             ORDER BY completed_at DESC LIMIT 1",
         )
         .bind(&id)
         .bind(due_date)
-        .fetch_all(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        let undone = sqlx::query("DELETE FROM completions WHERE task_id = $1 AND due_date = $2")
-            .bind(&id)
-            .bind(due_date)
+        let Some((completion, before, at)) = completion else {
+            return Ok(StatusCode::NO_CONTENT);
+        };
+        sqlx::query("DELETE FROM completions WHERE id = $1")
+            .bind(completion)
             .execute(&mut *tx)
             .await?;
         // Someone may have completed the next one since, which stays done. That one can
         // have an earlier date, such as when the date was changed in between.
-        let at = completions.first().map_or(0, |(_, at)| *at);
         let later: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM completions WHERE task_id = $1 AND completed_at > $2",
+            "SELECT (SELECT COUNT(*) FROM completions WHERE task_id = $1 AND completed_at > $2)
+                + (SELECT COUNT(*) FROM guest_completions WHERE task_id = $1 AND completed_at > $2)",
         )
         .bind(&id)
         .bind(at)
         .fetch_one(&mut *tx)
         .await?;
-        if undone.rows_affected() > 0 && task.recurrence.is_some() && later == 0 {
-            let before: ReopenDetails = match completions.into_iter().find_map(|(before, _)| before)
-            {
+        if task.recurrence.is_some() && later == 0 {
+            let before: ReopenDetails = match before {
                 Some(before) => serde_json::from_str(&before)?,
                 None => ReopenDetails::default(),
             };
