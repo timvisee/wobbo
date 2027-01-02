@@ -566,8 +566,8 @@ async fn keeps_what_goes_to_other_tasks() {
     let party = project("wobbo:a", "Party", &tasks);
     let flour = task("Buy flour", json!({ "source": "old-flour" }));
     let shop = project("wobbo:b", "Shop", &[flour]);
-    anna.ok("POST", "/import", json!({ "projects": [party, shop] }))
-        .await;
+    let file = json!({ "projects": [party, shop] });
+    anna.ok("POST", "/import", file.clone()).await;
     let flour = id_of(&mut anna, "Buy flour").await;
     let state = anna.state().await;
     let mut all = state["tasks"].as_array().unwrap().iter();
@@ -583,4 +583,10 @@ async fn keeps_what_goes_to_other_tasks() {
     assert!(comment.contains(&flour), "{comment}");
     let lost = id_of(&mut anna, "Lost").await;
     assert!(anna.find(&lost).await.unwrap()["waits_for"].is_null());
+    // It doesn't wait again after someone stopped that.
+    let path = format!("/tasks/{}", ice["id"].as_str().unwrap());
+    anna.ok("PATCH", &path, json!({ "waits_for": null })).await;
+    anna.ok("POST", "/import", file).await;
+    let ice = anna.find(ice["id"].as_str().unwrap()).await.unwrap();
+    assert!(ice["waits_for"].is_null());
 }

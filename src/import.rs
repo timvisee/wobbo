@@ -509,11 +509,7 @@ pub async fn import(
         let (mut added, mut open) = (0, 0);
         let mut known_as = vec![];
         for (index, item) in project.tasks.into_iter().enumerate() {
-            known_as.push((
-                item.source.clone(),
-                item.waits_outside.clone(),
-                item.has_link(),
-            ));
+            known_as.push((item.source.clone(), item.has_link()));
             if let Some(id) = progress.as_ref().filter(|_| told.elapsed() >= TELL_EVERY) {
                 app.hub.imported(&user.id, id, start + index);
                 told = Instant::now();
@@ -809,6 +805,7 @@ pub async fn import(
                 tasks::insert_completion(&mut tx, &user.id, &task, at).await?;
             }
             waits.extend(item.waits_for.map(|other| (task.id.clone(), other)));
+            waits_outside.extend(item.waits_outside.map(|other| (task.id.clone(), other)));
             placed.push(Some(Placed {
                 id: task.id,
                 completed_at: task.completed_at,
@@ -819,12 +816,11 @@ pub async fn import(
             .filter_map(|(id, other)| Some((id, placed.get(other)?.as_ref()?.id.clone())))
             .collect();
         waiting::wait_again(&mut tx, None, &waits).await?;
-        for ((source, other, has_link), placed) in known_as.into_iter().zip(&placed) {
+        for ((source, has_link), placed) in known_as.into_iter().zip(&placed) {
             let Some(Placed { id, .. }) = placed else {
                 continue;
             };
             became.extend(source.map(|source| (source, id.clone())));
-            waits_outside.extend(other.map(|other| (id.clone(), other)));
             linked.extend(has_link.then(|| id.clone()));
         }
         if open > 0 {

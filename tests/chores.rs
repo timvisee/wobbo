@@ -217,6 +217,17 @@ async fn flexible_tasks_start_over_when_done() {
     assert!(before.is_i64());
     assert_eq!(anna.find(&task).await.unwrap()["last_done_at"], Value::Null);
 
+    // Done long before its date, so the next one is earlier than that.
+    for (today, expected) in [("2027-01-02", "2027-01-16"), ("2027-01-03", "2027-01-17")] {
+        let due = anna.find(&task).await.unwrap()["due_date"].clone();
+        let body = json!({ "today": today, "due_date": due });
+        anna.ok("POST", &format!("{path}/complete"), body).await;
+        assert_eq!(anna.find(&task).await.unwrap()["due_date"], expected);
+    }
+    let back = format!("{path}/reopen?due_date=2027-01-16");
+    anna.ok("POST", &back, json!({})).await;
+    assert_eq!(anna.find(&task).await.unwrap()["due_date"], "2027-01-16");
+
     for rule in ["FREQ=WEEKLY;BYDAY=MO;FLEX=1", "FLEX=1"] {
         anna.err("PATCH", &path, json!({ "recurrence": rule }), 400)
             .await;

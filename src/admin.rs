@@ -91,9 +91,9 @@ pub async fn users(
             "COALESCE(c.amount, 0) DESC, u.id DESC",
         ),
         "tasks" => (
-            "LEFT JOIN (SELECT p.owner_id, COUNT(*) AS amount FROM tasks t
-                 JOIN projects p ON p.id = t.project_id
-                 WHERE t.completed_at IS NULL GROUP BY p.owner_id) c ON c.owner_id = u.id"
+            "LEFT JOIN (SELECT m.user_id, COUNT(*) AS amount FROM project_members m
+                 JOIN tasks t ON t.project_id = m.project_id
+                 WHERE t.completed_at IS NULL GROUP BY m.user_id) c ON c.user_id = u.id"
                 .to_owned(),
             "COALESCE(c.amount, 0) DESC, u.id DESC",
         ),

@@ -1712,8 +1712,8 @@ pub async fn reopen(
     let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &id).await?;
     if let (Some(due_date), None) = (&input.due_date, task.completed_at) {
-        let before: Vec<Option<String>> = sqlx::query_scalar(
-            "SELECT before FROM completions WHERE task_id = $1 AND due_date = $2
+        let completions: Vec<(Option<String>, i64)> = sqlx::query_as(
+            "SELECT before, completed_at FROM completions WHERE task_id = $1 AND due_date = $2
              ORDER BY completed_at DESC",
         )
         .bind(&id)
@@ -1725,16 +1725,19 @@ pub async fn reopen(
             .bind(due_date)
             .execute(&mut *tx)
             .await?;
-        // Someone may have completed the next one since, which stays done.
+        // Someone may have completed the next one since, which stays done. That one can
+        // have an earlier date, such as when the date was changed in between.
+        let at = completions.first().map_or(0, |(_, at)| *at);
         let later: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM completions WHERE task_id = $1 AND due_date > $2",
+            "SELECT COUNT(*) FROM completions WHERE task_id = $1 AND completed_at > $2",
         )
         .bind(&id)
-        .bind(due_date)
+        .bind(at)
         .fetch_one(&mut *tx)
         .await?;
         if undone.rows_affected() > 0 && task.recurrence.is_some() && later == 0 {
-            let before: ReopenDetails = match before.into_iter().flatten().next() {
+            let before: ReopenDetails = match completions.into_iter().find_map(|(before, _)| before)
+            {
                 Some(before) => serde_json::from_str(&before)?,
                 None => ReopenDetails::default(),
             };
