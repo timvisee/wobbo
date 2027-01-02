@@ -152,27 +152,6 @@ for (const room of rooms) middle.observe(room)
 const seen = new IntersectionObserver((entries) => { for (const { target, isIntersecting } of entries) target.classList.toggle('alive', isIntersecting) })
 for (const drawing of document.querySelectorAll('.scene, .welcome .house, .keys .land')) seen.observe(drawing)
 
-// All pictures together at the end, which are only put there when someone gets close.
-const gallery = find('gallery')
-const ROWS = 3
-new IntersectionObserver(([{ isIntersecting }], observer) => {
-  if (!isIntersecting) return
-  observer.disconnect()
-  const wall = document.createElement('div')
-  const lines = Array.from({ length: ROWS }, () => wall.appendChild(document.createElement('div')))
-  for (const kind of ['computer', 'android', 'iphone']) {
-    const shots = [...document.querySelectorAll(kind === 'computer' ? '.stops .shot:is(.computer, .always)' : `.stops .shot.${kind}`)].filter((shot) => !shot.querySelector('.tablet'))
-    // There are fewer of the phones, and they are smaller.
-    for (let index = 0; index < 9 * ROWS; index++) {
-      const copy = document.createElement('span')
-      copy.className = `shot ${kind}`
-      copy.append(shots[index % shots.length].querySelector('picture').cloneNode(true))
-      lines[index % ROWS].append(copy)
-    }
-  }
-  gallery.replaceChildren(wall)
-}, { rootMargin: '900px' }).observe(document.querySelector('.keys'))
-
 show()
 paint()
 bar.hidden = false

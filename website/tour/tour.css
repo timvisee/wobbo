@@ -107,16 +107,6 @@
 @media (min-width: 1560px) { .map { width: 8.25rem; right: 1.25rem; } }
 @media (max-width: 1399px), (max-height: 560px) { .map { display: none; } }
 
-/* All pictures at once, on the way out. */
-.gallery { height: clamp(20rem, 44vw, 40rem); overflow: hidden; display: grid; place-content: center; perspective: 1500px; background: light-dark(#f4745d, #1a0a10); }
-.gallery:empty { display: none; }
-.gallery > div { display: grid; gap: 1.375rem; transform: rotateX(34deg) rotateZ(-13deg) scale(1.15); }
-.gallery > div > div { display: flex; gap: 1.375rem; justify-content: center; }
-.gallery .shot { flex: none; }
-.gallery picture { box-shadow: 0 18px 40px #0005; }
-.gallery .screen { display: block; width: clamp(15rem, 27vw, 26.875rem); overflow: hidden; }
-.gallery .phone { width: clamp(6.875rem, 12vw, 11.875rem); }
-
 /* They come up when they get into view. */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
@@ -126,9 +116,6 @@
     .scene { animation: walk-in linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; }
     .trio .android { animation: lean-left linear both; animation-timeline: scroll(); animation-range: 0 700px; }
     .trio .iphone { animation: lean-right linear both; animation-timeline: scroll(); animation-range: 0 700px; }
-    .gallery { view-timeline: --gallery; }
-    .gallery > div > div { animation: pass linear both; animation-timeline: --gallery; }
-    .gallery > div > div:nth-child(even) { animation-direction: reverse; }
   }
 }
 @keyframes rise { from { transform: translateY(70px) scale(0.96); } }
@@ -137,7 +124,6 @@
 @keyframes walk-in { from { transform: translateX(70px); } }
 @keyframes lean-left { from { transform: translate(14%, 7%) rotate(-5deg); } }
 @keyframes lean-right { from { transform: translate(-14%, 7%) rotate(5deg); } }
-@keyframes pass { from { transform: translateX(-11%); } to { transform: translateX(11%); } }
 
 /* A bit of life. Only what is in view moves, see tour.js. */
 @media (prefers-reduced-motion: no-preference) {
@@ -247,7 +233,8 @@
 @keyframes smoke { 0% { opacity: 0; transform: none; } 15% { opacity: 0.7; } 100% { opacity: 0; transform: translate(34px, -74px); } }
 
 /* The end. */
-.keys { padding-top: clamp(4.375rem, 9vw, 8.125rem); padding-bottom: calc(var(--scene) * 0.3); }
+/* The sky starts in the color of the last room. */
+.keys { --page: light-dark(#d5eaf6, #12283a); padding-top: clamp(4.375rem, 9vw, 8.125rem); padding-bottom: calc(var(--scene) * 0.3); }
 .keys .stars { display: block; fill: light-dark(#fff0, #fffc); }
 .home-again { outline: none; }
 .home-again:hover .room, .home-again:focus-visible .room { fill: light-dark(#ffd36b, #ffe2a6); }

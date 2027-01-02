@@ -81,7 +81,6 @@ ${ROOMS.map((room) => `<section class="in ${room.id}${room.everywhere ? ' same' 
 <ul class="stops" data-count="${room.stops.filter((stop) => stop.computer && !stop.wide).length}">
 ${room.stops.map((stop) => stopHtml(stop, room.everywhere)).join('\n')}
 </ul></div></section>`).join('\n')}
-<div class="gallery" id="gallery" aria-hidden="true"></div>
 <section class="keys sky"><div class="wide"><h2>That’s the house. Want the keys?</h2><p class="lead">I run on your own server, and moving in takes a few minutes.</p><div class="buttons"><a class="button" href="../self-host/">Run it yourself</a><a class="button plain" href="../features/">See all I can do</a></div></div>
 ${hills(ROOMS)}</section>
 </main>
