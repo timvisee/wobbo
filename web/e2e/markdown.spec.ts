@@ -39,7 +39,10 @@ test('a description with only links can be changed', async ({ app }) => {
   await app.closed()
   await app.nameOf('Plain').click()
   await expect(dialog.getByText('No links')).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Edit description' })).toHaveCount(0)
+  // Only for the keyboard, as a click on the text does the same.
+  await expect(dialog.getByRole('button', { name: 'Edit description' })).toHaveCSS('opacity', '0')
+  await dialog.getByText('No links').click()
+  await expect(field).toBeFocused()
 })
 
 test('dialogs have the tint of the project', async ({ app }) => {

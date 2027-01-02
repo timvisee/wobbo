@@ -58,3 +58,21 @@ test('undo with a key works a bit longer than its message', async ({ app }) => {
   await page.keyboard.press('z')
   await expect(page.locator('main [data-task]')).toHaveCount(1)
 })
+
+test('undo with a key leaves older changes alone', async ({ app }) => {
+  const { page } = app
+  await app.addTask('One')
+  await app.addTask('Two')
+  await page.goto(`${app.url}/inbox`)
+  const rows = page.locator('main [data-task]')
+  await rows.filter({ hasText: 'One' }).locator('[data-open]').focus()
+  await page.keyboard.press('Delete')
+  await expect(rows).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0, { timeout: 15_000 })
+  await rows.locator('[data-open]').focus()
+  await page.keyboard.press('1')
+  await app.savedTask('Two').toMatchObject({ priority: 1 })
+  await page.keyboard.press('z')
+  await page.waitForTimeout(300)
+  await expect(rows).toHaveCount(1)
+})
