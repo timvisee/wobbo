@@ -120,7 +120,7 @@ const dayIndex = (text: string) =>
 const monthNumber = (text: string) => MONTHS.indexOf(text.slice(0, 3).toLowerCase()) + 1
 
 /** In front of a date that says more. Not that of a repeat. */
-const ON_DAY = `(?:(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)${DAY},? )?`
+const ON_DAY = `(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)(?<!black\\s)(?<!good\\s)(?:this |coming |this coming )?${DAY},? `
 
 /** The first day matching a weekday, on or after a date. */
 const nextWeekday = (from: string, day: number) => addDays(from, (day - weekday(from) + 7) % 7)
@@ -231,7 +231,22 @@ function weekly(interval: number, list: string, today: string) {
   return { rule: `${withInterval('FREQ=WEEKLY', interval)};BYDAY=${days.map((day) => DAY_CODES[day])}`, start }
 }
 
-const DATES: [string, (groups: string[], today: string) => string | null][] = [
+type Reading = [pattern: string, (groups: string[], today: string) => string | null]
+/** Those that say exactly which day. */
+const WRITTEN: Reading[] = [
+  [`(\\d{4})-(\\d{1,2})-(\\d{1,2})`, ([year, month, day]) => makeDate(+year, +month, +day)],
+  [`(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})`, ([day, _, month, year]) => makeDate(+year, +month, +day)],
+  [
+    `${MONTH_DAY}(?:,? (\\d{4}))?`,
+    ([month1, day1, day2, month2, year], today) => {
+      const month = monthNumber(month1 ?? month2)
+      const day = Number(day1 ?? day2)
+      return year ? makeDate(+year, month, day) : nextYearDay(today, month, day)
+    },
+  ],
+]
+
+const DATES: Reading[] = [
   // Before what they contain.
   ['(?:the )?day after tomorrow', (_, today) => addDays(today, 2)],
   [
@@ -263,16 +278,9 @@ const DATES: [string, (groups: string[], today: string) => string | null][] = [
       return addMonths(today, much * (unit.toLowerCase() === 'year' ? 12 : 1))
     },
   ],
-  [`${ON_DAY}(\\d{4})-(\\d{1,2})-(\\d{1,2})`, ([year, month, day]) => makeDate(+year, +month, +day)],
-  [`${ON_DAY}(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})`, ([day, _, month, year]) => makeDate(+year, +month, +day)],
-  [
-    `${ON_DAY}${MONTH_DAY}(?:,? (\\d{4}))?`,
-    ([month1, day1, day2, month2, year], today) => {
-      const month = monthNumber(month1 ?? month2)
-      const day = Number(day1 ?? day2)
-      return year ? makeDate(+year, month, day) : nextYearDay(today, month, day)
-    },
-  ],
+  // A weekday in front of it says nothing new. On its own too, as it can belong to a repeat.
+  ...WRITTEN.map(([pattern, read]): Reading => [`${ON_DAY}${pattern}`, read]),
+  ...WRITTEN,
   // Before single days. Not “sun hats”, “in the sun” and “Black Friday”.
   [
     `(?:(?:this |coming |this coming )(${DAY})|(?<!the\\s)(?<!in\\s)(?<!black\\s)(?<!good\\s)(?:(sun|sat|wed)${DETAIL}|(?!(?:sun|sat|wed)${END})(${DAY})))${PART}`,

@@ -321,4 +321,21 @@ class SpaceTest {
         assertEquals("fresh", database.accounts().single().session)
         assertEquals(0, signedOut)
     }
+
+    @Test
+    fun `the old session ends before the new one arrives`(): Unit = runBlocking {
+        val space = open()
+        space.synchronize()
+        val late = server.answer(204, "", "set-cookie" to "session=fresh; HttpOnly; Path=/").newBuilder().headersDelay(700, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        server.answers = mapOf("POST /me/password" to late)
+        val asking = launch(Dispatchers.Default) { space.request("POST", "/me/password", jsonOf("password" to "lamp tulip orbit")) }
+        eventually("it is asked") { server.changes.isNotEmpty() }
+        server.answers = mapOf("POST /me/password" to late, "GET /state" to server.refuse(401, "Please sign in"))
+        space.synchronize()
+        server.answers = mapOf("POST /me/password" to late)
+        asking.join()
+        assertEquals("fresh", database.accounts().single().session)
+        assertEquals(0, signedOut)
+        assertEquals(listOf("Milk"), space.contents())
+    }
 }

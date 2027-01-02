@@ -92,9 +92,10 @@ private const val PART = "(?: $PERIOD$DETAIL)?"
 /** Whether a rule by month says on which day. */
 private val OWN_DAY = Regex("\\d(?:st|nd|rd|th)(?!\\s+month)|(?:first|last)\\s+day", RegexOption.IGNORE_CASE)
 
-/** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
 /** In front of a date that says more. Not that of a repeat. */
-private const val ON_DAY = "(?:(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)$DAY,? )?"
+private const val ON_DAY = "(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)(?<!black\\s)(?<!good\\s)(?:this |coming |this coming )?$DAY,? "
+
+/** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
 private const val MONTH_DAY =
     "(?:($MONTH) (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years)$END)|(\\d{1,2})(?:st|nd|rd|th)? (?:of )?($MONTH))"
 
@@ -215,6 +216,17 @@ private val REPEATS = listOf(
     },
 )
 
+/** Those that say exactly which day. */
+private val WRITTEN = listOf<Pair<String, (Groups, String) -> String?>>(
+    "(\\d{4})-(\\d{1,2})-(\\d{1,2})" to { (year, month, day), _ -> makeDate(year!!.toInt(), month!!.toInt(), day!!.toInt()) },
+    "(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})" to { (day, _, month, year), _ -> makeDate(year!!.toInt(), month!!.toInt(), day!!.toInt()) },
+    "$MONTH_DAY(?:,? (\\d{4}))?" to { (month1, day1, day2, month2, year), today ->
+        val month = monthNumber((month1 ?: month2)!!)
+        val day = (day1 ?: day2)!!.toInt()
+        if (year != null) makeDate(year.toInt(), month, day) else nextYearDay(today, month, day)
+    },
+)
+
 private val DATES = listOf<Pair<String, (Groups, String) -> String?>>(
     // Before what they contain.
     "(?:the )?day after tomorrow" to { _, today -> addDays(today, 2) },
@@ -245,13 +257,9 @@ private val DATES = listOf<Pair<String, (Groups, String) -> String?>>(
             else -> addMonths(today, much)
         }
     },
-    "$ON_DAY(\\d{4})-(\\d{1,2})-(\\d{1,2})" to { (year, month, day), _ -> makeDate(year!!.toInt(), month!!.toInt(), day!!.toInt()) },
-    "$ON_DAY(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})" to { (day, _, month, year), _ -> makeDate(year!!.toInt(), month!!.toInt(), day!!.toInt()) },
-    "$ON_DAY$MONTH_DAY(?:,? (\\d{4}))?" to { (month1, day1, day2, month2, year), today ->
-        val month = monthNumber((month1 ?: month2)!!)
-        val day = (day1 ?: day2)!!.toInt()
-        if (year != null) makeDate(year.toInt(), month, day) else nextYearDay(today, month, day)
-    },
+    // A weekday in front of it says nothing new. On its own too, as it can belong to a repeat.
+    *WRITTEN.map { (pattern, read) -> ON_DAY + pattern to read }.toTypedArray(),
+    *WRITTEN.toTypedArray(),
     // Before single days. Not “sun hats”, “in the sun” and “Black Friday”.
     ("(?:(?:this |coming |this coming )($DAY)|(?<!the\\s)(?<!in\\s)(?<!black\\s)(?<!good\\s)(?:(sun|sat|wed)$DETAIL|(?!(?:sun|sat|wed)$END)($DAY)))$PART") to { days, today ->
         nextWeekday(addDays(today, 1), dayIndex(days.firstNotNullOf { it }))

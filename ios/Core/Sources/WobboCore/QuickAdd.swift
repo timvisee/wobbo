@@ -110,9 +110,10 @@ private let part = "(?: \(period)\(detail))?"
 /** Whether a rule by month says on which day. */
 private let ownDay = "\\d(?:st|nd|rd|th)(?!\\s+month)|(?:first|last)\\s+day"
 
-/** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
 /** In front of a date that says more. Not that of a repeat. */
-private let onDay = "(?:(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)\(day),? )?"
+private let onDay = "(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)(?<!black\\s)(?<!good\\s)(?:this |coming |this coming )?\(day),? "
+
+/** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
 private let monthDay = "(?:(\(month)) (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years)\(end))|(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(\(month)))"
 
 /** Such as “3”, “three” and “other”, or one without. */
@@ -234,7 +235,17 @@ private let repeats: [Rule] = [
     },
 ]
 
-private let dates: [(pattern: String, read: Reader<String>)] = [
+/** Those that say exactly which day. */
+private let written: [(pattern: String, read: Reader<String>)] = [
+    ("(\\d{4})-(\\d{1,2})-(\\d{1,2})", { groups, _ in makeDate(Int(groups[0]!)!, Int(groups[1]!)!, Int(groups[2]!)!) }),
+    ("(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})", { groups, _ in makeDate(Int(groups[3]!)!, Int(groups[2]!)!, Int(groups[0]!)!) }),
+    ("\(monthDay)(?:,? (\\d{4}))?", { groups, today in
+        let month = monthNumber((groups[0] ?? groups[3])!), day = Int((groups[1] ?? groups[2])!)!
+        return groups[4].map { makeDate(Int($0)!, month, day) } ?? nextYearDay(today, month, day)
+    }),
+]
+
+private let earlyDates: [(pattern: String, read: Reader<String>)] = [
     // Before what they contain.
     ("(?:the )?day after tomorrow", { _, today in addDays(today, 2) }),
     ("(?:next week (?:on )?(\(day))|(\(day)) next week)", { groups, today in addDays(today, 7 - weekday(today) + dayIndex((groups[0] ?? groups[1])!)) }),
@@ -263,17 +274,20 @@ private let dates: [(pattern: String, read: Reader<String>)] = [
         default: return addMonths(today, much)
         }
     }),
-    ("\(onDay)(\\d{4})-(\\d{1,2})-(\\d{1,2})", { groups, _ in makeDate(Int(groups[0]!)!, Int(groups[1]!)!, Int(groups[2]!)!) }),
-    ("\(onDay)(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})", { groups, _ in makeDate(Int(groups[3]!)!, Int(groups[2]!)!, Int(groups[0]!)!) }),
-    ("\(onDay)\(monthDay)(?:,? (\\d{4}))?", { groups, today in
-        let month = monthNumber((groups[0] ?? groups[3])!), day = Int((groups[1] ?? groups[2])!)!
-        return groups[4].map { makeDate(Int($0)!, month, day) } ?? nextYearDay(today, month, day)
-    }),
+]
+
+private let lateDates: [(pattern: String, read: Reader<String>)] = [
     // Before single days. Not “sun hats”, “in the sun” and “Black Friday”.
     ("(?:(?:this |coming |this coming )(\(day))|(?<!the\\s)(?<!in\\s)(?<!black\\s)(?<!good\\s)(?:(sun|sat|wed)\(detail)|(?!(?:sun|sat|wed)\(end))(\(day))))\(part)", { groups, today in
         nextWeekday(addDays(today, 1), dayIndex(groups.compactMap { $0 }[0]))
     }),
 ]
+
+private let dates: [(pattern: String, read: Reader<String>)] = {
+    // A weekday in front of it says nothing new. On its own too, as it can belong to a repeat.
+    let after: [(pattern: String, read: Reader<String>)] = written.map { (pattern: onDay + $0.pattern, read: $0.read) }
+    return earlyDates + after + written + lateDates
+}()
 
 /** A single pattern to look for. */
 private func only<T>(_ pattern: String, _ read: @escaping Reader<T>) -> [(pattern: String, read: Reader<T>)] { [(pattern, read)] }

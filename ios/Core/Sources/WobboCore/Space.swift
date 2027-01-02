@@ -269,6 +269,16 @@ struct Step {
     }
     func keepPicture(_ image: String, _ data: Data) { if !removed { try? storage.save("image:\(image)", data) } }
 
+    /** How many wait for an answer, which can bring a new session. The last one has ended by then. */
+    private var asking = 0
+    private var renewed = Date.distantPast
+
+    /** The server doesn't know the session. */
+    private func refusedSession() {
+        // Or it was sent just before the new one was there.
+        if asking > 0 || (0..<5).contains(Date().timeIntervalSince(renewed)) { retry() } else { signedOut() }
+    }
+
     /**
      * Do something that needs a connection. Returns nothing after showing what went
      * wrong, or with `refused` when the server says no.
@@ -281,10 +291,13 @@ struct Step {
         do {
             if before.stuck != nil { throw ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", status: 500) }
             if before.waiting > 0 { throw ApiError("") }
+            asking += 1
+            defer { asking -= 1 }
             let answer = try await api.send(method, path, body.map(JSON.object), user: account.userId)
             // Such as after choosing another password, which ends all others.
             if let session = Api.sessionCookie(answer.cookies), !removed {
                 account.session = session
+                renewed = Date()
                 onAccount(account)
             }
             await synchronize()
@@ -388,7 +401,7 @@ struct Step {
             }
         }
         if error.status == 401 {
-            signedOut()
+            refusedSession()
             return true
         }
         if error.status == closedStatus {
@@ -492,7 +505,7 @@ struct Step {
             connection.loads += 1
             await loadMissingComments()
         } catch let error as ApiError {
-            if error.status == 401 { signedOut() } else if error.isUnreachable { disconnected(error) } else if error.status == closedStatus { closed(error) } else { retry() }
+            if error.status == 401 { refusedSession() } else if error.isUnreachable { disconnected(error) } else if error.status == closedStatus { closed(error) } else { retry() }
         } catch {
             retry()
         }

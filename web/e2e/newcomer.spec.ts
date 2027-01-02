@@ -9,6 +9,11 @@ test('what was just done counts without a connection', async ({ app, page }) => 
   await page.context().setOffline(true)
   await page.getByLabel('Complete Feed the cat').click()
   await expect(page.getByRole('link', { name: /^2.* completed today/ })).toBeVisible()
+  // Taken back, and done again.
+  await app.undo()
+  await expect(page.getByRole('link', { name: /^1.* completed today/ })).toBeVisible()
+  await page.getByLabel('Complete Feed the cat').click()
+  await expect(page.getByRole('link', { name: /^2.* completed today/ })).toBeVisible()
   await page.context().setOffline(false)
   await expect.poll(async () => (await app.state()).tasks.length).toBe(1)
   await expect(page.getByRole('link', { name: /^2.* completed today/ })).toBeVisible()

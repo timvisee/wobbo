@@ -159,7 +159,9 @@ class Actions(private val space: Space) {
     fun duplicate(task: Task): String {
         val copies = HashMap<String, String>()
         val within = data.descendantsOf(task.id).map { it.id }.toSet()
-        val ids = (within + task.id).associateWith { newId() }
+        fun copied(each: Task): List<Task> = listOf(each) + state.subtasksOf(each.id).filter { !it.isDone }.flatMap(::copied)
+        // Links to others keep going to the original.
+        val ids = copied(task).associate { it.id to newId() }
         fun copy(original: Task, parentId: String?): List<JsonObject> {
             val id = ids.getValue(original.id)
             copies[original.id] = id

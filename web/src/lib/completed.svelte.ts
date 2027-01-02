@@ -3,6 +3,8 @@
 import { nameOf } from './prose'
 import { gone } from './actions'
 import { fold } from './fold'
+import { loadChanges } from './local'
+import { completedBy } from './stats'
 import { store } from './store.svelte'
 import { connection, load } from './sync.svelte'
 import { showError } from './toasts.svelte'
@@ -10,14 +12,19 @@ import type { Task } from './types'
 
 const PORTION = 200
 
-/** What the server counted, with what it has yet to hear about. */
-export function withWaiting<T extends { at: number; project_id?: string | null }>(counted: T[]): T[] {
-  if (connection.online) return counted
-  const latest = Math.max(0, ...counted.map(({ at }) => at))
-  return [...counted, ...store.tasks.flatMap(({ completed_at, last_done_at, project_id }) => {
-    const at = completed_at ?? last_done_at
-    return at && at > latest ? [{ at, project_id } as T] : []
-  })]
+/** What the server counted, with what it has yet to hear about. Use while creating a component. */
+export function countsWaiting<T extends { at: number; project_id?: string | null }>(counted: () => T[]) {
+  let waiting = $state.raw<T[]>([])
+  $effect(() => {
+    const user = store.user?.id
+    if (connection.online || !connection.waiting || !user) return void (waiting = [])
+    let stale = false
+    void loadChanges(user).then((changes) => {
+      if (!stale) waiting = completedBy(changes).map(({ id, at }) => ({ at, project_id: store.tasks.find((task) => task.id === id)?.project_id ?? null }) as T)
+    }, () => {})
+    return () => (stale = true)
+  })
+  return { get all() { return waiting.length ? [...counted(), ...waiting] : counted() } }
 }
 
 /** The same as the server does, see `completed` in `src/tasks.rs`. */

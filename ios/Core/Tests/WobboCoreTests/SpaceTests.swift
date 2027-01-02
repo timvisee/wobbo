@@ -14,6 +14,8 @@ private final class FakeServer: Transport, @unchecked Sendable {
     private var names = ["Milk"]
     private(set) var received: [(what: String, body: Fields, cookie: String?)] = []
     private var version = 1
+    /** Runs before a request is answered. */
+    var meanwhile: (@Sendable (String) async -> Void)?
 
     func refuse(_ what: String, _ status: Int? = nil, _ reason: String = "") { lock.withLock { refusals[what] = status.map { ($0, reason) } } }
     func setDown(_ value: Bool) { lock.withLock { down = value } }
@@ -21,6 +23,7 @@ private final class FakeServer: Transport, @unchecked Sendable {
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         await Job.yield()
+        await meanwhile?("\(request.httpMethod!) \(request.url!.path.dropFirst(4))")
         return try lock.withLock {
             if down { throw URLError(.cannotConnectToHost) }
             let what = "\(request.httpMethod!) \(request.url!.path.dropFirst(4))"
@@ -195,6 +198,19 @@ private final class FakeServer: Transport, @unchecked Sendable {
         space.onAccount = { kept = $0.session }
         await space.request("POST", "/me/password", ["password": "lamp tulip orbit"])
         #expect(kept == "fresh" && server.received.last?.cookie == "session=fresh")
+    }
+
+    @Test func theOldSessionEndsBeforeTheAnswerArrives() async {
+        let space = device.open(), server = server
+        await space.synchronize()
+        server.meanwhile = { what in
+            guard what == "POST /me/password" else { return }
+            server.refuse("GET /state", 401, "Please sign in")
+            await space.synchronize()
+            server.refuse("GET /state")
+        }
+        await space.request("POST", "/me/password", ["password": "lamp tulip orbit"])
+        #expect(space.account.session == "fresh" && names(space) == ["Milk"])
     }
 
     @Test func aFullDeviceKeepsGoing() async throws {

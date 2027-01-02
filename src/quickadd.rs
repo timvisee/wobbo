@@ -423,8 +423,7 @@ static ENDS: LazyLock<Vec<Pattern<NaiveDate>>> =
 /// All ways to write a date, after something else.
 fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
     let on = |pattern: &str| words(&format!("{before}{pattern}"));
-    let month_day = month_day();
-    vec![
+    let mut patterns: Vec<Pattern<NaiveDate>> = vec![
         // Before what they contain.
         (on("(?:the )?day after tomorrow"), |_, today| {
             add_days(today, 2)
@@ -501,6 +500,30 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
                 }
             },
         ),
+    ];
+    // A weekday in front of it says nothing new. On its own too, as it can belong to a repeat.
+    patterns.extend(written(&format!(
+        r"{before}(?<!every\s)(?<!each\s)(?<!and\s)(?<!next\s)(?<!black\s)(?<!good\s)(?:this |coming |this coming )?{DAY},? "
+    )));
+    patterns.extend(written(before));
+    // Not "sun hats", "in the sun" and "Black Friday".
+    patterns.push((
+            on(&format!(
+                r"(?:(?:this |coming |this coming )({DAY})|(?<!the\s)(?<!in\s)(?<!black\s)(?<!good\s)(?:(sun|sat|wed){DETAIL}|(?!(?:sun|sat|wed){END})({DAY})))(?: {PERIOD}{DETAIL})?"
+            )),
+            |groups, today| {
+                let day = (1..=3).find_map(|index| groups.get(index))?;
+                next_weekday(add_days(today, 1)?, day_index(day))
+            },
+        ));
+    patterns
+}
+
+/// Those that say exactly which day, after something else.
+fn written(before: &str) -> Vec<Pattern<NaiveDate>> {
+    let on = |pattern: &str| words(&format!("{before}{pattern}"));
+    let month_day = month_day();
+    vec![
         (on("([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})"), |groups, _| {
             let year = groups.get(1)?.parse().ok()?;
             NaiveDate::from_ymd_opt(year, groups.number(2)?, groups.number(3)?)
@@ -520,16 +543,6 @@ fn dates(before: &str) -> Vec<Pattern<NaiveDate>> {
                     Some(year) => NaiveDate::from_ymd_opt(year.parse().ok()?, month, day),
                     None => next_year_day(today, month, day),
                 }
-            },
-        ),
-        // Before single days. Not "sun hats", "in the sun" and "Black Friday".
-        (
-            on(&format!(
-                r"(?:(?:this |coming |this coming )({DAY})|(?<!the\s)(?<!in\s)(?<!black\s)(?<!good\s)(?:(sun|sat|wed){DETAIL}|(?!(?:sun|sat|wed){END})({DAY})))(?: {PERIOD}{DETAIL})?"
-            )),
-            |groups, today| {
-                let day = (1..=3).find_map(|index| groups.get(index))?;
-                next_weekday(add_days(today, 1)?, day_index(day))
             },
         ),
     ]

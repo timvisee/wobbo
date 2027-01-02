@@ -82,7 +82,7 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
         val own = list.value!!.filter { it.userId == user.id }
         val known = own.find { it.server == signedIn.server } ?: own.find { isUpgrade(it.server, signedIn.server) }
         // The one that this replaces shouldn't stay around in the list of devices.
-        val previous = known?.session
+        val previous = known?.let { synchronized(spaces) { spaces[it.id] }?.account?.session ?: it.session }
         val account = Account(known?.id ?: newId(), signedIn.server, user.id, user.name, user.email, signedIn.session)
         database.save(account)
         var open = synchronized(spaces) { spaces[account.id] }

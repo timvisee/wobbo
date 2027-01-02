@@ -2,7 +2,7 @@
   import { isOverdue } from '../lib/chores'
   import { addDays, DAY_NAMES, daysBetween, format, localDate } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
-  import { withWaiting } from '../lib/completed.svelte'
+  import { countsWaiting } from '../lib/completed.svelte'
   import { busiestWeekday, countBy, longestStreak, periods, startOf, startOfWeek, streak, type Unit } from '../lib/stats'
   import { openTasks, project, remembered, store } from '../lib/store.svelte'
   import { connection, load } from '../lib/sync.svelte'
@@ -38,7 +38,8 @@
   const { goal, week_start } = $derived(settings())
   const { today } = $derived(store)
 
-  const completed = $derived(withWaiting(stats?.recent ?? []).map(({ at, project_id }) => ({ day: localDate(at), project_id })))
+  const counted = countsWaiting(() => stats?.recent ?? [])
+  const completed = $derived(counted.all.map(({ at, project_id }) => ({ day: localDate(at), project_id })))
   const byDay = $derived(countBy(completed, ({ day }) => day))
   const days = $derived(new Set(byDay.keys()))
   const between = (from: string, to: string) => completed.filter(({ day }) => day >= from && day <= to).length

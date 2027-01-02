@@ -216,5 +216,11 @@
   ["Feed cat every day at 19:00 ending 2027-07-23", {"content": "Feed cat", "due_date": "2026-01-07", "due_time": "19:00", "recurrence": "FREQ=DAILY;UNTIL=20270723"}],
   ["Course every monday from 2 feb until 1 mar", {"content": "Course", "due_date": "2026-02-02", "recurrence": "FREQ=WEEKLY;BYDAY=MO;UNTIL=20260301"}],
   ["Pills every day until next friday", {"content": "Pills", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY;UNTIL=20260116"}],
-  ["Pills every day until I feel better", {"content": "Pills until I feel better", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY"}]
+  ["Pills every day until I feel better", {"content": "Pills until I feel better", "due_date": "2026-01-07", "recurrence": "FREQ=DAILY"}],
+  ["Trash every other friday 13 march", {"content": "Trash", "due_date": "2026-03-13", "recurrence": "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR"}],
+  ["Trash every week on friday 13 march", {"content": "Trash", "due_date": "2026-03-13", "recurrence": "FREQ=WEEKLY;BYDAY=FR"}],
+  ["Trash every mon, wed 11 march", {"content": "Trash", "due_date": "2026-03-11", "recurrence": "FREQ=WEEKLY;BYDAY=MO,WE"}],
+  ["Trash every 2 weeks on monday 2026-03-09", {"content": "Trash", "due_date": "2026-03-09", "recurrence": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO"}],
+  ["Black friday 27 nov", {"content": "Black friday", "due_date": "2026-11-27"}],
+  ["Call this friday 9 jan", {"content": "Call", "due_date": "2026-01-09"}]
 ]

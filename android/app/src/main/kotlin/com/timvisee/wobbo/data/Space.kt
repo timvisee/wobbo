@@ -279,6 +279,20 @@ class Space(
 
     // Asking the server directly.
 
+    /** How many wait for an answer, which can bring a new session. The last one has ended by then. */
+    private val asking = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var renewed = 0L
+
+    /** The server doesn't know the session. */
+    private suspend fun refusedSession() {
+        when {
+            asking.get() > 0 -> retry()
+            // Sent just before the new one was there.
+            System.currentTimeMillis() - renewed in 0..5000 -> retry()
+            else -> signedOut()
+        }
+    }
+
     /**
      * Do something that needs a connection. Returns nothing after showing a message
      * when it fails, or with [refused] when the server says no.
@@ -292,12 +306,9 @@ class Space(
             if (before.closed != null && before.waiting > 0) throw ApiError(before.closed, CLOSED)
             if (before.stuck != null) throw ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", 500)
             if (before.waiting > 0) throw ApiError("", 0)
-            val answer = api.send(method, path, body, account.userId)
+            asking.incrementAndGet()
+            val answer = try { api.send(method, path, body, account.userId).also { if (it.session != null) renew(it.session!!) } } finally { asking.decrementAndGet() }
             val text = answer.text
-            answer.session?.let { session ->
-                account = account.copy(session = session)
-                withContext(writer) { if (!removed) database.save(account) }
-            }
             synchronize()
             return if (text.isEmpty()) JsonObject(emptyMap()) else Api.decode(text, JsonElement.serializer())
         } catch (error: ApiError) {
@@ -308,6 +319,12 @@ class Space(
             } else refused(error.message)
         }
         return null
+    }
+
+    private suspend fun renew(session: String) {
+        account = account.copy(session = session)
+        renewed = System.currentTimeMillis()
+        withContext(writer) { if (!removed) database.save(account) }
     }
 
     /** Load something that isn't part of the state, or what it was last time. */
@@ -435,7 +452,7 @@ class Space(
             return true
         }
         if (error.status == 401) {
-            signedOut()
+            refusedSession()
             return true
         }
         if (error.status == CLOSED) {
@@ -517,7 +534,7 @@ class Space(
             api.send("GET", "/state", user = account.userId, known = known)
         } catch (error: ApiError) {
             when {
-                error.status == 401 -> signedOut()
+                error.status == 401 -> refusedSession()
                 error.isUnreachable -> disconnected(error)
                 error.status == CLOSED -> closed(error)
                 else -> retry()

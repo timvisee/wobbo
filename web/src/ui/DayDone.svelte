@@ -1,6 +1,6 @@
 <script lang="ts">
   // What was completed today, and what is next once nothing is left.
-  import { withWaiting } from '../lib/completed.svelte'
+  import { countsWaiting } from '../lib/completed.svelte'
   import { nameOf } from '../lib/prose'
   import { formatDate, localDate } from '../lib/dates'
   import { settings } from '../lib/settings.svelte'
@@ -20,7 +20,8 @@
     // It's only a nice extra, so leave it out when this fails.
     load<{ recent: { at: number }[] }>('/stats?days=2').then((stats) => (completed = stats?.recent ?? [])).catch(() => {})
   })
-  const done = $derived(withWaiting(completed).filter(({ at }) => localDate(at) === store.today).length)
+  const counted = countsWaiting(() => completed)
+  const done = $derived(counted.all.filter(({ at }) => localDate(at) === store.today).length)
   const { goal } = $derived(settings())
   const count = $derived(goal && done < goal ? `${done} of ${goal}` : `${done}`)
 </script>

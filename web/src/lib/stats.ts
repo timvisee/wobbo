@@ -1,6 +1,7 @@
 // Counting completed tasks per day, week or month. Days are `YYYY-MM-DD`.
 
 import { addDays, addMonths, weekday } from './dates'
+import type { Change } from './local'
 
 export type Unit = 'day' | 'week' | 'month'
 
@@ -56,4 +57,16 @@ export function busiestWeekday(counts: Map<string, number>): number | null {
   // It has to stand out from an even spread.
   if (total < 30 || most < (total / 7) * 1.2 || sums.filter((count) => count === most).length > 1) return null
   return sums.indexOf(most)
+}
+
+/** What someone completed by changes that were not sent yet. Subtasks that go along don't count, like on the server. */
+export function completedBy(changes: Pick<Change, 'path' | 'body' | 'at'>[]): { id: string; at: number }[] {
+  const found: { id: string; at: number }[] = []
+  for (const { path, body, at } of changes) {
+    const [, id, what] = /^\/tasks\/([^/?]+)\/(complete|reopen)\b/.exec(path) ?? []
+    if (what === 'complete') found.push({ id, at: (body as { at?: number } | undefined)?.at ?? at ?? Date.now() })
+    const last = what === 'reopen' ? found.findLastIndex((each) => each.id === id) : -1
+    if (last >= 0) found.splice(last, 1)
+  }
+  return found
 }
