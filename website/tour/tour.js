@@ -148,6 +148,15 @@ const middle = new IntersectionObserver((entries) => {
 }, { rootMargin: '-50% 0px -50% 0px' })
 for (const room of rooms) middle.observe(room)
 
+// The switch is only there with pictures that it changes: from those of the first room to the end of the last
+// room that isn't the same everywhere.
+const near = new Set()
+const switched = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) near[isIntersecting ? 'add' : 'delete'](target)
+  bar.classList.toggle('on', near.size > 0)
+}, { rootMargin: '-15% 0px -25% 0px' })
+document.querySelectorAll('.in:not(.same)').forEach((room, index) => switched.observe(index ? room : room.querySelector('.stops')))
+
 // Drawings only move while they are in view.
 const seen = new IntersectionObserver((entries) => { for (const { target, isIntersecting } of entries) target.classList.toggle('alive', isIntersecting) })
 for (const drawing of document.querySelectorAll('.scene, .welcome .house, .keys .land')) seen.observe(drawing)
