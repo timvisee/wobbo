@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { backText } from '../../lib/back'
   import { ask, type Options, type ShownOptions } from '../../lib/admin'
   import { store } from '../../lib/store.svelte'
   import { toast } from '../../lib/toasts.svelte'
@@ -69,6 +70,12 @@
       <textarea id="set-announcement" class="field" rows="2" maxlength="500" value={unsaved.announcement ?? shown.options.announcement} onchange={(event) => save('announcement', event.currentTarget.value, event.currentTarget)}></textarea></label>
     <label class="setting tall" for="set-sign_in_text">{@render about('sign_in_text', 'Text on the sign-in page', 'For example whose server this is, or who to ask for an account. Everyone who visits can read it. Links work.')}
       <textarea id="set-sign_in_text" class="field" rows="3" maxlength="1000" value={unsaved.sign_in_text ?? shown.options.sign_in_text} onchange={(event) => save('sign_in_text', event.currentTarget.value, event.currentTarget)}></textarea></label>
+    <label class="setting" for="set-back_url">{@render about('back_url', 'Back link on the sign-in page', 'For a way back to your website, intranet or account page. Leave it empty for none.')}
+      <input id="set-back_url" class="field" type="url" maxlength="1000" placeholder="https://example.com" value={shown.options.back_url} onchange={(event) => event.currentTarget.reportValidity() && save('back_url', event.currentTarget.value, event.currentTarget)} /></label>
+    {#if shown.options.back_url}
+      <label class="setting" for="set-back_text">{@render about('back_text', 'Text of the back link', '')}
+        <input id="set-back_text" class="field" maxlength="40" placeholder={backText({ back_url: shown.options.back_url })} value={shown.options.back_text} onchange={(event) => save('back_text', event.currentTarget.value, event.currentTarget)} /></label>
+    {/if}
   </section>
   <section>
     <h2><Icon name="lock" />Access</h2>

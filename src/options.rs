@@ -39,6 +39,10 @@ pub struct Options {
     pub announcement: String,
     /// Shown to visitors on the sign-in page, unless empty.
     pub sign_in_text: String,
+    /// Where the sign-in page links back to, such as the website around this, or empty.
+    pub back_url: String,
+    /// What that link says, or empty for "Back to" with the host.
+    pub back_text: String,
     pub maintenance: bool,
     pub maintenance_message: String,
     pub open_signup: bool,
@@ -84,6 +88,8 @@ impl Options {
             name: "Wobbo".into(),
             announcement: String::new(),
             sign_in_text: String::new(),
+            back_url: String::new(),
+            back_text: String::new(),
             maintenance: false,
             maintenance_message: String::new(),
             open_signup: config.open_signup,
@@ -143,6 +149,16 @@ impl Options {
         text(&self.name, "The name", 60)?;
         text(&self.announcement, "The announcement", 500)?;
         text(&self.sign_in_text, "The text", 1000)?;
+        text(&self.back_url, "The address", 1000)?;
+        text(&self.back_text, "The text", 40)?;
+        // Never a script.
+        let is_website = reqwest::Url::parse(&self.back_url)
+            .is_ok_and(|url| ["http", "https"].contains(&url.scheme()));
+        if !self.back_url.is_empty() && !is_website {
+            return Err(Error::bad(
+                "The address has to start with https:// or http://",
+            ));
+        }
         text(&self.maintenance_message, "The message", 500)?;
         text(&self.problem_address, "The address", 200)?;
         let is_address = self.problem_address.parse::<lettre::Address>().is_ok();

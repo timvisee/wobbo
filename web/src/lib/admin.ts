@@ -16,6 +16,8 @@ export interface Options {
   name: string
   announcement: string
   sign_in_text: string
+  back_url: string
+  back_text: string
   maintenance: boolean
   maintenance_message: string
   open_signup: boolean

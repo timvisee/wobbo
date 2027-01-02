@@ -41,6 +41,28 @@ test('closes the server for others, who lose nothing', async ({ app, browser }) 
   await other.page.context().close()
 })
 
+test('links back from the sign-in page', async ({ app, browser }) => {
+  const visitor = await newPerson(browser, app.url)
+  await visitor.page.goto(app.url)
+  await expect(visitor.page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(visitor.page.locator('.back')).toHaveCount(0)
+
+  await app.page.goto(app.url + '/admin/settings')
+  await app.page.getByRole('textbox', { name: 'Back link on the sign-in page' }).fill('https://www.example.com/apps')
+  await app.page.getByRole('textbox', { name: 'Back link on the sign-in page' }).press('Tab')
+  await expect(app.page.getByRole('textbox', { name: 'Text of the back link' })).toHaveAttribute('placeholder', 'Back to example.com')
+  await visitor.page.reload()
+  await expect(visitor.page.getByRole('link', { name: 'Back to example.com' })).toHaveAttribute('href', 'https://www.example.com/apps')
+
+  await app.page.getByRole('textbox', { name: 'Text of the back link' }).fill('Our apps')
+  await app.page.getByRole('textbox', { name: 'Text of the back link' }).press('Tab')
+  await expect(app.page.getByText('Saved').first()).toBeVisible()
+  await expect.poll(async () => (await app.api('GET', '/auth')).back_text).toBe('Our apps')
+  await visitor.page.reload()
+  await expect(visitor.page.getByRole('link', { name: 'Our apps' })).toBeVisible()
+  await visitor.page.context().close()
+})
+
 test('explains on the sign-in page that it is closed', async ({ app, browser }) => {
   const other = await ben(app, browser)
   await app.api('PATCH', '/admin/options', { maintenance: true, name: 'Our home', sign_in_text: 'Ask Anna for an account, see https://example.com/help' })

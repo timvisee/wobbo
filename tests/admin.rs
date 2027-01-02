@@ -80,8 +80,20 @@ async fn options_change_right_away_and_stay() {
     // Not about the user, so not part of the export.
     assert!(ben.ok("GET", "/export", NONE).await["server"].is_null());
 
+    // A way back to another website.
+    let back = json!({ "back_url": "https://example.com/apps", "back_text": "Our apps" });
+    anna.ok("PATCH", "/admin/options", back.clone()).await;
+    let info = server.client().ok("GET", "/auth", NONE).await;
+    assert_eq!(info["back_url"], back["back_url"]);
+    assert_eq!(info["back_text"], back["back_text"]);
+    let none = json!({ "back_url": null, "back_text": null });
+    anna.ok("PATCH", "/admin/options", none).await;
+
     // All or nothing.
     for bad in [
+        json!({ "back_url": "example.com" }),
+        json!({ "back_url": "javascript:alert(1)" }),
+        json!({ "back_text": "x".repeat(41) }),
         json!({ "name": "" }),
         json!({ "name": "Fine", "session_days": 0 }),
         json!({ "session_days": "many" }),

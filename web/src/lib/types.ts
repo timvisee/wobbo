@@ -130,6 +130,9 @@ export interface AuthInfo {
   hide_sign_in?: boolean
   /** What administrators want visitors to read. */
   text: string
+  /** A link to another website, unless empty. Older servers don't have it. */
+  back_url?: string
+  back_text?: string
   name: string
   theme: 'system' | 'light' | 'dark'
   accent: keyof typeof ACCENTS

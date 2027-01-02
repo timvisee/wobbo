@@ -36,5 +36,5 @@ The server doesn't start with a wrong value, and warns in the log about settings
 
 Administrators can change some of these while the server runs, under
 *Administration, Settings*: open sign-up, confirming email addresses, how long people stay signed in, and webhooks. What they choose
-there replaces the value from here. A shorter time to stay signed in also applies to devices that are signed in already. The name of the server, an announcement, a text for the sign-in page,
+there replaces the value from here. A shorter time to stay signed in also applies to devices that are signed in already. The name of the server, an announcement, a text and a back link for the sign-in page,
 default colors and limits can only be set there.

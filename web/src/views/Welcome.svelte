@@ -16,6 +16,7 @@
   import Linkify from '../ui/Linkify.svelte'
   import Loading from '../ui/Loading.svelte'
   import Mascot from '../ui/Mascot.svelte'
+  import { backText } from '../lib/back'
   import NewPassword from '../ui/NewPassword.svelte'
   import LockOut from '../ui/LockOut.svelte'
   import Landscape, { groundOf, inkOf, lightAt } from '../ui/Landscape.svelte'
@@ -222,6 +223,7 @@
   <div class="view">
     <Landscape {hour} {season} />
     <Weather {season} {fireworks} />
+    {#if auth.back_url}<a class="back" href={auth.back_url}><Icon name="left" size={18} /><span>{backText({ back_url: auth.back_url, back_text: auth.back_text })}</span></a>{/if}
     <div class="greeting">
       <p class="hello">{greeting}</p>
       <p>{format(store.today, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
@@ -327,8 +329,12 @@
   .first :global(svg) { flex: none; margin-top: 1px; color: var(--accent); }
   /* Keeps the form close to the view on very wide screens. */
   .welcome { --side: clamp(24px, 7vw, 110px); position: relative; display: grid; grid-template-columns: 1fr minmax(360px, 420px); align-items: center; gap: 48px; min-height: 100dvh; padding: 40px max(var(--side), (100vw - 1480px) / 2) 40px var(--side); overflow: hidden; }
-  .view { align-self: start; }
+  .view { min-width: 0; align-self: start; }
   .greeting { position: relative; padding-top: 6vh; font-size: 18px; }
+  .back { position: relative; display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; margin-left: -4px; padding: 8px 15px 8px 10px; border-radius: 99px; background: color-mix(in srgb, currentColor 11%, transparent); color: inherit; font-size: 15px; font-weight: 600; transition: background 0.15s; }
+  .back:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+  .back :global(svg) { flex: none; }
+  .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hello { margin-bottom: 10px; font-size: clamp(38px, min(5.4vw, 9.5vh), 76px); font-weight: 700; line-height: 1.08; letter-spacing: -0.035em; }
   main { position: relative; display: grid; gap: 20px; padding: 40px 38px 38px; border-radius: 24px; background: var(--bg); color: var(--text); box-shadow: 0 24px 70px rgb(10 16 34 / 0.3); animation: arrive 0.5s ease-out; }
   @keyframes arrive { from { opacity: 0; transform: translateY(16px); } }
@@ -348,19 +354,24 @@
     .welcome { grid-template: minmax(270px, 1fr) auto / 1fr; gap: 0; padding: 0; }
     .view { position: relative; align-self: stretch; }
     .greeting { padding: 36px 24px 0; font-size: 16px; }
+    .back { top: calc(14px + env(safe-area-inset-top)); margin: 0 16px; max-width: calc(100% - 32px); }
+    .back + .greeting { padding-top: 30px; }
     .hello { margin-bottom: 6px; }
     main { width: 100%; max-width: 480px; justify-self: center; gap: 18px; padding: 30px 24px calc(32px + env(safe-area-inset-bottom)); margin-top: -22px; border-radius: 24px 24px 0 0; }
   }
   @media (min-width: 540px) and (max-width: 860px) {
     .greeting { padding: 56px 48px 0; }
+    .back { top: 24px; margin: 0 40px; }
+    .back + .greeting { padding-top: 44px; }
     main { padding: 40px 38px 38px; margin-bottom: 56px; border-radius: 24px; }
   }
   /* A phone on its side has no room for the form below the view. */
   @media (min-width: 560px) and (max-width: 960px) and (max-height: 500px) {
     .welcome { grid-template: auto / 1fr minmax(300px, 380px); gap: 24px; padding: 16px max(20px, env(safe-area-inset-right)) 16px max(24px, env(safe-area-inset-left)); }
     /* Behind all of it. */
-    .view { position: static; }
-    .greeting { padding: 12px 0 0; }
+    .view { position: static; min-width: auto; }
+    .greeting, .back + .greeting { padding: 12px 0 0; }
+    .back { top: 0; margin: 0 0 0 -4px; max-width: max(150px, 100vw - 460px); }
     main { gap: 12px; margin: 0; padding: 14px 24px 20px; border-radius: 20px; }
     main > :global(.mascot) { zoom: 0.6; }
     form { gap: 12px; }

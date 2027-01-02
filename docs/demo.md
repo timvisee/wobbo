@@ -14,6 +14,8 @@ Use a server that is only for this, without any real data.
 1. Start it with `WOBBO_DEMO=true`, and create the first account right away. That is the
    administrator. Nobody can open a demo before that.
 2. Turn on two-step sign-in for it under *Settings, Account*.
+3. To link back to your website from the sign-in page, set a back link under
+   *Administration, Settings*.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

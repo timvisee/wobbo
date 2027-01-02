@@ -560,6 +560,8 @@ pub async fn info(State(app): State<App>) -> Result<Json<Value>> {
         "verify_email": app.confirms_email(),
         "name": options.name,
         "text": options.sign_in_text,
+        "back_url": options.back_url,
+        "back_text": options.back_text,
         "theme": options.theme,
         "accent": options.accent,
         "maintenance": options.closed(),
