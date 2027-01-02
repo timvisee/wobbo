@@ -283,11 +283,15 @@ async fn find_examples(conn: &mut Conn, domain: &str, until: i64) -> Result<[Str
                 create_user(conn, user).await?
             }
         };
-        sqlx::query("UPDATE users SET demo_until = $1 WHERE id = $2")
-            .bind(until)
-            .bind(&*id)
-            .execute(&mut *conn)
-            .await?;
+        // Never earlier, as others may stay longer than this one when the hours changed.
+        sqlx::query(
+            "UPDATE users SET demo_until = $1
+             WHERE id = $2 AND (demo_until IS NULL OR demo_until < $1)",
+        )
+        .bind(until)
+        .bind(&*id)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(ids)
 }

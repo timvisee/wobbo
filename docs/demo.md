@@ -32,13 +32,15 @@ With a hidden sign-in form, add `?sign-in` to the address to get it back, such a
 
 - They choose a name, or take the one that is filled in. There is no password.
 - To use the same account on a phone, they open *Settings, Account* where they are signed
-  in. It shows the address of the account, a code and a QR code. On the phone they choose
+  in. It shows the address of the account, a code and a QR code. *Use it on another device*
+  under the time that is left goes there too. On the phone they choose
   *Use my demo on this device*. A code works once, for 10 minutes. This works for the
   Android and iPhone apps as well.
-- The top of the sidebar tells how much time is left. They can delete the account
-  earlier there.
+- The top of the sidebar tells how much time is left, with a circle that fills up. They can
+  delete the account earlier there.
 - Sam and Alex are in some of the projects, to show how sharing works. All demo accounts
-  have the same two, nobody can sign in as them, and they go along with the last account.
+  have the same two, and nobody can sign in as them. They stay as long as the last demo
+  account, and limits don't count for them.
 
 ## Keep an account
 

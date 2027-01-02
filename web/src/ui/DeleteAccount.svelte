@@ -1,6 +1,7 @@
 <script lang="ts">
   // Deleting your own account, after telling what happens.
   import { api } from '../lib/api'
+  import { deleteDemo } from '../lib/demo-account.svelte'
   import { store } from '../lib/store.svelte'
   import { request } from '../lib/sync.svelte'
   import { showError, toast } from '../lib/toasts.svelte'
@@ -25,6 +26,7 @@
   const ready = $derived(preview?.needs_password ? !!confirmation : confirmation.trim().toLowerCase() === email)
 
   async function open() {
+    if (store.user!.demo_until) return void deleteDemo()
     confirmation = error = ''
     loading = true
     preview = await api<Preview>('GET', '/me/delete').catch((failure) => { showError(failure); return undefined })
@@ -45,7 +47,7 @@
 <section>
   <h2><Icon name="trash" />Delete account</h2>
   <div class="row">
-    <p class="muted grow">For good, with everything that only you use. You see what happens to shared projects first.</p>
+    <p class="muted grow">{store.user?.demo_until ? 'For good, with everything in it. This happens by itself when the time is up.' : 'For good, with everything that only you use. You see what happens to shared projects first.'}</p>
     <button type="button" class="btn danger" aria-busy={loading} disabled={loading} onclick={open}>Delete my account…</button>
   </div>
 </section>

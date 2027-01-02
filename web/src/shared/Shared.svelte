@@ -411,13 +411,16 @@
   @media (min-width: 700px) {
     .sheet { min-height: calc(100dvh - 72px); --pad: 34px; margin: 36px auto; border: 1px solid var(--line); border-radius: 18px; }
     .sheet.box { min-height: 0; margin-top: 9dvh; }
-    .banner { border-radius: 17px 17px 0 0; }
+    /* Whatever is at the top. */
+    .demo, .banner { border-radius: 17px 17px 0 0; }
+    .demo + .banner { border-radius: 0; }
     footer { margin: 0 -14px; }
   }
   @media (min-width: 900px) {
     .fill { display: grid; }
     .wide { --pad: clamp(40px, 5vw, 96px); max-width: none; min-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
-    .wide .banner { --header: clamp(130px, 11vw, 230px); border-radius: 0; }
+    .wide .banner { --header: clamp(130px, 11vw, 230px); }
+    .wide :is(.demo, .banner) { border-radius: 0; }
     .wide h1 { font-size: 34px; }
     /* Sections side by side, or one long list in columns. */
     .wide .several { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 30px 52px; align-items: start; }

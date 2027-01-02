@@ -27,8 +27,8 @@ test('opens a demo, uses it on another device and deletes it', async ({ page, br
   await expect(page.getByRole('heading', { name: 'Use this demo on another device' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Password' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Show a code' }).click()
-  const code = (await page.locator('dd.code').textContent())!
-  const email = (await page.locator('dd').first().textContent())!
+  const code = (await page.locator('dd .code').textContent())!
+  const email = (await page.locator('dd code').first().textContent())!
 
   const other = await browser.newContext()
   const phone = await other.newPage()
@@ -99,4 +99,37 @@ test('scrolls to the end of the sign-in page on small screens', async ({ page, d
     await expect(last).toBeInViewport({ ratio: 1 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   }
+})
+
+test('shows a code right away when asked for, and deletes from the settings', async ({ page, demo }) => {
+  await page.goto(demo.url)
+  await page.getByRole('button', { name: 'Open a demo account' }).click()
+  await page.getByRole('button', { name: /Demo ·/ }).click()
+  await page.getByRole('link', { name: 'Use it on another device' }).click()
+  await expect(page.locator('dd .code')).toHaveText(/^\w{4}-\w{4}$/)
+  // Also when it's open already.
+  await page.getByRole('button', { name: /Demo ·/ }).click()
+  await page.getByRole('link', { name: 'Use it on another device' }).click()
+  await expect(page.getByRole('heading', { name: 'Use this demo on another device' })).toBeInViewport()
+
+  await page.goto(demo.url + '/settings/templates')
+  await expect(page.getByText('Weekend away')).toBeVisible()
+  await page.goto(demo.url + '/settings/account')
+  await page.getByRole('button', { name: 'Delete my account…' }).click()
+  // Without typing the address.
+  await page.locator('dialog[open]').getByRole('button', { name: 'Delete demo' }).click()
+  await expect(page.getByRole('button', { name: 'Open a demo account' })).toBeVisible()
+})
+
+test('the first click selects the name, to type over it', async ({ page, demo }) => {
+  await page.goto(demo.url)
+  const name = page.getByLabel('What should I call you?')
+  await expect(name).toHaveValue(/\w+ \w+/)
+  const selected = () => name.evaluate((field: HTMLInputElement) => field.selectionEnd! - field.selectionStart!)
+  await name.click()
+  await page.keyboard.type('Eva')
+  await expect(name).toHaveValue('Eva')
+  // Another click puts the cursor there.
+  await name.click()
+  expect(await selected()).toBe(0)
 })

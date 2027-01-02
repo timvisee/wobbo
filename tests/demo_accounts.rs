@@ -196,6 +196,24 @@ async fn everything_is_gone_in_the_end() {
     // And a new one comes with a new demo.
     let state = open(&server, "Gina").await.state().await;
     assert!(state.to_string().contains("Sam"));
+    assert_eq!(state["templates"].as_array().unwrap().len(), 2);
+
+    // A later demo can end earlier, when the hours changed. They stay for the others.
+    let far = i64::MAX / 2;
+    sqlx::query("UPDATE users SET demo_until = $1 WHERE demo_until IS NOT NULL")
+        .bind(far)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    open(&server, "Hugo").await;
+    let users = admin.ok("GET", "/admin/users", Value::Null).await;
+    let users = users["users"].as_array().unwrap();
+    let examples: Vec<_> = users
+        .iter()
+        .filter(|user| user["is_example"] == true)
+        .collect();
+    assert_eq!(examples.len(), 2);
+    assert!(examples.iter().all(|user| user["demo_until"] == far));
 }
 
 #[tokio::test]
@@ -394,4 +412,18 @@ async fn can_become_a_normal_account() {
     assert_eq!(state["members"][&home].as_array().unwrap().len(), 1);
     let email = json!({ "email": "eva@example.org", "password": "correct horse battery" });
     browser.ok("POST", "/me/email", email).await;
+}
+
+#[tokio::test]
+async fn examples_have_no_limits() {
+    let (_, server) = start(|_| {}).await;
+    let mut admin = server.register("admin", None).await;
+    // Three projects each, so this is more than one account can have.
+    for i in 0..9 {
+        open(&server, &format!("Visitor {i}")).await;
+    }
+    let users = admin.ok("GET", "/admin/users", Value::Null).await;
+    let users = users["users"].as_array().unwrap();
+    let sam = users.iter().find(|user| user["name"] == "Sam").unwrap();
+    assert!(sam["projects"].as_i64().unwrap() > 20);
 }

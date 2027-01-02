@@ -46,6 +46,9 @@ struct Account {
     last_active_at: Option<i64>,
     /// When a demo account is deleted.
     demo_until: Option<i64>,
+    /// Someone in the examples, who stays as long as the last demo account.
+    #[sqlx(try_from = "i64")]
+    is_example: Flag,
     /// Where they are signed in.
     sessions: i64,
     projects: i64,
@@ -160,6 +163,8 @@ async fn accounts(conn: &mut Conn, ids: &[String]) -> Result<Vec<Account>> {
              CASE WHEN EXISTS (SELECT 1 FROM two_step x WHERE x.user_id = u.id AND x.enabled_at IS NOT NULL)
                  THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS two_step,
              u.last_active_at, u.demo_until,
+             CASE WHEN u.demo_until IS NOT NULL AND (u.email LIKE 'sam.example@%' OR u.email LIKE 'alex.example@%')
+                 THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS is_example,
              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > $1) AS sessions,
              (SELECT COUNT(*) FROM project_members m JOIN projects p ON p.id = m.project_id
                 WHERE m.user_id = u.id AND p.is_inbox = 0) AS projects,

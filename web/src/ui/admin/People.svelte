@@ -108,7 +108,7 @@
     await load()
   }
   const facts = (user: Account) => [
-    user.demo_until && `Deleted in ${timeLeft(user.demo_until, Date.now())}`,
+    user.demo_until && (user.is_example ? 'In the examples, stays as long as the last demo' : `Deleted in ${timeLeft(user.demo_until, Date.now())}`),
     user.last_active_at ? `Active ${ago(user.last_active_at, Date.now(), store.today)}` : 'Never signed in',
     `Joined ${format(localDate(user.created_at), { day: 'numeric', month: 'short', year: 'numeric' })}`,
     user.has_sso && 'Single sign-on',

@@ -269,7 +269,7 @@
   /* Just enough to tell what this is, without asking for attention. */
   .demo { margin-left: auto; padding: 0.35rem 0.9rem; border-radius: 99px; background: color-mix(in srgb, var(--soon) 22%, transparent); font-size: 0.95rem; }
   .demo ~ .app { margin-left: 0; }
-  .app { align-self: flex-start; width: 2.3rem; height: 2.3rem; margin-left: auto; opacity: 0.35; filter: grayscale(1); }
+  .app { width: 2.3rem; height: 2.3rem; margin-left: auto; opacity: 0.35; filter: grayscale(1); }
   .offline + .app { margin-left: 0; }
   .offline { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; padding: 0.35rem 0.9rem; border-radius: 99px; background: var(--bg-hover); font-size: 0.95rem; }
 

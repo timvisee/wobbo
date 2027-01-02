@@ -433,6 +433,44 @@ impl Filler<'_> {
         Ok(())
     }
 
+    async fn templates(&mut self) -> Result<()> {
+        let weekend = json!({
+            "version": 1, "kind": "project", "color": "teal", "layout": "list",
+            "look": { "emoji": "🧳" },
+            "sections": ["Before", "Packing"],
+            "tasks": [
+                { "content": "Book a place to stay", "day": -14, "priority": 2, "section": 0 },
+                { "content": "Ask someone to water the plants", "day": -7, "section": 0 },
+                { "content": "Check the weather", "day": -2, "section": 0 },
+                { "content": "Toiletries", "day": -1, "section": 1 },
+                { "content": "Chargers", "day": -1, "section": 1 },
+            ],
+        });
+        let dinner = json!({
+            "version": 1, "kind": "task", "color": "orange", "layout": "list", "sections": [],
+            "tasks": [
+                { "content": "Dinner with friends", "day": 0 },
+                { "content": "Ask what everyone eats", "day": -5, "parent": 0 },
+                { "content": "Choose a recipe", "day": -3, "parent": 0 },
+                { "content": "Get the groceries", "day": -1, "labels": ["errand"], "parent": 0 },
+                { "content": "Set the table", "day": 0, "parent": 0 },
+            ],
+        });
+        for (name, data) in [("Weekend away", weekend), ("Dinner with friends", dinner)] {
+            let sql = "INSERT INTO templates (id, user_id, name, data, updated_at)
+                 VALUES ($1, $2, $3, $4, $5)";
+            sqlx::query(sql)
+                .bind(new_id())
+                .bind(self.user)
+                .bind(name)
+                .bind(data.to_string())
+                .bind(now())
+                .execute(&mut *self.conn)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// What was completed before, without the tasks themselves.
     async fn history(&mut self, project: &str) -> Result<()> {
         let mut times = vec![];
@@ -485,5 +523,6 @@ pub async fn fill(conn: &mut Conn, user: &str, people: [&str; 2], zone: Tz) -> R
     filler.groceries().await?;
     filler.trip().await?;
     filler.reading().await?;
+    filler.templates().await?;
     filler.history(&home).await
 }

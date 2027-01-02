@@ -11,6 +11,12 @@
   // The code works once, so it shouldn't stay in the address.
   if (given) history.replaceState(history.state, '', location.pathname + location.search)
   let name = $state(untrack(() => demo.name))
+  /** The first click selects the name that was made up, to type another one over it. */
+  let isMadeUp = true
+  function select({ currentTarget }: { currentTarget: HTMLInputElement }) {
+    if (isMadeUp) currentTarget.select()
+    isMadeUp = false
+  }
   let email = $state(given?.email ?? '')
   let code = $state(given?.code ?? '')
   let elsewhere = $state(!!given)
@@ -42,7 +48,7 @@
     <label class="stack">Sign-in code<input class="field code" required maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" bind:value={code} /></label>
   {:else}
     <p class="muted">Look around with an account of your own. It comes with examples, needs no email address, and is deleted after {stays}.</p>
-    <label class="stack">What should I call you?<input class="field" maxlength="50" autocomplete="off" placeholder={demo.name} bind:value={name} /></label>
+    <label class="stack">What should I call you?<input class="field" maxlength="50" autocomplete="off" placeholder={demo.name} bind:value={name} oninput={() => (isMadeUp = false)} onclick={select} /></label>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <button class="btn primary" disabled={busy}>{elsewhere ? 'Open my demo' : busy ? 'Opening…' : 'Open a demo account'}</button>

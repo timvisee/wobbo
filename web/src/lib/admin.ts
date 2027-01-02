@@ -64,6 +64,8 @@ export interface Account {
   created_at: number
   /** When a demo account is deleted. */
   demo_until: number | null
+  /** Someone in the examples of all demo accounts, who nobody can sign in as. */
+  is_example: boolean
   last_active_at: number | null
   sessions: number
   projects: number
