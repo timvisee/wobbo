@@ -348,6 +348,12 @@ async fn find(conn: &mut Conn, token: &str) -> Result<(Display, User)> {
     Ok((display, owner))
 }
 
+pub async fn name(app: &App, token: &str) -> Result<String> {
+    let mut conn = app.db.acquire().await?;
+    let (display, _) = find(&mut conn, token).await?;
+    Ok(display.name)
+}
+
 /// First names, unless that isn't clear.
 fn short_names(names: Vec<(String, String)>) -> Vec<(String, String)> {
     let first = |name: &str| name.split_whitespace().next().unwrap_or(name).to_owned();

@@ -223,6 +223,8 @@ After opening it once, the page also opens without a connection, for a shop with
 
 On a large screen, a guest can let the page fill it, with sections side by side. Their browser remembers that.
 
+In a chat, the link shows a picture with the name of the project, or of the link itself if guests can't see the list. With a password, it shows no name.
+
 Guests never see who is in a project, comments, or anything in other projects. A link stops working when the project is archived or deleted, or when the account of its owner is disabled. Tasks that guests add say so, and what they check off doesn't count in anyone's statistics. Someone who is signed in to the same browser does things under their account instead, unless they choose another name. The link still decides on what they can do. Use HTTPS, as anyone who can read along would learn the link.
 
 ## Wall display

@@ -1,0 +1,416 @@
+//! What chat apps and such show for a link: a title, a few words and a picture.
+//!
+//! Links for guests, walls and invites have the name of what they are for in it, which
+//! anyone with the link gets to see anyway.
+
+use std::{
+    collections::VecDeque,
+    io::Cursor,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
+use axum::{
+    body::Bytes,
+    extract::{Path, State},
+    http::header,
+    response::{IntoResponse, Response},
+};
+use tokio::sync::Mutex;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::{
+    App,
+    error::{Error, Result},
+    guests, invites, walls,
+};
+
+/// Of a name in the title. Apps make it shorter still if they have to.
+const MAX_TITLE: usize = 100;
+
+struct Preview {
+    /// In `web/public/preview`, for when there is no name to draw.
+    picture: &'static str,
+    title: String,
+    text: &'static str,
+    /// What is in the picture, above the name.
+    intro: &'static str,
+    name: Option<String>,
+}
+
+/// What a link to `path` is for. Without a name if it doesn't work, or needs a password.
+async fn find(app: &App, path: &str) -> Preview {
+    let server = app.options().name.clone();
+    let mut parts = path.split('/');
+    let (kind, token) = (parts.next(), parts.next().unwrap_or_default());
+    match kind {
+        Some("shared") => {
+            let name = guests::name(app, token).await.ok();
+            Preview {
+                picture: "shared",
+                title: name.clone().unwrap_or("A shared list".into()),
+                text: "Someone shares tasks with you. You don’t need an account.",
+                intro: "Shared list",
+                name,
+            }
+        }
+        Some("wall") => {
+            let name = walls::name(app, token).await.ok();
+            Preview {
+                picture: "wall",
+                title: name.clone().unwrap_or("Wall display".into()),
+                text: "Tasks for everyone in the room, on a screen on the wall.",
+                intro: "Wall display",
+                name,
+            }
+        }
+        Some("invite") => {
+            let found = invites::names(app, token).await.ok();
+            let (inviter, project) = found.unzip();
+            let place = project.flatten().unwrap_or(server);
+            Preview {
+                picture: "invite",
+                title: match &inviter {
+                    Some(inviter) => format!("{} invited you to {place}", shorten(inviter, 40)),
+                    None => format!("You’re invited to {place}"),
+                },
+                text: "Open the link to join.",
+                intro: "You’re invited to",
+                name: inviter.map(|_| place),
+            }
+        }
+        _ => Preview {
+            picture: "wobbo",
+            title: server,
+            text: "Decide what to do today, and let Wobbo remember the rest.",
+            intro: "",
+            name: None,
+        },
+    }
+}
+
+fn shorten(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_owned();
+    }
+    let start: String = text.chars().take(most - 1).collect();
+    format!("{}…", start.trim_end())
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Add what to show for a link to a page.
+pub async fn describe(app: &App, path: &str, page: &str) -> String {
+    let preview = find(app, path).await;
+    let url = &app.config.public_url;
+    let drawn = preview
+        .name
+        .as_deref()
+        .is_some_and(|name| letters(name).is_some());
+    // The path is one that was found, so there is nothing else in it.
+    let image = match drawn {
+        true => {
+            let token = path.split('/').nth(1).unwrap_or_default();
+            format!("{url}/preview/{}/{token}", preview.picture)
+        }
+        false => format!("{url}/preview/{}.png", preview.picture),
+    };
+    let title = shorten(&preview.title, MAX_TITLE);
+    let tags = [
+        ("property", "og:site_name", &*app.options().name),
+        ("property", "og:type", "website"),
+        ("property", "og:title", &title),
+        ("property", "og:description", preview.text),
+        ("property", "og:image", &image),
+        ("property", "og:image:type", "image/png"),
+        ("property", "og:image:width", "1200"),
+        ("property", "og:image:height", "630"),
+        ("name", "twitter:card", "summary_large_image"),
+        ("name", "description", preview.text),
+    ]
+    .map(|(kind, name, value)| {
+        format!("<meta {kind}=\"{name}\" content=\"{}\" />\n", escape(value))
+    })
+    .concat();
+    page.replacen("</head>", &format!("{tags}</head>"), 1)
+}
+
+struct Drawn {
+    /// The path of the link.
+    link: String,
+    name: String,
+    picture: Bytes,
+    at: Instant,
+}
+
+/// The latest is last. Chat apps ask for the same one again and again.
+static DRAWN: Mutex<VecDeque<Drawn>> = Mutex::const_new(VecDeque::new());
+/// At some 50 kB each.
+const MAX_DRAWN: usize = 64;
+const KEEP: Duration = Duration::from_secs(60 * 60);
+
+/// The picture of a link, with the name of what it's for.
+pub async fn show(
+    State(app): State<App>,
+    Path((kind, token)): Path<(String, String)>,
+) -> Result<Response> {
+    let link = format!("{kind}/{token}");
+    // Always what it's called now, and only while the link works.
+    let preview = find(&app, &link).await;
+    let Some(name) = preview.name else {
+        DRAWN.lock().await.retain(|drawn| drawn.link != link);
+        return Err(Error::not_found());
+    };
+    let picture = drawn(kind, link, preview.intro, name).await?;
+    let headers = [
+        (header::CONTENT_TYPE, "image/png"),
+        (header::CACHE_CONTROL, "no-cache"),
+    ];
+    let mut response = (headers, picture).into_response();
+    guests::hide(response.headers_mut());
+    Ok(response)
+}
+
+/// Draws it if it's a new one. Others wait for that, so it's never more than one at a time.
+async fn drawn(kind: String, link: String, intro: &'static str, name: String) -> Result<Bytes> {
+    let mut drawn = DRAWN.lock().await;
+    let known = drawn.iter().find(|drawn| drawn.link == link);
+    if let Some(known) = known.filter(|known| known.name == name && known.at.elapsed() < KEEP) {
+        return Ok(known.picture.clone());
+    }
+    drawn.retain(|drawn| drawn.link != link);
+    let text = name.clone();
+    let work = tokio::task::spawn_blocking(move || draw(&kind, intro, &text));
+    let picture = (work.await)
+        .map_err(anyhow::Error::from)?
+        .ok_or_else(Error::not_found)?;
+    let picture = Bytes::from(picture);
+    if drawn.len() >= MAX_DRAWN {
+        drawn.pop_front();
+    }
+    drawn.push_back(Drawn {
+        link,
+        name,
+        picture: picture.clone(),
+        at: Instant::now(),
+    });
+    // Also when nobody asks for any again.
+    tokio::spawn(async {
+        tokio::time::sleep(KEEP).await;
+        let mut drawn = DRAWN.lock().await;
+        drawn.retain(|drawn| drawn.at.elapsed() < KEEP);
+    });
+    Ok(picture)
+}
+
+// Drawing. The pictures without a name are made by `design/preview/make.mjs`.
+
+const WIDTH: usize = 1200;
+const HEIGHT: usize = 630;
+const INK: [u8; 3] = [0x3a, 0x14, 0x20];
+/// Where the text goes.
+const LEFT: f32 = 620.0;
+const ROOM: f32 = 520.0;
+const MIDDLE: f32 = 285.0;
+const INTRO_SIZE: f32 = 42.0;
+/// The largest size that fits in this many lines.
+const SIZES: [(f32, usize); 4] = [(96.0, 2), (80.0, 2), (66.0, 3), (54.0, 4)];
+
+fn font() -> &'static FontRef<'static> {
+    static FONT: OnceLock<FontRef> = OnceLock::new();
+    FONT.get_or_init(|| {
+        FontRef::try_from_slice(include_bytes!("preview/young-serif.ttf")).expect("a font")
+    })
+}
+
+/// How far each letter is from the start, and the width of them all.
+fn place(text: &str, size: f32) -> (Vec<(char, f32)>, f32) {
+    let font = font().as_scaled(size_of(size));
+    let (mut x, mut last) = (0.0, None);
+    let mut letters = Vec::new();
+    for letter in text.chars() {
+        let id = font.glyph_id(letter);
+        x += last.map_or(0.0, |last| font.kern(last, id));
+        letters.push((letter, x));
+        x += font.h_advance(id);
+        last = Some(id);
+    }
+    (letters, x)
+}
+
+/// As elsewhere, where a size is that of the em square.
+fn size_of(size: f32) -> PxScale {
+    font().pt_to_px_scale(size * 0.75).expect("a size")
+}
+
+fn fits(text: &str, size: f32) -> bool {
+    place(text, size).1 <= ROOM
+}
+
+/// Cut off what doesn't fit on a line.
+fn cut(text: &str, size: f32) -> String {
+    let mut text = text.to_owned();
+    while !fits(&format!("{}…", text.trim_end()), size) && text.pop().is_some() {}
+    format!("{}…", text.trim_end())
+}
+
+/// What to draw of a name. Nothing if the font doesn't have its letters.
+fn letters(name: &str) -> Option<String> {
+    let has = |letter: char| font().glyph_id(letter).0 != 0;
+    // Emoji and such are left out, but not parts of words.
+    let name: String = (name.nfc())
+        .map(|letter| if letter.is_whitespace() { ' ' } else { letter })
+        .filter(|&letter| letter.is_alphanumeric() || has(letter))
+        .take(200)
+        .collect();
+    if !name.chars().all(has) || !name.chars().any(char::is_alphanumeric) {
+        return None;
+    }
+    Some(name)
+}
+
+/// Divide a name over lines, as large as possible.
+fn lay_out(name: &str) -> Option<(f32, Vec<String>)> {
+    let name = letters(name)?;
+    let words: Vec<&str> = name.split_whitespace().collect();
+    for (size, most) in SIZES {
+        let lines = wrap(&words, size);
+        if lines.len() <= most && lines.iter().all(|line| fits(line, size)) {
+            return Some((size, lines));
+        }
+    }
+    let (size, most) = SIZES[SIZES.len() - 1];
+    let mut lines = wrap(&words, size);
+    let more = lines.len() > most;
+    lines.truncate(most);
+    let last = lines.len() - 1;
+    for (i, line) in lines.iter_mut().enumerate() {
+        if !fits(line, size) || (more && i == last) {
+            *line = cut(line, size);
+        }
+    }
+    Some((size, lines))
+}
+
+fn wrap(words: &[&str], size: f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in words {
+        match lines.last_mut() {
+            Some(line) if fits(&format!("{line} {word}"), size) => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push((*word).to_owned()),
+        }
+    }
+    lines
+}
+
+fn write(pixels: &mut [u8], text: &str, size: f32, baseline: f32) {
+    let scale = size_of(size);
+    for (letter, x) in place(text, size).0 {
+        let glyph = font()
+            .glyph_id(letter)
+            .with_scale_and_position(scale, point(LEFT + x, baseline));
+        let Some(outline) = font().outline_glyph(glyph) else {
+            continue;
+        };
+        let bounds = outline.px_bounds();
+        outline.draw(|x, y, cover| {
+            let (x, y) = (
+                bounds.min.x as i64 + x as i64,
+                bounds.min.y as i64 + y as i64,
+            );
+            if !(0..WIDTH as i64).contains(&x) || !(0..HEIGHT as i64).contains(&y) {
+                return;
+            }
+            let at = (y as usize * WIDTH + x as usize) * 3;
+            for (pixel, ink) in pixels[at..at + 3].iter_mut().zip(INK) {
+                let (from, to) = (f32::from(*pixel), f32::from(ink));
+                *pixel = (from + (to - from) * cover.clamp(0.0, 1.0)).round() as u8;
+            }
+        });
+    }
+}
+
+/// A picture without text, as pixels.
+fn background(kind: &str) -> Option<Vec<u8>> {
+    let file: &[u8] = match kind {
+        "shared" => include_bytes!("preview/shared.png"),
+        "wall" => include_bytes!("preview/wall.png"),
+        "invite" => include_bytes!("preview/invite.png"),
+        _ => return None,
+    };
+    let mut reader = png::Decoder::new(Cursor::new(file)).read_info().ok()?;
+    let mut pixels = vec![0; WIDTH * HEIGHT * 3];
+    reader.next_frame(&mut pixels).ok()?;
+    Some(pixels)
+}
+
+fn draw(kind: &str, intro: &str, name: &str) -> Option<Vec<u8>> {
+    let mut pixels = background(kind)?;
+    let (size, lines) = lay_out(name)?;
+    let step = size * 1.08;
+    let height = INTRO_SIZE * 1.5 + step * lines.len() as f32;
+    let top = MIDDLE - height / 2.0;
+    write(&mut pixels, intro, INTRO_SIZE, top + INTRO_SIZE * 0.8);
+    for (i, line) in lines.iter().enumerate() {
+        let baseline = top + INTRO_SIZE * 1.5 + step * i as f32 + size * 0.82;
+        write(&mut pixels, line, size, baseline);
+    }
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, WIDTH as u32, HEIGHT as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().ok()?;
+    writer.write_image_data(&pixels).ok()?;
+    writer.finish().ok()?;
+    Some(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_any_length_fit() {
+        let long = "An extraordinarily long name ".repeat(12);
+        for name in [
+            "Home",
+            "Groceries for the weekend",
+            "Żółta łódź & café Ğ",
+            "Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichen",
+            &"W".repeat(500),
+            &long,
+            "  🏡 Home\n",
+        ] {
+            let (size, lines) = lay_out(name).unwrap();
+            assert!(lines.iter().all(|line| fits(line, size)), "{lines:?}");
+            let height = INTRO_SIZE * 1.5 + size * 1.08 * lines.len() as f32;
+            assert!(height < 400.0, "{name} is {height} high");
+            assert!(draw("shared", "Shared list", name).is_some());
+        }
+        assert_eq!(lay_out("🏡 Home").unwrap().1, ["Home"]);
+        assert!(lay_out(&long).unwrap().1.last().unwrap().ends_with('…'));
+    }
+
+    #[test]
+    fn names_that_cannot_be_drawn_are_left_out() {
+        for name in ["買い物", "Список", "قائمة", "🏡", ""] {
+            assert!(lay_out(name).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn titles_are_safe_and_short() {
+        assert_eq!(escape("<a \"&>"), "&lt;a &quot;&amp;&gt;");
+        assert_eq!(shorten("Groceries", 5), "Groc…");
+        assert_eq!(shorten("Żółta", 5), "Żółta");
+    }
+}

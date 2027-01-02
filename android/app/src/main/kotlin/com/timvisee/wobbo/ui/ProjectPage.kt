@@ -2,6 +2,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import android.graphics.BitmapFactory
@@ -397,8 +398,9 @@ private fun Board(
         TopBar(if (short) project.name else "", actions = actions)
         if (!short) header()
         if (bare) nothing()
-        Box(Modifier.weight(1f).onGloballyPositioned { root = it.boundsInRoot().topLeft }) {
-            Row(Modifier.fillMaxHeight().horizontalScroll(across, flingBehavior = rememberSnapFlingBehavior(snap)).padding(start = 12.dp, end = 12.dp, bottom = if (short) 8.dp else 92.dp), Arrangement.spacedBy(COLUMN_GAP)) {
+        var height by remember { mutableIntStateOf(0) }
+        Box(Modifier.weight(1f).onSizeChanged { height = it.height }.onGloballyPositioned { root = it.boundsInRoot().topLeft }) {
+            Row(Modifier.fillMaxHeight().horizontalScroll(across, flingBehavior = rememberSnapFlingBehavior(snap)).padding(start = 12.dp, end = 12.dp, bottom = 8.dp), Arrangement.spacedBy(COLUMN_GAP)) {
                 shownColumns.forEachIndexed { place, column -> key(column.key) {
                     val scroll = rememberScrollState()
                     DisposableEffect(column.key) {
@@ -443,46 +445,52 @@ private fun Board(
                             if (column.section != null) IconButton(Symbol.More, "Section actions", size = 18.dp) { ui.sectionMenu(project, column.section) }
                         }
                         Column(Modifier.weight(1f, false).onGloballyPositioned { listBounds[column.key] = it.boundsInRoot() }.verticalScroll(scroll).padding(horizontal = 8.dp)) {
-                            val others = column.tasks.filter { it.id != held?.task?.id }
-                            val gap: @Composable () -> Unit = { held?.let { Box(Modifier.padding(bottom = 7.dp).fillMaxWidth().height(with(density) { it.start.height.toDp() }).border(1.5.dp, tones.accent.copy(0.5f), shapes.medium)) } }
-                            column.tasks.forEach { task ->
-                                val index = others.indexOf(task)
-                                if (aimed && held?.target?.second == index && index >= 0) gap()
-                                key(task.id) {
-                                    // Stays part of the page while it is held, as it gets the touches.
-                                    val away = held?.task?.id == task.id
-                                    Box(
-                                        // Without the space below it when it is away, or the others would move.
-                                        Modifier.padding(bottom = if (away) 0.dp else 7.dp).onGloballyPositioned { if (held?.task?.id != task.id) cardBounds[task.id] = it.wholeBounds() }.then(if (away) Modifier.height(0.dp).alpha(0f) else Modifier).pointerInput(task.id) {
-                                            detectDragGesturesAfterLongPress(
-                                                { offset ->
-                                                    val bounds = cardBounds[task.id] ?: return@detectDragGesturesAfterLongPress
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    ui.space.setDragging(true)
-                                                    held = Held(ui.current.task(task.id) ?: task, bounds, bounds.topLeft + offset).also { it.target = column.key to latest.first { each -> each.key == column.key }.tasks.indexOfFirst { each -> each.id == task.id } }
-                                                },
-                                                {
-                                                    held?.let { if (it.moved) drop(it) else ui.toggleSelected(task.id) }
-                                                    held = null
-                                                    ui.space.setDragging(false)
-                                                },
-                                                {
-                                                    held = null
-                                                    ui.space.setDragging(false)
-                                                },
-                                            ) { change, by ->
-                                                change.consume()
-                                                held?.let {
-                                                    it.at += by
-                                                    if (it.shift.getDistance() > viewConfiguration.touchSlop) it.moved = true
+                            var inside by remember { mutableIntStateOf(0) }
+                            Column(Modifier.onSizeChanged { inside = it.height }) {
+                                val others = column.tasks.filter { it.id != held?.task?.id }
+                                val gap: @Composable () -> Unit = { held?.let { Box(Modifier.padding(bottom = 7.dp).fillMaxWidth().height(with(density) { it.start.height.toDp() }).border(1.5.dp, tones.accent.copy(0.5f), shapes.medium)) } }
+                                column.tasks.forEach { task ->
+                                    val index = others.indexOf(task)
+                                    if (aimed && held?.target?.second == index && index >= 0) gap()
+                                    key(task.id) {
+                                        // Stays part of the page while it is held, as it gets the touches.
+                                        val away = held?.task?.id == task.id
+                                        Box(
+                                            // Without the space below it when it is away, or the others would move.
+                                            Modifier.padding(bottom = if (away) 0.dp else 7.dp).onGloballyPositioned { if (held?.task?.id != task.id) cardBounds[task.id] = it.wholeBounds() }.then(if (away) Modifier.height(0.dp).alpha(0f) else Modifier).pointerInput(task.id) {
+                                                detectDragGesturesAfterLongPress(
+                                                    { offset ->
+                                                        val bounds = cardBounds[task.id] ?: return@detectDragGesturesAfterLongPress
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        ui.space.setDragging(true)
+                                                        held = Held(ui.current.task(task.id) ?: task, bounds, bounds.topLeft + offset).also { it.target = column.key to latest.first { each -> each.key == column.key }.tasks.indexOfFirst { each -> each.id == task.id } }
+                                                    },
+                                                    {
+                                                        held?.let { if (it.moved) drop(it) else ui.toggleSelected(task.id) }
+                                                        held = null
+                                                        ui.space.setDragging(false)
+                                                    },
+                                                    {
+                                                        held = null
+                                                        ui.space.setDragging(false)
+                                                    },
+                                                ) { change, by ->
+                                                    change.consume()
+                                                    held?.let {
+                                                        it.at += by
+                                                        if (it.shift.getDistance() > viewConfiguration.touchSlop) it.moved = true
+                                                    }
                                                 }
-                                            }
-                                        },
-                                    ) { CompositionLocalProvider(LocalList provides { latest.flatMap { each -> each.tasks.map { it.id } } }) { TaskRow(task, card = true, holds = true, hideDate = column.key == "today", held = away) } }
+                                            },
+                                        ) { CompositionLocalProvider(LocalList provides { latest.flatMap { each -> each.tasks.map { it.id } } }) { TaskRow(task, card = true, holds = true, hideDate = column.key == "today", held = away) } }
+                                    }
                                 }
+                                if (aimed && held?.target?.second == others.size) gap()
+                                if (column.completed.isNotEmpty()) CompletedInside(column.completed, completed?.tasks.orEmpty())
                             }
-                            if (aimed && held?.target?.second == others.size) gap()
-                            if (column.completed.isNotEmpty()) CompletedInside(column.completed, completed?.tasks.orEmpty())
+                            // The button to add a task is on top of the lowest part, so what is there can be scrolled out from under it.
+                            val below = if (column.input != null) 38.dp else 0.dp
+                            if (with(density) { inside.toDp() + 46.dp + below > height.toDp() - 8.dp - UNDER_BUTTON }) Spacer(Modifier.height(UNDER_BUTTON - below))
                         }
                         if (column.input != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { ui.addTask(defaultsFor(project, column.input)) }.padding(14.dp, 5.dp, 14.dp, 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                             Icon(Symbol.Plus, tones.muted, 17.dp)
@@ -507,6 +515,8 @@ private fun Board(
 }
 
 private val COLUMN_GAP = 10.dp
+/** How much of a board is next to the button to add a task, and the space above it. */
+private val UNDER_BUTTON = 76.dp
 
 /** Also of what is scrolled out of view, which has no place on screen. */
 private fun LayoutCoordinates.wholeBounds() = Rect(positionInRoot(), size.toSize())

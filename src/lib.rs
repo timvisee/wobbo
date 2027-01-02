@@ -31,6 +31,7 @@ mod notify;
 mod oidc;
 mod options;
 mod password;
+mod preview;
 mod problems;
 mod projects;
 mod push;
@@ -564,6 +565,7 @@ impl App {
                     .layer(no_store()),
             )
             .nest("/api", api)
+            .route("/preview/{kind}/{token}", get(preview::show))
             // Not for what comes after this, which is cheap.
             .route_layer(middleware::from_fn_with_state(
                 self.clone(),

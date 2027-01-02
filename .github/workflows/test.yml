@@ -23,8 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      # The server includes the web interface, but these tests don't need it.
-      - run: mkdir -p web/dist
+      # The server includes the web interface, but these tests only need its pages.
+      - run: mkdir -p web/dist && for page in index shared wall; do echo '<head></head>' > web/dist/$page.html; done
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked

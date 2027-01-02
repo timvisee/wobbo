@@ -209,3 +209,18 @@ test('waits for the latest tasks before the day is finished', async ({ app }) =>
   await expect(page.getByRole('heading', { name: 'Your day', level: 1 })).toBeVisible()
   await app.saved((state) => state.user.settings.planned?.ids.length).toBe(2)
 })
+
+test('completes a task with its checkbox', async ({ app }) => {
+  const { page } = app
+  await app.addTask('Water the plants', { due_date: await day(app, 0), priority: 1 })
+  await app.addTask('Call back', { due_date: await day(app, 0) })
+  await app.open('/plan', /^(Good|Still up)/)
+  await title(app, 'Water the plants')
+  await card(app).getByRole('checkbox', { name: 'Complete Water the plants' }).click()
+  await title(app, 'Call back')
+  await app.saved((state) => state.tasks.some((task) => task.content === 'Water the plants' && !task.completed_at)).toBe(false)
+  // It can be taken back, like other choices.
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await title(app, 'Water the plants')
+  await expect(card(app).getByRole('checkbox', { name: 'Complete Water the plants' })).not.toBeChecked()
+})

@@ -41,6 +41,8 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 unicode-normalization = "0.1.26"
 uuid = { version = "1.30.0", features = ["v4", "v7"] }
 ipnet = "2.12.3"
+ab_glyph = "0.2.33"
+png = "0.18.1"
 
 [dev-dependencies]
 http-body-util = "0.1.5"

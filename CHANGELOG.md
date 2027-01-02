@@ -14,6 +14,11 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 - Lists show the emoji of a project, and completed tasks keep the color of their priority, in all apps.
 - With the keyboard, you go on where you were in more places, such as after undo, deleting from the details of a task, or hiding the sidebar. `z` undoes the last thing for a minute longer than its message.
+- Links to Wobbo show a picture when you share them in a chat. Shared lists, wall displays and invites have their own, with their name in it.
+- *Plan my day* has a checkbox on the card, to complete a task right there.
+- Android: *Appearance* shows a preview of your choices at the top, that you can fold.
+- Android: the sections of a board use all of the height, also behind the button to add a task.
+- Android and iOS: in *Plan my day*, the card lies over the landscape, like on the web.
 - Android and iOS: opening a task marks its notifications as read, like on the web.
 - Android: a second account on the same server is easier to add.
 - A day before a date is understood too, as in `friday 9 jan`.
@@ -46,6 +51,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Fixed
 
+- Spaces in the name of a task no longer get wider while you edit it, or when it has a date or label in it.
 - iOS: a task that was checked off in a widget without a connection could stay open.
 - Undoing something while offline no longer takes back what someone else did for real, and you hear about it when a task that you completed got another date.
 - Signing in again from a phone says so when the browser is signed in as someone else.

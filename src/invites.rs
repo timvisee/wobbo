@@ -248,17 +248,27 @@ pub async fn list_for_project(
     Ok(Json(invites))
 }
 
+/// Of who made it, and of its project.
+async fn load_names(conn: &mut Conn, token: &str) -> Result<(String, Option<String>)> {
+    let names = sqlx::query_as(
+        "SELECT u.name, p.name FROM invites i JOIN users u ON u.id = i.created_by
+         LEFT JOIN projects p ON p.id = i.project_id WHERE i.token = $1",
+    );
+    Ok(names.bind(token).fetch_one(conn).await?)
+}
+
+/// The same for an invite that still works.
+pub async fn names(app: &App, token: &str) -> Result<(String, Option<String>)> {
+    let mut conn = app.db.acquire().await?;
+    find(&mut conn, token).await?;
+    load_names(&mut conn, token).await
+}
+
 /// Public details shown on the invite page.
 pub async fn show(State(app): State<App>, Path(token): Path<String>) -> Result<Json<Value>> {
     let mut conn = app.db.acquire().await?;
     let invite = find(&mut conn, &token).await?;
-    let (inviter, project): (String, Option<String>) = sqlx::query_as(
-        "SELECT u.name, p.name FROM invites i JOIN users u ON u.id = i.created_by
-         LEFT JOIN projects p ON p.id = i.project_id WHERE i.token = $1",
-    )
-    .bind(&token)
-    .fetch_one(&mut *conn)
-    .await?;
+    let (inviter, project) = load_names(&mut conn, &token).await?;
     Ok(Json(json!({
         "inviter": inviter,
         "project": project,

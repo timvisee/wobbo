@@ -531,7 +531,8 @@ fun Modifier.across(sides: Dp) = layout { content, limits ->
 @Composable
 fun PageFrame(
     title: String, modifier: Modifier = Modifier, subtitle: String = "", list: LazyListState = rememberLazyListState(), actions: @Composable RowScope.() -> Unit = {}, header: (@Composable () -> Unit)? = null,
-    bottom: Dp = 110.dp, /** For when the title is part of the header. */ name: String = title, /** By pulling down. */ refreshes: Boolean = true, content: LazyListScope.() -> Unit,
+    bottom: Dp = 110.dp, /** For when the title is part of the header. */ name: String = title, /** By pulling down. */ refreshes: Boolean = true,
+    /** Stays below the bar at the top. */ pinned: (@Composable () -> Unit)? = null, content: LazyListScope.() -> Unit,
 ) {
     val ui = ui
     val tones = tones
@@ -541,7 +542,7 @@ fun PageFrame(
     ToTop(list)
     Column(modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
         TopBar(if (scrolled) name else "", actions = actions)
-        if (scrolled) Line()
+        if (pinned != null) pinned() else if (scrolled) Line()
         val pull = rememberPullToRefreshState()
         val page = @Composable {
             LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = PaddingValues(sides(), 0.dp, sides(), bottom)) {
@@ -606,7 +607,7 @@ fun TopBar(title: String = "", onBack: (() -> Unit)? = null, actions: @Composabl
 
 /** A form or other page that isn't made of tasks. */
 @Composable
-fun FormPage(title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = PageFrame(title, refreshes = false, actions = actions, bottom = 40.dp) {
+fun FormPage(title: String, actions: @Composable RowScope.() -> Unit = {}, pinned: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = PageFrame(title, refreshes = false, actions = actions, bottom = 40.dp, pinned = pinned) {
     item("form") { Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp), content = content) }
 }
 

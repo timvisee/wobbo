@@ -286,7 +286,7 @@
 </script>
 
 <!-- Already while adding a task, or text would jump at the first label. -->
-<div class={['text task-text', { roomy: autofocus || parsed.matches.length }]}>
+<div class="text task-text">
   <!-- Shows the text, as a text field can't style parts of it. -->
   <div class={['shown', { above: marked }]} aria-hidden={!marked} bind:this={shown}>{#if marked}<Inline text={named!} name />{:else}{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else}{text}{/if}{/each}{/if}&#8203;</div>
   <textarea rows="1" maxlength="2000" enterkeyhint="done" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"
@@ -317,9 +317,6 @@
 <style>
   .text { position: relative; display: grid; width: 100%; min-width: 0; }
   .shown, textarea { grid-area: 1 / 1; min-width: 0; font: inherit; white-space: pre-wrap; overflow-wrap: break-word; }
-  /* Makes room for the space around labels. */
-  .roomy { word-spacing: 0.2em; }
-  textarea { word-spacing: inherit; }
   textarea {
     position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; outline: none; resize: none; overflow: hidden;
     field-sizing: content; font-size: inherit !important; color: transparent; caret-color: var(--text);
@@ -329,14 +326,14 @@
   .above :global(a) { pointer-events: auto; }
   textarea::placeholder { color: var(--muted); font-weight: 400; }
   textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
-  /* Drawn around the word without taking space, to stay aligned with the field. */
+  /* Drawn around the word without taking space, to stay aligned with the field. Two next to each other don't touch. */
   mark {
     --color: var(--accent);
     --tint: color-mix(in srgb, var(--color) 17%, transparent);
-    color: color-mix(in srgb, var(--color) 60%, var(--text)); background: var(--tint); box-shadow: -3px 0 var(--tint), 3px 0 var(--tint); border-radius: 4px;
+    color: color-mix(in srgb, var(--color) 60%, var(--text)); background: var(--tint); box-shadow: -1.5px 0 var(--tint), 1.5px 0 var(--tint); border-radius: 4px;
     box-decoration-break: clone; -webkit-box-decoration-break: clone;
   }
-  .suggestions { position: fixed; inset: auto; margin: 0; max-width: min(340px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--text); word-spacing: normal; background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 1.45; }
+  .suggestions { position: fixed; inset: auto; margin: 0; max-width: min(340px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--text); background: var(--bg-raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; font-weight: 400; line-height: 1.45; }
   .suggestions button { gap: 3px; }
   .more { padding: 5px 9px; }
   .label { overflow: hidden; text-overflow: ellipsis; }

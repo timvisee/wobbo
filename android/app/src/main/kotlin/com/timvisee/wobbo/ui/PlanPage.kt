@@ -3,6 +3,9 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
@@ -199,24 +202,35 @@ fun PlanPage() {
     val list = rememberLazyListState()
     val groups = rememberGroups(list, if (current == null) listOf(Group("day", day, true, true, drop = { ids, _, _ -> planning.saveOrder(ids) }, ordered = true)) else emptyList())
 
-    Column(Modifier.fillMaxSize().background(tones.background)) {
-        Box(Modifier.fillMaxWidth()) {
-            Landscape(hour, true, Modifier.matchParentSize())
-            val ink = Light.at(hour).ink
-            StatusBarOn(Light.at(hour))
-            val screen = LocalConfiguration.current
-            // Next to the house, and with less of the hills when there is little height.
-            val beside = if (screen.screenWidthDp > 600) (screen.screenWidthDp * 0.48f).dp else 0.dp
-            val hills = if (screen.screenHeightDp < 480) 34.dp else 118.dp
-            Column(Modifier.statusBarsPadding()) {
-                IconButton(Symbol.Left, "Back", Modifier.padding(4.dp), ink) { ui.back() }
-                val greeting = if (hour < 5) "Still up" else if (hour < 12) "Good morning" else if (hour < 18) "Good afternoon" else "Good evening"
-                Text(if (current != null) "$greeting, ${state.user?.name?.substringBefore(' ')}" else "Your day", Modifier.padding(start = beside).padding(horizontal = 20.dp), ink, style = type.headlineMedium)
-                // Below it is for the hills, however large the text is.
-                Text(format(today, "EEEEdMMMM"), Modifier.padding(start = beside).padding(start = 20.dp, end = 20.dp, bottom = hills), ink)
+    val screen = LocalConfiguration.current
+    val isLow = screen.screenHeightDp < 480
+    val around = sides()
+    val bar = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 50.dp.roundToPx() }
+    /** Only the page itself is below the bar at the top. */
+    val isPast by remember(bar) { derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull().let { it != null && (it.key != "top" || it.offset + it.size < bar) } } }
+    if (!isPast) StatusBarOn(Light.at(hour))
+    Box(Modifier.fillMaxSize().background(tones.background)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(around, 0.dp, around, 30.dp)) {
+            item("top") {
+                // The card lies over the hills. The list of the day stays below them.
+                val over = if (current == null) (-22).dp else if (isLow) 20.dp else 46.dp
+                Box(Modifier.layout { measurable, constraints ->
+                    val side = around.roundToPx()
+                    val placed = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + side * 2, maxWidth = constraints.maxWidth + side * 2))
+                    layout(constraints.maxWidth, placed.height - over.roundToPx()) { placed.place(-side, 0) }
+                }) {
+                    Landscape(hour, true, Modifier.matchParentSize())
+                    val ink = Light.at(hour).ink
+                    // Next to the house, and with less of the hills when there is little height.
+                    val beside = if (screen.screenWidthDp > 600) (screen.screenWidthDp * 0.48f).dp else 0.dp
+                    Column(Modifier.statusBarsPadding().padding(top = 56.dp)) {
+                        val greeting = if (hour < 5) "Still up" else if (hour < 12) "Good morning" else if (hour < 18) "Good afternoon" else "Good evening"
+                        Text(if (current != null) "$greeting, ${state.user?.name?.substringBefore(' ')}" else "Your day", Modifier.padding(start = beside).padding(horizontal = 20.dp), ink, style = type.headlineMedium)
+                        // Below it is for the hills, however large the text is.
+                        Text(format(today, "EEEEdMMMM"), Modifier.padding(start = beside).padding(start = 20.dp, end = 20.dp, bottom = if (isLow) 34.dp else 124.dp), ink)
+                    }
+                }
             }
-        }
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(sides(), 22.dp, sides(), 30.dp)) {
             if (current != null) item("card") {
                 AnimatedContent(
                     current, Modifier.padding(horizontal = 18.dp), contentKey = { it.task.id },
@@ -227,7 +241,7 @@ fun PlanPage() {
                 ) { item ->
                     Swiped(item.task.id == current.task.id && !thrown, onThrow = { thrown = it }, onDone = { right ->
                         act(swiped = true) { planning.choose(item, jsonOf("due_date" to if (right) today else addDays(today, 1))) }
-                    }) { PlanCard(item, "${progress.number} of ${progress.total}") }
+                    }) { PlanCard(item, "${progress.number} of ${progress.total}") { if (item.task.id == current.task.id) act { planning.complete(item) } } }
                 }
                 // For the next card.
                 LaunchedEffect(current.task.id) { thrown = false }
@@ -268,6 +282,10 @@ fun PlanPage() {
                     Small(fullness.text, color = if (fullness.over) tones.soon else tones.muted)
                 }
             }
+        }
+        Column(if (isPast) Modifier.background(tones.background) else Modifier) {
+            Box(Modifier.statusBarsPadding().padding(4.dp)) { IconButton(Symbol.Left, "Back", color = if (isPast) tones.text else Light.at(hour).ink) { ui.back() } }
+            if (isPast) Line()
         }
     }
 }
@@ -322,7 +340,11 @@ private fun Swiped(enabled: Boolean, onThrow: (isGoing: Boolean) -> Unit, onDone
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlanCard(item: ToPlan, count: String) {
+private fun PlanCard(item: ToPlan, count: String, onComplete: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val complete by rememberUpdatedState(onComplete)
+    /** Shown as done for a moment, before the next one comes. */
+    var checked by remember { mutableStateOf(false) }
     val ui = ui
     val state = state
     val tones = tones
@@ -340,7 +362,21 @@ private fun PlanCard(item: ToPlan, count: String) {
             // Says which one it is now, as someone would choose for a task they never heard of.
             Small(count, Modifier.semantics { contentDescription = "$count: ${task.name}"; liveRegion = LiveRegionMode.Polite })
         }
-        Text(task.name, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        Row {
+            // Next to the middle of the first line, whatever the size of the text. Its space sticks out at the left.
+            val middle = with(LocalDensity.current) { (type.headlineSmall.fontSize * 0.355f).roundToPx() }
+            Check(task, checked, Modifier.offset(x = (-10).dp).alignBy { it.measuredHeight / 2 + middle }) {
+                if (!checked) scope.launch {
+                    checked = true
+                    delay(260)
+                    complete()
+                    // If there is no other card by now.
+                    delay(600)
+                    checked = false
+                }
+            }
+            Text(task.name, Modifier.weight(1f).alignBy(FirstBaseline), if (checked) tones.muted else tones.text, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis, textDecoration = if (checked) TextDecoration.LineThrough else null)
+        }
         val about = remember(task.description) { summaryOf(task.description) }
         if (about.isNotEmpty()) Text(about, color = tones.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
         @Composable

@@ -2,6 +2,15 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import android.provider.DocumentsContract
 import androidx.compose.runtime.DisposableEffect
 import android.Manifest
@@ -65,11 +74,19 @@ object Device {
         private set
     var colors by mutableStateOf(FromDevice.Nothing)
         private set
+    /** Whether to show a preview of the appearance. */
+    var showsPreview by mutableStateOf(true)
+        private set
 
     private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
     fun load(context: Context) {
         theme = prefs(context).getString("theme", null) ?: "system"
         colors = FromDevice.entries.find { it.name == prefs(context).getString("colors", null) } ?: FromDevice.Nothing
+        showsPreview = prefs(context).getBoolean("preview", true)
+    }
+    fun showPreview(context: Context, value: Boolean) {
+        showsPreview = value
+        prefs(context).edit().putBoolean("preview", value).apply()
     }
     fun chooseTheme(context: Context, value: String) {
         theme = value
@@ -182,8 +199,67 @@ private fun clean(look: Appearance): JsonObject {
     ).mapNotNull { (key, value) -> value?.let { key to it } }.toMap())
 }
 
+/** What lists look like, with made-up tasks. It can be folded to have more room for the settings. */
 @Composable
-private fun AppearanceSettings() = FormPage("Appearance") {
+private fun AppearancePreview() {
+    val ui = ui
+    val tones = tones
+    val style = LocalStyle.current
+    val shown = Device.showsPreview
+    val density = LocalDensity.current
+    Column(Modifier.fillMaxWidth().background(tones.hover)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { Device.showPreview(ui.context, !shown) }.semantics { stateDescription = if (shown) "Shown" else "Hidden" }.heightIn(min = 44.dp).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Preview", Modifier.weight(1f), tones.muted, style = type.titleSmall)
+            val turned by animateFloatAsState(if (shown) 180f else 0f, label = "fold")
+            Icon(Symbol.Down, tones.muted, 18.dp, modifier = Modifier.rotate(turned))
+        }
+        // With very large text, this would leave no room for the settings.
+        AnimatedVisibility(shown) { CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.4f))) {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp).widthIn(max = 480.dp).clip(shapes.large).background(tones.background).border(1.dp, tones.line, shapes.large).testTag("preview").clearAndSetSemantics {}) {
+                Text("Today", Modifier.padding(start = 14.dp, top = 9.dp, bottom = 3.dp), style = type.titleLarge)
+                Sample("Water the plants", "Yesterday", 2, last = false) { it.overdue }
+                Sample("Book a table", formatTime("18:30"), 1, last = false) { it.today }
+                Sample("Plan the garden", "Tomorrow", 3, last = true) { it.tomorrow }
+                Row(Modifier.padding(top = 5.dp).fillMaxWidth().background(style.side.background).padding(vertical = 8.dp), Arrangement.SpaceEvenly) {
+                    for (icon in listOf(Symbol.Today, Symbol.Upcoming, Symbol.Search, Symbol.Menu)) Icon(icon, if (icon == Symbol.Today) style.side.accent else style.side.muted, 19.dp)
+                }
+            }
+        } }
+        Line()
+    }
+}
+
+/** Like a row in a list, which can't be used. */
+@Composable
+private fun Sample(name: String, date: String, priority: Int, last: Boolean, color: (Tones) -> Color) {
+    val style = LocalStyle.current
+    val own = style.tasks
+    val page = tones
+    val tones = own ?: page
+    val framed = own != null || style.taskStyle == "cards"
+    Box(if (framed) Modifier.padding(horizontal = 10.dp, vertical = 2.dp) else Modifier) {
+        Row(
+            (if (framed) Modifier.clip(shapes.medium).background(if (own != null) tones.background else tones.raised).border(1.dp, tones.line, shapes.medium) else Modifier).fillMaxWidth().padding(horizontal = if (framed) 10.dp else 14.dp, vertical = (style.rowPadding - 3).dp),
+            Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(18.dp).background(tones.priority(priority).copy(0.13f), CircleShape).border(2.dp, tones.priority(priority), CircleShape))
+            Text(name, Modifier.weight(1f), tones.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(date, color = color(tones), style = type.bodySmall, maxLines = 1)
+        }
+        if (!framed && !last && style.taskStyle == null) Line(Modifier.align(Alignment.BottomCenter).padding(start = 42.dp))
+    }
+}
+
+/** Without much height, such as on its side, it goes along with the settings. */
+@Composable
+private fun AppearanceSettings() = AppearanceForm(LocalConfiguration.current.screenHeightDp >= 480)
+
+@Composable
+private fun AppearanceForm(isPinned: Boolean) = FormPage("Appearance", pinned = if (isPinned) ({ AppearancePreview() }) else null) {
+    if (!isPinned) Box(Modifier.clip(shapes.large)) { AppearancePreview() }
     val ui = ui
     val state = state
     val tones = tones

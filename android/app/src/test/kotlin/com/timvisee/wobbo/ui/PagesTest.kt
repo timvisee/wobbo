@@ -354,6 +354,37 @@ class PagesTest {
     }
 
     @Test
+    fun `the appearance has a preview that can be folded`() {
+        fun shows() = compose.onAllNodesWithTag("preview").fetchSemanticsNodes().isNotEmpty()
+        open("/settings/appearance")
+        waitFor("Preview")
+        assertTrue(shows())
+        compose.onNodeWithText("Preview").performClick()
+        compose.waitUntil(5000) { !shows() }
+        // The next time too.
+        open("/settings")
+        waitFor("Reminders")
+        open("/settings/appearance")
+        waitFor("Preview")
+        assertTrue(!shows())
+        compose.onNodeWithText("Preview").performClick()
+        compose.waitUntil(5000) { shows() }
+    }
+
+    @Test
+    fun `completes a task while planning`() {
+        open("/plan")
+        waitFor("Fix the stove")
+        // Loading what this server has would bring it back.
+        server.answers += "GET /state" to server.refuse(500, "Not now")
+        compose.onNodeWithContentDescription("Complete Fix the stove").performClick()
+        // After showing it as done for a moment.
+        compose.waitUntil(8000) { server.changes.any { "$it" == "POST /tasks/stove/complete" } }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Fix the stove").fetchSemanticsNodes().isEmpty() }
+        waitFor("Take out the bins")
+    }
+
+    @Test
     fun `settings have nothing to refresh`() {
         open("/settings")
         waitFor("Appearance")

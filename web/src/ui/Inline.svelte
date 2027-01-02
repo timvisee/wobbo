@@ -26,7 +26,6 @@
   .done { text-decoration: line-through; }
   /* Like a task in a list. It wraps along with the text around it. */
   .mention {
-    word-spacing: normal;
     padding: 0.08em 0.5em 0.1em 0.4em; border-radius: 0.6em; background: color-mix(in srgb, var(--accent) 13%, transparent); color: color-mix(in srgb, var(--accent) 75%, var(--text));
     font-weight: 500; text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone;
   }

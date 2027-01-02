@@ -411,6 +411,18 @@ impl Drop for StreamGuard {
 }
 
 /// Keep something out of search engines, and its address from other sites.
+/// What a link is called for those who have it, unless it needs a password.
+pub async fn name(app: &App, token: &str) -> Result<String> {
+    let mut tx = app.db.begin().await?;
+    let Guest { link, project, .. } = find(&mut tx, token, &HeaderMap::new()).await?;
+    tx.commit().await?;
+    Ok(if link.can_view.0 {
+        project.name
+    } else {
+        link.name
+    })
+}
+
 pub fn hide(headers: &mut HeaderMap) {
     headers.insert(
         "x-robots-tag",

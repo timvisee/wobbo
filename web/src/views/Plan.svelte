@@ -118,6 +118,18 @@
     })
   }
 
+  /** Shown as done for a moment, before the next one comes. */
+  let checking = $state('')
+  function check() {
+    const id = task?.id
+    if (!id || checking) return
+    checking = id
+    setTimeout(() => {
+      checking = ''
+      if (task?.id === id) act(() => completeNow(task, current!.reason))
+    }, still ? 0 : 260)
+  }
+
   let later = $state<HTMLElement>()
   function onkeydown(event: KeyboardEvent) {
     if (isOff(event) || document.querySelector('dialog[open]') || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
@@ -193,7 +205,10 @@
             <span class={['mark', 'today', { armed: held?.armed }]} style:opacity={held && held.x > 0 ? Math.min(1, held.x / 70) : 0} aria-hidden="true">Today</span>
             <span class={['mark', 'tomorrow', { armed: held?.armed }]} style:opacity={held && held.x < 0 ? Math.min(1, -held.x / 70) : 0} aria-hidden="true">Tomorrow</span>
             <p class="top"><span class={['why', current!.reason]}>{why}</span><span class="muted count">{number} of {total}</span></p>
-            <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{nameOf(task)}</button></h2>
+            <div class={['name', { checking: checking === mine }]} style:--color={priorityColor(task.priority)}>
+              <button type="button" class={['tick', { plain: task.priority === 4 }]} role="checkbox" aria-checked={checking === mine} aria-label="Complete {nameOf(task)}" title={shortcut('Complete it', 'e')} onclick={check}><Icon name="check" size={16} /></button>
+              <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{nameOf(task)}</button></h2>
+            </div>
             {#if task.description}<p class="description muted"><Linkify text={task.description} /></p>{/if}
             <p class="details muted">
               <span><i class="dot" style:background={color(project(task.project_id)?.color ?? '')}></i>{project(task.project_id)?.name}</span>
@@ -293,7 +308,18 @@
   .why { font-weight: 650; color: var(--accent); }
   .overdue { color: var(--overdue); }
   .count { font-variant-numeric: tabular-nums; }
-  h2 { margin: 16px 0 6px; font-size: 25px; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
+  .name { display: flex; align-items: flex-start; gap: 12px; margin: 16px 0 6px; }
+  .tick {
+    position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-top: 4px; border: 2px solid var(--color); border-radius: 50%;
+    background: color-mix(in srgb, var(--color) 12%, transparent); color: transparent; transition: background 0.15s, color 0.15s;
+  }
+  .tick.plain { border-width: 1.5px; background: none; }
+  /* Easier to hit. */
+  .tick::after { content: ''; position: absolute; inset: -10px; }
+  @media (hover: hover) { .tick:hover { color: var(--color); } }
+  .checking .tick { background: var(--color); color: var(--bg); }
+  .checking h2 { color: var(--muted); text-decoration: line-through; }
+  h2 { min-width: 0; font-size: 25px; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
   h2 button:hover { color: var(--accent); }
   .description { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
   .details { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: auto; padding-top: 16px; font-size: 13.5px; }
@@ -330,7 +356,9 @@
     h1 { font-size: 26px; }
     .body { padding: 0 14px 26px; gap: 12px; margin-top: -84px; }
     article { min-height: 172px; padding: 16px 18px 18px; }
-    h2 { font-size: 21px; margin-top: 12px; }
+    .name { margin-top: 12px; }
+    h2 { font-size: 21px; }
+    .tick { margin-top: 2px; }
     .choices { grid-template-columns: 1fr 1fr; gap: 8px; }
     .choices > button, .later > :global(button) { padding: 11px 8px 9px; }
     .day { padding: 8px 12px 6px; }

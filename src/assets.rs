@@ -1,10 +1,13 @@
 //! The web UI, embedded into the binary.
 
 use axum::{
+    extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
 use rust_embed::{EmbeddedFile, RustEmbed};
+
+use crate::{App, preview};
 
 #[derive(RustEmbed)]
 #[folder = "web/dist"]
@@ -27,7 +30,8 @@ fn compressed(path: &str, headers: &HeaderMap) -> Option<(&'static str, Embedded
         .find_map(|(name, ending)| Some((name, Assets::get(&format!("{path}.{ending}"))?)))
 }
 
-pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
+pub async fn serve(State(app): State<App>, uri: Uri, headers: HeaderMap) -> Response {
+    let asked = uri.path().trim_start_matches('/');
     let path = uri.path().trim_start_matches('/');
     if path.starts_with("api/") {
         return StatusCode::NOT_FOUND.into_response();
@@ -56,9 +60,16 @@ pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
     } else {
         "no-cache"
     };
-    let (encoding, file) = match compressed(path, &headers) {
-        Some((encoding, file)) => (Some(encoding), file),
-        None => (None, file),
+    let is_page = path.ends_with(".html");
+    let (encoding, data) = match compressed(path, &headers) {
+        // Compressed later on, with what is added to it.
+        _ if is_page => {
+            let page = String::from_utf8_lossy(&file.data);
+            let page = preview::describe(&app, asked, &page).await;
+            (None, page.into_bytes().into())
+        }
+        Some((encoding, file)) => (Some(encoding), file.data),
+        None => (None, file.data),
     };
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let mut response = (
@@ -66,7 +77,7 @@ pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
             (header::CONTENT_TYPE, mime.as_ref()),
             (header::CACHE_CONTROL, cache),
         ],
-        file.data,
+        data,
     )
         .into_response();
     if let Some(encoding) = encoding {
@@ -74,7 +85,7 @@ pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
         headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static(encoding));
         headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
     }
-    if path != "index.html" && path.ends_with(".html") {
+    if path != "index.html" && is_page {
         crate::guests::hide(response.headers_mut());
     }
     response

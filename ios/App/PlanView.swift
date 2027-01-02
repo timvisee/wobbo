@@ -13,20 +13,21 @@ struct PlanView: View {
     @State private var backwards = false
     @State private var steps = 0
     @State private var picking: ToPlan?
-    /** The card then goes over the landscape. */
-    @State private var isSwiping = false
+    /** The sky is out of sight, so the clock is on top of the page. */
+    @State private var isPast = false
 
     private var planning: Planning { space.planning }
 
     var body: some View {
         let state = space.state, progress = planning.progress
-        VStack(spacing: 0) {
-            TimelineView(.everyMinute) { time in header(time.date, isDone: progress.current == nil) }
-            PageList {
-                if let current = progress.current {
-                    Section {
-                        PlanCard(item: current, count: "\(progress.number) of \(progress.total)")
-                            .modifier(Swiped(isActive: $isSwiping) { isRight in
+        Group {
+            if let current = progress.current {
+                GeometryReader { page in ScrollView {
+                    sky(isDone: false, above: page.safeAreaInsets.top)
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .named("plan")).maxY < 40 } action: { isPast = $0 }
+                    VStack(spacing: 14) {
+                        PlanCard(item: current, count: "\(progress.number) of \(progress.total)") { if planning.progress.current?.task.id == current.task.id { act { planning.complete(current) } } }
+                            .modifier(Swiped { isRight in
                                 steps += 1
                                 backwards = false
                                 withAnimation(.snappy) { planning.choose(current, ["due_date": .string(isRight ? state.today : day(state.today, plus: 1))]) }
@@ -42,17 +43,29 @@ struct PlanView: View {
                             Button("That’s enough") { act { planning.finish() } }
                         }
                         .buttonStyle(.borderless).type(.subheadline)
+                        fullness
                     }
-                    .listRowSeparator(.hidden)
-                } else { dayList(progress) }
-                fullness.listRowSeparator(.hidden)
+                    // The card lies over the hills.
+                    .padding(.horizontal, 20).padding(.top, -46).padding(.bottom, 20).frame(maxWidth: 680)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .coordinateSpace(.named("plan")) }
+            } else {
+                VStack(spacing: 0) {
+                    sky(isDone: true, above: nil)
+                    PageList {
+                        dayList(progress)
+                        fullness.listRowSeparator(.hidden)
+                    }
+                    .contentMargins(.top, 16, for: .scrollContent)
+                }
+                .onAppear { isPast = false }
             }
-            .contentMargins(.top, 16, for: .scrollContent).scrollClipDisabled(isSwiping)
         }
         .background(tones.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline).toolbarBackground(.hidden, for: .navigationBar)
         // The clock and such are on top of the sky.
-        .toolbarColorScheme(isSkyDark ? .dark : .light, for: .navigationBar)
+        .toolbarColorScheme(isPast ? nil : isSkyDark ? .dark : .light, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: steps)
         .sheet(item: $picking) { item in
             DateSheet(schedule: item.task.schedule) { new in
@@ -79,7 +92,12 @@ struct PlanView: View {
         withAnimation(.snappy, run)
     }
 
-    private func header(_ time: Date, isDone: Bool) -> some View {
+    /** With how much is above it, if it scrolls along. */
+    private func sky(isDone: Bool, above: CGFloat?) -> some View {
+        TimelineView(.everyMinute) { time in header(time.date, isDone: isDone, above: above) }
+    }
+
+    private func header(_ time: Date, isDone: Bool, above: CGFloat?) -> some View {
         let hour = hour(time)
         let greeting = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
         let name = space.state.user?.name.split(separator: " ").first.map(String.init) ?? ""
@@ -89,7 +107,10 @@ struct PlanView: View {
         }
         .foregroundStyle(Color(hex: Light.at(hour).look.ink))
         .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 112).frame(maxWidth: .infinity, alignment: .leading)
-        .background { LivelyLandscape(hour: hour, day: space.state.today).ignoresSafeArea(edges: .top) }
+        .background {
+            let land = LivelyLandscape(hour: hour, day: space.state.today)
+            if let above { land.padding(.top, -above) } else { land.ignoresSafeArea(edges: .top) }
+        }
     }
 
     private func choices(_ item: ToPlan) -> some View {
@@ -166,7 +187,6 @@ struct PlanView: View {
 private struct Swiped: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.tones) private var tones
-    @Binding var isActive: Bool
     let done: (_ isRight: Bool) -> Void
     @State private var shift: CGFloat = 0
     /** Goes back by itself, also when the system takes over, such as for a screenshot. Then `onEnded` isn't called. */
@@ -192,8 +212,6 @@ private struct Swiped: ViewModifier {
                     }
             )
             .onChange(of: isHeld) { if !isHeld { DispatchQueue.main.async { if !thrown { putBack() } } } }
-            .onChange(of: shift != 0) { isActive = shift != 0 }
-            .onDisappear { isActive = false }
     }
 
     private func putBack() { if shift != 0 { withAnimation(.snappy) { shift = 0 } } }
@@ -228,17 +246,35 @@ private struct PlanCard: View {
     @Environment(\.open) private var open
     let item: ToPlan
     let count: String
+    let complete: () -> Void
+    /** Shown as done for a moment, before the next one comes. */
+    @State private var checked = false
+
+    private func check() {
+        guard !checked else { return }
+        checked = true
+        Job {
+            try? await Job.sleep(for: .milliseconds(260))
+            complete()
+            // If there is no other card by now.
+            try? await Job.sleep(for: .milliseconds(600))
+            checked = false
+        }
+    }
 
     var body: some View {
         let state = space.state, task = item.task, project = state.project(task.projectId)
-        Button { open(.task(task.id)) } label: {
-            VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Text(why).type(.footnote, .semibold).foregroundStyle(item.reason == .overdue ? tones.overdue : tones.accent)
                     Spacer()
                     Text(count).type(.footnote).foregroundStyle(.secondary)
                 }
-                Text(task.name).type(.title2, .semibold).lineLimit(6)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    CheckButton(style: .title2, task: task, done: checked, toggle: check)
+                    Button { open(.task(task.id)) } label: { Text(task.name).type(.title2, .semibold).strikethrough(checked).foregroundStyle(checked ? tones.muted : tones.text).lineLimit(6).multilineTextAlignment(.leading) }
+                        .buttonStyle(.plain).accessibilityHint("Opens the task")
+                }
                 let about = summaryOf(task.description)
                 if !about.isEmpty { Text(about).foregroundStyle(.secondary).lineLimit(3) }
                 VStack(alignment: .leading, spacing: 5) {
@@ -258,8 +294,7 @@ private struct PlanCard: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(18)
             .background(tones.raised, in: .rect(cornerRadius: 18)).overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(tones.line, lineWidth: 1) }
             .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
-        }
-        .buttonStyle(.plain).accessibilityHint("Opens the task")
+            .contentShape(Rectangle()).onTapGesture { open(.task(task.id)) }
     }
 
     private var why: String {
