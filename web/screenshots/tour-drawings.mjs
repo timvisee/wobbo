@@ -6,8 +6,8 @@ const circle = (x, y, r, fill, more = '') => `<circle cx="${x}" cy="${y}" r="${r
 const path = (d, fill, more = '') => `<path d="${d}" fill="${fill}"${more && ` ${more}`}/>`
 const line = (d, stroke, width, more = '') => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${more && ` ${more}`}/>`
 const group = (kind, inside) => `<g class="${kind}">${inside}</g>`
-const WOOD = '#8a4b33', WOOD_LOW = '#713a27', OAK = '#c98250', INK = '#3a1420', CORAL = '#ff8b76', RED = '#e0533f'
-const TEAL = '#1f6f73', GREEN = '#5f9d80', BLUE = '#5b8fc7', SUN = '#ffc94d', CREAM = '#fff8f0', STEEL = '#8b98a0', STEEL_LOW = '#54616a'
+const WOOD = '#8a4b33', WOOD_LOW = '#713a27', OAK = '#c98250', INK = '#43190f', CORAL = '#ffa566', RED = '#e0533f'
+const PLUM = '#673459', GREEN = '#5f9d80', BLUE = '#5b8fc7', SUN = '#ffc94d', CREAM = '#fff8f0', STEEL = '#8b98a0', STEEL_LOW = '#54616a'
 
 /** From the design of the mascot, on the floor at y. What is `behind` or in `front` is in its size of 120 by 120, so
  * that it's worn or held: the top of the head is at 22, the hands are at the end of the `arms`. `body` gives a friend
@@ -15,9 +15,9 @@ const TEAL = '#1f6f73', GREEN = '#5f9d80', BLUE = '#5b8fc7', SUN = '#ffc94d', CR
 function wobbo(mood, x, y, size, { body, arms, swing, wink, behind = '', front = '' } = {}) {
   const scale = size / 120
   let inside = readFileSync(new URL(`../../design/mascot/${mood}.svg`, import.meta.url), 'utf8').replace(/^[^>]*>\s*<ellipse[^>]*>/, '').replace('</svg>', '').replaceAll('\n', '')
-  if (arms) inside = inside.replace(/(<g stroke="#EC6250" stroke-width="8">).*?<\/g>/, `$1${arms.map((d, i) => `<path${swing && i ? ` class="${swing}"` : ''} d="${d}"/>`).join('')}</g>`)
+  if (arms) inside = inside.replace(/(<g stroke="#F27650" stroke-width="8">).*?<\/g>/, `$1${arms.map((d, i) => `<path${swing && i ? ` class="${swing}"` : ''} d="${d}"/>`).join('')}</g>`)
   if (wink) inside = inside.replace('<circle cx="46" cy="56"', `<circle class="${wink}" cx="46" cy="56"`)
-  if (body) inside = inside.replaceAll('#FF7E67', body[0]).replaceAll('#EC6250', body[1]).replaceAll('#F4543F', body[1])
+  if (body) inside = inside.replaceAll('#FFA566', body[0]).replaceAll('#F27650', body[1]).replaceAll('#EE4F5E', body[1])
   return `<g transform="translate(${+(x - size / 2).toFixed(2)} ${+(y - 105 * scale).toFixed(2)}) scale(${+scale.toFixed(4)})" fill="none" stroke-linecap="round" stroke-linejoin="round"><g class="breath">${behind}${inside}${front}</g></g>`
 }
 /** Flat, like those of the stack. It lies in the pan, and the other side is done a bit more. */
@@ -34,10 +34,10 @@ const SMALL = {
   wardrobe: rect(4, 22, 104, 5, WOOD) + [[CORAL, 31], [BLUE, 81]].map(([fill, x]) => path(`M${x - 7} 29q7 4 14 0l11 5 8 17-9 4v24q-17 4-34 0V55l-9-4 8-17z`, fill)).join('') + rect(4, 22, 4, 68, WOOD) + rect(106, 22, 4, 68, WOOD),
   window: `<path class="view" d="M14 14h82v60H14z"/><circle class="orb" cx="74" cy="33" r="10"/>${path('M14 62q24-14 42-4t40-5v21H14z', GREEN)}${line('M14 14h82v60H14zM55 14v60', WOOD, 5)}${path('M6 10h20q2 40-14 74H6zM104 10H84q-2 40 14 74h6z', CORAL)}`,
   desk: rect(4, 50, 110, 7, WOOD) + rect(12, 57, 7, 33, WOOD) + rect(98, 57, 7, 33, WOOD) + path('m52 50 7-24h32l-7 24z', CREAM) + line('m63 33h20M61 41h14', INK, 2) + line('M28 49V26l15-13', INK, 4) + path('m35 5 21 12-15 15z', CORAL),
-  living: rect(34, 4, 48, 30, INK, 2) + rect(38, 8, 40, 22, '#a5d3e8') + path('M10 52q0-10 10-10h76q10 0 10 10v22H10z', TEAL) + path('M0 62q10-6 17 3v11h82V65q7-9 17-3v24H0z', '#2c8b8f') + rect(19, 62, 38, 14, '#3a9a9e', 3) + rect(59, 62, 38, 14, '#3a9a9e', 3),
+  living: rect(34, 4, 48, 30, INK, 2) + rect(38, 8, 40, 22, '#a5d3e8') + path('M10 52q0-10 10-10h76q10 0 10 10v22H10z', PLUM) + path('M0 62q10-6 17 3v11h82V65q7-9 17-3v24H0z', '#2c8b8f') + rect(19, 62, 38, 14, '#3a9a9e', 3) + rect(59, 62, 38, 14, '#3a9a9e', 3),
   door: rect(8, 6, 56, 84, WOOD, 2) + rect(14, 12, 44, 78, '#a5d3e8') + path('M14 70q24-9 44-2v22H14z', GREEN) + path('M14 12 34 18v66l-20 6z', RED) + circle(30, 52, 2.2, SUN) + rect(74, 52, 40, 38, '#d8a06a') + rect(74, 52, 40, 6, '#c08551') + rect(81, 26, 27, 26, '#e0b07e') + rect(81, 26, 27, 5, '#c08551'),
   workshop: rect(4, 54, 112, 8, WOOD) + rect(12, 62, 8, 28, WOOD) + rect(98, 62, 8, 28, WOOD) + rect(36, 40, 34, 14, BLUE) + rect(74, 30, 24, 24, SUN) + line('M18 12v30', OAK, 5) + rect(7, 8, 22, 10, STEEL_LOW, 2) + line('M58 10v20', RED, 7) + line('M58 24v11', STEEL, 3),
-  kitchen: rect(6, 4, 36, 86, TEAL, 4) + rect(6, 32, 36, 3, '#185a5d') + line('M36 14v11M36 42v14', CREAM, 3) + rect(13, 11, 13, 13, SUN, 1) + rect(46, 52, 72, 38, '#e0b07e') + rect(46, 48, 72, 7, WOOD) + rect(51, 61, 29, 23, OAK, 2) + rect(84, 61, 29, 23, OAK, 2) + rect(66, 31, 34, 17, RED, 3) + rect(62, 28, 42, 5, INK, 2) + circle(83, 26, 3, INK),
+  kitchen: rect(6, 4, 36, 86, PLUM, 4) + rect(6, 32, 36, 3, '#185a5d') + line('M36 14v11M36 42v14', CREAM, 3) + rect(13, 11, 13, 13, SUN, 1) + rect(46, 52, 72, 38, '#e0b07e') + rect(46, 48, 72, 7, WOOD) + rect(51, 61, 29, 23, OAK, 2) + rect(84, 61, 29, 23, OAK, 2) + rect(66, 31, 34, 17, RED, 3) + rect(62, 28, 42, 5, INK, 2) + circle(83, 26, 3, INK),
   cellar: rect(8, 6, 46, 78, '#2b3540', 4) + [14, 31, 48, 65].map((y, i) => rect(13, y, 36, 12, '#465463', 2) + circle(20, y + 6, 2.2, i === 2 ? SUN : '#6fd3a4', 'class="blink"') + line(`M29 ${y + 6}h14`, '#8b98a0', 2)).join('') + rect(60, 72, 62, 5, WOOD) + [[64, 54], [83, 54], [102, 54]].map(([x, y], i) => rect(x, y + 3, 15, 15, [CORAL, SUN, GREEN, BLUE, CORAL, SUN][i], 3) + rect(x + 2, y, 11, 4, CREAM)).join(''),
 }
 const ROWS = [['wardrobe', 62, 184], ['window', 304, 184], ['desk', 62, 284], ['living', 304, 284], ['door', 62, 384], ['kitchen', 304, 384]]
@@ -83,8 +83,8 @@ const LEAF = (() => {
 const SHIRT = 'M-11 15Q0 24 11 15L36 23Q49 32 55 58L39 65 36 55Q41 92 37 118Q0 127-37 118Q-41 92-36 55L-39 65-55 58Q-49 32-36 23Z'
 const shirt = (id, x, y, fill, low, more) => `<g transform="translate(${x} ${y}) scale(1.14)">${line('M0 0v-5a5 5 0 1 0-5-5M-24 20 0 3l24 17', STEEL, 3)}${path(SHIRT, fill)}${clip(id, path(SHIRT, fill), more + path('M-60 108Q0 120 60 108V130H-60Z', low))}</g>`
 
-const HAT = `<g class="tip"><g transform="rotate(6 60 28)">${path('M39-13Q60-19 81-13L78 29H42Z', INK)}${path('M40.6 8Q60 14 79.4 8L78.2 24Q60 31 41.8 24Z', TEAL)}<ellipse cx="60" cy="28" rx="37" ry="7.5" fill="${INK}"/></g></g>`
-const BOW = path('M60 95 43 87q-4 8 0 17zM60 95l17-8q4 8 0 17z', TEAL) + rect(55, 90, 10, 11, '#185a5d', 3)
+const HAT = `<g class="tip"><g transform="rotate(6 60 28)">${path('M39-13Q60-19 81-13L78 29H42Z', INK)}${path('M40.6 8Q60 14 79.4 8L78.2 24Q60 31 41.8 24Z', PLUM)}<ellipse cx="60" cy="28" rx="37" ry="7.5" fill="${INK}"/></g></g>`
+const BOW = path('M60 95 43 87q-4 8 0 17zM60 95l17-8q4 8 0 17z', PLUM) + rect(55, 90, 10, 11, '#185a5d', 3)
 const DRESSED = { front: BOW + HAT }
 const trophy = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})">${line('M-24-66h-11q0 24 20 25M24-66h11q0 24-20 25', '#e0a32c', 6)}${path('M-26-76h52v24a26 26 0 0 1-52 0zM-7-30H7v18H-7z', '#f0b53c')}${rect(-20, -14, 40, 14, '#c98220', 2)}${line('m-9-56 7 7 12-14', INK, 5)}</g>`
 
@@ -100,15 +100,15 @@ export const SCENES = {
     + shade(424, 300, 52) + shade(570, 300, 22) + group('sway', line('M576 272V246', '#427d64', 4) + path('M576 252q-20 0-22-17q20-1 22 17zM576 249q1-21 23-20q0 19-23 20z', GREEN)) + path('M548 272h44l-5 28h-34z', '#d9694f') + rect(544, 268, 52, 9, '#c4563d', 2)
     + wobbo('hello', 424, 300, 156, { arms: ['M27 70q-11 4-13 14', 'M93 68q30-1 38-33'],
       front: `<g transform="translate(116 33) rotate(40)">${line('M24 17 44-3', '#4674a8', 5)}${path('M39-9 51 3l3-4-12-12z', '#4674a8')}${line('M4 1q9-19 18 0M1 5q-15 3 0 15', '#4674a8', 4)}${path('M0 0h26l2 25H-2z', BLUE)}${rect(-1, 6, 28, 4, '#7fabdb')}</g>` + group('water', line('M158 57q9 3 9 23M156 61q5 4 5 19M160 54q13 3 14 26', '#7db8e8', 2.6)) }),
-  desk: rect(40, 74, 168, 9, WOOD) + path('M56 83h8v12zM184 83h8v12z', WOOD_LOW) + books(50, 74, [[14, 44, CORAL], [11, 52, TEAL], [16, 40, SUN], [12, 48, BLUE], [14, 42, GREEN], [10, 50, RED]]) + circle(174, 55, 19, INK) + circle(174, 55, 15, CREAM) + line('M174 55V46M174 55l6 4', INK, 3)
-    + line('M452 262v28M422 296q0-10 30-10t30 10', STEEL_LOW, 7) + circle(422, 295, 5, INK) + circle(482, 295, 5, INK) + path('M388 206v-50q0-26 26-26h76q26 0 26 26v50z', TEAL) + line('M400 196v-36q0-18 18-18h68q18 0 18 18v36', '#3a9a9e', 4)
+  desk: rect(40, 74, 168, 9, WOOD) + path('M56 83h8v12zM184 83h8v12z', WOOD_LOW) + books(50, 74, [[14, 44, CORAL], [11, 52, PLUM], [16, 40, SUN], [12, 48, BLUE], [14, 42, GREEN], [10, 50, RED]]) + circle(174, 55, 19, INK) + circle(174, 55, 15, CREAM) + line('M174 55V46M174 55l6 4', INK, 3)
+    + line('M452 262v28M422 296q0-10 30-10t30 10', STEEL_LOW, 7) + circle(422, 295, 5, INK) + circle(482, 295, 5, INK) + path('M388 206v-50q0-26 26-26h76q26 0 26 26v50z', PLUM) + line('M400 196v-36q0-18 18-18h68q18 0 18 18v36', '#3a9a9e', 4)
     + clip('above', rect(300, 20, 300, 186, '#fff'), wobbo('calm', 452, 222, 178, { arms: ['M93 70q12 8 14 26'] }))
     + rect(96, 206, 470, 16, WOOD, 4) + rect(122, 222, 15, 78, WOOD_LOW) + rect(526, 222, 15, 78, WOOD_LOW) + rect(398, 222, 128, 46, WOOD_LOW) + rect(404, 228, 116, 34, '#82452f', 3) + circle(462, 245, 5, SUN)
     + path('M164 206q0-10 10-10h44q10 0 10 10z', INK) + line('M196 196v-62l50-42', INK, 7) + circle(196, 134, 7, INK)
     + clip('beam', rect(150, 20, 300, 186, '#fff'), `<g transform="translate(248 88) rotate(-27)">${light('lamp', 30, 150, 'M-29 30H29L76 170H-76Z')}</g>`) + `<g transform="translate(248 88) rotate(-27)"><ellipse cx="0" cy="30" rx="23" ry="9" fill="${SUN}"/>${path('M-13-4Q-29 8-31 30H31Q29 8 13-4z', CORAL)}${rect(-10, -14, 20, 13, INK, 4)}</g>`
     + path('m262 206 12-46h86l-12 46z', CREAM) + line('m284 172h60M281 182h46M278 192h28', '#c9a79d', 4)
-    + line('M322 190l24-34', SUN, 6) + line('M322 190l3-4', INK, 5) + line('M401 166Q372 170 349 176', '#EC6250', 11.8)
-    + rect(526, 178, 28, 28, TEAL, 4) + line('M555 185h7v13h-7', TEAL, 5) + group('steam', line('M535 170q-6-9 0-17t0-17M546 170q-6-9 0-17t0-17', '#b9a7a4', 3.5))
+    + line('M322 190l24-34', SUN, 6) + line('M322 190l3-4', INK, 5) + line('M401 166Q372 170 349 176', '#F27650', 11.8)
+    + rect(526, 178, 28, 28, PLUM, 4) + line('M555 185h7v13h-7', PLUM, 5) + group('steam', line('M535 170q-6-9 0-17t0-17M546 170q-6-9 0-17t0-17', '#b9a7a4', 3.5))
     + circle(66, 260, 11, CREAM) + circle(83, 258, 12, '#f3ded4') + path('M50 264h48l-7 36H57z', STEEL) + line('M58 274h32', STEEL_LOW, 3) + circle(32, 292, 8, CREAM),
   workshop: rect(50, 20, 320, 142, '#e0b07e', 6) + [74, 114, 154, 194, 234, 274, 314, 350].flatMap((x) => [40, 70, 100, 140].map((y) => circle(x, y, 2.2, '#b98556'))).join('')
     + line('M100 56v76', OAK, 10) + path('M76 40q0-5 5-5h34q11 2 12 16l-15-2v11H92V49l-16 2z', STEEL_LOW) + `<g transform="translate(222 90) rotate(5)">${path(`M-32-44 66-24V-7${'l-3.5 7l-3.5-7'.repeat(14)}z`, STEEL)}${path('M-62-48H-28V-2H-50C-62-2-68-10-62-20C-58-28-58-34-64-40C-68-44-66-48-62-48z', RED)}${rect(-51, -37, 12, 24, '#e0b07e', 5)}${circle(-33, -40, 2.2, CREAM) + circle(-33, -10, 2.2, CREAM)}</g>`
@@ -119,8 +119,8 @@ export const SCENES = {
     + shade(496, 300, 58) + wobbo('happy', 496, 300, 168, { behind: `<g transform="rotate(24 107 38)">${line('M107 50V6', OAK, 7)}${path('M93-6q0-4 4-4h20q9 1 11 11l-13-1v9H99V0z', STEEL_LOW)}</g>` }),
   living: rect(216, 12, 172, 100, INK, 8) + rect(226, 22, 152, 80, CREAM, 3) + [[236, CORAL], [272, GREEN], [308, '#8a5cc2'], [344, STEEL]].map(([x, fill], i) => rect(x, 32, 28, 5, fill, 2) + [44, 56, 68, 80].slice(0, 4 - i).map((y) => circle(x + 4, y + 2, 2.6, 'none', 'stroke="#54616a" stroke-width="1.6"') + rect(x + 10, y, 17, 4, '#c9b4ad', 2)).join('')).join('')
     + line('M70 294V112', INK, 7) + path('M40 300q0-9 14-9h32q14 0 14 9z', INK) + light('floor-lamp', 122, 270, 'M34 124 2 270H138L106 124Z') + path('M50 70h40l20 56H30z', SUN) + path('M34 115h72l4 11H30z', '#e5ae33')
-    + shade(310, 300, 208) + path('M138 196q0-32 32-32h280q32 0 32 32v62H138z', TEAL) + line('M310 172v50', '#185a5d', 4)
-    + rect(152, 226, 330, 44, '#3a9a9e', 10) + path('M152 238q0-12 12-12h292q12 0 12 12z', '#4fb0b3') + line('M310 240v28', TEAL, 4)
+    + shade(310, 300, 208) + path('M138 196q0-32 32-32h280q32 0 32 32v62H138z', PLUM) + line('M310 172v50', '#185a5d', 4)
+    + rect(152, 226, 330, 44, '#3a9a9e', 10) + path('M152 238q0-12 12-12h292q12 0 12 12z', '#4fb0b3') + line('M310 240v28', PLUM, 4)
     + `<ellipse cx="238" cy="237" rx="36" ry="4" fill="#000" opacity=".16"/><ellipse cx="384" cy="237" rx="34" ry="4" fill="#000" opacity=".16"/>`
     + wobbo('happy', 238, 238, 124) + wobbo('hello', 384, 238, 114, { body: ['#6C8CF5', '#4f6fdc'] })
     + [[301, 212], [312, 208], [322, 212], [307, 205], [318, 204]].map(([x, y]) => circle(x, y, 6, '#fff3d6')).join('') + path('M291 212h40l-6 24h-28z', RED) + path('M301 212h6l1 24h-5zM315 212h6l-3 24h-5z', CREAM)
@@ -137,7 +137,7 @@ export const SCENES = {
     + rect(172, 262, 132, 38, OAK, 4) + path('M166 264v-8q0-30 30-30h84q30 0 30 30v8z', WOOD) + rect(192, 226, 12, 74, WOOD_LOW) + rect(272, 226, 12, 74, WOOD_LOW) + rect(226, 252, 24, 24, SUN, 4) + circle(238, 262, 4, INK) + line('M238 262v6', INK, 3)
     + box(428, 300, 82, 42) + trophy(334, 168, 0.5)
     + shade(370, 300, 46) + wobbo('sleepy', 370, 300, 132, { front: '<g transform="translate(120 0) scale(-1 1)">' + path('M26 40Q28 5 62 3Q104 4 107 46Q100 32 92 32L94 40Q60 24 26 40Z', BLUE) + line('M43 13q5 8 4 16M62 7q3 9 1 18M81 11q-1 8 2 17', CREAM, 4) + line('M26 41Q60 24 94 41', CREAM, 10) + circle(107, 48, 7, CREAM) + '</g>' }),
-  kitchen: rect(20, 48, 112, 252, TEAL, 10) + rect(20, 130, 112, 5, '#185a5d') + rect(30, 292, 92, 8, '#185a5d') + line('M118 84v30M118 152v46', CREAM, 6)
+  kitchen: rect(20, 48, 112, 252, PLUM, 10) + rect(20, 130, 112, 5, '#185a5d') + rect(30, 292, 92, 8, '#185a5d') + line('M118 84v30M118 152v46', CREAM, 6)
       + `<g transform="rotate(-4 62 90)">${rect(40, 68, 44, 44, SUN)}${line('m48 79 3 3 5-6M62 80h14M48 94l3 3 5-6M62 95h14', INK, 2.6)}${circle(62, 68, 4, RED)}</g>` + `<g transform="rotate(3 64 180)">${rect(42, 156, 46, 54, CREAM)}${circle(65, 181, 13, CORAL)}${line('M61 179v1M67 180l2 2 3-4M60 186q5 4 10 0', INK, 2)}${circle(65, 156, 4, BLUE)}</g>`
     + rect(168, 28, 156, 92, INK, 8) + rect(177, 37, 138, 74, CREAM, 3) + [[184, CORAL], [229, GREEN], [274, '#8a5cc2']].map(([x, fill], i) => circle(x + 6, 50, 6, fill) + rect(x + 15, 47, 18, 5, fill, 2) + [64, 77, 90].slice(0, 3 - (i % 2)).map((y) => circle(x + 4, y + 2, 2.8, 'none', 'stroke="#54616a" stroke-width="1.6"') + rect(x + 11, y, 22, 4, '#c9b4ad', 2)).join('')).join('')
     + line('M346 46h76', STEEL_LOW, 5) + line('M362 46v44', OAK, 6) + circle(362, 96, 11, OAK) + line('M384 46v34', STEEL, 5) + path('M373 78h22v24q0 5-5 5h-12q-5 0-5-5z', STEEL) + line('M379 84v16M384 84v16M389 84v16', STEEL_LOW, 2.4) + line('M408 46v30', STEEL, 5) + path('M397 76h22a11 11 0 0 1-22 0z', STEEL)

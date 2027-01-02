@@ -26,23 +26,23 @@
 
 /* Wobbo, close and from a distance. */
 #wobbo { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.shade { fill: #3a1420; opacity: 0.2; }
-.arms { stroke: #ec6250; stroke-width: 8; }
-.skin { fill: #ff7e67; }
-.belly { fill: #ec6250; opacity: 0.55; }
-.blush { fill: #f4543f; opacity: 0.3; }
-.ink { stroke: #3a1420; stroke-width: 6.2; }
-.dot, .mouth { fill: #3a1420; }
-.tongue { stroke: #ff7e67; stroke-width: 5; opacity: 0; }
-.shine { fill: #ffd9cf; }
+.shade { fill: #43190f; opacity: 0.2; }
+.arms { stroke: #f27650; stroke-width: 8; }
+.skin { fill: #ffa566; }
+.belly { fill: #f27650; opacity: 0.55; }
+.blush { fill: #ee4f5e; opacity: 0.26; }
+.ink { stroke: #43190f; stroke-width: 6.2; }
+.dot, .mouth { fill: #43190f; }
+.tongue { stroke: #ffa566; stroke-width: 5; opacity: 0; }
+.shine { fill: #fff3eb; }
 #sparks { stroke-width: 5; }
 /* With the lights out, for the dark theme. */
-.night .skin { fill: #2e111a; }
-.night .belly, .night .blush { fill: #ff7e67; opacity: 0.07; }
-.night .arms { stroke: #2e111a; }
-.night .ink { stroke: #ff8b76; }
-.night .dot, .night .mouth { fill: #ff8b76; }
-.night .shine { fill: #fff1ec; }
+.night .skin { fill: #2f120b; }
+.night .belly, .night .blush { fill: #ffa566; opacity: 0.07; }
+.night .arms { stroke: #2f120b; }
+.night .ink { stroke: #ffa566; }
+.night .dot, .night .mouth { fill: #ffa566; }
+.night .shine { fill: #fdf2eb; }
 .look { transition: transform 0.12s ease-out; }
 #wobbo .blink { transform-box: fill-box; transform-origin: center; animation: blink 6s infinite; }
 
@@ -53,7 +53,7 @@
 .moving .stage:not(.set) { visibility: hidden; }
 .moving .stage { position: sticky; top: 0; }
 /* Safari colors the bar above the page like this, which shouldn't be the sky yet. */
-.moving .stage.close { background: light-dark(#ff7e67, #2e111a); }
+.moving .stage.close { background: light-dark(#ffa566, #2f120b); }
 .moving .show::after { content: ''; display: block; height: 150vh; height: 150svh; }
 .moving .stage .try { opacity: 0; pointer-events: none; }
 .moving .stage.ready .demo { pointer-events: auto; }
@@ -65,7 +65,7 @@
 @keyframes line { from { stroke-dashoffset: 1.05; opacity: 0; } 5% { opacity: 1; } to { stroke-dashoffset: 0; } }
 
 /* The day ends at the bottom of the page. */
-.evening { --far: light-dark(#7d416f, #2c3a63); --mid: light-dark(#4d3160, #1f2c4e); --ink: light-dark(#3a1420, #f3f1e4);
+.evening { --far: light-dark(#7d416f, #2c3a63); --mid: light-dark(#4d3160, #1f2c4e); --ink: light-dark(#43190f, #f3f1e4);
   background: linear-gradient(var(--page), light-dark(#ffd9ad, #22335c) 50%, light-dark(#f08f77, #43507d) 86%); }
 .evening .walls { fill: light-dark(#6d4672, #33436f); }
 .evening .roof { fill: light-dark(#1f1838, #0e172c); }
@@ -163,7 +163,7 @@
 /* The one who sleeps at the bottom. */
 #sleeper { fill: none; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #sleeper .thin { stroke-width: 5; }
-#sleeper .open { fill: #3a1420; transform-box: fill-box; transform-origin: center; transform: scaleY(0); transition: transform 0.22s; }
+#sleeper .open { fill: #43190f; transform-box: fill-box; transform-origin: center; transform: scaleY(0); transition: transform 0.22s; }
 #sleeper .shut, #sleeper .brow, #sleeper .hum, #sleeper .grumble { transition: opacity 0.2s; }
 #sleeper .brow, #sleeper .grumble { opacity: 0; }
 #sleeper .zz { stroke: #cfd6ea; stroke-width: 3.3; transition: opacity 0.3s; }
@@ -174,8 +174,8 @@
 #sleeper.wide-awake .hum { opacity: 1; }
 #bubble { opacity: 0; transform: translateY(12px); transition: opacity 0.25s, transform 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); pointer-events: none; }
 #bubble.on { opacity: 1; transform: none; }
-#bubble path { fill: #fffaf6; }
-#mumble { font: 600 26px Figtree, sans-serif; fill: #3a1420; }
+#bubble path { fill: #fefaf8; }
+#mumble { font: 600 26px Figtree, sans-serif; fill: #43190f; }
 @media (prefers-reduced-motion: no-preference) {
   .breath { transform-box: fill-box; transform-origin: 50% 100%; animation: breath 4.5s ease-in-out infinite; }
   .zz path { animation: float 4.5s ease-in-out infinite; }
@@ -189,7 +189,7 @@
 /* Planning a day, with cards. */
 .plan { position: relative; min-height: 24.75rem; display: grid; grid-template-rows: 1fr auto; gap: 1.375rem; touch-action: pan-y; }
 .pile { position: relative; min-height: 16.375rem; }
-.card { position: absolute; inset: 0; margin: auto; width: min(100%, 30.625rem); height: 14.125rem; background: light-dark(#fff, #41202b); border-radius: 1.5rem; padding: 1.5rem 1.625rem; box-shadow: 0 0 0 1px var(--line), 0 16px 40px light-dark(#7a2c1a24, #0007); display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; cursor: grab; transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 0.3s; }
+.card { position: absolute; inset: 0; margin: auto; width: min(100%, 30.625rem); height: 14.125rem; background: light-dark(#fff, #422219); border-radius: 1.5rem; padding: 1.5rem 1.625rem; box-shadow: 0 0 0 1px var(--line), 0 16px 40px light-dark(#7a2c1a24, #0007); display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; cursor: grab; transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 0.3s; }
 .card.held { transition: none; cursor: grabbing; }
 .card b { font: 400 clamp(1.5rem, 2.4vw, 1.875rem)/1.15 var(--serif); }
 .card small { font-size: 1rem; color: var(--soft); margin-bottom: 0.5rem; }
@@ -201,9 +201,9 @@
 .choices button:first-child { background: var(--button); color: var(--on-button); box-shadow: none; }
 .choices button:hover { filter: brightness(1.08); }
 .tally { display: flex; justify-content: center; gap: 0.4375rem; min-height: 1.875rem; align-items: center; color: var(--soft); font-size: 1rem; }
-.tally u { width: 1.875rem; height: 0.625rem; border-radius: 0.5625rem; background: light-dark(#e9c9bf, #55303a); transition: background 0.3s; }
+.tally u { width: 1.875rem; height: 0.625rem; border-radius: 0.5625rem; background: light-dark(#e5cbbb, #563229); transition: background 0.3s; }
 .tally u.on { background: var(--green); }
-.tally u.over { background: #ff7e67; }
+.tally u.over { background: #ffa566; }
 .plan .end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; animation: drop 0.5s; }
 .plan .end img { width: 9.375rem; }
 .plan .end { font-size: 1.0625rem; }

@@ -4,20 +4,20 @@
 
 :root {
   color-scheme: light dark;
-  --page: light-dark(#fff8f5, #1e0c13);
-  --ink: light-dark(#3a1420, #ffe6de);
-  --soft: light-dark(#76505a, #cfa8a3);
-  --line: light-dark(#f0d9d1, #47232d);
-  --card: light-dark(#fff, #2c141c);
+  --page: light-dark(#fef8f5, #1f0d08);
+  --ink: light-dark(#43190f, #fce8db);
+  --soft: light-dark(#775248, #caac99);
+  --line: light-dark(#eddacf, #48251c);
+  --card: light-dark(#fff, #2d150f);
   /* Behind Wobbo's face, and the face itself. */
-  --skin: light-dark(#ff8b76, #2e111a);
-  --skin-low: light-dark(#ff7a63, #260d15);
-  --face: light-dark(#3a1420, #ff8b76);
-  --on-skin: light-dark(#3a1420, #ffe6de);
-  --button: light-dark(#3a1420, #ff8b76);
-  --on-button: light-dark(#fff1ec, #3a1420);
-  --teal: light-dark(#1f6f73, #12474b);
-  --green: light-dark(#23704f, #6cc3a3);
+  --skin: light-dark(#ffa566, #2f120b);
+  --skin-low: light-dark(#ffa261, #270e08);
+  --face: light-dark(#43190f, #ffa566);
+  --on-skin: light-dark(#43190f, #fce8db);
+  --button: light-dark(#43190f, #ffa566);
+  --on-button: light-dark(#fdf2eb, #43190f);
+  --plum: light-dark(#673459, #43223b);
+  --green: light-dark(#4c6b35, #a9c98a);
   --serif: 'Young Serif', Georgia, serif;
   /* Everything grows along on a very large screen. Smaller than 1440p, this is the usual size. */
   font-size: max(16px, min(0.75vw, 1.3333vh));
@@ -54,13 +54,13 @@ nav .logo { margin-right: auto; font: 400 1.5625rem/1 var(--serif); display: fle
 nav .logo:hover { text-decoration: none; }
 nav[aria-label=Pages] a { transition: color 0.2s; }
 .badge { width: 2.125rem; height: auto; flex: none; transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.6, 1); }
-.badge rect { fill: #ff7e67; transition: fill 0.2s; }
-.badge circle { fill: #3a1420; transform-box: fill-box; transform-origin: center; }
-.badge path { fill: none; stroke: #3a1420; stroke-width: 40; stroke-linecap: round; stroke-linejoin: round; }
+.badge rect { fill: #ffa566; transition: fill 0.2s; }
+.badge circle { fill: #43190f; transform-box: fill-box; transform-origin: center; }
+.badge path { fill: none; stroke: #43190f; stroke-width: 40; stroke-linecap: round; stroke-linejoin: round; }
 /* Lights up and blinks. Pressing and letting go are other animations, so he blinks again for those. */
 nav[aria-label=Pages] a:is(:hover, :focus-visible) { color: oklch(from currentColor calc(l + 0.13) calc(c * 1.5) h); }
 nav .logo:is(:hover, :focus-visible) .badge { transform: rotate(-4deg) scale(1.07); }
-nav .logo:is(:hover, :focus-visible) rect { fill: #ffa08e; }
+nav .logo:is(:hover, :focus-visible) rect { fill: #fec29b; }
 nav .logo:is(:hover, :focus-visible) circle { animation: logo-blink 0.4s 0.08s; }
 nav .logo:active .badge { transform: scale(0.95); }
 nav .logo:active circle { animation: logo-shut 0.12s forwards; }
@@ -81,9 +81,9 @@ nav .logo:active circle { animation: logo-shut 0.12s forwards; }
 .face { position: absolute; width: min(54vw, 53.75rem, max(26.25rem, 121vh - 7.5rem)); right: max(1vw, calc(50vw - 47.5rem)); bottom: clamp(1.5rem, 5vh, 3.75rem); overflow: visible; }
 .face .line { fill: none; stroke: var(--face); stroke-width: 70; stroke-linecap: round; stroke-linejoin: round; }
 /* Barely there, so that they don't distract from the face. */
-.face .cheek { fill: light-dark(#f4543f2e, #ff7e671a); }
+.face .cheek { fill: light-dark(#ee4f5e31, #ffa5661a); }
 .face .eye { fill: var(--face); }
-.face .shine { fill: light-dark(#ffd9cf, #fff1ec); }
+.face .shine { fill: light-dark(#fff3eb, #fdf2eb); }
 #look { transition: transform 0.12s ease-out; }
 .blink { transform-box: fill-box; transform-origin: center; animation: blink 6s 2.5s infinite; }
 @keyframes blink { 0%, 95.5%, 100% { transform: none; } 97.7% { transform: scaleY(0.08); } }
@@ -95,7 +95,7 @@ nav .logo:active circle { animation: logo-shut 0.12s forwards; }
 .try .wide { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(1.75rem, 5vw, 5rem); align-items: start; }
 .demo { background: var(--card); border-radius: 1.625rem; box-shadow: 0 1px 0 var(--line), 0 24px 60px light-dark(#7a2c1a1f, #0006); padding: clamp(0.875rem, 2vw, 1.5rem); }
 .demo form { display: flex; gap: 0.5rem; border-radius: 1rem; background: var(--page); box-shadow: inset 0 0 0 2px var(--line); padding: 0.375rem; }
-.demo form:focus-within { box-shadow: inset 0 0 0 2.5px #ff7e67; }
+.demo form:focus-within { box-shadow: inset 0 0 0 2.5px #ffa566; }
 .field { position: relative; flex: 1; overflow: hidden; }
 .field > * { font: 500 clamp(1.0625rem, 1.7vw, 1.3125rem)/1.4 Figtree, system-ui, sans-serif; letter-spacing: 0; padding: 0.75rem; white-space: pre; }
 /* The field cuts off its text at the padding, so the tags end there too. */
@@ -119,7 +119,7 @@ mark { color: transparent; background: var(--tone); border-radius: 3px; box-shad
 #demo-list small { display: flex; flex-wrap: wrap; gap: 0 0.875rem; font-size: 0.9375rem; color: var(--soft); }
 #demo-list small .when { color: var(--green); font-weight: 600; }
 #demo-list .done b { text-decoration: line-through; color: var(--soft); }
-.check { --dot: light-dark(#8a7479, #a98a8b); flex: none; position: relative; width: 1.4375rem; height: 1.4375rem; margin-top: 1px; padding: 0; border: 2px solid var(--dot); border-radius: 50%; background: color-mix(in srgb, var(--dot) 13%, transparent); cursor: pointer; }
+.check { --dot: light-dark(#8b7570, #a58e7f); flex: none; position: relative; width: 1.4375rem; height: 1.4375rem; margin-top: 1px; padding: 0; border: 2px solid var(--dot); border-radius: 50%; background: color-mix(in srgb, var(--dot) 13%, transparent); cursor: pointer; }
 /* Easier to tap than it looks. */
 .check::before { content: ''; position: absolute; inset: -0.75rem; }
 .p1 { --dot: light-dark(#cf3e40, #f07b79); }
@@ -134,37 +134,37 @@ mark { color: transparent; background: var(--tone); border-radius: 3px; box-shad
 .pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(1.75rem, 5vw, 5rem); align-items: center; }
 .screen { border-radius: clamp(0.5rem, 1.2vw, 1rem); box-shadow: 0 0 0 1px var(--line), 0 24px 60px light-dark(#7a2c1a26, #0008); }
 /* In percentages, so that the corners fit the picture at every size. */
-.phone { display: flow-root; position: relative; background: light-dark(#2a1117, #0b0406); border-radius: 12.5% / 5.8%; box-shadow: 0 0 0 1px light-dark(#2a1117, #6a4149), 0 24px 60px light-dark(#7a2c1a40, #000a); }
+.phone { display: flow-root; position: relative; background: light-dark(#2a120c, #0b0403); border-radius: 12.5% / 5.8%; box-shadow: 0 0 0 1px light-dark(#2a120c, #6b4339), 0 24px 60px light-dark(#7a2c1a40, #000a); }
 .phone img { width: 94%; margin: 3%; border-radius: 10.2% / 4.6%; }
 /* The camera. */
-.phone::after { content: ''; position: absolute; top: 2.85%; left: 50%; width: 5.4%; aspect-ratio: 1; translate: -50%; border-radius: 50%; background: #0b0406; }
+.phone::after { content: ''; position: absolute; top: 2.85%; left: 50%; width: 5.4%; aspect-ratio: 1; translate: -50%; border-radius: 50%; background: #0b0403; }
 .both { position: relative; padding: 0 9% 5% 0; }
 .both .phone { position: absolute; right: 0; bottom: 0; width: 25%; }
 
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.75rem, 4vw, 4rem); margin-top: clamp(2.25rem, 4vw, 3.75rem); }
 .three img { width: 8rem; margin: 0 0 0.875rem -0.75rem; }
 .three p { color: var(--soft); margin-top: 0.375rem; }
-.tinted { background: light-dark(#ffe9e2, #2a121a); }
+.tinted { background: light-dark(#fcebdf, #2b130d); }
 
-.teal { background: var(--teal); color: #fff6df; }
-.teal .text p { color: #d5e6df; }
-.teal p + p { margin-top: 0.75rem; }
-.teal .button { background: #ffc94d; color: #3a1420; }
-.tablet { background: #17211f; padding: clamp(0.5rem, 1.1vw, 1rem); border-radius: clamp(0.875rem, 2vw, 1.75rem); box-shadow: 0 4px 0 #0c1413, 12px 20px 0 #0003; }
+.plum { background: var(--plum); color: #fff6df; }
+.plum .text p { color: #eadbe4; }
+.plum p + p { margin-top: 0.75rem; }
+.plum .button { background: #ffd27a; color: #43190f; }
+.tablet { background: #1f1a16; padding: clamp(0.5rem, 1.1vw, 1rem); border-radius: clamp(0.875rem, 2vw, 1.75rem); box-shadow: 0 4px 0 #16110d, 12px 20px 0 #0003; }
 .tablet img { border-radius: clamp(0.4375rem, 1vw, 0.875rem); }
 
-.home { background: light-dark(#3a1420, #14070c); color: #ffe6de; }
-.home .text p, .home dd { color: #dbb0a8; }
-.home .button { background: #ff8b76; color: #3a1420; }
+.home { background: light-dark(#43190f, #150705); color: #fce8db; }
+.home .text p, .home dd { color: #d6b49e; }
+.home .button { background: #ffa566; color: #43190f; }
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.625rem clamp(1.5rem, 3vw, 3rem); margin: 0; }
 dt { font-weight: 700; font-size: 1.1875rem; }
 dd { margin: 3px 0 0; }
-.code { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.5625rem 0.5625rem 0.5625rem 1.25rem; background: light-dark(#270b14, #26111a); color: #ffe6de; border-radius: 1rem; margin-top: 1.25rem; }
-.home .code { background: #250a13; }
+.code { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.5625rem 0.5625rem 0.5625rem 1.25rem; background: light-dark(#280c06, #28120d); color: #fce8db; border-radius: 1rem; margin-top: 1.25rem; }
+.home .code { background: #260b06; }
 .code pre { flex: 1; margin: 0; padding: 0.625rem 0; white-space: pre-wrap; }
 .code code { font-size: 0.84em; }
-.code button { flex: none; min-height: 2.75rem; border: 0; border-radius: 0.625rem; background: #4a2029; color: inherit; font: 600 0.9375rem Figtree, system-ui, sans-serif; padding: 0 1rem; cursor: pointer; }
-.code button:hover { background: #64303b; }
+.code button { flex: none; min-height: 2.75rem; border: 0; border-radius: 0.625rem; background: #4b2218; color: inherit; font: 600 0.9375rem Figtree, system-ui, sans-serif; padding: 0 1rem; cursor: pointer; }
+.code button:hover { background: #653226; }
 
 .more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.875rem clamp(1.75rem, 4vw, 4rem); margin-top: clamp(2rem, 4vw, 3.25rem); }
 .more p { color: var(--soft); font-size: 1.0625rem; }
@@ -174,7 +174,7 @@ dd { margin: 3px 0 0; }
 .sky .wide { position: relative; z-index: 1; }
 .sky .lead { margin-inline: auto; text-wrap: balance; }
 .sky .buttons { justify-content: center; }
-.sky .button { background: #ff7e67; color: #3a1420; }
+.sky .button { background: #ffa566; color: #43190f; }
 .sky .button.plain { background: #fff; color: #0f2c3b; box-shadow: none; }
 /* Always as wide as the page or wider, with Wobbo and the house in view on a phone. */
 .land { position: absolute; bottom: -1px; left: calc((100vw - var(--scene)) * 0.72); width: var(--scene); max-width: none; height: auto; }
@@ -209,9 +209,9 @@ footer p { margin-right: auto; font-size: 1rem; }
 
 /* The page for people who run it. */
 /* Dark in light mode too, as Wobbo can't be seen on his own color. */
-.top { background: linear-gradient(#4a1b29, #3a1420); color: #ffe6de; }
-@media (prefers-color-scheme: dark) { .top { background: linear-gradient(#2e111a, #260d15); } }
-.top .button { background: #ff8b76; color: #3a1420; }
+.top { background: linear-gradient(#4b1d12, #43190f); color: #fce8db; }
+@media (prefers-color-scheme: dark) { .top { background: linear-gradient(#2f120b, #270e08); } }
+.top .button { background: #ffa566; color: #43190f; }
 .top .words { padding: clamp(1.25rem, 5vw, 4rem) max(5vw, 1.125rem) 0; }
 .top .words > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.5rem; align-items: end; }
 .top .words > div > div { padding-bottom: clamp(2.5rem, 5vw, 4.5rem); }

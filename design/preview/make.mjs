@@ -6,7 +6,7 @@ const { chromium } = createRequire(`${process.cwd()}/`)('@playwright/test')
 const at = (path) => new URL(`../../${path}`, import.meta.url)
 const font = readFileSync(at('website/assets/young-serif.woff2')).toString('base64')
 
-const INK = '#3A1420', CORAL = '#FF8B76', DEEP = '#F0705C', CREAM = '#FFF6EE'
+const INK = '#43190F', CORAL = '#FFA566', DEEP = '#F27650', CREAM = '#FFF6EE'
 const face = (x, y, size, color = INK) => `<g transform="translate(${x} ${y}) scale(${size / 512})" fill="none" stroke="${color}" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
   <circle cx="172" cy="206" r="34" fill="${color}" stroke="none"/><path d="M282 206l34 34 68-76M150 316c50 74 162 74 212 0"/></g>`
 const task = (x, y, width, done, color = INK, size = 1) => `<g transform="translate(${x} ${y}) scale(${size})" stroke-linecap="round" stroke-linejoin="round" fill="none">
@@ -23,7 +23,7 @@ const wall = `<path d="M292 92L190 150M292 92L394 150" stroke="${INK}" stroke-wi
 const invite = `<g transform="rotate(-4 290 330)">
   <path d="M84 268L290 120L496 268V520H84z" fill="${DEEP}" stroke="${DEEP}" stroke-width="36" stroke-linejoin="round"/>
   <rect x="130" y="88" width="320" height="380" rx="26" fill="${CREAM}"/>${face(170, 92, 240)}
-  <path d="M84 284L290 418L496 284V520H84z" fill="#FFB3A3" stroke="#FFB3A3" stroke-width="36" stroke-linejoin="round"/>
+  <path d="M84 284L290 418L496 284V520H84z" fill="#FED3B7" stroke="#FED3B7" stroke-width="36" stroke-linejoin="round"/>
   <path d="M84 284L290 418L496 284" fill="none" stroke="${INK}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/></g>`
 // The drawing is in the middle of the left side, and the text with the logo below it in the
 // middle of its height. With a name, the server draws that in the same way, see src/preview.rs.

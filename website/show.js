@@ -75,7 +75,7 @@
   const MOUTH = [points('43 74 51 86 69 86 77 74 69 86 51 86 43 74'), points('44 71 54 71 66 71 76 71 76 95 44 95 44 71')]
   const all = (name) => [...land.querySelectorAll(name)]
   const [lefts, rights, mouths, tongues] = ['.left', '.right', '.mouth', '.tongue'].map(all)
-  const COLORS = ['#ffc94d', '#4fb286', '#6c8cf5', '#fff', '#ff7e67', '#b98af0']
+  const COLORS = ['#ffc94d', '#4fb286', '#6c8cf5', '#fff', '#ffa566', '#b98af0']
   let joy = 0, want = 0, jump = -1, high = 0, squash = 0, sparks = []
 
   /** Moves all of that a bit further, and returns whether there is more to come. */

@@ -6,8 +6,8 @@
 .astray main { max-width: calc(77.5rem + max(10vw, 2.25rem)); padding: clamp(1.75rem, 7vh, 5.625rem) max(5vw, 1.125rem) 0; }
 .astray .lead { max-width: 34ch; margin-bottom: 1.625rem; min-height: 2.8em; }
 .astray h1 { max-width: 12ch; }
-.astray .button { background: #ff8b76; color: #3a1420; }
-.sign { font: 400 38px 'Young Serif', serif; fill: #3a1420; }
+.astray .button { background: #ffa566; color: #43190f; }
+.sign { font: 400 38px 'Young Serif', serif; fill: #43190f; }
 .woods .walls { fill: #f3dfd3; } .woods .roof { fill: #c4573c; } .woods .lit { fill: #ffc95c; }
 #home { cursor: pointer; outline: none; }
 @media (prefers-reduced-motion: no-preference) {

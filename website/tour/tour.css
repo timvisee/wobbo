@@ -1,6 +1,6 @@
 /* The tour, see "The tour" in docs/development.md. */
 /* Only the face on the light header, which is almost the color of the icon. */
-.badge rect { fill: light-dark(#ff7e6700, #ff7e67); }
+.badge rect { fill: light-dark(#ffa56600, #ffa566); }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* One that is hidden isn't loaded either. */
 .shot, .stop { display: none; }
@@ -13,19 +13,19 @@
 .entrance > .wide { padding-inline: max(5vw, 1.125rem); max-width: calc(77.5rem + 2 * max(5vw, 1.125rem)); }
 .house { display: block; width: 100%; max-width: 37.5rem; justify-self: end; overflow: visible; }
 .house a { cursor: pointer; outline: none; }
-.house .earth { fill: light-dark(#f4745d, #1f0a11); }
-.house .wall { fill: light-dark(#fff8f5, #5a2a36); }
+.house .earth { fill: light-dark(#f27650, #200b06); }
+.house .wall { fill: light-dark(#fef8f5, #5b2c21); }
 /* Below the ground there is less light. */
-.house .wall.under { fill: light-dark(#7d4b3d, #34141d); }
+.house .wall.under { fill: light-dark(#7d4b3e, #35150e); }
 .house .room.under { fill: light-dark(#cf9f88, #ba8449); }
-.house .roof, .house .chimney { fill: light-dark(#3a1420, #120609); }
+.house .roof, .house .chimney { fill: light-dark(#43190f, #120604); }
 .house .room { fill: light-dark(#ffe3d3, #f6c36a); transition: fill 0.25s; }
 .house a:hover .room, .house a:focus-visible .room { fill: light-dark(#ffd36b, #ffe2a6); }
-.house a:focus-visible .room { stroke: #3a1420; stroke-width: 4; }
+.house a:focus-visible .room { stroke: #43190f; stroke-width: 4; }
 .house .things { transition: transform 0.25s ease-out; transform-box: fill-box; transform-origin: 50% 100%; }
 .house a:hover .things { transform: translateY(-3px) rotate(-1.5deg); }
-.house text { fill: #3a1420; font: 700 17px Figtree, system-ui, sans-serif; text-anchor: middle; }
-.smoke circle { fill: light-dark(#fff8f5, #6a4149); opacity: 0; }
+.house text { fill: #43190f; font: 700 17px Figtree, system-ui, sans-serif; text-anchor: middle; }
+.smoke circle { fill: light-dark(#fef8f5, #6b4339); opacity: 0; }
 .dweller { transform: translate(300px, 164px); transition: transform 0.7s cubic-bezier(0.5, -0.1, 0.4, 1.25); pointer-events: none; }
 
 /* The devices stand half outside. */
@@ -37,17 +37,17 @@
 .desk { --wall: light-dark(#fff0cf, #2b2112); }
 .workshop { --wall: light-dark(#e3eefb, #131f33); }
 .living { --wall: light-dark(#d8ece6, #0f2b2d); }
-.wardrobe { --wall: light-dark(#ffe0d8, #351620); }
+.wardrobe { --wall: light-dark(#fbe2d3, #361710); }
 .kitchen { --wall: light-dark(#e9f1d6, #1f2913); }
 .attic { --wall: light-dark(#ece4f7, #221a33); }
 .cellar { --wall: light-dark(#e6e3df, #1d2126); }
 .door { --wall: light-dark(#d5eaf6, #12283a); }
-.in { position: relative; overflow-x: clip; --iron: light-dark(#3a1420, #84505e); --floor: light-dark(#3a142014, #ffffff12); }
+.in { position: relative; overflow-x: clip; --iron: light-dark(#43190f, #865246); --floor: light-dark(#43190f14, #ffffff12); }
 /* The scene stands on a floor that goes from wall to wall. */
 .sign { position: relative; display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: clamp(1.25rem, 4vw, 4rem); align-items: end; }
 .sign > div { padding-bottom: clamp(1.75rem, 4vw, 3.75rem); }
 .sign::after { content: ''; position: absolute; top: 100%; left: -50vw; right: -50vw; height: 0.625rem; background: var(--floor); }
-.sign p:first-child { display: inline-block; font-weight: 700; font-size: 1rem; padding: 0.3125rem 0.875rem 0.375rem; margin-bottom: 1.125rem; border-radius: 0.5rem; background: light-dark(#3a1420, #ffe6de); color: light-dark(#fff1ec, #3a1420); rotate: -1.6deg; }
+.sign p:first-child { display: inline-block; font-weight: 700; font-size: 1rem; padding: 0.3125rem 0.875rem 0.375rem; margin-bottom: 1.125rem; border-radius: 0.5rem; background: light-dark(#43190f, #fce8db); color: light-dark(#fdf2eb, #43190f); rotate: -1.6deg; }
 .sign .lead { color: var(--soft); max-width: 44ch; margin-top: 0.875rem; }
 .further { margin-top: 0.875rem; }
 .scene text { -webkit-user-select: none; user-select: none; font-family: Figtree, system-ui, sans-serif; font-weight: 700; }
@@ -96,15 +96,15 @@
 .map { position: fixed; z-index: 4; right: 0.875rem; bottom: 1.125rem; width: 5.125rem; opacity: 0; translate: 0 20px; pointer-events: none; transition: opacity 0.3s, translate 0.3s; view-transition-name: map; padding: 0; }
 .map.on { opacity: 1; translate: none; pointer-events: auto; }
 .map .house { filter: drop-shadow(0 6px 16px #0004); }
-.map .room { fill: light-dark(#e9c7bb, #43202a); }
+.map .room { fill: light-dark(#e5c9b7, #442219); }
 .map .house a:hover .room { fill: light-dark(#ffe3d3, #7d4450); }
-.map .room.under { fill: light-dark(#c39a88, #2c1119); }
+.map .room.under { fill: light-dark(#bf9c85, #2d120c); }
 .map .house a.here .room { fill: #ffd36b; }
 .map .house { overflow: visible; }
-.map .smoke circle { fill: light-dark(#8f7a78, #cdb6b0); transform-box: fill-box; transform-origin: 50% 50%; }
+.map .smoke circle { fill: light-dark(#8f7b75, #cab8ac); transform-box: fill-box; transform-origin: 50% 50%; }
 .map .things { opacity: 0.35; }
 .map a.here .things { opacity: 1; }
-.map .wall { fill: light-dark(#fff8f5, #2a1018); }
+.map .wall { fill: light-dark(#fef8f5, #2b110b); }
 .map .dweller { scale: none; }
 @media (min-width: 1560px) { .map { width: 8.25rem; right: 1.25rem; } }
 @media (max-width: 1399px), (max-height: 560px) { .map { display: none; } }
@@ -240,10 +240,10 @@
 .keys .stars { display: block; fill: light-dark(#fff0, #fffc); }
 .home-again { outline: none; }
 .home-again:hover .room, .home-again:focus-visible .room { fill: light-dark(#ffd36b, #ffe2a6); }
-.home-again:focus-visible .wall { stroke: #ff7e67; stroke-width: 10; }
+.home-again:focus-visible .wall { stroke: #ffa566; stroke-width: 10; }
 
 /* The switch stays within reach of a thumb. */
-.switch { position: fixed; z-index: 5; bottom: max(1rem, env(safe-area-inset-bottom)); left: 50%; translate: -50%; width: max-content; display: flex; gap: 0.25rem; padding: 0.3125rem; border-radius: 6.1875rem; background: #3a1420; color: #ffe6de; box-shadow: 0 0 0 1px #ffffff26, 0 14px 40px #0006; view-transition-name: switch; }
+.switch { position: fixed; z-index: 5; bottom: max(1rem, env(safe-area-inset-bottom)); left: 50%; translate: -50%; width: max-content; display: flex; gap: 0.25rem; padding: 0.3125rem; border-radius: 6.1875rem; background: #43190f; color: #fce8db; box-shadow: 0 0 0 1px #ffffff26, 0 14px 40px #0006; view-transition-name: switch; }
 .switch[hidden] { display: none; }
 /* Stays for someone who uses the keyboard in it. */
 .switch:not(.on, :has(:focus-visible)) { visibility: hidden; opacity: 0; translate: -50% 24px; }
@@ -254,16 +254,16 @@ fieldset svg { flex: none; }
 fieldset input { position: absolute; opacity: 0; pointer-events: none; }
 fieldset span { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1.0625rem; border-radius: 6.1875rem; font-weight: 600; font-size: 1rem; transition: background-color 0.2s; }
 fieldset label:hover span { background: #ffffff1a; }
-fieldset input:checked + span { background: #ff8b76; color: #3a1420; }
-fieldset input:focus-visible + span { outline: 3px solid #ffe6de; outline-offset: 2px; }
+fieldset input:checked + span { background: #ffa566; color: #43190f; }
+fieldset input:focus-visible + span { outline: 3px solid #fce8db; outline-offset: 2px; }
 .switch button, dialog button { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
 .switch button:hover, dialog button:hover { background: #ffffff1f; }
-.theme[aria-pressed=true], .theme[aria-pressed=true]:hover { background: #ffc94d; color: #3a1420; }
+.theme[aria-pressed=true], .theme[aria-pressed=true]:hover { background: #ffc94d; color: #43190f; }
 
 /* Larger. */
-dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; margin: 0; padding: 0.75rem max(0.75rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-bottom)); background: #1a080fF2; color: #ffe6de; overflow: hidden; }
+dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; margin: 0; padding: 0.75rem max(0.75rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-bottom)); background: #1b0905F2; color: #fce8db; overflow: hidden; }
 dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0.75rem; }
-dialog::backdrop { background: #1a080f; }
+dialog::backdrop { background: #1b0905; }
 /* What you choose is in the middle, if the button to close leaves space for that. */
 .bar { display: grid; grid-template-columns: 1fr auto auto 1fr; gap: 0.25rem; align-items: center; min-height: 2.75rem; }
 .bar fieldset { grid-column: 2; }
@@ -276,7 +276,7 @@ dialog::backdrop { background: #1a080f; }
 #large-picture .phone img { border-radius: 2.125rem; }
 .what { text-align: center; max-width: 60ch; margin-inline: auto; }
 .what h2 { font-size: 1.625rem; }
-.what p { margin-top: 0.25rem; color: #dbb0a8; }
+.what p { margin-top: 0.25rem; color: #d6b49e; }
 
 @media (max-width: 860px) {
   .welcome { grid-template-columns: minmax(0, 1fr); }

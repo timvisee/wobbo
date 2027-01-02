@@ -21,31 +21,31 @@
 
 <!-- Every part is always there, so that one mood can turn into another. -->
 <svg class="mascot {mood}" viewBox="0 0 120 120" width={size} height={size} aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-  <ellipse class="shadow" cx="60" cy="106" rx="27" ry="4" fill="#3A1420" opacity="0.13" />
+  <ellipse class="shadow" cx="60" cy="106" rx="27" ry="4" fill="#43190F" opacity="0.13" />
   <!-- One for each thing that moves him, so that these never get in each other's way. -->
   <g class="pose"><g class="breath"><g class="body">
-    <g stroke="#EC6250" stroke-width="8">
+    <g stroke="#F27650" stroke-width="8">
       <path class="arm" d={mood === 'happy' ? 'M28 60q-13 -7 -15 -22' : 'M27 70q-11 4 -13 14'} /><g class="right-arm"><path class="arm" d={ARMS[mood] ?? 'M93 70q11 4 13 14'} /></g>
     </g>
-    <path d="M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z" fill="#FF7E67" />
-    <path d="M22.3 70C25 93 39 105 60 105S95 93 97.7 70C92 88 78 96 60 96S28 88 22.3 70Z" fill="#EC6250" opacity="0.55" />
-    <g fill="#F4543F" opacity="0.35"><ellipse cx="35" cy="71" rx="5.5" ry="3.8" /><ellipse cx="85" cy="71" rx="5.5" ry="3.8" /></g>
-    <g stroke="#3A1420" stroke-width="6.2">
+    <path d="M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z" fill="#FFA566" />
+    <path d="M22.3 70C25 93 39 105 60 105S95 93 97.7 70C92 88 78 96 60 96S28 88 22.3 70Z" fill="#F27650" opacity="0.55" />
+    <g fill="#EE4F5E" opacity="0.26"><ellipse cx="35" cy="71" rx="5.5" ry="3.8" /><ellipse cx="85" cy="71" rx="5.5" ry="3.8" /></g>
+    <g stroke="#43190F" stroke-width="6.2">
       <path class={['part', { on: mood !== 'sleepy' && mood !== 'puzzled' && mood !== 'working' }]} d="M64 56l5.6 5.6L81 49" />
       <path class={['part', { on: mood === 'sleepy' }]} d="M39 57q6 5 12 0M69 57q6 5 12 0" stroke-width="5" />
       <path class={['part', { on: mood === 'puzzled' }]} d="M73 43q6-5 12-1" stroke-width="4.5" />
       <path class={['part mouth', { on: mood === 'hello' || mood === 'calm' || mood === 'working' }]} d="M43 74c8 12 26 12 34 0" />
       <path class={['part mouth', { on: mood === 'sleepy' }]} d="M55 77q5 3 10 0" stroke-width="5" />
       <path class={['part mouth', { on: mood === 'puzzled' }]} d="M50 79q5-6 10-1t10-2" stroke-width="5" />
-      <g class={['part mouth', { on: mood === 'happy' }]}><path d="M44 71h32c0 12-7 18-16 18s-16-6-16-18Z" fill="#3A1420" stroke-width="4" /><path d="M54 85q6-5 12 0" stroke="#FF7E67" stroke-width="5" /></g>
+      <g class={['part mouth', { on: mood === 'happy' }]}><path d="M44 71h32c0 12-7 18-16 18s-16-6-16-18Z" fill="#43190F" stroke-width="4" /><path d="M54 85q6-5 12 0" stroke="#FFA566" stroke-width="5" /></g>
     </g>
-    <g class={['part lid', { on: mood !== 'sleepy' }]}><circle class="eye" cx="46" cy="56" r="5.6" fill="#3A1420" /></g>
-    <g class={['part lid', { on: mood === 'puzzled' || mood === 'working' }]}><circle class="eye" cx="76" cy="56" r="5.6" fill="#3A1420" /></g>
+    <g class={['part lid', { on: mood !== 'sleepy' }]}><circle class="eye" cx="46" cy="56" r="5.6" fill="#43190F" /></g>
+    <g class={['part lid', { on: mood === 'puzzled' || mood === 'working' }]}><circle class="eye" cx="76" cy="56" r="5.6" fill="#43190F" /></g>
     <g class={['part helmet', { on: mood === 'working' }]}>
       <path d="M29 37C31 19 43 12 60 12s29 7 31 25Z" fill="#FFC94D" /><path d="M23 38h74" stroke="#F0A92E" stroke-width="7" /><path d="M60 13v17" stroke="#F0A92E" stroke-width="7" />
     </g>
   </g></g></g>
-  <g class={['part bits', { on: mood === 'happy' }]} stroke-width="5"><path d="M27 17l3 5" stroke="#FFC94D" /><path d="M60 5v5" stroke="#4FB286" /><path d="M93 17l-3 5" stroke="#6C8CF5" /><path d="M8 24h.1M112 24h.1" stroke="#FF7E67" /></g>
+  <g class={['part bits', { on: mood === 'happy' }]} stroke-width="5"><path d="M27 17l3 5" stroke="#FFC94D" /><path d="M60 5v5" stroke="#4FB286" /><path d="M93 17l-3 5" stroke="#6C8CF5" /><path d="M8 24h.1M112 24h.1" stroke="#FFA566" /></g>
   <g class={['part bits', { on: mood === 'sleepy' }]} stroke="#8E9BB3"><path d="M95 27h8l-8 9h8" stroke-width="3.5" /><path d="M108 10h6l-6 7h6" stroke-width="3" /></g>
   <g class={['part bits', { on: mood === 'puzzled' }]} stroke="#8E9BB3" stroke-width="4.5"><path d="M101 17c0-9 13-9 13 0c0 6-6 5-6 11M108 36h.1" /></g>
 </svg>

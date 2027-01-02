@@ -11,7 +11,7 @@
     spring: { count: 26, colors: ['#ffd3de', '#fff0f4', '#ffb9cc'], size: [3.5, 6], fall: [22, 48], sway: 40, leaf: true },
     autumn: { count: 22, colors: ['#d9652b', '#e8a03a', '#b8432f', '#c98a3c'], size: [5, 9], fall: [35, 70], sway: 46, leaf: true },
   }
-  const COLORS = ['#ffc94d', '#ff7e67', '#8fd8b8', '#9db4ff', '#e3b3ff', '#fff']
+  const COLORS = ['#ffc94d', '#ffa566', '#8fd8b8', '#9db4ff', '#e3b3ff', '#fff']
   type Spark = { x: number; y: number; side: number; down: number }
 
   let canvas = $state<HTMLCanvasElement>()

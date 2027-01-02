@@ -44,8 +44,8 @@ const page = `<!DOCTYPE html>
 <title>Look around in Wobbo</title>
 <meta name="description" content="A tour of Wobbo in pictures: on a computer, on Android and on an iPhone, in light and dark.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#ff8b76" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#2e111a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffa566" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#2f120b" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://wobbo.app/tour/">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
