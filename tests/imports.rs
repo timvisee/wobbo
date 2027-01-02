@@ -601,7 +601,7 @@ async fn leaves_links_of_others_alone() {
         "Plan",
         json!({ "source": "plan", "comments": [{ "content": old }] }),
     );
-    let file = json!({ "projects": [project("wobbo:a", "Party", &[plan.clone()])] });
+    let file = json!({ "projects": [project("wobbo:a", "Party", std::slice::from_ref(&plan))] });
     anna.ok("POST", "/import", file).await;
     let plan_id = id_of(&mut anna, "Plan").await;
     let id = anna.find(&plan_id).await.unwrap()["project_id"]
