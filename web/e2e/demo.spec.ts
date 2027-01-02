@@ -136,3 +136,14 @@ test('the first click selects the name, to type over it', async ({ page, demo })
   await name.click()
   expect(await selected()).toBe(0)
 })
+
+test('a task in the examples goes to planning the day', async ({ page, demo }) => {
+  await page.goto(demo.url)
+  await page.getByRole('button', { name: 'Open a demo account' }).click()
+  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await page.getByText('Have a look around').first().click()
+  // Right here, not next to it.
+  await page.getByRole('link', { name: 'Plan your day', exact: true }).click()
+  await expect(page).toHaveURL(demo.url + '/plan')
+  expect(page.context().pages()).toHaveLength(1)
+})

@@ -144,6 +144,18 @@ async fn opens_with_examples() {
 }
 
 #[tokio::test]
+async fn some_examples_are_done() {
+    let (app, server) = start(|_| {}).await;
+    server.register("admin", None).await;
+    open(&server, "Eva").await;
+    let sql = "SELECT content FROM tasks WHERE completed_at IS NOT NULL ORDER BY content";
+    let done: Vec<String> = sqlx::query_scalar(sql).fetch_all(&app.db).await.unwrap();
+    for name in ["Buy stamps", "Lemons", "Open this task"] {
+        assert!(done.iter().any(|task| task == name), "{name} in {done:?}");
+    }
+}
+
+#[tokio::test]
 async fn everything_is_gone_in_the_end() {
     let (app, server) = start(|_| {}).await;
     let mut admin = server.register("admin", None).await;
@@ -426,4 +438,21 @@ async fn examples_have_no_limits() {
     let users = users["users"].as_array().unwrap();
     let sam = users.iter().find(|user| user["name"] == "Sam").unwrap();
     assert!(sam["projects"].as_i64().unwrap() > 20);
+}
+
+#[tokio::test]
+async fn cleaning_up_ends_them_too() {
+    let (app, server) = start(|_| {}).await;
+    let mut admin = server.register("admin", None).await;
+    let mut eva = open(&server, "Eva").await;
+    end(&app, &mut eva).await;
+    admin.ok("POST", "/admin/jobs/clean-up", Value::Null).await;
+    for _ in 0..400 {
+        // The administrator, Sam and Alex, who have some time left.
+        if count(&app, "users").await == 3 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("it is still there");
 }

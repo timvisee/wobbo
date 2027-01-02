@@ -421,6 +421,12 @@ impl App {
             count += done.rows_affected();
         }
         count += activity::clean_up(&self.db, options.deleted_before(), activity_since).await?;
+        // These also go by themselves, more often than this.
+        count += match self.end_demos().await {
+            Ok(ended) => ended,
+            Err(error) => anyhow::bail!("failed to delete demo accounts: {error:?}"),
+        };
+        count += preview::tidy(self).await;
         Ok(match count {
             0 => "There was nothing to remove".into(),
             1 => "Removed 1 old item".into(),

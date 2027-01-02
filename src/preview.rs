@@ -188,14 +188,16 @@ fn age(file: &Metadata) -> Duration {
 }
 
 /// Delete what is too old, and the oldest when there are too many.
-fn clear(folder: &Path) {
+fn clear(folder: &Path) -> u64 {
+    let mut count = 0;
     let mut left = kept(folder);
     left.sort_by_key(|(_, age)| *age);
     for (i, (path, age)) in left.iter().enumerate() {
-        if *age >= KEEP || i >= MAX_KEPT - 1 {
-            _ = std::fs::remove_file(path);
+        if (*age >= KEEP || i >= MAX_KEPT - 1) && std::fs::remove_file(path).is_ok() {
+            count += 1;
         }
     }
+    count
 }
 
 /// Delete those of a link.
@@ -208,11 +210,11 @@ fn forget(folder: &Path, link: &str) {
     }
 }
 
-/// Delete what is too old, also when nobody asks for any again.
-pub async fn tidy(app: &App) {
-    if let Some(folder) = folder(app) {
-        _ = spawn_blocking(move || clear(&folder)).await;
-    }
+/// Delete what is too old, also when nobody asks for any again. Returns how many.
+pub async fn tidy(app: &App) -> u64 {
+    let Some(folder) = folder(app) else { return 0 };
+    let done = spawn_blocking(move || clear(&folder)).await;
+    done.unwrap_or(0)
 }
 
 fn read(path: &Path) -> Option<Vec<u8>> {

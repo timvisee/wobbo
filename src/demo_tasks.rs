@@ -24,6 +24,8 @@ struct Filler<'a> {
     alex: &'a str,
     zone: Tz,
     today: NaiveDate,
+    /// Where the server is, for links.
+    url: &'a str,
 }
 
 /// Parts of a task that not all of them have.
@@ -113,6 +115,12 @@ impl Filler<'_> {
         task.created_at = self.ago(parts.done.unwrap_or(0) + 3, 9);
         tasks::append(self.conn, &mut task).await?;
         if let Some(at) = done {
+            // Adding it makes it an open one.
+            sqlx::query("UPDATE tasks SET completed_at = $1 WHERE id = $2")
+                .bind(at)
+                .bind(&task.id)
+                .execute(&mut *self.conn)
+                .await?;
             tasks::insert_completion(self.conn, by, &task, at).await?;
         }
         Ok(task.id)
@@ -147,21 +155,36 @@ impl Filler<'_> {
                 },
             )
             .await?;
-        for (name, done) in [
-            ("Open this task", true),
-            ("Check something off", false),
-            ("Add a task, such as “water the plants every friday”", false),
-            ("Drag a card on the board of *Trip to Norway*", false),
+        let plan = format!("[Plan your day]({}/plan), one task at a time", self.url);
+        let sharing = "Open *Share* in a project. With a guest link, others can see or change \
+                       the list without an account. For a screen in the kitchen, make a wall \
+                       display under *Settings, Your data*.";
+        for (name, about, done) in [
+            ("Open this task", "", true),
+            ("Check something off", "", false),
+            (
+                "Add a task, such as “water the plants every friday”",
+                "",
+                false,
+            ),
+            ("Drag a card on the board of *Trip to Norway*", "", false),
+            (&plan, "", false),
+            (
+                "Share *Groceries* with a link, or put it on the wall",
+                sharing,
+                false,
+            ),
         ] {
             let parts = Parts {
                 parent: Some(&welcome),
+                about,
                 done: done.then_some(0),
                 ..Default::default()
             };
             self.task(&inbox, name, parts).await?;
         }
         let parts = Parts {
-            day: Some(0),
+            day: Some(1),
             priority: Some(2),
             labels: &["phone", "quick"],
             ..Default::default()
@@ -354,7 +377,7 @@ impl Filler<'_> {
         }
         let parts = Parts {
             section: Some(arrange),
-            day: Some(0),
+            day: Some(2),
             priority: Some(1),
             who: Some(user),
             ..Default::default()
@@ -499,7 +522,13 @@ impl Filler<'_> {
     }
 }
 
-pub async fn fill(conn: &mut Conn, user: &str, people: [&str; 2], zone: Tz) -> Result<()> {
+pub async fn fill(
+    conn: &mut Conn,
+    user: &str,
+    people: [&str; 2],
+    zone: Tz,
+    url: &str,
+) -> Result<()> {
     let [sam, alex] = people;
     let today = Utc::now().with_timezone(&zone).date_naive();
     for (name, color, favorite) in [
@@ -517,6 +546,7 @@ pub async fn fill(conn: &mut Conn, user: &str, people: [&str; 2], zone: Tz) -> R
         alex,
         zone,
         today,
+        url,
     };
     filler.inbox().await?;
     let home = filler.home().await?;

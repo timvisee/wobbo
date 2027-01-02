@@ -12,7 +12,7 @@
   import RestoreBackup from './RestoreBackup.svelte'
 
   const ABOUT: Record<Job['name'], { icon: IconName; title: string; text: string }> = {
-    'clean-up': { icon: 'trash', title: 'Clean up', text: 'Removes what isn’t kept any longer: old trash and activity, and expired sessions and invites.' },
+    'clean-up': { icon: 'trash', title: 'Clean up', text: 'Removes what isn’t kept any longer: old trash and activity, expired sessions and invites, demo accounts that ended, and pictures for link previews.' },
     backup: { icon: 'archive', title: 'Back up', text: 'Saves a copy of the whole database on the server.' },
     optimize: { icon: 'streak', title: 'Optimize the database', text: 'Frees space and makes it faster. Others have to wait while this runs, usually a few seconds.' },
     webhooks: { icon: 'link', title: 'Send waiting webhooks', text: 'Retries the events that a service didn’t accept earlier.' },

@@ -251,7 +251,7 @@ pub async fn open(
         .execute(&mut *tx)
         .await?;
     let [sam, alex] = find_examples(&mut tx, &demo.email_domain, until).await?;
-    demo_tasks::fill(&mut tx, &id, [&sam, &alex], zone).await?;
+    demo_tasks::fill(&mut tx, &id, [&sam, &alex], zone, &app.config.public_url).await?;
     let action = "Opened a demo account";
     audit::record(&mut tx, Area::Accounts, &id, action).await?;
     let cookie = start_session(&app, &mut tx, &headers, &id).await?;
@@ -426,7 +426,9 @@ impl App {
     }
 
     /// Delete the demo accounts that ended, also when the demo is off by now.
-    pub async fn end_demos(&self) -> Result<()> {
+    /// Returns how many.
+    pub async fn end_demos(&self) -> Result<u64> {
+        let mut count = 0;
         let ended: Vec<String> =
             sqlx::query_scalar("SELECT id FROM users WHERE demo_until <= $1 ORDER BY demo_until")
                 .bind(now())
@@ -448,8 +450,9 @@ impl App {
             tx.commit().await?;
             others.push(id);
             self.hub.notify(others);
+            count += 1;
         }
-        Ok(())
+        Ok(count)
     }
 }
 
