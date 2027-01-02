@@ -73,6 +73,15 @@ fn moved(change: &Change) -> bool {
 
 /// Add entries for everything that changed in a transaction.
 pub async fn record(conn: &mut Conn, actor: &Actor, changes: &[Change]) -> Result<()> {
+    // Someone who deletes their account isn't there anymore by now.
+    let known: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE id = $1")
+        .bind(&actor.user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let actor = &Actor {
+        user_id: known,
+        ..actor.clone()
+    };
     let ids = |is: fn(&Change) -> bool| -> HashSet<&str> {
         let changes = changes.iter().filter(|change| is(change));
         changes.map(|change| change.id.as_str()).collect()

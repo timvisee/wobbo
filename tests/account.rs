@@ -54,6 +54,10 @@ async fn someone_can_delete_their_account() {
     let kept = ben
         .task(json!({ "content": "Stays", "project_id": shared }))
         .await;
+    let ben_id = ben.state().await["user"]["id"].clone();
+    let path = format!("/tasks/{kept}");
+    ben.ok("PATCH", &path, json!({ "assignee_id": ben_id }))
+        .await;
     ben.task(json!({ "content": "Goes", "project_id": own }))
         .await;
     ben.task(json!({ "content": "Goes too" })).await;
@@ -97,6 +101,13 @@ async fn someone_can_delete_their_account() {
     assert_eq!(projects(&state), [("Shared".to_owned(), anna_id)]);
     assert_eq!(anna.find(&kept).await.unwrap()["content"], "Stays");
     assert_eq!(projects(&cleo.state().await).len(), 2);
+    // Also what happened to the tasks by leaving.
+    let history = format!("/tasks/{kept}/activity");
+    let history = anna.ok("GET", &history, NONE).await;
+    assert_eq!(
+        history["entries"][0]["changes"]["assignee_id"]["to"],
+        json!(null)
+    );
     let log = anna.ok("GET", "/admin/log?q=own%20account", NONE).await;
     assert_eq!(log["entries"][0]["user_email"], "ben@example.com");
     // The address is free again.

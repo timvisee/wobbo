@@ -40,6 +40,11 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Fixed
 
+- iOS: tapping a reminder no longer closes the app.
+- iOS: reminders are planned when you allow notifications later on.
+- iOS: adding a task from a list widget uses its list and account.
+- iOS: messages at the bottom no longer stay when they follow each other.
+- The history of a shared project shows what changed when someone deleted their account.
 - Android and iOS: choosing a new password no longer signs out the app itself.
 - Android and iOS: changing your email address says so when you still have to confirm it.
 - A task that repeats until a day no longer stops after once when you move it past that day.
