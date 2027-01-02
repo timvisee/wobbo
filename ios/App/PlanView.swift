@@ -235,7 +235,8 @@ private struct PlanCard: View {
                     Text(count).type(.footnote).foregroundStyle(.secondary)
                 }
                 Text(task.name).type(.title2, .semibold).lineLimit(6)
-                if !task.description.isEmpty { Text(task.description).foregroundStyle(.secondary).lineLimit(3) }
+                let about = summaryOf(task.description)
+                if !about.isEmpty { Text(about).foregroundStyle(.secondary).lineLimit(3) }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) { ProjectMark(project: project); Text(project?.name ?? "") }
                     if let parent = state.task(task.parentId) { Label(parent.name, systemImage: "checklist") }

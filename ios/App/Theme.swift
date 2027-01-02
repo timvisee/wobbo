@@ -184,20 +184,22 @@ struct PageList<Content: View>: View {
     }
 }
 
+extension Tones {
+    /** Of a page with groups. Those can't be seen on one that is as white as they are. */
+    var around: Tones {
+        var palette = palette
+        if palette.background == palette.raised { palette.background = palette.side }
+        return Tones(palette: palette)
+    }
+}
+
 /** A form, or a list in groups. */
 struct PageForm<Content: View>: View {
     @Environment(\.tones) private var tones
     @ViewBuilder let content: Content
 
-    /** Groups can't be seen on a page that is as white as they are. */
-    private var around: Tones {
-        var palette = tones.palette
-        if palette.background == palette.raised { palette.background = palette.side }
-        return Tones(palette: palette)
-    }
-
     var body: some View {
-        List { Group { content }.listRowBackground(tones.raised).listRowSeparatorTint(tones.line) }.listStyle(.insetGrouped).surface(around)
+        List { Group { content }.listRowBackground(tones.raised).listRowSeparatorTint(tones.line) }.listStyle(.insetGrouped).surface(tones.around)
     }
 }
 

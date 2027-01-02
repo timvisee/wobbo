@@ -414,7 +414,7 @@ private struct TaskPage: View {
                 .labelStyle(.iconOnly).type(.title)
             }
         } }
-        .padding(.horizontal).padding(.vertical, 8).background(tones.background)
+        .padding(.horizontal).padding(.vertical, 8).background(tones.around.background)
     }
 }
 
