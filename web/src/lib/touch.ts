@@ -238,6 +238,10 @@ export function colorStatusBar() {
   if (byManifest && manifest && manifest.getAttribute('href') !== href) manifest.setAttribute('href', href)
 }
 
+let stopIgnoring = () => {}
+/** Something else opened, which is there to be clicked. */
+export const allowClicks = () => stopIgnoring()
+
 /** The second half of a double tap isn't for what was under a dialog that closed. */
 export function ignoreRepeat(first: MouseEvent | undefined) {
   // Zero for the keyboard.
@@ -251,6 +255,8 @@ export function ignoreRepeat(first: MouseEvent | undefined) {
     removeEventListener('click', ignore, true)
     removeEventListener('keydown', stop, true)
   }
+  stopIgnoring()
+  stopIgnoring = stop
   addEventListener('click', ignore, true)
   // Going on with the keyboard means that this was it.
   addEventListener('keydown', stop, true)

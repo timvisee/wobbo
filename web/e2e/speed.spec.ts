@@ -84,7 +84,8 @@ test('search can show everything, and many tasks can be deleted at once', async 
   await app.nameOf('Screw 0').click({ modifiers: ['ControlOrMeta'] })
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.press('Delete')
-  await app.saved((state) => state.tasks.length).toBe(0)
+  // They are sent one after another, which takes a while on a busy computer.
+  await expect.poll(async () => (await app.state()).tasks.length, { timeout: 20_000 }).toBe(0)
   await app.undo()
   await app.saved((state) => state.tasks.length).toBe(150)
 })

@@ -47,7 +47,7 @@ test('keeps projects in sync with an account at another app', async ({ page }) =
     await section.getByRole('button', { name: 'Sync Todoist…' }).click()
     await app.dialog.getByLabel('Paste it here:').fill('wrong')
     await app.dialog.getByRole('button', { name: 'Continue' }).click()
-    await expect(app.dialog.getByRole('alert')).toContainText('isn\'t accepted')
+    await expect(app.dialog.getByRole('alert')).toContainText('isn’t accepted')
     await app.dialog.getByLabel('Paste it here:').fill('secret-token')
     await app.dialog.getByRole('button', { name: 'Continue' }).click()
     await expect(app.dialog).toContainText('2 tasks')

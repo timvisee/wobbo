@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { ignoreRepeat, pullsDown } from '../lib/touch'
+  import { allowClicks, ignoreRepeat, pullsDown } from '../lib/touch'
   import { tick, untrack, type Snippet } from 'svelte'
   import { isLost, toContent } from '../lib/focus'
   import { tintOf, type Look } from '../lib/looks'
@@ -56,6 +56,7 @@
     const from = active instanceof HTMLElement && active !== document.body ? active : undefined
     if (from && !from.closest('dialog')) onPage = from
     element.showModal()
+    allowClicks()
     pullsDown(element)
     // Or the dialog itself, instead of the first button that happens to be in it.
     ;(element.querySelector<HTMLElement>('[data-autofocus]') ?? element).focus()
@@ -84,6 +85,7 @@
   onmousedown={(event) => (pressedOutside = event.target === dialog && !document.querySelector('[popover=auto]:popover-open'))}
   onclick={(event) => event.target === dialog && pressedOutside && dialog.close()}
   onclickcapture={(event) => (clicked = event)}
+  onkeydowncapture={() => (clicked = undefined)}
   {@attach show}
 >
   <div class="grip"></div>
