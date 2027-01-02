@@ -2,8 +2,8 @@
   color-scheme: light dark;
   /* The neutral colors lean towards the accent. Only their hue differs, so that
      the contrast is always the same. */
-  --hue: 62;
-  --tint: 1.6;
+  --hue: 140;
+  --tint: 1;
   --bg: light-dark(#ffffff, oklch(0.235 calc(0.0094 * var(--tint)) var(--hue)));
   --bg-side: light-dark(oklch(0.970 calc(0.0062 * var(--tint)) var(--hue)), oklch(0.213 calc(0.0096 * var(--tint)) var(--hue)));
   --bg-raised: light-dark(#ffffff, oklch(0.280 calc(0.0110 * var(--tint)) var(--hue)));
@@ -16,12 +16,12 @@
   --muted: light-dark(oklch(0.500 calc(0.0236 * var(--tint)) var(--hue)), oklch(0.708 calc(0.0221 * var(--tint)) var(--hue)));
   --line: light-dark(oklch(0.916 calc(0.0114 * var(--tint)) var(--hue)), oklch(0.348 calc(0.0178 * var(--tint)) var(--hue)));
   --line-soft: light-dark(oklch(0.949 calc(0.0075 * var(--tint)) var(--hue)), oklch(0.306 calc(0.0155 * var(--tint)) var(--hue)));
-  --accent: light-dark(#4c6b35, #a9c98a);
+  --accent: light-dark(#4c6b35, #93c08f);
   --accent-soft: light-dark(color-mix(in oklab, var(--accent) 13%, var(--bg)), color-mix(in oklab, var(--accent) 17%, var(--bg)));
   /* Buttons and such, with --on-accent on it. The same as the accent, unless that can only
      be read as text in another shade. */
   --fill: var(--accent);
-  --on-accent: light-dark(#ffffff, #141d0c);
+  --on-accent: light-dark(#ffffff, #101c0f);
   --danger: light-dark(#ad2c30, #f08482);
   --today: var(--accent);
   --soon: light-dark(#8a5a00, #dfb45c);
@@ -44,8 +44,8 @@
 }
 /* Accents. Also used for the choices in the settings. */
 [data-accent] { --accent-soft: light-dark(color-mix(in oklab, var(--accent) 13%, var(--bg)), color-mix(in oklab, var(--accent) 17%, var(--bg))); --today: var(--accent); --fill: var(--accent); }
-[data-accent='green'] { --hue: 62; --tint: 1.6; --accent: light-dark(#4c6b35, #a9c98a); --on-accent: light-dark(#ffffff, #141d0c); }
-[data-accent='apricot'] { --hue: 62; --tint: 1.6; --accent: light-dark(#784b2e, #ffb27d); --fill: light-dark(#ffa566, #ffb27d); --on-accent: light-dark(#43190f, #2b130a); }
+[data-accent='green'] { --hue: 140; --tint: 1; --accent: light-dark(#4c6b35, #93c08f); --on-accent: light-dark(#ffffff, #101c0f); }
+[data-accent='apricot'] { --hue: 62; --tint: 1; --accent: light-dark(#784b2e, #ffb27d); --fill: light-dark(#ffa566, #ffb27d); --on-accent: light-dark(#43190f, #2b130a); }
 [data-accent='blue'] { --hue: 254; --tint: 1; --accent: light-dark(#2766b8, #7fb2f0); --on-accent: light-dark(#ffffff, #0f1d2e); }
 [data-accent='violet'] { --hue: 298; --tint: 1; --accent: light-dark(#6d4bb5, #b39bea); --on-accent: light-dark(#ffffff, #1b1330); }
 [data-accent='rose'] { --hue: 357; --tint: 1; --accent: light-dark(#b03468, #ef93b7); --on-accent: light-dark(#ffffff, #2d0f1c); }

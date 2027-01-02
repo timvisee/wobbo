@@ -90,7 +90,7 @@ impl Accent {
             "amber" => ("#8f5a00", "#e0b04f"),
             "slate" => ("#4a5866", "#aebccb"),
             "apricot" => ("#ffa566", "#ffb27d"),
-            _ => ("#4c6b35", "#a9c98a"),
+            _ => ("#4c6b35", "#93c08f"),
         };
         let with_text = |color: &str| (color.to_owned(), text_on(color));
         Self {

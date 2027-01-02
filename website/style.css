@@ -17,7 +17,7 @@
   --button: light-dark(#43190f, #ffa566);
   --on-button: light-dark(#fdf2eb, #43190f);
   --plum: light-dark(#673459, #43223b);
-  --green: light-dark(#4c6b35, #a9c98a);
+  --green: light-dark(#4c6b35, #93c08f);
   --serif: 'Young Serif', Georgia, serif;
   /* Everything grows along on a very large screen. Smaller than 1440p, this is the usual size. */
   font-size: max(16px, min(0.75vw, 1.3333vh));

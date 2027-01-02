@@ -105,8 +105,8 @@ export function colorsFor(look: Look, mode: Mode): Colors {
 // The same as in app.css, for light and for dark.
 // `fill` is for buttons, if what can be read as text looks different.
 const ACCENT_COLORS: Record<string, { hue: number; tint: number; light: string; dark: string; fill?: string }> = {
-  green: { hue: 62, tint: 1.6, light: '#4c6b35', dark: '#a9c98a' },
-  apricot: { hue: 62, tint: 1.6, light: '#784b2e', dark: '#ffb27d', fill: '#ffa566' },
+  green: { hue: 140, tint: 1, light: '#4c6b35', dark: '#93c08f' },
+  apricot: { hue: 62, tint: 1, light: '#784b2e', dark: '#ffb27d', fill: '#ffa566' },
   blue: { hue: 254, tint: 1, light: '#2766b8', dark: '#7fb2f0' },
   violet: { hue: 298, tint: 1, light: '#6d4bb5', dark: '#b39bea' },
   rose: { hue: 357, tint: 1, light: '#b03468', dark: '#ef93b7' },

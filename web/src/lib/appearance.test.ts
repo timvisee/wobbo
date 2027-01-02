@@ -101,7 +101,7 @@ test('priorities and dates can have other colors, which can always be read', () 
   for (const signals of [...Object.values(SIGNAL_SETS), { p1: '#ffffff', tomorrow: '#000000' }]) for (const mode of ['light', 'dark'] as const) for (const background of [undefined, '#f3e7cf', '#0c1222']) {
     const look = clean({ signals, light: { background }, dark: { background } })
     const { style } = applied(look, mode, 'green')
-    const on = style['--bg'] ?? (mode === 'light' ? '#ffffff' : '#231d17')
+    const on = style['--bg'] ?? (mode === 'light' ? '#ffffff' : '#1c1f1b')
     for (const name of Object.keys(signals)) expect(contrast(style[`--${name}`], on), name).toBeGreaterThanOrEqual(name.startsWith('p') ? 2.9 : 4.4)
   }
   // Only what is chosen.
