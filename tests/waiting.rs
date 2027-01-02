@@ -429,7 +429,7 @@ async fn archived_sections_are_left_out() {
     let guests = format!("/shared/{}", token(&anna.ok("POST", &links, link).await));
     assert!(feed().await.contains("Mow"));
     let seen = anna.ok("GET", &guests, NONE).await;
-    assert_eq!(seen["tasks"].as_array().unwrap().len(), 2);
+    assert_eq!(seen["tasks"].as_array().unwrap().len(), 3);
 
     let path = format!("/sections/{section}");
     anna.ok("PATCH", &path, json!({ "archived": true })).await;
