@@ -242,7 +242,7 @@ class Notifier(private val app: App) {
         val tag = "$accountId ${push.tag ?: push.task ?: "message"}"
         val open = PendingIntent.getActivity(app, 0, intentFor(accountId, page), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(app, if (push.due != null) DUE else if (push.tag == "overview") DAY else OTHERS)
-            .setSmallIcon(R.drawable.notification).setColor(0xFFFF7E67.toInt())
+            .setSmallIcon(R.drawable.notification).setColor(0xFFFFA566.toInt())
             .setContentTitle(push.title).setContentText(push.body).setStyle(NotificationCompat.BigTextStyle().bigText(push.body))
             .setContentIntent(open).setAutoCancel(true).setCategory(if (push.due != null) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_SOCIAL)
             // Names of tasks are nobody else's business.
@@ -274,7 +274,7 @@ class Notifier(private val app: App) {
     @SuppressLint("MissingPermission")
     fun replied(accountId: String, taskId: String, tag: String, text: String, /** Nothing is left to do about it. */ brief: Boolean = false) {
         val open = PendingIntent.getActivity(app, 0, intentFor(accountId, "/task/$taskId"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(app, OTHERS).setSmallIcon(R.drawable.notification).setColor(0xFFFF7E67.toInt())
+        val notification = NotificationCompat.Builder(app, OTHERS).setSmallIcon(R.drawable.notification).setColor(0xFFFFA566.toInt())
             .setContentTitle(text).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(open).setSilent(true).setAutoCancel(true)
         if (brief) notification.setTimeoutAfter(4000)

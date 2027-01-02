@@ -323,7 +323,7 @@ fun NoticesPage() {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     val day = localDate(first.at)
                     Small(if (day == state.today) formatTime(localTime(first.at)) else formatDate(day, state.today))
-                    if (group.unread) Dot(tones.accent, 8.dp)
+                    if (group.unread) Dot(tones.fill, 8.dp)
                 }
             }
         }
@@ -499,7 +499,7 @@ fun StatisticsPage() {
                         Text(name, Modifier.weight(1f), style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Small("$count")
                     }
-                    Box(Modifier.fillMaxWidth(count.toFloat() / most).height(8.dp).background(tones.accent, CircleShape))
+                    Box(Modifier.fillMaxWidth(count.toFloat() / most).height(8.dp).background(tones.fill, CircleShape))
                 }
             }
         }
@@ -516,7 +516,7 @@ private fun RowScope.Tile(icon: Symbol, title: String, value: String, unit: Stri
         Text(value, style = type.headlineMedium)
         if (unit.isNotEmpty()) Small(unit, Modifier.padding(bottom = 4.dp))
     }
-    if (part != null) Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(tones.line)) { Box(Modifier.fillMaxHeight().fillMaxWidth(part).background(tones.accent, CircleShape)) }
+    if (part != null) Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(tones.line)) { Box(Modifier.fillMaxHeight().fillMaxWidth(part).background(tones.fill, CircleShape)) }
     if (note.isNotEmpty()) Small(note)
 }
 
@@ -539,7 +539,7 @@ private fun Columns(columns: List<Bar>, target: Int?) {
                 val slot = size.width / columns.size
                 columns.forEachIndexed { i, column ->
                     val height = size.height * column.value / top
-                    if (column.value > 0) drawRoundRect(tones.accent.copy(if (active == null || active == i) 1f else 0.45f), Offset(i * slot + slot * 0.14f, size.height - height), Size(slot * 0.72f, height), CornerRadius(3.dp.toPx()))
+                    if (column.value > 0) drawRoundRect(tones.fill.copy(if (active == null || active == i) 1f else 0.45f), Offset(i * slot + slot * 0.14f, size.height - height), Size(slot * 0.72f, height), CornerRadius(3.dp.toPx()))
                 }
                 if (target != null) (size.height * (1 - target.toFloat() / top)).let { drawLine(tones.soon, Offset(0f, it), Offset(size.width, it), 1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 9f))) }
             }
@@ -569,7 +569,7 @@ private fun Heatmap(counts: Map<String, Int>) {
                 weeks.forEachIndexed { x, week ->
                     week.days.forEachIndexed { y, day ->
                         val level = levelOf(counts[day] ?: 0, steps)
-                        drawRoundRect(if (level == 0) tones.hover else tones.accent.copy(0.25f * level), Offset(x * cell, y * cell), Size(cell - 2.dp.toPx(), cell - 2.dp.toPx()), CornerRadius(3.dp.toPx()))
+                        drawRoundRect(if (level == 0) tones.hover else tones.fill.copy(0.25f * level), Offset(x * cell, y * cell), Size(cell - 2.dp.toPx(), cell - 2.dp.toPx()), CornerRadius(3.dp.toPx()))
                         if (day == active) drawRoundRect(tones.text, Offset(x * cell, y * cell), Size(cell - 2.dp.toPx(), cell - 2.dp.toPx()), CornerRadius(3.dp.toPx()), androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
                     }
                 }

@@ -147,7 +147,7 @@ fun Wobbling(pulled: () -> Float, refreshing: Boolean, refreshed: Boolean, modif
     }) {
         scale(size.width / 48, size.height / 48, Offset.Zero) {
             jump.value.let { if (it > 0 && it < 1) confetti(it) }
-            drawRoundRect(coral, Offset(4f, 4f), Size(40f, 40f), CornerRadius(9.5f))
+            drawRoundRect(apricot, Offset(4f, 4f), Size(40f, 40f), CornerRadius(9.5f))
             dot(17.4f, 20.1f, 2.7f, ink)
             line("M26 20.1l2.7 2.7 5.3-6", ink, 3.1f)
             if (grin.value < 1) line("M15.7 28.7c3.9 5.8 12.7 5.8 16.6 0", ink, 3.1f, 1 - grin.value)
@@ -158,7 +158,7 @@ fun Wobbling(pulled: () -> Float, refreshing: Boolean, refreshed: Boolean, modif
 
 /** Flies to all sides from behind the face, on a grid of 48. */
 private fun DrawScope.confetti(time: Float) {
-    val colors = listOf(Color(0xFFFFC94D), Color(0xFF4FB286), Color(0xFF6C8CF5), coral)
+    val colors = listOf(Color(0xFFFFC94D), Color(0xFF4FB286), Color(0xFF6C8CF5), apricot)
     val far = 20 + 24 * (1 - (1 - time) * (1 - time))
     for (i in 0 until 10) rotate(i * 36f + 18, Offset(24f, 24f)) {
         val out = far * (if (i % 2 == 0) 1f else 0.84f)
@@ -166,9 +166,9 @@ private fun DrawScope.confetti(time: Float) {
     }
 }
 
-private val ink = Color(0xFF3A1420)
-private val coral = Color(0xFFFF7E67)
-private val shade = Color(0xFFEC6250)
+private val ink = Color(0xFF43190F)
+private val apricot = Color(0xFFFFA566)
+private val shade = Color(0xFFF27650)
 
 /** Where an arm starts, the point that it bends towards, and where it ends. */
 private class Arm(vararg val points: Float)
@@ -195,9 +195,9 @@ private fun DrawScope.arm(share: (Mood) -> Float, of: (Mood) -> Arm) {
 private fun DrawScope.body(share: (Mood) -> Float, wave: Float) {
     arm(share) { if (it == Mood.Happy) leftUp else left }
     rotate(-14 * wave, Offset(92f, 64f)) { arm(share) { rights[it.ordinal] } }
-    fill("M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z", coral)
+    fill("M60 22C85 22 97 32 98 59C99 89 84 105 60 105C36 105 21 89 22 59C23 32 35 22 60 22Z", apricot)
     fill("M22.3 70C25 93 39 105 60 105S95 93 97.7 70C92 88 78 96 60 96S28 88 22.3 70Z", shade, 0.55f)
-    for (x in listOf(35f, 85f)) drawOval(Color(0xFFF4543F), Offset(x - 5.5f, 67.2f), Size(11f, 7.6f), 0.35f)
+    for (x in listOf(35f, 85f)) drawOval(Color(0xFFEE4F5E), Offset(x - 5.5f, 67.2f), Size(11f, 7.6f), 0.26f)
     // What moods have in common stays, instead of fading out and in.
     fun of(vararg moods: Mood) = moods.fold(0f) { sum, mood -> sum + share(mood) }.coerceIn(0f, 1f)
     val asleep = of(Mood.Sleepy)
@@ -212,7 +212,7 @@ private fun DrawScope.body(share: (Mood) -> Float, wave: Float) {
     if (happy > 0) {
         fill("M44 71h32c0 12-7 18-16 18s-16-6-16-18Z", ink, happy)
         line("M44 71h32c0 12-7 18-16 18s-16-6-16-18Z", ink, 4f, happy)
-        line("M54 85q6-5 12 0", coral, 5f, happy)
+        line("M54 85q6-5 12 0", apricot, 5f, happy)
     }
     of(Mood.Hello, Mood.Calm, Mood.Happy).let { if (it > 0) line("M64 56l5.6 5.6L81 49", ink, 6.2f, it) }
     of(Mood.Hello, Mood.Calm, Mood.Working).let { if (it > 0) line("M43 74c8 12 26 12 34 0", ink, 6.2f, it) }
@@ -231,8 +231,8 @@ private fun DrawScope.bits(mood: Mood, alpha: Float) {
             line("M27 17l3 5", Color(0xFFFFC94D), 5f, alpha)
             line("M60 5v5", Color(0xFF4FB286), 5f, alpha)
             line("M93 17l-3 5", Color(0xFF6C8CF5), 5f, alpha)
-            dot(8f, 24f, 2.5f, coral, alpha)
-            dot(112f, 24f, 2.5f, coral, alpha)
+            dot(8f, 24f, 2.5f, apricot, alpha)
+            dot(112f, 24f, 2.5f, apricot, alpha)
         }
         Mood.Sleepy -> {
             line("M95 27h8l-8 9h8", gray, 3.5f, alpha)

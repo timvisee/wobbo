@@ -42,6 +42,7 @@ import com.timvisee.wobbo.core.Palette
 import com.timvisee.wobbo.core.Palettes
 import com.timvisee.wobbo.core.SIZES
 import com.timvisee.wobbo.core.colorOf
+import com.timvisee.wobbo.core.onAccent
 import com.timvisee.wobbo.core.palettes
 
 /** The colors of a surface and what is on it. */
@@ -60,6 +61,7 @@ class Tones(val palette: Palette) {
     val lineSoft = palette.lineSoft.toColor()
     val accent = palette.accent.toColor()
     val accentSoft = palette.accentSoft.toColor()
+    val fill = palette.fill.toColor()
     val onAccent = palette.onAccent.toColor()
     val today = palette.today.toColor()
     val danger = palette.danger.toColor()
@@ -159,10 +161,12 @@ fun Surface(tones: Tones, content: @Composable () -> Unit) {
 @Composable
 private fun schemeOf(tones: Tones) = remember(tones) {
     val base = if (tones.dark) darkColorScheme() else lightColorScheme()
+    // What Material itself draws is filled with the shade for text.
+    val onText = onAccent(tones.palette.accent).toColor()
     with(tones) {
         base.copy(
-            primary = accent, onPrimary = onAccent, primaryContainer = accentSoft, onPrimaryContainer = text, secondary = accent, onSecondary = onAccent,
-            secondaryContainer = accentSoft, onSecondaryContainer = text, tertiary = accent, onTertiary = onAccent, background = background, onBackground = text,
+            primary = accent, onPrimary = onText, primaryContainer = accentSoft, onPrimaryContainer = text, secondary = accent, onSecondary = onText,
+            secondaryContainer = accentSoft, onSecondaryContainer = text, tertiary = accent, onTertiary = onText, background = background, onBackground = text,
             surface = background, onSurface = text, surfaceVariant = hover, onSurfaceVariant = muted, surfaceTint = background, error = danger, onError = background,
             outline = line, outlineVariant = lineSoft, surfaceBright = raised, surfaceDim = side, surfaceContainerLowest = background, surfaceContainerLow = raised,
             surfaceContainer = raised, surfaceContainerHigh = raised, surfaceContainerHighest = hover,

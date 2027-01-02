@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#191E1C</color>
-    <color name="widget_text">#E6ECE9</color>
-    <color name="widget_muted">#9DABA5</color>
+    <color name="background">#1C1F1B</color>
+    <color name="widget_text">#E5EAE4</color>
+    <color name="widget_muted">#9FA79D</color>
     <style name="Theme.Wobbo" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
-        <item name="android:colorAccent">#6CC3A3</item>
+        <item name="android:colorAccent">#93C08F</item>
     </style>
 </resources>

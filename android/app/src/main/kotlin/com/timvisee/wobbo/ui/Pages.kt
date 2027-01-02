@@ -40,7 +40,7 @@ fun ViewButton(page: Page, project: Project? = null) {
     val changed = changesOf(page, state.viewOf(page, project)).isNotEmpty()
     Box {
         IconButton(Symbol.Settings, "View") { ui.viewSheet(page, project?.id) }
-        if (changed) Dot(tones.accent, 8.dp, Modifier.align(Alignment.TopEnd).offset((-9).dp, 10.dp))
+        if (changed) Dot(tones.fill, 8.dp, Modifier.align(Alignment.TopEnd).offset((-9).dp, 10.dp))
     }
 }
 
@@ -294,7 +294,7 @@ private fun GettingStarted() {
             IconButton(Symbol.Close, "Hide these steps", size = 17.dp) { ui.actions.updateSettings("started" to true) }
         }
         for (step in steps) Item(step.title, about = step.text, lead = {
-            Box(Modifier.size(36.dp).clip(shapes.small).background(if (step.done) tones.accent else tones.accentSoft), Alignment.Center) { Icon(if (step.done) Symbol.Check else step.icon, if (step.done) tones.onAccent else tones.accent) }
+            Box(Modifier.size(36.dp).clip(shapes.small).background(if (step.done) tones.fill else tones.accentSoft), Alignment.Center) { Icon(if (step.done) Symbol.Check else step.icon, if (step.done) tones.onAccent else tones.accent) }
         }, onClick = step.run)
     }
 }

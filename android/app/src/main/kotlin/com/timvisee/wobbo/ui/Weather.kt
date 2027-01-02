@@ -34,7 +34,7 @@ private val KINDS = mapOf(
     Season.Spring to Kind(26, 3.5f..6f, 22f..48f, 40f, true, listOf(Color(0xFFFFD3DE), Color(0xFFFFF0F4), Color(0xFFFFB9CC))),
     Season.Autumn to Kind(22, 5f..9f, 35f..70f, 46f, true, listOf(Color(0xFFD9652B), Color(0xFFE8A03A), Color(0xFFB8432F), Color(0xFFC98A3C))),
 )
-private val SPARKS = listOf(Color(0xFFFFC94D), Color(0xFFFF7E67), Color(0xFF8FD8B8), Color(0xFF9DB4FF), Color(0xFFE3B3FF), Color.White)
+private val SPARKS = listOf(Color(0xFFFFC94D), Color(0xFFFFA566), Color(0xFF8FD8B8), Color(0xFF9DB4FF), Color(0xFFE3B3FF), Color.White)
 
 private fun ClosedFloatingPointRange<Float>.any() = start + Random.nextFloat() * (endInclusive - start)
 

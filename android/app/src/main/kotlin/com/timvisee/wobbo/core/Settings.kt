@@ -61,7 +61,7 @@ enum class Feature(val icon: String, val title: String, val about: String) {
 
 fun User?.uses(feature: Feature): Boolean = (this?.settings?.get(feature.key) as? JsonPrimitive)?.booleanOrNull ?: true
 
-val ACCENTS = mapOf("green" to "Green", "blue" to "Blue", "violet" to "Violet", "rose" to "Rose", "amber" to "Amber", "slate" to "Slate")
+val ACCENTS = mapOf("green" to "Green", "apricot" to "Apricot", "blue" to "Blue", "violet" to "Violet", "rose" to "Rose", "amber" to "Amber", "slate" to "Slate")
 val PRIORITY_NAMES = listOf("", "Urgent", "High", "Medium", "None")
 
 /** For projects and labels. */

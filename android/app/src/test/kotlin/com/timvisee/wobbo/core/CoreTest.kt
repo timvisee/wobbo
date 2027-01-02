@@ -278,6 +278,7 @@ class CoreTest {
             for (palette in listOfNotNull(all.page, all.side, all.tasks, all.page.tinted("yellow"))) {
                 assertTrue("$look $accent $dark", contrast(palette.text, palette.background) >= 4.5)
                 assertTrue("$look $accent $dark", contrast(palette.muted, palette.background) >= 4.4)
+                assertTrue("$look $accent $dark", contrast(palette.onAccent, palette.fill) >= 4.5)
             }
         }
         assertEquals("#ffffff", palettes(Appearance(), false, "green").page.background)

@@ -220,7 +220,7 @@ fun Days(value: String?, modifier: Modifier = Modifier, earliest: String? = null
                         val chosen = date == value
                         val enabled = earliest == null || date >= earliest
                         Box(
-                            Modifier.weight(1f).fillMaxHeight().padding(1.dp).clip(CircleShape).background(if (chosen) tones.accent else Color.Transparent)
+                            Modifier.weight(1f).fillMaxHeight().padding(1.dp).clip(CircleShape).background(if (chosen) tones.fill else Color.Transparent)
                                 .selectable(chosen, enabled, Role.Button) { onPick(date) }.semantics { contentDescription = format(date, "EEEEdMMMMy") },
                             Alignment.Center,
                         ) {

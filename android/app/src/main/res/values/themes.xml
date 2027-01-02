@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="coral">#FF7E67</color>
-    <color name="ink">#3A1420</color>
+    <color name="apricot">#FFA566</color>
+    <color name="ink">#43190F</color>
     <!-- What shows before the first screen is drawn. -->
     <color name="background">#FFFFFF</color>
-    <color name="widget_text">#1F2A26</color>
-    <color name="widget_muted">#5C6B65</color>
+    <color name="widget_text">#222721</color>
+    <color name="widget_muted">#60675E</color>
     <style name="Theme.Wobbo" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
-        <item name="android:colorAccent">#23704F</item>
+        <item name="android:colorAccent">#4C6B35</item>
     </style>
 </resources>

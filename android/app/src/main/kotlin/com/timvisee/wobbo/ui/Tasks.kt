@@ -179,7 +179,7 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
 
     Box(modifier.fillMaxWidth().padding(start = (level * 24).dp).then(if (framed && !card) Modifier.padding(horizontal = 14.dp, vertical = 3.dp) else Modifier).onSizeChanged { width = it.width }) {
         if (shift != 0f) Row(
-            Modifier.matchParentSize().clip(shape).background(if (shift > 0) (if (armed) tones.accent else tones.accentSoft) else if (armed) tones.soon else tones.hover).padding(horizontal = 20.dp),
+            Modifier.matchParentSize().clip(shape).background(if (shift > 0) (if (armed) tones.fill else tones.accentSoft) else if (armed) tones.soon else tones.hover).padding(horizontal = 20.dp),
             if (shift > 0) Arrangement.Start else Arrangement.End, Alignment.CenterVertically,
         ) {
             val color = if (!armed) tones.muted else if (shift > 0) tones.onAccent else tones.background

@@ -109,13 +109,16 @@ fun colorsFor(look: Appearance, dark: Boolean): Map<String, String> {
     }.toMap()
 }
 
-private class Accent(val hue: Double, val tint: Double, val light: String, val dark: String)
+/** The [fill] is for buttons in the light, if what can be read as text looks different. */
+private class Accent(val hue: Double, val tint: Double, val light: String, val dark: String, val fill: String? = null)
 
 private val ACCENT_COLORS = mapOf(
-    "green" to Accent(168.0, 1.0, "#23704f", "#6cc3a3"), "blue" to Accent(254.0, 1.0, "#2766b8", "#7fb2f0"), "violet" to Accent(298.0, 1.0, "#6d4bb5", "#b39bea"),
+    "green" to Accent(140.0, 1.0, "#4c6b35", "#93c08f"), "apricot" to Accent(62.0, 1.0, "#784b2e", "#ffb27d", "#ffa566"),
+    "blue" to Accent(254.0, 1.0, "#2766b8", "#7fb2f0"), "violet" to Accent(298.0, 1.0, "#6d4bb5", "#b39bea"),
     "rose" to Accent(357.0, 1.0, "#b03468", "#ef93b7"), "amber" to Accent(78.0, 1.0, "#8f5a00", "#e0b04f"), "slate" to Accent(250.0, 0.6, "#4a5866", "#aebccb"),
 )
-fun accentColor(name: String, dark: Boolean) = (ACCENT_COLORS[name] ?: ACCENT_COLORS.getValue("green")).let { if (dark) it.dark else it.light }
+/** As it is on buttons. */
+fun accentColor(name: String, dark: Boolean) = (ACCENT_COLORS[name] ?: ACCENT_COLORS.getValue("green")).let { if (dark) it.dark else it.fill ?: it.light }
 
 /** All colors for whatever is on a background, as `#rrggbb`. */
 data class Palette(
@@ -124,6 +127,8 @@ data class Palette(
     val accent: String, val accentSoft: String, val onAccent: String, val today: String,
     val danger: String, val soon: String, val p1: String, val p2: String, val p3: String, val p4: String,
     val overdue: String = danger, val tomorrow: String = soon,
+    /** Of buttons and such, with [onAccent] on it. The same as the accent, unless that can only be read as text in another shade. */
+    val fill: String = accent,
 ) {
     /** With the colors that someone chose, in a shade that can be read here. */
     fun with(signals: Map<String, String>): Palette {
@@ -132,7 +137,7 @@ data class Palette(
     }
 }
 
-private fun onAccent(accent: String) = if (isDark(accent)) "#ffffff" else fromLch(0.2, 0.03, toLch(accent).h)
+fun onAccent(accent: String) = if (isDark(accent)) "#ffffff" else fromLch(0.2, 0.03, toLch(accent).h)
 
 /** The usual colors, which lean towards the accent. The same as in `app.css`. */
 private fun standard(dark: Boolean, hue: Double, tint: Double, accent: String): Palette {
@@ -201,7 +206,11 @@ fun palettes(look: Appearance, dark: Boolean, accentName: String): Palettes {
     else standard(dark, named.hue, named.tint, accent)
     // Text that can't be read here is only for the rest of the page.
     fun part(key: String) = colors[key]?.let { color -> surface(color, text?.takeIf { contrast(it, color) >= 4.5 }, accentOn(color, 5.3)) }
-    return Palettes(page.with(look.signals), (part("sidebar") ?: page.copy(background = page.side)).with(look.signals), part("tasks")?.with(look.signals))
+    fun Palette.filled(): Palette {
+        val fill = named.fill?.takeIf { "accent" !in colors && !isDark(background) }?.let { readable(it, background, 1.6) } ?: return this
+        return copy(fill = fill, onAccent = onAccent(fill))
+    }
+    return Palettes(page.with(look.signals).filled(), (part("sidebar") ?: page.copy(background = page.side)).with(look.signals).filled(), part("tasks")?.with(look.signals)?.filled())
 }
 
 /** What is in a project that has a tint of its own. Text keeps the contrast that it has elsewhere. */

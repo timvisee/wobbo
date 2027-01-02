@@ -128,7 +128,7 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Weight = Weight.Pl
     val shape = shapes.medium
     Row(
         modifier.heightIn(min = 44.dp).alpha(if (enabled) 1f else 0.45f).clip(shape)
-            .background(if (kind == Weight.Primary) tones.accent else if (kind == Weight.Quiet) Color.Transparent else tones.raised, shape)
+            .background(if (kind == Weight.Primary) tones.fill else if (kind == Weight.Quiet) Color.Transparent else tones.raised, shape)
             .then(if (kind == Weight.Plain || kind == Weight.Danger) Modifier.border(1.dp, tones.line, shape) else Modifier)
             .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
@@ -188,7 +188,7 @@ fun Avatar(id: String?, name: String, size: Dp = 24.dp, modifier: Modifier = Mod
 @Composable
 fun RipenessBar(ripeness: Ripeness, modifier: Modifier = Modifier) {
     val tones = tones
-    val color = when (ripeness.phase) { Phase.Early -> tones.priority(4); Phase.Good -> tones.accent; Phase.Late -> tones.soon }
+    val color = when (ripeness.phase) { Phase.Early -> tones.priority(4); Phase.Good -> tones.fill; Phase.Late -> tones.soon }
     Box(modifier.size(30.dp, 6.dp).clip(CircleShape).background(tones.line)) { Box(Modifier.fillMaxHeight().fillMaxWidth(ripeness.level.coerceIn(0.12f, 1f)).background(color, CircleShape)) }
 }
 
@@ -226,7 +226,7 @@ fun Toggle(title: String, about: String? = null, checked: Boolean, modifier: Mod
     val tones = tones
     Switch(
         checked, null, enabled = enabled,
-        colors = SwitchDefaults.colors(checkedTrackColor = tones.accent, checkedThumbColor = tones.onAccent, uncheckedTrackColor = tones.hover, uncheckedBorderColor = tones.muted, uncheckedThumbColor = tones.muted),
+        colors = SwitchDefaults.colors(checkedTrackColor = tones.fill, checkedThumbColor = tones.onAccent, uncheckedTrackColor = tones.hover, uncheckedBorderColor = tones.muted, uncheckedThumbColor = tones.muted),
     )
 }
 
@@ -504,7 +504,7 @@ fun Prose(text: String, modifier: Modifier = Modifier, onToggle: ((Int) -> Unit)
             val done = block.done
             if (done == null) Text(block.marker, color = tones.muted)
             else Box(
-                Modifier.padding(top = 2.dp).size(18.dp).clip(shapes.extraSmall).background(if (done) tones.accent else Color.Transparent).border(1.5.dp, if (done) tones.accent else tones.muted, shapes.extraSmall)
+                Modifier.padding(top = 2.dp).size(18.dp).clip(shapes.extraSmall).background(if (done) tones.fill else Color.Transparent).border(1.5.dp, if (done) tones.fill else tones.muted, shapes.extraSmall)
                     .then(if (onToggle != null) Modifier.toggleable(done, role = Role.Checkbox) { onToggle(block.line) }.semantics { contentDescription = plainOf(block.text) } else Modifier.semantics { contentDescription = if (done) "Done" else "Not done" }),
                 Alignment.Center,
             ) { if (done) Icon(Symbol.Check, tones.onAccent, 13.dp) }

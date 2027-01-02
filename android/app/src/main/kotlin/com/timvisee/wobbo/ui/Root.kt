@@ -176,7 +176,7 @@ private fun BoxScope.AddButton(onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val shape = shapes.extraLarge
     Box(
-        Modifier.align(Alignment.BottomEnd).padding(18.dp).size(58.dp).shadow(6.dp, shape).clip(shape).background(tones.accent).clickable(role = Role.Button) {
+        Modifier.align(Alignment.BottomEnd).padding(18.dp).size(58.dp).shadow(6.dp, shape).clip(shape).background(tones.fill).clickable(role = Role.Button) {
             haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
             onClick()
         }.semantics { contentDescription = "Add task" },

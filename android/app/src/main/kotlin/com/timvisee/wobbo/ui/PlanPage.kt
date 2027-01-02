@@ -280,7 +280,7 @@ fun PlanPage() {
             if (dots > 0) item("fullness") {
                 Column(Modifier.fillMaxWidth().padding(20.dp, 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(dots) { i -> Dot(if (i < done) tones.accent.copy(0.4f) else if (i < done + planned) (if (pace != null && i >= pace.count) tones.soon else tones.accent) else tones.line, 9.dp) }
+                        repeat(dots) { i -> Dot(if (i < done) tones.fill.copy(0.4f) else if (i < done + planned) (if (pace != null && i >= pace.count) tones.soon else tones.fill) else tones.line, 9.dp) }
                     }
                     Small(fullness.text, color = if (fullness.over) tones.soon else tones.muted)
                 }
@@ -339,7 +339,7 @@ private fun Swiped(enabled: Boolean, onThrow: (isGoing: Boolean) -> Unit, onDone
         @Composable
         fun Mark(text: String, side: Alignment, direction: Int) = Text(
             text, Modifier.align(side).offset(y = (-9).dp).padding(horizontal = 14.dp).graphicsLayer { alpha = (shift.value * direction / reach).coerceIn(0f, 1f) }.clip(shapes.large)
-                .background(if (armed) tones.accent else tones.hover).padding(14.dp, 5.dp), if (armed) tones.onAccent else tones.text, style = type.titleSmall,
+                .background(if (armed) tones.fill else tones.hover).padding(14.dp, 5.dp), if (armed) tones.onAccent else tones.text, style = type.titleSmall,
         )
         // Said by the buttons below already.
         Box(Modifier.matchParentSize().clearAndSetSemantics {}) {
@@ -441,7 +441,7 @@ private fun Choices(item: ToPlan, planning: Planning, act: (() -> Unit) -> Unit)
             for (choice in row) {
                 val main = choice.name == "Today"
                 val ink = if (main) tones.onAccent else tones.text
-                Row(Modifier.weight(1f).clip(shapes.large).background(if (main) tones.accent else tones.hover).clickable(role = Role.Button, onClick = choice.run).padding(13.dp, 12.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(shapes.large).background(if (main) tones.fill else tones.hover).clickable(role = Role.Button, onClick = choice.run).padding(13.dp, 12.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
                     Icon(choice.icon, if (main) ink else tones.accent, 24.dp)
                     Column {
                         Text(choice.name, color = ink, style = type.titleSmall)
