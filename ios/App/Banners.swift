@@ -139,7 +139,6 @@ struct DemoPill: View {
     @Environment(Space.self) private var space
     @Environment(\.tones) private var tones
     @Environment(\.open) private var open
-    @Environment(AppModel.self) private var model
     let until: Int64
     @State private var explaining = false
     @State private var deleting = false
@@ -147,43 +146,93 @@ struct DemoPill: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { time in
             let left = timeLeft(until, milliseconds(time.date))
-            Button { explaining = true } label: { Label("Demo · \(left) left", systemImage: "clock").type(.subheadline, .semibold).frame(maxWidth: .infinity).padding(.vertical, 2) }
+            Button { explaining = true } label: { Label { Text("Demo · \(left) left") } icon: { ring(milliseconds(time.date)) }.type(.subheadline, .semibold).frame(maxWidth: .infinity).padding(.vertical, 2) }
                 .foregroundStyle(tones.text)
                 .alert("This is a demo account", isPresented: $explaining) {
-                    Button("Use it on another device") { open(.account) }
+                    Button("Use it on another device") { DemoDevices.wanted.now = true; open(.account) }
                     Button("Delete now…", role: .destructive) { deleting = true }
                     Button("Close", role: .cancel) {}
                 } message: { Text("Try anything you like. In \(left), on \(moment(until)), it’s deleted with everything in it.") }
-                .alert("Delete this demo now?", isPresented: $deleting) {
-                    Button("Delete demo", role: .destructive) { delete() }
-                    Button("Cancel", role: .cancel) {}
-                } message: { Text("With everything in it, on all of your devices. This can’t be undone.") }
+                .deletesDemo($deleting)
         }
         .listRowBackground(tones.background.overlay(tones.soon.opacity(0.2)))
     }
 
-    private func delete() {
-        guard let email = space.state.user?.email else { return }
-        Job { if await space.request("POST", "/me/delete", ["email": .string(email)]) != nil { await model.remove(space.account.key) } }
+    /** Fills up as the time passes. */
+    private func ring(_ now: Int64) -> some View {
+        let from = space.state.user?.createdAt ?? until, spent = until > from ? min(1, max(0, Double(now - from) / Double(until - from))) : 1
+        return ZStack {
+            Circle().stroke(tones.soon.opacity(0.35), lineWidth: 2.5)
+            Circle().trim(from: 0, to: spent).stroke(tones.soon, lineWidth: 2.5).rotationEffect(.degrees(-90))
+        }
+        .frame(width: 15, height: 15).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /** Ask before deleting the demo account. Without typing the address, as there is little to lose. */
+    func deletesDemo(_ asking: Binding<Bool>) -> some View { modifier(DeletesDemo(asking: asking)) }
+}
+
+private struct DeletesDemo: ViewModifier {
+    @Environment(Space.self) private var space
+    @Environment(AppModel.self) private var model
+    @Binding var asking: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("Delete this demo now?", isPresented: $asking) {
+            Button("Delete demo", role: .destructive) {
+                guard let email = space.state.user?.email else { return }
+                Job { if await space.request("POST", "/me/delete", ["email": .string(email)]) != nil { await model.remove(space.account.key) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("With everything in it, on all of your devices. This can’t be undone.") }
     }
 }
 
 /** What to enter on another device, as a demo account has no password. */
 struct DemoDevices: View {
+    @Observable @MainActor final class Wanted { var now = false }
+    /** Whether they just asked for this, to point it out and show a code right away. */
+    @MainActor static let wanted = Wanted()
+
     @Environment(Space.self) private var space
+    @Environment(\.tones) private var tones
     let email: String
     @State private var code = ""
+    @State private var glows = false
 
     var body: some View {
         Section {
             line("Server", host(space.account))
             line("Demo address", email)
-            if !code.isEmpty { line("Sign-in code", code) }
-            Button(code.isEmpty ? "Show a code" : "New code") { Job { if let made = await space.request("POST", "/me/demo/code") { code = made["code"]?.text ?? "" } } }
+            if !code.isEmpty { line("Sign-in code", code, large: true) }
+            Button(code.isEmpty ? "Show a code" : "New code") { create() }
         } header: { Text("Use this demo on another device") } footer: { Footnote("Open the address of this server there and choose “Use my demo on this device”. Then enter this. A code works once, for 10 minutes.") }
+            .listRowBackground(tones.raised.overlay(tones.accent.opacity(glows ? 0.38 : 0.15)))
+            .onChange(of: Self.wanted.now, initial: true) { _, now in
+                guard now else { return }
+                Self.wanted.now = false
+                if code.isEmpty { create() }
+                glows = true
+                Job {
+                    try? await Job.sleep(for: .seconds(1.4))
+                    withAnimation(.easeOut(duration: 1)) { glows = false }
+                }
+            }
     }
 
-    private func line(_ name: String, _ value: String) -> some View {
-        SettingRow(title: name, about: value) { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value }.labelStyle(.iconOnly).accessibilityLabel("Copy: \(name)") }
+    private func create() { Job { if let made = await space.request("POST", "/me/demo/code") { code = made["code"]?.text ?? "" } } }
+
+    private func line(_ name: String, _ value: String, large: Bool = false) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Footnote(name)
+                Text(value).font(large ? .title3.monospaced().weight(.semibold) : .subheadline.monospaced())
+                    .padding(.horizontal, 7).padding(.vertical, 3).background(tones.hover, in: .rect(cornerRadius: 6))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(tones.accent).accessibilityLabel("Copy: \(name)")
+        }
     }
 }

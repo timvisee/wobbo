@@ -96,6 +96,8 @@ struct AccountView: View {
         var id: String { String(describing: self) }
     }
 
+    @State private var deletingDemo = false
+
     var body: some View {
         if let user = space.state.user {
             PageForm {
@@ -107,9 +109,12 @@ struct AccountView: View {
                             Footnote(user.email + (user.isAdmin ? ", administrator" : ""))
                         }
                     }
+                }
+                if user.demoUntil != nil { DemoDevices(email: user.email) }
+                Section {
                     SettingRow(title: "Name", about: "Shown to people you share projects with") { Button("Change") { (name, naming) = (user.name, true) }.accessibilityLabel("Change name") }
                 }
-                if user.demoUntil != nil { DemoDevices(email: user.email) } else if let auth {
+                if user.demoUntil == nil, let auth {
                     Section {
                         if auth.passwordLogin {
                             if user.hasPassword { SettingRow(title: "Email address", about: "You sign in with it, and others use it to share projects with you") { Button("Change") { sheet = .email }.accessibilityLabel("Change email address") } }
@@ -123,9 +128,10 @@ struct AccountView: View {
                 devices
                 Section {
                     SettingRow(title: "Sign out", about: "On this iPhone only") { Button("Sign out") { leaving = true }.accessibilityLabel("Sign out on this iPhone") }
-                    SettingRow(title: "Delete account", about: "For good, with everything that only you use") { Button("Delete", role: .destructive) { sheet = .delete }.foregroundStyle(tones.danger) }
+                    SettingRow(title: "Delete account", about: user.demoUntil == nil ? "For good, with everything that only you use" : "For good, with everything in it") { Button("Delete", role: .destructive) { if user.demoUntil == nil { sheet = .delete } else { deletingDemo = true } }.foregroundStyle(tones.danger) }
                 }
             }
+            .deletesDemo($deletingDemo)
             .loads("/auth", into: $auth).loads("/me/sessions", into: $sessions)
             .refreshable { await space.synchronize() }
             .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
@@ -280,8 +286,8 @@ private struct PasswordSheet: View {
                 if !again.isEmpty, again.count >= password.count, again != password { ErrorText("These are not the same") }
             } footer: { Footnote("Saving a new password signs out your other devices. A few random words work well, like “lamp tulip orbit”.") }
             Toggle(isOn: $revoke) {
-                Text("Someone else got in")
-                Footnote("Also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links")
+                Text("Someone else got into my account")
+                Footnote(revoke ? "Also turns off what they could still use: API keys and webhooks, guest links, invites and wall displays, the calendar link, syncing and ntfy. You can set it up again later." : "Also close every other way in")
             }
         }
     }

@@ -289,6 +289,8 @@ struct Step {
         // It may build on earlier changes.
         releaseChanges()
         await synchronize()
+        // Something else can change in the meantime. That isn't a reason to refuse this.
+        for _ in 1...3 where connection.waiting > 0 && connection.online && connection.stuck == nil { await synchronize() }
         let before = connection
         do {
             if before.stuck != nil { throw ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", status: 500) }

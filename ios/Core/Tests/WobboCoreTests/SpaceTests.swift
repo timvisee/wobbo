@@ -461,6 +461,18 @@ extension SpaceTests {
         #expect(!told.isEmpty && space.message == nil)
     }
 
+    @Test func askingGoesOnAfterAChangeInBetween() async {
+        let space = device.open(), server = server
+        await space.synchronize()
+        server.meanwhile = { what in
+            guard what == "GET /state" else { return }
+            server.meanwhile = nil
+            await MainActor.run { _ = space.addTask(["content": "Bread"]) }
+        }
+        #expect(await space.request("POST", "/me/demo/code") != nil)
+        #expect(server.changes.map(\.what) == ["POST /tasks", "POST /me/demo/code"])
+    }
+
     @Test func otherDigitsAreText() {
         let space = Device().open(), context = space.state.context(projectId: nil)
         for text in ["Call at ٥", "Call ٥:٣٠", "Pay on the ٣rd", "Trip ٢٠٢٧-٠١-٠٥", "Call at ۵ p۱"] { #expect(parse(text, context).content == text) }
