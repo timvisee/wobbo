@@ -217,8 +217,10 @@ const INK: [u8; 3] = [0x3a, 0x14, 0x20];
 /// Where the text goes.
 const LEFT: f32 = 620.0;
 const ROOM: f32 = 520.0;
-const MIDDLE: f32 = 285.0;
+const MIDDLE: f32 = HEIGHT as f32 / 2.0;
 const INTRO_SIZE: f32 = 42.0;
+/// From one line to the next, for its size.
+const LINE: f32 = 1.08;
 /// The largest size that fits in this many lines.
 const SIZES: [(f32, usize); 4] = [(96.0, 2), (80.0, 2), (66.0, 3), (54.0, 4)];
 
@@ -339,7 +341,14 @@ fn write(pixels: &mut [u8], text: &str, size: f32, baseline: f32) {
     }
 }
 
-/// A picture without text, as pixels.
+fn pixels_of(file: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
+    let mut reader = png::Decoder::new(Cursor::new(file)).read_info().ok()?;
+    let mut pixels = vec![0; width * height * 3];
+    reader.next_frame(&mut pixels).ok()?;
+    Some(pixels)
+}
+
+/// A picture without text.
 fn background(kind: &str) -> Option<Vec<u8>> {
     let file: &[u8] = match kind {
         "shared" => include_bytes!("preview/shared.png"),
@@ -347,23 +356,40 @@ fn background(kind: &str) -> Option<Vec<u8>> {
         "invite" => include_bytes!("preview/invite.png"),
         _ => return None,
     };
-    let mut reader = png::Decoder::new(Cursor::new(file)).read_info().ok()?;
-    let mut pixels = vec![0; WIDTH * HEIGHT * 3];
-    reader.next_frame(&mut pixels).ok()?;
-    Some(pixels)
+    pixels_of(file, WIDTH, HEIGHT)
+}
+
+const LOGO: (usize, usize) = (260, 56);
+
+/// Goes below the text.
+fn add_logo(pixels: &mut [u8], top: usize) -> Option<()> {
+    let logo = pixels_of(include_bytes!("preview/logo.png"), LOGO.0, LOGO.1)?;
+    for (y, row) in logo.chunks(LOGO.0 * 3).enumerate() {
+        let at = ((top + y) * WIDTH + LEFT as usize) * 3;
+        pixels[at..at + row.len()].copy_from_slice(row);
+    }
+    Some(())
+}
+
+/// Where the text of a picture goes: the baselines of the intro and the first line of the
+/// name, and the top of the logo. Together they are in the middle.
+fn rows(size: f32, lines: usize) -> (f32, f32, f32) {
+    let intro = INTRO_SIZE * 0.7;
+    let first = intro + 26.0 + size * 0.74;
+    let logo = first + size * LINE * (lines - 1) as f32 + size * 0.2 + 32.0;
+    let top = MIDDLE - (logo + LOGO.1 as f32) / 2.0;
+    (top + intro, top + first, top + logo)
 }
 
 fn draw(kind: &str, intro: &str, name: &str) -> Option<Vec<u8>> {
     let mut pixels = background(kind)?;
     let (size, lines) = lay_out(name)?;
-    let step = size * 1.08;
-    let height = INTRO_SIZE * 1.5 + step * lines.len() as f32;
-    let top = MIDDLE - height / 2.0;
-    write(&mut pixels, intro, INTRO_SIZE, top + INTRO_SIZE * 0.8);
+    let (intro_at, first, logo) = rows(size, lines.len());
+    write(&mut pixels, intro, INTRO_SIZE, intro_at);
     for (i, line) in lines.iter().enumerate() {
-        let baseline = top + INTRO_SIZE * 1.5 + step * i as f32 + size * 0.82;
-        write(&mut pixels, line, size, baseline);
+        write(&mut pixels, line, size, first + size * LINE * i as f32);
     }
+    add_logo(&mut pixels, logo as usize)?;
     let mut file = Vec::new();
     let mut encoder = png::Encoder::new(&mut file, WIDTH as u32, HEIGHT as u32);
     encoder.set_color(png::ColorType::Rgb);
@@ -392,12 +418,36 @@ mod tests {
         ] {
             let (size, lines) = lay_out(name).unwrap();
             assert!(lines.iter().all(|line| fits(line, size)), "{lines:?}");
-            let height = INTRO_SIZE * 1.5 + size * 1.08 * lines.len() as f32;
-            assert!(height < 400.0, "{name} is {height} high");
+            let (intro, _, logo) = rows(size, lines.len());
+            assert!(intro > 80.0 && logo < 500.0, "{name}: {intro} {logo}");
             assert!(draw("shared", "Shared list", name).is_some());
         }
         assert_eq!(lay_out("🏡 Home").unwrap().1, ["Home"]);
         assert!(lay_out(&long).unwrap().1.last().unwrap().ends_with('…'));
+    }
+
+    /// Makes pictures to look at: `SHOW=/tmp cargo test --lib shows_pictures`.
+    #[test]
+    fn shows_pictures() {
+        let Ok(folder) = std::env::var("SHOW") else {
+            return;
+        };
+        for (i, (kind, intro, name)) in [
+            ("shared", "Shared list", "Groceries"),
+            ("wall", "Wall display", "Kitchen"),
+            ("invite", "You’re invited to", "Home"),
+            (
+                "wall",
+                "Wall display",
+                "The hallway on the first floor next to the stairs",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let file = draw(kind, intro, name).unwrap();
+            std::fs::write(format!("{folder}/drawn{i}.png"), file).unwrap();
+        }
     }
 
     #[test]
