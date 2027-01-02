@@ -2,6 +2,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,11 +91,13 @@ private fun Hint(text: String, icon: Symbol, modifier: Modifier, show: Ui.() -> 
 
 /** The name of a group of tasks. */
 @Composable
-fun GroupHeader(title: String, count: Int = 0, about: String = "", content: @Composable RowScope.() -> Unit = {}) = Row(
-    Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
+fun GroupHeader(title: String, count: Int = 0, about: String = "", content: @Composable RowScope.() -> Unit = {}) = FlowRow(
+    // With large text, buttons go below the name.
+    Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp).heightIn(min = 40.dp), itemVerticalAlignment = Alignment.CenterVertically,
+    verticalArrangement = Arrangement.Center,
 ) {
     Heading(title, Modifier.weight(1f), about.ifEmpty { if (count > 0) "$count" else "" })
-    content()
+    Row(verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
 /** Tasks from several projects, in the groups that someone chose. */
