@@ -16,7 +16,7 @@ use crate::{
     App, activity,
     db::{DAY_MS, Flag, now},
     error::{Error, Result},
-    notices, webhooks,
+    notices, preview, webhooks,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -208,6 +208,7 @@ impl App {
             if let Err(error) = self.run_due_jobs().await {
                 tracing::warn!("failed to run jobs: {error:?}");
             }
+            preview::tidy(&self).await;
             self.look_for_problems().await;
         }
     }

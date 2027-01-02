@@ -46,7 +46,10 @@ async fn links_have_a_picture_of_their_own() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn links_that_work_show_a_name() {
-    let server = server().await;
+    let cache = std::env::temp_dir().join(format!("wobbo-cache-{}", std::process::id()));
+    let folder = cache.join("previews");
+    let app = app_with(|config| config.cache_dir = Some(cache.clone())).await;
+    let server = Server(app.clone().router());
     let mut anna = server.register("anna", None).await;
     let id = anna.project("Groceries & <more>").await;
     let mut tokens = Vec::new();
@@ -114,12 +117,54 @@ async fn links_that_work_show_a_name() {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, bytes)
     };
+    // Of the same link, without its secret in the name.
+    let files = || {
+        let files = std::fs::read_dir(&folder).unwrap().flatten();
+        let names = files.map(|file| file.file_name().into_string().unwrap());
+        let names: Vec<_> = names.filter(|name| name != "notes.png").collect();
+        assert!(!names.iter().any(|name| name.contains(open.as_str())));
+        names
+    };
     let before = picture().await;
+    assert_eq!(files().len(), 2);
     assert!(before == picture().await);
     let path = format!("/projects/{id}");
     anna.ok("PATCH", &path, json!({ "name": "Shopping" })).await;
     let after = picture().await;
     assert!(after.0 == 200 && after != before);
+    assert_eq!(files().len(), 2);
+    // Files of others stay, and pictures go after an hour.
+    std::fs::write(folder.join("notes.png"), "Mine").unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3700);
+    for name in files() {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(folder.join(name))
+            .unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+    assert!(after == picture().await);
+    assert_eq!(files().len(), 1);
+    assert!(folder.join("notes.png").exists());
     anna.ok("DELETE", &path, json!({})).await;
     assert_eq!(picture().await.0, 404);
+    assert!(files().is_empty());
+    std::fs::remove_dir_all(&cache).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pictures_work_without_a_place_to_keep_them() {
+    // Nobody can make a folder in there.
+    for cache in [None, Some("/dev/null".into())] {
+        let server = server_with(|config| config.cache_dir = cache).await;
+        let mut anna = server.register("anna", None).await;
+        let id = anna.project("Groceries").await;
+        let path = format!("/projects/{id}/links");
+        let link = json!({ "name": "Shop", "view": true });
+        let token = token(&anna.ok("POST", &path, link).await);
+        let request = Request::get(format!("/preview/shared/{token}"));
+        let request = request.body(Body::empty()).unwrap();
+        let response = server.0.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+    }
 }

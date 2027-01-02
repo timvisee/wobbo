@@ -705,6 +705,7 @@ mod tests {
             webhooks: crate::config::Webhooks::Admins,
             proxies: crate::config::Proxies::Private,
             backup_dir: None,
+            cache_dir: None,
             metrics_token: None,
             oidc: Some(oidc.clone()),
             smtp: None,

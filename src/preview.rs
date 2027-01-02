@@ -4,24 +4,27 @@
 //! anyone with the link gets to see anyway.
 
 use std::{
-    collections::VecDeque,
+    fs::Metadata,
     io::Cursor,
-    sync::OnceLock,
-    time::{Duration, Instant},
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    sync::{Once, OnceLock},
+    time::Duration,
 };
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use axum::{
-    body::Bytes,
-    extract::{Path, State},
+    extract::{Path as UrlPath, State},
     http::header,
     response::{IntoResponse, Response},
 };
-use tokio::sync::Mutex;
+use sha2::{Digest, Sha256};
+use tokio::{sync::Mutex, task::spawn_blocking};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::{
     App,
+    auth::hex,
     error::{Error, Result},
     guests, invites, walls,
 };
@@ -141,33 +144,110 @@ pub async fn describe(app: &App, path: &str, page: &str) -> String {
     page.replacen("</head>", &format!("{tags}</head>"), 1)
 }
 
-struct Drawn {
-    /// The path of the link.
-    link: String,
-    name: String,
-    picture: Bytes,
-    at: Instant,
+// Keeping them. Chat apps ask for the same one again and again, and reading a file takes
+// much less time than drawing it.
+
+const KEEP: Duration = Duration::from_secs(60 * 60);
+/// At some 100 kB each.
+const MAX_KEPT: usize = 500;
+/// Draws one at a time.
+static DRAWING: Mutex<()> = Mutex::const_new(());
+
+fn hash(parts: &[&str]) -> String {
+    hex(&Sha256::digest(parts.join("\n")))[..32].to_owned()
 }
 
-/// The latest is last. Chat apps ask for the same one again and again.
-static DRAWN: Mutex<VecDeque<Drawn>> = Mutex::const_new(VecDeque::new());
-/// At some 50 kB each.
-const MAX_DRAWN: usize = 64;
-const KEEP: Duration = Duration::from_secs(60 * 60);
+/// The start of the name of the file for a link. Its secret can't be found back from that.
+fn file_of(link: &str) -> String {
+    format!("{}-", hash(&[link]))
+}
+
+fn folder(app: &App) -> Option<PathBuf> {
+    Some(app.config.cache_dir.as_ref()?.join("previews"))
+}
+
+/// The pictures in a folder with their age, and nothing else that is there.
+fn kept(folder: &Path) -> Vec<(PathBuf, Duration)> {
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let pictures = files.filter_map(|file| {
+        let name = file.file_name().into_string().ok()?;
+        let hashes = name.strip_suffix(".png")?.split_once('-')?;
+        let is_ours = [hashes.0, hashes.1]
+            .iter()
+            .all(|hash| hash.len() == 32 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        is_ours.then(|| Some((file.path(), age(&file.metadata().ok()?))))?
+    });
+    pictures.collect()
+}
+
+/// Old when the clock went back, so that it's never kept for too long.
+fn age(file: &Metadata) -> Duration {
+    let changed = file.modified().ok();
+    let age = changed.and_then(|at| at.elapsed().ok());
+    age.unwrap_or(Duration::MAX)
+}
+
+/// Delete what is too old, and the oldest when there are too many.
+fn clear(folder: &Path) {
+    let mut left = kept(folder);
+    left.sort_by_key(|(_, age)| *age);
+    for (i, (path, age)) in left.iter().enumerate() {
+        if *age >= KEEP || i >= MAX_KEPT - 1 {
+            _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Delete those of a link.
+fn forget(folder: &Path, link: &str) {
+    let start = file_of(link);
+    for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if file.file_name().to_string_lossy().starts_with(&start) {
+            _ = std::fs::remove_file(file.path());
+        }
+    }
+}
+
+/// Delete what is too old, also when nobody asks for any again.
+pub async fn tidy(app: &App) {
+    if let Some(folder) = folder(app) {
+        _ = spawn_blocking(move || clear(&folder)).await;
+    }
+}
+
+fn read(path: &Path) -> Option<Vec<u8>> {
+    let is_new = age(&std::fs::metadata(path).ok()?) < KEEP;
+    is_new.then(|| std::fs::read(path).ok())?
+}
+
+fn save(folder: &Path, path: &Path, picture: &[u8]) -> std::io::Result<()> {
+    if !folder.exists() {
+        // They have names of projects in them.
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700).create(folder)?;
+    }
+    // Nobody reads half a picture.
+    let part = folder.join("unfinished");
+    std::fs::write(&part, picture)?;
+    std::fs::rename(&part, path)
+}
 
 /// The picture of a link, with the name of what it's for.
 pub async fn show(
     State(app): State<App>,
-    Path((kind, token)): Path<(String, String)>,
+    UrlPath((kind, token)): UrlPath<(String, String)>,
 ) -> Result<Response> {
     let link = format!("{kind}/{token}");
+    let folder = folder(&app);
     // Always what it's called now, and only while the link works.
     let preview = find(&app, &link).await;
     let Some(name) = preview.name else {
-        DRAWN.lock().await.retain(|drawn| drawn.link != link);
+        if let Some(folder) = folder {
+            _ = spawn_blocking(move || forget(&folder, &link)).await;
+        }
         return Err(Error::not_found());
     };
-    let picture = drawn(kind, link, preview.intro, name).await?;
+    let picture = picture_of(folder, kind, link, preview.intro, name).await?;
     let headers = [
         (header::CONTENT_TYPE, "image/png"),
         (header::CACHE_CONTROL, "no-cache"),
@@ -177,36 +257,49 @@ pub async fn show(
     Ok(response)
 }
 
-/// Draws it if it's a new one. Others wait for that, so it's never more than one at a time.
-async fn drawn(kind: String, link: String, intro: &'static str, name: String) -> Result<Bytes> {
-    let mut drawn = DRAWN.lock().await;
-    let known = drawn.iter().find(|drawn| drawn.link == link);
-    if let Some(known) = known.filter(|known| known.name == name && known.at.elapsed() < KEEP) {
-        return Ok(known.picture.clone());
+/// Draws it if it isn't kept. With another name it's another file.
+async fn picture_of(
+    folder: Option<PathBuf>,
+    kind: String,
+    link: String,
+    intro: &'static str,
+    name: String,
+) -> Result<Vec<u8>> {
+    let place = folder.map(|folder| {
+        let drawn = hash(&[env!("CARGO_PKG_VERSION"), intro, &name]);
+        let path = folder.join(format!("{}{drawn}.png", file_of(&link)));
+        (folder, path)
+    });
+    let find = |place: Option<(PathBuf, PathBuf)>| async {
+        let (_, path) = place?;
+        spawn_blocking(move || read(&path)).await.ok()?
+    };
+    if let Some(picture) = find(place.clone()).await {
+        return Ok(picture);
     }
-    drawn.retain(|drawn| drawn.link != link);
-    let text = name.clone();
-    let work = tokio::task::spawn_blocking(move || draw(&kind, intro, &text));
-    let picture = (work.await)
+    let _one = DRAWING.lock().await;
+    // Someone else could ask for it at the same time.
+    if let Some(picture) = find(place.clone()).await {
+        return Ok(picture);
+    }
+    let work = spawn_blocking(move || {
+        let picture = draw(&kind, intro, &name)?;
+        if let Some((folder, path)) = place {
+            forget(&folder, &link);
+            clear(&folder);
+            // It works without, and is just slower.
+            if let Err(error) = save(&folder, &path, &picture) {
+                static TOLD: Once = Once::new();
+                TOLD.call_once(|| {
+                    tracing::warn!("can't keep pictures in {}: {error}", folder.display());
+                });
+            }
+        }
+        Some(picture)
+    });
+    (work.await)
         .map_err(anyhow::Error::from)?
-        .ok_or_else(Error::not_found)?;
-    let picture = Bytes::from(picture);
-    if drawn.len() >= MAX_DRAWN {
-        drawn.pop_front();
-    }
-    drawn.push_back(Drawn {
-        link,
-        name,
-        picture: picture.clone(),
-        at: Instant::now(),
-    });
-    // Also when nobody asks for any again.
-    tokio::spawn(async {
-        tokio::time::sleep(KEEP).await;
-        let mut drawn = DRAWN.lock().await;
-        drawn.retain(|drawn| drawn.at.elapsed() < KEEP);
-    });
-    Ok(picture)
+        .ok_or_else(Error::not_found)
 }
 
 // Drawing. The pictures without a name are made by `design/preview/make.mjs`.

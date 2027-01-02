@@ -52,6 +52,7 @@ pub async fn app_with(change: impl FnOnce(&mut Config)) -> App {
         webhooks: Webhooks::Admins,
         proxies: Proxies::Private,
         backup_dir: None,
+        cache_dir: None,
         metrics_token: None,
         oidc: None,
         smtp: None,

@@ -29,6 +29,8 @@ pub struct Config {
     pub proxies: Proxies,
     /// Where backups go. There is none for a database in memory.
     pub backup_dir: Option<PathBuf>,
+    /// For what can be made again, such as pictures for links.
+    pub cache_dir: Option<PathBuf>,
     /// Who has this can read `/metrics`, which is off without.
     pub metrics_token: Option<String>,
     pub oidc: Option<OidcConfig>,
@@ -240,18 +242,18 @@ fn flag(name: &str, default: bool) -> Result<bool> {
     }
 }
 
-/// A place for backups in the directory of an SQLite database, or in the one
-/// that the server runs in.
-fn next_to(database_url: &str) -> Option<PathBuf> {
+/// A place for `name`, such as backups, in the directory of an SQLite database, or in
+/// the one that the server runs in.
+fn next_to(database_url: &str, name: &str) -> Option<PathBuf> {
     let Some(path) = database_url.strip_prefix("sqlite:") else {
-        return Some("backups".into());
+        return Some(name.into());
     };
     let path = path.strip_prefix("//").unwrap_or(path);
     let (path, options) = path.split_once('?').unwrap_or((path, ""));
     if path == ":memory:" || path.is_empty() || options.contains("mode=memory") {
         return None;
     }
-    Some(Path::new(path).parent()?.join("backups"))
+    Some(Path::new(path).parent()?.join(name))
 }
 
 impl Config {
@@ -284,7 +286,11 @@ impl Config {
         let config = Self {
             backup_dir: match var("BACKUP_DIR")? {
                 Some(dir) => Some(dir.into()),
-                None => next_to(&database_url),
+                None => next_to(&database_url, "backups"),
+            },
+            cache_dir: match var("CACHE_DIR")? {
+                Some(dir) => Some(dir.into()),
+                None => next_to(&database_url, "cache"),
             },
             database_url,
             public_url: var("PUBLIC_URL")?
@@ -595,7 +601,7 @@ mod tests {
 
     #[test]
     fn backups_go_next_to_the_database() {
-        let place = |url| next_to(url).map(|path| path.to_str().unwrap().to_owned());
+        let place = |url| next_to(url, "backups").map(|path| path.to_str().unwrap().to_owned());
         assert_eq!(
             place("sqlite://data/a.db?mode=rwc").unwrap(),
             "data/backups"

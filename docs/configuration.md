@@ -18,6 +18,7 @@ The server doesn't start with a wrong value, and warns in the log about settings
 | `WOBBO_LISTEN` | `127.0.0.1:8080` | Address and port to listen on. |
 | `WOBBO_DATABASE_URL` | `sqlite://wobbo.db?mode=rwc` | Or `postgres://user:password@host/database`. Special characters in the password are percent-encoded, such as `%40` for `@`. |
 | `WOBBO_BACKUP_DIR` | `backups` | Where [backups](backups.md) go. The default is next to an SQLite database, or in the directory that the server runs in with PostgreSQL. |
+| `WOBBO_CACHE_DIR` | `cache` | Where pictures of links for [guests](features.md#guest-links), walls and invites are kept, for about an hour. The default is next to an SQLite database, or in the directory that the server runs in with PostgreSQL. You can delete it at any time. |
 | `WOBBO_OPEN_SIGNUP` | `false` | Let anyone create an account. |
 | `WOBBO_VERIFY_EMAIL` | `false` | Let people [confirm their email address](email.md#confirm-email-addresses) for a new account, and when they change it. Does nothing without a mail server. |
 | `WOBBO_PASSWORD_LOGIN` | `true` | Allow signing in with a password. |
