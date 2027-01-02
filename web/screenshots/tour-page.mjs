@@ -66,8 +66,9 @@ const page = `<!DOCTYPE html>
 <nav aria-label="Pages"><div class="wide">
 <a class="logo" href="../"><img src="../assets/icon.svg" width="34" height="34" alt="">Wobbo</a>
 <a href="../tour/" aria-current="page">Tour</a>
+<a href="../features/">Features</a>
 <a class="extra" href="../kitchen/">Kitchen</a>
-<a href="../self-host/">Self-host</a>
+<a class="extra" href="../self-host/">Self-host</a>
 <a href="https://github.com/timvisee/wobbo">GitHub</a>
 </div></nav>
 <div class="wide welcome"><div><h1>Come in, look around.</h1><p class="lead">I’m Wobbo, a home for your tasks. This is where I live. Pick a room, or just wander.</p></div>
@@ -81,12 +82,13 @@ ${ROOMS.map((room) => `<section class="in ${room.id}${room.everywhere ? ' same' 
 ${room.stops.map((stop) => stopHtml(stop, room.everywhere)).join('\n')}
 </ul></div></section>`).join('\n')}
 <div class="gallery" id="gallery" aria-hidden="true"></div>
-<section class="keys sky"><div class="wide"><h2>That’s the house. Want the keys?</h2><p class="lead">I run on your own server, and moving in takes a few minutes.</p><div class="buttons"><a class="button" href="../self-host/">Run it yourself</a><a class="button plain" href="https://github.com/timvisee/wobbo">See it on GitHub</a></div></div>
+<section class="keys sky"><div class="wide"><h2>That’s the house. Want the keys?</h2><p class="lead">I run on your own server, and moving in takes a few minutes.</p><div class="buttons"><a class="button" href="../self-host/">Run it yourself</a><a class="button plain" href="../features/">See all I can do</a></div></div>
 ${hills(ROOMS)}</section>
 </main>
 <footer><div class="wide">
 <p>Made by <a href="https://timvisee.com">timvisee</a>, open source under the <a href="https://github.com/timvisee/wobbo/blob/master/LICENSE">AGPL</a></p>
 <a href="../tour/">Tour</a>
+<a href="../features/">Features</a>
 <a href="../kitchen/">Kitchen</a>
 <a href="../self-host/">Self-host</a>
 <a href="https://github.com/timvisee/wobbo/blob/master/docs/README.md">Documentation</a>

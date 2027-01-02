@@ -100,6 +100,17 @@ Those of the phone, `website/assets/phone-*.webp`, come from the [Android app](a
 sign in to a server with the examples of `wobbo demo` on an emulator of 1080 by 2400 pixels, take a picture with
 `adb exec-out screencap -p` in light and dark, and make it 720 pixels wide.
 
+### The features
+
+[wobbo.app/features](https://wobbo.app/features/) lists everything, and what isn't possible yet. **Keep it up to date**: when you add, change
+or remove something that people notice, change this page together with [Features](features.md) and the changelog.
+
+Each `<li>` in `website/features/index.html` is a feature, written by hand:
+
+- Put other words that people may search for in `data-words`, such as those of other apps.
+- Say in a `<small>` where it works, when that isn't on the web, Android and iPhone.
+- Move what you build out of *Not yet*.
+
 ### The tour
 
 [wobbo.app/tour](https://wobbo.app/tour/) shows Wobbo on a computer, on Android and on an iPhone, in light and dark.
