@@ -614,6 +614,7 @@ private fun AccountSettings() = FormPage("Account") {
             Small("${user.email}${if (user.isAdmin) ", administrator" else ""}")
         }
     }
+    if (user.demoUntil != null) DemoDevices(user.email)
     @Composable
     fun Row(title: String, about: String, button: String, danger: Boolean = false, onClick: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
@@ -623,7 +624,6 @@ private fun AccountSettings() = FormPage("Account") {
         TextLink(button, about = if (button == title) null else "$button: $title", color = if (danger) tones.danger else tones.accent, onClick = onClick)
     }
     Row("Name", "Shown to people you share projects with", "Change") { ui.askName("Name", user.name) { name -> ui.ask("PATCH", "/me", jsonOf("name" to name)) { ui.tell("Name saved") } } }
-    if (user.demoUntil != null) DemoDevices(user.email)
     if (auth?.passwordLogin == true && user.demoUntil == null) {
         if (user.hasPassword) Row("Email address", "You sign in with it, and others use it to share projects with you", "Change") { ui.changeEmail(user.email) }
         Row("Password", if (user.hasPassword) "Choose a new one when someone may know it" else "Choose one to sign in without single sign-on too", if (user.hasPassword) "Change" else "Choose") { ui.changePassword(user.hasPassword) { passwords++ } }
@@ -651,7 +651,7 @@ private fun AccountSettings() = FormPage("Account") {
     }
     Part("Leave") {
         Row("Sign out", "On this device only", "Sign out") { ui.askSignOut() }
-        Row("Delete account", "For good, with everything that only you use", "Delete…", true) { ui.deleteAccount() }
+        Row("Delete account", if (user.demoUntil == null) "For good, with everything that only you use" else "For good, with everything in it", "Delete…", true) { if (user.demoUntil == null) ui.deleteAccount() else ui.askDeleteDemo() }
     }
 }
 
@@ -694,7 +694,7 @@ private fun Ui.changePassword(has: Boolean, done: () -> Unit) = sheet("Password"
         Field(password, { password = it }, label = "New password", secret = true, max = 256)
         Small("A few random words work well, like “lamp tulip orbit”.")
         Field(again, { again = it }, label = "New password, again", secret = true, max = 256)
-        Toggle("Someone else got in: also remove my API keys, webhooks, ntfy topic, calendar link, wall displays and invites, stop syncing, and turn off my guest links", checked = revoke) { revoke = it }
+        Toggle("Someone else got into my account", if (revoke) "Also turns off what they could still use: API keys and webhooks, guest links, invites and wall displays, the calendar link, syncing and ntfy. You can set it up again later." else "Also close every other way in", checked = revoke) { revoke = it }
         ErrorText(if (again.isNotEmpty() && again.length >= password.length && again != password) "These are not the same" else error)
         Button("Save password", Modifier.fillMaxWidth(), Weight.Primary, enabled = password.isNotEmpty() && again == password && (!has || current.isNotEmpty())) {
             error = ""

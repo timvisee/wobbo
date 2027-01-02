@@ -75,6 +75,8 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     /** The last of what isn't part of the state, by its address. To show right away when going back. */
     val loaded = object : LinkedHashMap<String, Any>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?) = size > 30 }
     val planning = Planning(this)
+    /** Whether they just asked how to use a demo on another device, for the settings to show that. */
+    var demoDevicesWanted by mutableStateOf(false)
     /** Of what is at the bottom of each page, which messages stay above. The one that was left is there for a moment longer. */
     val barHeights = mutableStateMapOf<String, Int>()
 

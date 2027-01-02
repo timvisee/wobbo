@@ -52,6 +52,10 @@ class FakeServer : Dispatcher(), AutoCloseable {
     @Volatile
     var answers: Map<String, MockResponse> = emptyMap()
 
+    /** Runs before a request is answered. */
+    @Volatile
+    var meanwhile: (String) -> Unit = {}
+
     fun answer(status: Int, body: String = "", vararg headers: Pair<String, String>) =
         MockResponse.Builder().code(status).body(body).addHeader("x-wobbo", "1").apply { headers.forEach { (name, value) -> addHeader(name, value) } }.build()
     fun refuse(status: Int, error: String) = answer(status, """{"error":"$error"}""")
@@ -60,6 +64,7 @@ class FakeServer : Dispatcher(), AutoCloseable {
         if (isDown) return MockResponse.Builder().onResponseStart(SocketEffect.ShutdownConnection).build()
         val path = request.url.encodedPath.removePrefix("/api")
         received += Received(request.method, path, request.body?.utf8().orEmpty(), request.headers["x-wobbo-user"], request.headers["cookie"])
+        meanwhile("${request.method} $path")
         return answers["${request.method} $path"] ?: when (path) {
             "/state" -> answer(200, state)
             "/auth" -> answer(200, """{"app":true}""")

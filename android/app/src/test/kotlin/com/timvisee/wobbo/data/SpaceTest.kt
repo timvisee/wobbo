@@ -338,4 +338,15 @@ class SpaceTest {
         assertEquals(0, signedOut)
         assertEquals(listOf("Milk"), space.contents())
     }
+
+    @Test
+    fun `asking goes on after a change in between`(): Unit = runBlocking {
+        val space = open()
+        space.synchronize()
+        server.meanwhile = { if (it == "GET /state") { server.meanwhile = {}; space.add("Bread") } }
+        server.answers = mapOf("POST /me/demo/code" to server.answer(200, """{"code": "K7PM-2XQ9"}"""))
+        assertNotEquals(null, space.request("POST", "/me/demo/code"))
+        // In the order that they were made.
+        assertEquals(listOf("POST /tasks", "POST /me/demo/code"), server.changes.map { "$it" })
+    }
 }

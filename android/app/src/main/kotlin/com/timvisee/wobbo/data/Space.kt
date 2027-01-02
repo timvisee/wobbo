@@ -301,6 +301,12 @@ class Space(
         // It may build on earlier changes.
         release()
         synchronize()
+        // Something else can change in the meantime. That isn't a reason to refuse this.
+        for (attempt in 1..3) {
+            val now = connection.value
+            if (now.waiting == 0 || !now.online || now.stuck != null || now.closed != null) break
+            synchronize()
+        }
         val before = connection.value
         try {
             if (before.closed != null && before.waiting > 0) throw ApiError(before.closed, CLOSED)

@@ -114,11 +114,9 @@ class PagesTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Demo · 23 hours left").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Demo · 23 hours left").performClick()
         compose.onNodeWithText("Delete now…").assertExists()
-        open("/settings/account")
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Show a code").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Show a code").performSemanticsAction(SemanticsActions.OnClick)
-        // Syncs before and after asking for it, which takes a while on a busy computer.
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("K7PM-2XQ9").fetchSemanticsNodes().isNotEmpty() }
+        // This shows a code right away.
+        compose.onNodeWithText("Use it on another device").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5000) { compose.onAllNodesWithText("K7PM-2XQ9").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
