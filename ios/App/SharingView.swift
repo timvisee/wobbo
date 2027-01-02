@@ -13,6 +13,8 @@ struct ShareSheet: View {
     @State private var busy = false
     @State private var problem = ""
     @State private var removing: Member?
+    /** Who becomes the owner. */
+    @State private var passing: Member?
     @State private var invites: [Invite] = []
     @State private var inviting = false
     /** The invite link to stop. */
@@ -36,7 +38,10 @@ struct ShareSheet: View {
                                     }
                                     Spacer()
                                     if member.id == project.ownerId { Footnote("Owner") }
-                                    else if owner { Button("Remove \(member.name)", systemImage: "xmark") { removing = member }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+                                    else if owner { Menu("Actions for \(member.name)", systemImage: "ellipsis") {
+                                        if !member.disabled { Button("Make owner…", systemImage: "person") { passing = member } }
+                                        Button("Remove from project…", systemImage: "xmark", role: .destructive) { removing = member }
+                                    }.labelStyle(.iconOnly).buttonStyle(.borderless) }
                                 }
                             }
                         } header: { Text("People") } footer: { if !owner { Footnote("Only \(state.person(id, project.ownerId)?.name ?? "the owner") can add people and create guest links, as the owner of this project.") } }
@@ -49,6 +54,10 @@ struct ShareSheet: View {
                     Button("Remove \(member.name)", role: .destructive) { space.removeMember(project, member.id) }
                     Button("Cancel", role: .cancel) {}
                 } message: { _ in Text("Their tasks stay in the project, without them.") }
+                .alert("Make \(passing?.name ?? "") the owner of “\(project.name)”?", isPresented: Binding(get: { passing != nil }, set: { if !$0 { passing = nil } }), presenting: passing) { member in
+                    Button("Make owner", role: .destructive) { Job { if await space.request("PUT", "/projects/\(id)/owner", ["user_id": .string(member.id)]) != nil { space.tell("\(member.name) is the owner now") } } }
+                    Button("Cancel", role: .cancel) {}
+                } message: { Text("You stay in the project, but only \($0.name) can share, archive or delete it then, and make you the owner again. Guest links and invite links keep working.") }
             }
         }
         // The one on the page is behind this.

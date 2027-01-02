@@ -42,7 +42,7 @@ struct ReminderSettings: View {
                 }
                 Toggle("Someone assigns a task to me", isOn: toggle("notify_assigned", settings.notifyAssigned))
                 Toggle("Someone comments on my tasks", isOn: toggle("notify_comments", settings.notifyComments))
-            } header: { Text("When") } footer: { Footnote("This is the same on all of your devices.") }
+            } header: { Text("When") } footer: { Footnote("Assigned tasks include when it’s your turn, and when someone adds you to a project or makes you its owner. This is the same on all of your devices.") }
         }
         .loads("/me/notifications", into: $server)
         .navigationTitle("Reminders").navigationBarTitleDisplayMode(.inline)

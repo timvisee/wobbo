@@ -373,9 +373,19 @@ impl App {
 
     /// Refuse another project for someone who has the most already.
     pub async fn require_room_for_project(&self, conn: &mut Conn, user_id: &str) -> Result<()> {
+        if self.has_room_for_project(conn, user_id).await? {
+            return Ok(());
+        }
+        Err(Error::bad(format!(
+            "You can have at most {} projects on this server",
+            self.options().max_projects
+        )))
+    }
+
+    pub async fn has_room_for_project(&self, conn: &mut Conn, user_id: &str) -> Result<bool> {
         let max = self.options().max_projects;
         if max == 0 {
-            return Ok(());
+            return Ok(true);
         }
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM projects WHERE owner_id = $1 AND is_inbox = 0",
@@ -383,12 +393,7 @@ impl App {
         .bind(user_id)
         .fetch_one(conn)
         .await?;
-        if has_room(count, 1, max) {
-            return Ok(());
-        }
-        Err(Error::bad(format!(
-            "You can have at most {max} projects on this server"
-        )))
+        Ok(has_room(count, 1, max))
     }
 
     /// The answer to everything while there is maintenance. Clients try again

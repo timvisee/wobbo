@@ -143,6 +143,9 @@ People from your other projects are suggested, so adding them takes one click.
 
 Everyone in a project can change its tasks and sections. Only the owner can share or delete it.
 
+**Another owner:** under *Share*, open the menu next to someone in the project and choose *Make owner*. You stay in the project, and they get a notification.
+Guest links and invite links keep working, and are up to the new owner. Only they can make you the owner again.
+
 **Name, color and look:** with *Edit* and *Look* in the menu of a project, everyone can give it a name, color and look that only they see.
 The owner can also turn on *Others can change the name, color and look* under *Edit*. Then everyone can change those for the whole project.
 
@@ -236,9 +239,10 @@ without setting anything up:
 - someone assigns a task to you, or it's your turn;
 - someone comments on a task that is assigned to you, or that you added;
 - a task with a time is due;
-- someone joins a project of yours.
+- someone joins a project of yours;
+- someone adds you to a project, or makes you its owner.
 
-Choose one to open the task. That marks it as read, just like opening the task in another way, completing it or moving
+Choose one to open the task or project. That marks it as read, just like opening the task in another way, completing it or moving
 it to another date. A comment stays unread until you open its task. This is the same on all your devices. Notifications are removed after 90 days, and when their task is deleted.
 
 To also know about these while Wobbo is closed, turn on reminders.

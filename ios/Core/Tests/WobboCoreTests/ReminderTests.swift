@@ -71,6 +71,7 @@ private func at(_ time: String, _ date: String = day) -> Date { reminderAt(date,
         #expect(newNotices(items, since: "1", Settings(fields: [:])).map(\.id) == ["3"])
         #expect(newNotices(items, since: "1", Settings(fields: ["notify_assigned": true, "notify_comments": true])).map(\.id) == ["7", "6", "3", "2"])
         #expect(items[0].title == "Paint" && items[0].text == "Alex: Which color?")
+        #expect(notice("1", "added").text == "Alex added you to this project" && notice("1", "owner").text == "Alex made you the owner of this project")
         let problem = Notice(id: "1", kind: "problem", projectId: "", name: "", body: "Backups fail\nThe disk is full")
         #expect(problem.title == "Backups fail" && problem.text == "The disk is full")
     }

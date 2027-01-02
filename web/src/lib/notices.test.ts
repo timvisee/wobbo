@@ -16,6 +16,8 @@ test('puts many tasks that someone assigned together', () => {
 test('describes notifications', () => {
   const text = (more: Partial<Notice>) => describeNotice(notice('a', more), '2026-12-30')
   expect(text({})).toBe('Anna assigned this to you')
+  expect(text({ kind: 'added' })).toBe('Anna added you to this project')
+  expect(text({ kind: 'owner' })).toBe('Anna made you the owner of this project')
   expect(text({ kind: 'comment', body: 'Nice' })).toBe('Anna: Nice')
   expect(text({ kind: 'comment', body: 'I called **two** of [them](https://a.example)' })).toBe('Anna: I called two of them')
   expect(text({ kind: 'due', due: '2026-12-30T14:00' })).toMatch(/^Due at /)

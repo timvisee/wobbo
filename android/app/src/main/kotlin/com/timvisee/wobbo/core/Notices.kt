@@ -60,6 +60,8 @@ fun describeNotice(notice: Notice, today: String): String {
         "turn" -> "It’s your turn"
         "comment" -> "$who: ${plainOf(notice.body)}"
         "joined" -> "$who joined this project"
+        "added" -> "$who added you to this project"
+        "owner" -> "$who made you the owner of this project"
         "same" -> "$who has this project too. Share it with them, so you both use the same one"
         "sync", "sync_off" -> notice.body
         // After the title.

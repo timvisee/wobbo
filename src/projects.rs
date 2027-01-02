@@ -625,7 +625,73 @@ pub async fn share(
         }));
     }
     add_member(&mut tx, &id, &other).await?;
+    crate::notify::about_project(&app, &mut tx, "added", &id, &other, &user).await?;
     let action = format!("Shared a project with {email}");
+    audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;
+    tx.commit().await?;
+    app.notify_project(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct NewOwner {
+    user_id: String,
+}
+
+/// Make another member the owner. The previous one stays in the project.
+pub async fn pass_on(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<String>,
+    Json(input): Json<NewOwner>,
+) -> Result<StatusCode> {
+    let other = input.user_id;
+    let mut tx = app.write().await?;
+    if require_owner(&mut tx, &user.id, &id).await?.is_inbox.0 {
+        return Err(Error::bad("Your inbox is always yours"));
+    }
+    if other == user.id {
+        return Err(Error::bad("You are the owner already"));
+    }
+    let email: Option<String> = sqlx::query_scalar(
+        "SELECT u.email FROM users u JOIN project_members m ON m.user_id = u.id
+         WHERE m.project_id = $1 AND u.id = $2 AND u.disabled = 0",
+    )
+    .bind(&id)
+    .bind(&other)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let email = email.ok_or_else(|| {
+        Error::bad("Only someone in this project who can sign in can become the owner")
+    })?;
+    if !app.has_room_for_project(&mut tx, &other).await? {
+        return Err(Error::bad(
+            "They have as many projects as they can have on this server",
+        ));
+    }
+    sqlx::query("UPDATE projects SET owner_id = $1, editing = NULL, passed_on = 1 WHERE id = $2")
+        .bind(&other)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    // Links are worth as much as what their creator can do, so these would stop working.
+    sqlx::query("UPDATE guest_links SET created_by = $1 WHERE project_id = $2")
+        .bind(&other)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    // Never let in more people than the previous owner could.
+    sqlx::query(
+        "UPDATE invites SET created_by = $1, allow_signup = CASE WHEN $2 = 1 THEN allow_signup
+            ELSE CAST(0 AS BIGINT) END WHERE project_id = $3",
+    )
+    .bind(&other)
+    .bind(user.is_admin.0 as i64)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    crate::notify::about_project(&app, &mut tx, "owner", &id, &other, &user).await?;
+    let action = format!("Made {email} the owner of a project");
     audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;
     tx.commit().await?;
     app.notify_project(&id).await?;
@@ -659,6 +725,7 @@ pub async fn unshare(
     audit::record(&mut tx, Area::Sharing, &user.id, &action).await?;
     crate::turns::leave(&mut tx, &id, &member_id).await?;
     look::forget(&mut tx, &id, &member_id).await?;
+    crate::notify::forget_project(&mut tx, &id, &member_id).await?;
     sqlx::query("DELETE FROM project_members WHERE project_id = $1 AND user_id = $2")
         .bind(&id)
         .bind(&member_id)

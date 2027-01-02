@@ -437,6 +437,7 @@ impl App {
             .route("/projects/{id}/images/{image}", get(look::image))
             .route("/projects/{id}/members", post(projects::share))
             .route("/projects/{id}/members/{user}", delete(projects::unshare))
+            .route("/projects/{id}/owner", put(projects::pass_on))
             .route(
                 "/projects/{id}/invites",
                 get(invites::list_for_project).post(invites::create_for_project),

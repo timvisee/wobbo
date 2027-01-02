@@ -764,6 +764,18 @@ async fn adds_new_projects_if_asked() {
     assert!(task(&mut anna, "New").await["id"].is_string());
     assert_eq!(other.log(), [""; 0]);
 
+    // One that someone else made isn't added when they pass it on.
+    let account = anna.ok("POST", "/invites", json!({})).await;
+    let mut ben = server.register("ben", account["token"].as_str()).await;
+    let given = ben.project("Given").await;
+    let email = json!({ "email": "anna@example.com" });
+    let path = format!("/projects/{given}");
+    ben.ok("POST", &format!("{path}/members"), email).await;
+    let to_anna = json!({ "user_id": common::id(&anna.state().await["user"]) });
+    ben.ok("PUT", &format!("{path}/owner"), to_anna).await;
+    settle(&app).await;
+    assert_eq!(other.log(), [""; 0]);
+
     // Not when nothing goes there.
     let input = json!({ "new_there": true, "direction": "here" });
     set_up(&mut anna, input).await;

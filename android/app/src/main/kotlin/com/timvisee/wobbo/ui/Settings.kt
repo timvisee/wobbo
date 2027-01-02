@@ -438,7 +438,7 @@ private fun ReminderSettings() = FormPage("Reminders") {
         if (settings.notifyDue) Select("When to remind", BEFORE, settings.notifyBefore) { ui.actions.updateSettings("notify_before" to it) }
         Toggle("My day starts", "What is due today and overdue, if there is anything", settings.notifyOverview) { ui.actions.updateSettings("notify_overview" to it) }
         if (settings.notifyOverview) TimeRow(settings.notifyOverviewAt, "Time of the overview", false) { if (it != null) ui.actions.updateSettings("notify_overview_at" to it) }
-        Toggle("Someone assigns a task to me", "Also when it’s your turn", settings.notifyAssigned) { ui.actions.updateSettings("notify_assigned" to it) }
+        Toggle("Someone assigns a task to me", "Also when it’s your turn, or when someone adds you to a project or makes you its owner", settings.notifyAssigned) { ui.actions.updateSettings("notify_assigned" to it) }
         Toggle("Someone comments on my tasks", "Those that are assigned to you, or that you added", settings.notifyComments) { ui.actions.updateSettings("notify_comments" to it) }
         Small("These are the same for all of your devices.")
     }

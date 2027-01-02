@@ -131,7 +131,7 @@
       </ul>
       {#if !groups.length}
         {#if missing}<Empty icon="offline" title="Not available right now" text="They show up once you’re connected again." />
-        {:else if page}<Empty mood="calm" title="All quiet" text="You’ll see it here when someone assigns you a task or comments, and when a task is due." />
+        {:else if page}<Empty mood="calm" title="All quiet" text="You’ll see it here when someone assigns you a task, comments or adds you to a project, and when a task is due." />
         {:else}<Loading />{/if}
       {/if}
       {#if page?.next_cursor && connection.online}<button type="button" class="btn more" aria-busy={loadingMore} disabled={loadingMore} onclick={more}>Show more</button>{/if}

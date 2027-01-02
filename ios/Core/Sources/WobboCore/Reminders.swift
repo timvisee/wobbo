@@ -142,6 +142,9 @@ public struct Notice: Codable, Sendable, Equatable, Identifiable {
         case "turn": return "It’s your turn"
         case "comment": return "\(who): \(plainOf(body))"
         case "joined": return "\(who) joined this project"
+        case "added": return "\(who) added you to this project"
+        case "owner": return "\(who) made you the owner of this project"
+        case "same": return "\(who) has this project too. Share it with them, so you both use the same one"
         case "problem": return body.firstIndex(of: "\n").map { String(body[body.index(after: $0)...]) } ?? ""
         case "sync", "sync_off": return body
         default: return "Due"

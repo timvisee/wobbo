@@ -51,6 +51,67 @@ async fn share(server: &Server) -> (Client<'_>, Client<'_>, String, String) {
 }
 
 #[tokio::test]
+async fn projects_get_another_owner() {
+    let app = app_with(|_| ()).await;
+    let server = Server(app.clone().router());
+    let (mut anna, mut bob, _, bob_id) = share(&server).await;
+    let project = anna.project("Trip").await;
+    let (members, owner) = (
+        format!("/projects/{project}/members"),
+        format!("/projects/{project}/owner"),
+    );
+    let to_bob = json!({ "user_id": bob_id });
+    // Not someone who isn't in it.
+    anna.err("PUT", &owner, to_bob.clone(), 400).await;
+    let email = json!({ "email": "bob@example.com" });
+    anna.ok("POST", &members, email).await;
+    assert_eq!(panel(&mut bob).await, [new("added", "Trip")]);
+    bob.err("PUT", &owner, to_bob.clone(), 403).await;
+    let anna_id = id(&anna.state().await["user"]);
+    let to_anna = json!({ "user_id": anna_id });
+    anna.err("PUT", &owner, to_anna.clone(), 400).await;
+    let inbox = id(&anna.state().await["projects"][0]);
+    let path = format!("/projects/{inbox}/owner");
+    anna.err("PUT", &path, to_bob.clone(), 400).await;
+
+    let rights = json!({ "name": "All", "view": true });
+    let links = format!("/projects/{project}/links");
+    let link = anna.ok("POST", &links, rights).await;
+    let shared = format!("/shared/{}", link["token"].as_str().unwrap());
+    let invites = format!("/projects/{project}/invites");
+    let invite = token(&anna.ok("POST", &invites, json!({})).await);
+
+    anna.ok("PUT", &owner, to_bob.clone()).await;
+    assert_eq!(panel(&mut bob).await, [new("owner", "Trip")]);
+    // The previous one stays, as any other member.
+    anna.err("DELETE", &format!("/projects/{project}"), NONE, 403)
+        .await;
+    anna.err("PUT", &owner, to_bob, 403).await;
+    anna.task(json!({ "content": "Pack", "project_id": project }))
+        .await;
+    anna.err("GET", &links, NONE, 403).await;
+    // The links still work, and are up to the new one.
+    assert_eq!(bob.ok("GET", &links, NONE).await[0]["id"], link["id"]);
+    server.client().ok("GET", &shared, NONE).await;
+    let about = server
+        .client()
+        .ok("GET", &format!("/invites/{invite}"), NONE)
+        .await;
+    assert_eq!(about["inviter"], "bob");
+    assert_eq!(about["allow_signup"], false);
+    let revoke = format!("/invites/{invite}");
+    bob.ok("DELETE", &revoke, NONE).await;
+    assert_eq!(bob.ok("GET", &invites, NONE).await, json!([]));
+
+    // Only the latest about a project is there.
+    bob.ok("PUT", &owner, to_anna).await;
+    assert_eq!(panel(&mut anna).await[0], new("owner", "Trip"));
+    let path = format!("{members}/{bob_id}");
+    anna.ok("DELETE", &path, NONE).await;
+    assert_eq!(panel(&mut bob).await, []);
+}
+
+#[tokio::test]
 async fn shows_what_others_do() {
     let app = app_with(|_| ()).await;
     let server = Server(app.clone().router());

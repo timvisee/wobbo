@@ -443,11 +443,23 @@ fun Ui.shareProject(id: String) = sheet(current.project(id)?.let { "Share “${i
                 Small(member.email, maxLines = 1)
             }
             if (member.id == project.ownerId) Small("Owner")
-            else if (owner) IconButton(Symbol.Close, "Remove ${member.name}", size = 18.dp) {
-                ask("Remove ${member.name} from ${quoted(project.name)}?", "Their tasks stay in the project, without them.", "Remove ${member.name}") { actions.removeMember(project, member.id) }
-            }
+            else if (owner) IconButton(Symbol.More, "Actions for ${member.name}") { memberMenu(project, member) }
         }
         if (!owner) Small("Only ${members.find { it.id == project.ownerId }?.name ?: "the owner"} can add people and create guest links, as the owner of this project.")
+    }
+}
+
+/** What the owner can do with someone else. */
+private fun Ui.memberMenu(project: Project, member: Member) = sheet(member.name, project = { project.id }) { close ->
+    if (!member.disabled) Item("Make owner…", Symbol.User) {
+        close()
+        ask("Make ${member.name} the owner of ${quoted(project.name)}?", "You stay in the project, but only ${member.name} can share, archive or delete it then, and make you the owner again. Guest links and invite links keep working.", "Make owner") {
+            ask("PUT", "/projects/${project.id}/owner", jsonOf("user_id" to member.id)) { tell("${member.name} is the owner now") }
+        }
+    }
+    Item("Remove from project…", Symbol.Close, danger = true) {
+        close()
+        ask("Remove ${member.name} from ${quoted(project.name)}?", "Their tasks stay in the project, without them.", "Remove ${member.name}") { actions.removeMember(project, member.id) }
     }
 }
 

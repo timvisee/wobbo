@@ -5,7 +5,7 @@ import { plainOf } from './prose'
 
 export interface Notice {
   id: string
-  kind: 'due' | 'assigned' | 'turn' | 'comment' | 'joined' | 'same' | 'sync' | 'sync_off' | 'problem'
+  kind: 'due' | 'assigned' | 'turn' | 'comment' | 'joined' | 'added' | 'owner' | 'same' | 'sync' | 'sync_off' | 'problem'
   task_id: string | null
   project_id: string
   /** The name of the task or project. */
@@ -72,6 +72,8 @@ export function describeNotice({ kind, actor, body, due }: Notice, today: string
     // After the title.
     case 'problem': return body.slice(body.indexOf('\n') + 1)
     case 'joined': return `${who} joined this project`
+    case 'added': return `${who} added you to this project`
+    case 'owner': return `${who} made you the owner of this project`
     case 'same': return `${who} has this project too. Share it with them, so you both use the same one`
     case 'due': {
       const [date, time] = (due ?? '').split('T')

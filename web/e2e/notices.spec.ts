@@ -39,6 +39,37 @@ test('shows what others did, until it is read', async ({ app, browser }) => {
   await expect(bell).toHaveAccessibleName('Notifications')
 })
 
+test('tells who was added to a project, and who owns it now', async ({ app, browser }) => {
+  const { page, dialog } = app
+  const { id: first } = await app.api('POST', '/projects', { name: 'Home', color: 'teal', layout: 'list' })
+  const { id } = await app.api('POST', '/projects', { name: 'Trip', color: 'teal', layout: 'list' })
+  const bob = await joinProject(app, browser, first)
+  const his = bob.page.getByRole('button', { name: /^Notifications/ })
+  await app.open(`/project/${id}`, 'Trip')
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Add Bob' }).click()
+  await expect(his).toHaveAccessibleName('Notifications, 1 unread')
+  await his.click()
+  await bob.page.getByRole('button', { name: /Trip\s*Anna added you to this project/ }).click()
+  await expect(bob.page.getByRole('heading', { name: 'Trip', level: 1 })).toBeVisible()
+  await expect(his).toHaveAccessibleName('Notifications')
+
+  await dialog.getByLabel('Actions for Bob').click()
+  await page.screenshot({ path: 'test-results/owner-menu.png' })
+  await dialog.getByRole('button', { name: 'Make owner…' }).click()
+  await page.screenshot({ path: 'test-results/owner-question.png' })
+  await app.sure('Make owner')
+  await expect(dialog.getByText('Only Bob can add people')).toBeVisible()
+  await expect(dialog.getByLabel('Actions for Bob')).toHaveCount(0)
+  await his.click()
+  await expect(bob.page.getByRole('button', { name: /Trip\s*Anna made you the owner of this project/ })).toBeVisible()
+  await bob.page.screenshot({ path: 'test-results/owner-notice.png' })
+  await bob.page.keyboard.press('Escape')
+  await bob.page.getByRole('button', { name: 'Share', exact: true }).click()
+  await expect(bob.page.getByLabel('Actions for Anna')).toBeVisible()
+  await bob.page.context().close()
+})
+
 test('can be found and used on a phone', async ({ app }) => {
   const { page } = app
   await page.setViewportSize({ width: 390, height: 760 })

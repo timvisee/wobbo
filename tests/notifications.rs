@@ -371,6 +371,47 @@ async fn tells_what_others_do() {
 }
 
 #[tokio::test]
+async fn tells_who_gets_a_project() {
+    let (app, server) = start(Webhooks::Everyone).await;
+    let (mut anna, mut bob, _) = share(&server).await;
+    let to = Receiver::start().await;
+    ntfy(&mut bob, &to).await;
+    let bob_id = my_id(&mut bob).await;
+    let email = json!({ "email": "bob@example.com" });
+    let add = async |anna: &mut Client<'_>, name: &str| {
+        let project = anna.project(name).await;
+        let path = format!("/projects/{project}/members");
+        anna.ok("POST", &path, email.clone()).await;
+        project
+    };
+    // Only for who wants it.
+    add(&mut anna, "Quiet").await;
+    hurry(&app).await;
+    assert!(to.is_quiet().await);
+    assert_eq!(queued(&app).await, 0);
+    settings(&mut bob, json!({ "notify_assigned": true })).await;
+    let trip = add(&mut anna, "Trip").await;
+    // Access that ended again is no news.
+    let gone = add(&mut anna, "Gone").await;
+    let path = format!("/projects/{gone}/members/{bob_id}");
+    anna.ok("DELETE", &path, NONE).await;
+    hurry(&app).await;
+    let got = to.take(1).await;
+    let sent: Value = serde_json::from_slice(&got[0].2).unwrap();
+    assert_eq!(sent["title"], "anna added you to a project");
+    assert_eq!(sent["message"], "Trip");
+    let link = sent["click"].as_str().unwrap();
+    assert!(link.ends_with(&format!("/project/{trip}")), "{link}");
+
+    let path = format!("/projects/{trip}/owner");
+    anna.ok("PUT", &path, json!({ "user_id": bob_id })).await;
+    hurry(&app).await;
+    let text = ("anna made you the owner of a project", "Trip");
+    assert_eq!(to.texts(1).await, [(text.0.into(), text.1.into())]);
+    assert_eq!(queued(&app).await, 0);
+}
+
+#[tokio::test]
 async fn tells_how_things_are_by_then() {
     let (_, server) = start(Webhooks::Everyone).await;
     let (mut anna, mut bob, project) = share(&server).await;

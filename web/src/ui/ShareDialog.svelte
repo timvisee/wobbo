@@ -12,6 +12,7 @@
   import Icon from './Icon.svelte'
   import Invites from './Invites.svelte'
   import Modal from './Modal.svelte'
+  import Popover from './Popover.svelte'
 
   let { project, onclose }: { project: Project; onclose: () => void } = $props()
 
@@ -56,6 +57,17 @@
     const yes = await askFirst({ title: `Remove ${name} from ${quoted(from.name)}?`, text: 'Their tasks stay in the project, without them.', button: `Remove ${name}`, danger: true })
     if (yes && store.members[from.id]?.some((member) => member.id === id)) removeMember(from, id)
   }
+
+  async function passOn({ id, name }: { id: string; name: string }) {
+    const from = project
+    const yes = await askFirst({
+      title: `Make ${name} the owner of ${quoted(from.name)}?`,
+      text: `You stay in the project, but only ${name} can share, archive or delete it then, and make you the owner again. Guest links and invite links keep working.`,
+      button: 'Make owner',
+      danger: true,
+    })
+    if (yes && (await request('PUT', `/projects/${from.id}/owner`, { user_id: id }))) toast(`${name} is the owner now`)
+  }
 </script>
 
 <Modal title="Share “{project.name}”" look={lookOf(project)} {onclose}>
@@ -98,10 +110,16 @@
           {#if member.id === project.owner_id}
             <span class="small muted">Owner</span>
           {:else if owner}
-            <button type="button" class="icon-btn" title="Remove" aria-label="Remove {member.name}"
-              onclick={() => remove(member)}>
-              <Icon name="close" />
-            </button>
+            <Popover label="Actions for {member.name}">
+              {#snippet button()}<Icon name="more" />{/snippet}
+              {#snippet children(close)}
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div class="menu" onclick={close}>
+                  {#if !member.disabled}<button type="button" onclick={() => passOn(member)}><Icon name="user" size={16} />Make owner…</button>{/if}
+                  <button type="button" class="danger" onclick={() => remove(member)}><Icon name="close" size={16} />Remove from project…</button>
+                </div>
+              {/snippet}
+            </Popover>
           {/if}
         </li>
       {/each}

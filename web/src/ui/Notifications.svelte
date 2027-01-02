@@ -30,7 +30,7 @@
     [1440, 'A day before'],
   ] as const
   const WHAT = [
-    { name: 'notify_assigned', title: 'Someone assigns a task to me', text: "Also when it’s your turn" },
+    { name: 'notify_assigned', title: 'Someone assigns a task to me', text: "Also when it’s your turn, or when someone adds you to a project or makes you its owner" },
     { name: 'notify_comments', title: 'Someone comments on my tasks', text: 'Those that are assigned to you, or that you added' },
   ] as const
 

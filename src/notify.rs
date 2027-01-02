@@ -92,7 +92,7 @@ struct Message {
     /// What this is, for a title that says who did something.
     kind: String,
     /// Or else this page.
-    page: &'static str,
+    page: String,
     /// Replaces an earlier one with the same tag.
     tag: String,
     urgent: bool,
@@ -140,7 +140,7 @@ fn wants(settings: &Settings, kind: &str) -> bool {
         // Someone has to do something about it.
         "sync" | "problem" => true,
         "overview" => settings.flag("notify_overview").unwrap_or(false),
-        "assigned" => settings.flag("notify_assigned").unwrap_or(false),
+        "assigned" | "added" | "owner" => settings.flag("notify_assigned").unwrap_or(false),
         _ => settings.flag("notify_comments").unwrap_or(false),
     }
 }
@@ -262,6 +262,8 @@ struct Entry<'a> {
     user_id: &'a str,
     task_id: Option<&'a str>,
     comment_id: Option<&'a str>,
+    /// If it's about a project instead of a task.
+    project_id: Option<&'a str>,
     kind: &'a str,
     title: String,
     body: String,
@@ -299,8 +301,8 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
         }
         sqlx::query(
             "INSERT INTO notify_queue (id, target_id, task_id, comment_id, kind, title, body, due,
-                created_at, attempts, next_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)",
+                created_at, attempts, next_at, project_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11)",
         )
         .bind(new_id())
         .bind(&target)
@@ -312,9 +314,70 @@ async fn add(conn: &mut Conn, entry: Entry<'_>) -> Result<()> {
         .bind(entry.due)
         .bind(now)
         .bind(now + wait)
+        .bind(entry.project_id)
         .execute(&mut *conn)
         .await?;
     }
+    Ok(())
+}
+
+/// Tell someone that they were 'added' to a project, or became its 'owner'.
+pub async fn about_project(
+    app: &App,
+    conn: &mut Conn,
+    kind: &str,
+    project_id: &str,
+    to: &str,
+    by: &crate::auth::User,
+) -> Result<()> {
+    forget_project(conn, project_id, to).await?;
+    let new = notices::New {
+        user_id: to,
+        kind,
+        project_id: Some(project_id),
+        actor_id: Some(&by.id),
+        actor: Some(&by.name),
+        ..Default::default()
+    };
+    notices::add(conn, new).await?;
+    if !is_on(app) {
+        return Ok(());
+    }
+    let entry = Entry {
+        user_id: to,
+        task_id: None,
+        comment_id: None,
+        project_id: Some(project_id),
+        kind,
+        title: match kind {
+            "owner" => format!("{} made you the owner of a project", by.name),
+            _ => format!("{} added you to a project", by.name),
+        },
+        // The name can change until it's sent.
+        body: String::new(),
+        due: None,
+        at: None,
+    };
+    add(conn, entry).await
+}
+
+/// Only the last thing that happened to someone in a project matters.
+pub async fn forget_project(conn: &mut Conn, project_id: &str, user_id: &str) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM notices WHERE project_id = $1 AND user_id = $2 AND kind IN ('added', 'owner')",
+    )
+    .bind(project_id)
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "DELETE FROM notify_queue WHERE project_id = $1
+            AND target_id IN (SELECT id FROM notify_targets WHERE user_id = $2)",
+    )
+    .bind(project_id)
+    .bind(user_id)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -365,6 +428,7 @@ pub async fn tell_problem(
         user_id,
         task_id: None,
         comment_id: None,
+        project_id: None,
         kind: if kind == "problem" { kind } else { "sync" },
         title: title.to_owned(),
         body: text.to_owned(),
@@ -535,6 +599,7 @@ pub async fn queue(app: &App, conn: &mut Conn, actor: &Actor, changes: &[Change]
             user_id,
             task_id: Some(&change.id),
             comment_id,
+            project_id: None,
             kind,
             title,
             body,
@@ -673,6 +738,7 @@ async fn queue_overview(
     }
     // What is in it is only looked up when it's sent.
     let entry = Entry {
+        project_id: None,
         user_id,
         task_id: None,
         comment_id: None,
@@ -766,6 +832,7 @@ async fn queue_due(
 /// What it says is only looked up when it's sent.
 fn reminder<'a>(user_id: &'a str, task_id: &'a str, due: &'a str, at: Option<i64>) -> Entry<'a> {
     Entry {
+        project_id: None,
         user_id,
         task_id: Some(task_id),
         comment_id: None,
@@ -832,6 +899,7 @@ struct Queued {
     id: String,
     /// Missing for an overview, and for something that stopped working.
     task_id: Option<String>,
+    project_id: Option<String>,
     content: String,
     kind: String,
     title: String,
@@ -951,6 +1019,7 @@ async fn read_overview(
     Ok(Some(Queued {
         id,
         task_id: None,
+        project_id: None,
         content: String::new(),
         kind: "overview".into(),
         title,
@@ -978,7 +1047,9 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
             "problem" => "/admin",
             _ => "/",
         };
-        if rows.len() > MAX_SEPARATE && !["sync", "problem"].contains(&kind.as_str()) {
+        if rows.len() > MAX_SEPARATE
+            && !["sync", "problem", "added", "owner"].contains(&kind.as_str())
+        {
             let count = rows.len();
             let later = |row: &Queued| row.due.as_deref().is_some_and(|due| due > now);
             let title = match kind.as_str() {
@@ -1015,7 +1086,7 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
                 tasks,
                 more: left_out,
                 kind,
-                page,
+                page: page.to_owned(),
                 tag: rows[0].id.clone(),
                 urgent,
             };
@@ -1031,7 +1102,10 @@ fn compose(rows: Vec<Queued>, now: &str) -> Vec<(Message, Vec<Queued>)> {
                 tasks: row.tasks.clone(),
                 more: row.more,
                 kind: row.kind.clone(),
-                page,
+                page: match &row.project_id {
+                    Some(id) => format!("/project/{id}"),
+                    None => page.to_owned(),
+                },
                 // The app uses the ID of the task for reminders as well.
                 tag: row
                     .task_id
@@ -1220,7 +1294,7 @@ impl App {
         let mut rows: Vec<Queued> = vec![];
         if let Some(target) = &target {
             let found: Vec<QueuedTask> = sqlx::query_as(
-                "SELECT q.id, q.task_id, q.kind, q.title, COALESCE(c.content, q.body) AS body, q.due, q.attempts, t.content,
+                "SELECT q.id, q.task_id, q.project_id, q.kind, q.title, COALESCE(c.content, q.body) AS body, q.due, q.attempts, t.content,
                     COALESCE(m.own_name, p.name) AS project, p.is_inbox
                  FROM notify_queue q JOIN tasks t ON t.id = q.task_id
                  LEFT JOIN comments c ON c.id = q.comment_id
@@ -1253,7 +1327,7 @@ impl App {
                 rows.retain(|row| row.kind != "due" || !is_waiting(row));
             }
             let mut problems: Vec<Queued> = sqlx::query_as(
-                "SELECT id, task_id, '' AS content, kind, title, body, due, attempts FROM notify_queue
+                "SELECT id, task_id, project_id, '' AS content, kind, title, body, due, attempts FROM notify_queue
                  WHERE target_id = $1 AND kind IN ('sync', 'problem') AND next_at <= $2 AND created_at > $3
                  ORDER BY id DESC",
             )
@@ -1262,6 +1336,23 @@ impl App {
             .bind(until - DAY_MS)
             .fetch_all(&mut *tx)
             .await?;
+            // Access may have ended since.
+            let projects: Vec<Queued> = sqlx::query_as(
+                "SELECT q.id, q.task_id, q.project_id, '' AS content, q.kind, q.title,
+                    COALESCE(m.own_name, p.name) AS body, q.due, q.attempts
+                 FROM notify_queue q JOIN projects p ON p.id = q.project_id
+                 JOIN project_members m ON m.project_id = p.id AND m.user_id = $1
+                 WHERE q.target_id = $2 AND q.next_at <= $3 AND q.created_at > $4
+                    AND (q.kind <> 'owner' OR p.owner_id = $1)
+                 ORDER BY q.id",
+            )
+            .bind(&target.user_id)
+            .bind(target_id)
+            .bind(until)
+            .bind(until - DAY_MS)
+            .fetch_all(&mut *tx)
+            .await?;
+            rows.extend(projects);
             // Only the latest of each matters.
             let mut seen = HashSet::new();
             problems.retain(|row| seen.insert((row.kind.clone(), row.title.clone())));
@@ -1365,6 +1456,7 @@ impl App {
                 Some(_) => ("Open task", &link),
                 None if message.page.starts_with("/settings") => ("Open settings", &link),
                 None if message.page == "/today" => ("Open Today", &link),
+                None if message.page.starts_with("/project/") => ("Open project", &link),
                 None => ("Open Wobbo", &link),
             }),
             other: can_plan.then_some(("Plan my day", &plan)),
@@ -1786,7 +1878,7 @@ fn test_message() -> Message {
         tasks: vec![],
         more: 0,
         kind: "test".into(),
-        page: "/",
+        page: "/".into(),
         tag: "test".into(),
         urgent: true,
     }
@@ -2092,6 +2184,7 @@ mod tests {
         let rows = |count: usize| -> Vec<_> {
             (0..count)
                 .map(|i| Queued {
+                    project_id: None,
                     id: format!("{i}"),
                     task_id: Some(format!("task {i}")),
                     content: format!("Task {i}"),

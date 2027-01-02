@@ -269,7 +269,8 @@ const IS_FIRST: &str = "NOT EXISTS
         AND s.id < p.sync_id)";
 
 /// Projects that this user created since they asked to add those there. Not ones that
-/// came from there, also with an import, or that are only there to change a template.
+/// came from there, also with an import, that someone else made, or that are only there
+/// to change a template.
 async fn new_projects(conn: &mut Conn, sync: &Sync) -> Result<Vec<String>> {
     if sync.new_there == 0 {
         return Ok(vec![]);
@@ -277,7 +278,7 @@ async fn new_projects(conn: &mut Conn, sync: &Sync) -> Result<Vec<String>> {
     let ids = sqlx::query_scalar(
         "SELECT p.id FROM projects p
          WHERE p.owner_id = $1 AND p.created_at >= $2 AND p.is_inbox = 0 AND p.archived = 0
-            AND p.editing IS NULL AND p.id NOT IN (SELECT project_id FROM sync_projects
+            AND p.passed_on = 0 AND p.editing IS NULL AND p.id NOT IN (SELECT project_id FROM sync_projects
                 WHERE sync_id = $3 AND project_id IS NOT NULL)
             AND NOT EXISTS (SELECT 1 FROM imports i
                 WHERE i.project_id = p.id AND i.user_id = $1 AND i.key LIKE 'csv:%')
