@@ -227,4 +227,6 @@
     .setting:has(.choices) { flex-direction: column; align-items: flex-start; }
     .setting .field { width: 170px; }
   }
+  /* When zoomed in, it would cover everything else. */
+  @media (max-width: 760px) and (max-height: 560px) { .sample { position: static; } }
 </style>

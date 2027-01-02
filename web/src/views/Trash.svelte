@@ -1,7 +1,6 @@
 <script lang="ts">
   import { nameOf } from '../lib/prose'
   import { givesFocusBack } from '../lib/focus'
-  import { resumeKeys } from '../lib/keys'
   import { restoreTask } from '../lib/actions'
   import { formatPastDay, localDate } from '../lib/dates'
   import { askFirst, quoted } from '../lib/question.svelte'
@@ -93,7 +92,7 @@
         {#if subtasks}<Icon name="subtasks" size={13} />{subtasks} {subtasks === 1 ? 'subtask' : 'subtasks'}{/if}
       </span>
     </div>
-    <button type="button" class="btn" aria-label="Restore {nameOf(task)}" onclick={() => { restore(item); void resumeKeys() }}>Restore</button>
+    <button type="button" class="btn" aria-label="Restore {nameOf(task)}" onclick={() => restore(item)}>Restore</button>
     <button type="button" class="icon-btn" title="Delete for good" aria-label="Delete {nameOf(task)} for good" onclick={() => remove(item)}><Icon name="trash" /></button>
   </li>
 {/snippet}

@@ -8,7 +8,8 @@
 <script lang="ts">
   import { allowClicks, ignoreRepeat, pullsDown } from '../lib/touch'
   import { tick, untrack, type Snippet } from 'svelte'
-  import { isLost, toContent } from '../lib/focus'
+  import { isLost } from '../lib/focus'
+  import { resume } from '../lib/keys'
   import { tintOf, type Look } from '../lib/looks'
   import Icon from './Icon.svelte'
   import Toasts from './Toasts.svelte'
@@ -47,8 +48,7 @@
     if (target) target.focus({ preventScroll: true })
     // The start of the page can't take it back by itself.
     if (!isLost()) return
-    if (dialogs.length) [...document.querySelectorAll<HTMLElement>('dialog[open]')].at(-1)?.focus()
-    else toContent()
+    void resume()
   }
 
   const show = (element: HTMLDialogElement) => {

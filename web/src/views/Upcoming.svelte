@@ -70,7 +70,12 @@
     const button = strip.querySelector<HTMLElement>(`[data-day="${current}"]`)
     if (button) strip.scrollTo({ left: button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2 })
   })
-  const jump = (day: string) => document.getElementById(day)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  function jump(day: string) {
+    const section = document.getElementById(day)
+    section?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    // To go on with the tasks of that day.
+    section?.querySelector('h2')?.focus({ preventScroll: true })
+  }
   function stopAdding(day: string) {
     adding = undefined
     document.getElementById(day)?.querySelector<HTMLElement>('.day button')?.focus({ preventScroll: true })
@@ -83,7 +88,7 @@
     {#each days.slice(0, 14) as day (day)}
       {const amount = $derived(byDay[day]?.length ?? 0)}
       <button type="button" data-day={day} class={{ today: day === store.today, weekend: weekday(day) > 4, current: day === current }}
-        aria-label={format(day, { dateStyle: 'full' })} title={amount ? `${amount} ${amount === 1 ? 'task' : 'tasks'}` : 'Nothing yet'} onclick={() => jump(day)}>
+        aria-current={day === current ? 'date' : undefined} aria-label={format(day, { dateStyle: 'full' })} title={amount ? `${amount} ${amount === 1 ? 'task' : 'tasks'}` : 'Nothing yet'} onclick={() => jump(day)}>
         <span>{format(day, { weekday: 'short' })}</span>
         <strong>{Number(day.slice(8))}</strong>
         <span class="dots">{#each { length: amount > 5 ? 3 : amount > 2 ? 2 : Math.min(amount, 1) }}<i></i>{/each}</span>
@@ -98,7 +103,7 @@
   {#each days as day, i (day)}
     <section id={day} {@attach inView} class={{ week: i > 0 && weekday(day) === settings().week_start, free: !byDay[day] && adding !== day }}>
       <div class="day">
-        <h2>
+        <h2 tabindex="-1">
           {i < 2 ? formatDate(day, store.today) : format(day, { weekday: 'long' })}
           <span class="muted">{format(day, i < 2 ? { weekday: 'long', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' })}</span>
         </h2>
@@ -128,7 +133,10 @@
   .strip .current { background: var(--accent-soft); }
   .dots { display: flex; gap: 2px; height: 5px; margin-top: 2px; }
   .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-  section { margin-bottom: 16px; scroll-margin-top: 78px; }
+  /* Not below the days. */
+  :global(main:has(> .page > .strip)) { scroll-padding-top: 78px; }
+  h2:focus { outline: none; }
+  section { margin-bottom: 16px; }
   .free { margin-bottom: 0; }
   .free h2 { font-weight: 500; color: var(--muted); }
   .day { display: flex; align-items: center; justify-content: space-between; padding: 3px 2px; border-bottom: 1px solid var(--line); }

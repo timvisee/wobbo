@@ -367,11 +367,10 @@
             onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) leaveField(); else if (event.key === 'ArrowUp' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && onFirstLine(event.currentTarget)) { event.preventDefault(); name?.focusEnd() } else if (!event.shiftKey) onListEnter(event) }}></textarea>
         {:else}
           <!-- Shown as text so that links work, turns into an editor on click. -->
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-          <div class="description prose" tabindex="0" onfocus={(event) => { if (event.target === event.currentTarget) edit('description') }}
-            onmousedown={(event) => { if ((event.target as Element).closest('a')) event.preventDefault() }}><Linkify text={description} ontoggle={(line) => updateTask(task, { description: toggleBox(description, line) })} /></div>
-          <!-- Clicking a link opens it, and there may be nothing else to click. -->
-          {#if hasLink(description)}<button type="button" class="icon-btn change" aria-label="Edit description" title="Edit description" onclick={() => edit('description')}><Icon name="edit" size={16} /></button>{/if}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="description prose" onclick={(event) => { if (!(event.target as Element).closest('a, input, button, label') && !getSelection()?.toString()) edit('description') }}><Linkify text={description} ontoggle={(line) => updateTask(task, { description: toggleBox(description, line) })} /></div>
+          <!-- Clicking a link opens it, and there may be nothing else to click. Otherwise it's for the keyboard. -->
+          <button type="button" class={['icon-btn change', { hides: !hasLink(description) }]} aria-label="Edit description" title="Edit description" onclick={() => edit('description')}><Icon name="edit" size={16} /></button>
         {/if}
 
       </div>
@@ -554,6 +553,7 @@
   .about { display: flex; align-items: flex-start; }
   .about .description { flex: 1; min-width: 0; }
   .change { flex: none; }
+  .change.hides:not(:focus-visible) { position: absolute; opacity: 0; pointer-events: none; }
   h3 { font-size: 13px; color: var(--muted); }
   .indent h3 { margin: 20px 0 4px; }
   .comment { display: flex; gap: 10px; padding: 7px 0; }

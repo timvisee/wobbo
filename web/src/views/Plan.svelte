@@ -182,6 +182,7 @@
   </div>
 
   <div class="body">
+    <p class="visually-hidden" aria-live="polite">{#if task && choices}{why}: {nameOf(task)}. {number} of {total}.{/if}</p>
     {#if task && choices}
       <div class={['pile', { more: next > 0, many: next > 1 }]}>
         {#key task.id}
@@ -234,7 +235,6 @@
         <button type="button" class="quiet" title="Leave the rest as it is" onclick={() => act(finishPlan)}>That’s enough<Icon name="right" size={16} /></button>
       </div>
       {#if !knows}<p class="small muted tip touch">Or swipe the card: right for today, left for tomorrow</p>{/if}
-      <p class="visually-hidden" aria-live="polite">{why}: {nameOf(task)}. {number} of {total}.</p>
     {:else}
       <section class="day" aria-label="Your day">
         {#if day.length}
@@ -248,7 +248,7 @@
       {#if day.length > 1}<p class="small muted tip">Drag tasks into the order you want to do them. Those with a time follow the clock.</p>{/if}
       <div class="row end">
         {#if canGoBack}<button type="button" class="quiet" onclick={() => act(goBack, true)}><Icon name="left" size={16} />Back</button>
-        {:else if candidates().length}<button type="button" class="quiet" onclick={planAgain}><Icon name="repeat" size={16} />Go through it again</button>{/if}
+        {:else if candidates().length}<button type="button" class="quiet" onclick={() => act(planAgain)}><Icon name="repeat" size={16} />Go through it again</button>{/if}
         <span class="grow"></span>
         <button type="button" class="btn primary" onclick={() => { finishPlan(); go('/today') }}>Start my day<Icon name="right" size={16} /></button>
       </div>

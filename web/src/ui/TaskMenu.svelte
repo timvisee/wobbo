@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resumeKeys } from '../lib/keys'
-  import { completeForever, deleteTasks, duplicateTask, moveTasks, setTurns, skipTurn, updateTasks, type TaskInput } from '../lib/actions'
+  import { completeForever, deleteTasks, duplicateTask, moveTasks, relabelTasks, setTurns, skipTurn, updateTasks, type TaskInput } from '../lib/actions'
   import { nextTurn } from '../lib/chores'
   import { addDays, format, weekday } from '../lib/dates'
   import { openTask } from '../lib/router.svelte'
@@ -11,6 +11,7 @@
   import { toast } from '../lib/toasts.svelte'
   import type { Task } from '../lib/types'
   import Icon from './Icon.svelte'
+  import LabelMenu from './LabelMenu.svelte'
   import PersonMenu from './PersonMenu.svelte'
   import ProjectMenu from './ProjectMenu.svelte'
   import TurnsMenu from './TurnsMenu.svelte'
@@ -27,6 +28,7 @@
   let moving = $state(false)
   let waiting = $state(false)
   let assigning = $state(false)
+  let labeling = $state(false)
   const targets = $derived(targetsOf(task))
   const several = $derived(targets.length > 1)
   /** People can only be chosen for one project at a time. */
@@ -46,6 +48,8 @@
     clearSelection()
     void resumeKeys()
   }
+  /** What all of them have. */
+  const labels = $derived(targets[0]?.labels.filter((label) => targets.every((task) => task.labels.includes(label))) ?? [])
   const update = (input: TaskInput, done?: string) =>
     run((tasks) => updateTasks(tasks, () => input, tasks.length > 1 || input.due_date ? done : undefined))
   function duplicate() {
@@ -62,6 +66,8 @@
   {:else}
     <TurnsMenu {task} onpick={(assignee_id) => update({ assignee_id })} onturns={(turns, repeat) => run(() => setTurns(task, turns, repeat))} onskip={() => run(() => skipTurn(task))} {close} />
   {/if}
+{:else if labeling}
+  <LabelMenu value={labels} onchange={(next) => relabelTasks(targets, labels, next)} />
 {:else if waiting}
   <WaitMenu tasks={targets} close={() => { close(); clearSelection(); void resumeKeys() }} />
 {:else}
@@ -93,6 +99,7 @@
     {#if assignable}<button type="button" onclick={() => (assigning = true)}><Icon name="user" size={16} />{several || !(next || uses('chores')) ? 'Assign to…' : 'Assign or take turns…'}</button>{/if}
     {#if uses('waiting') || targets.some(isWaiting)}<button type="button" onclick={() => (waiting = true)}><Icon name="wait" size={16} />Wait until…</button>{/if}
     <button type="button" onclick={() => (moving = true)}><Icon name="move" size={16} />Move to…</button>
+    {#if several}<button type="button" onclick={() => (labeling = true)}><Icon name="label" size={16} />Labels…</button>{/if}
     {#if !several && onabove}<button type="button" onclick={() => { close(); onabove() }}><Icon name="plus" size={16} />Add task above</button>{/if}
     {#if !several}<button type="button" onclick={() => run(duplicate)}><Icon name="copy" size={16} />Duplicate</button>{/if}
     <hr />

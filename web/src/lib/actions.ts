@@ -191,6 +191,13 @@ export function updateTasks(tasks: Task[], input: (task: Task) => TaskInput, don
   if (done) toast(`${count(tasks)} ${done}`, { undo: () => changeAll(undo) })
 }
 
+/** Change the labels that tasks have in common, and keep their others. */
+export function relabelTasks(tasks: Task[], common: string[], next: string[]) {
+  const added = next.filter((label) => !common.includes(label))
+  const removed = common.filter((label) => !next.includes(label))
+  updateTasks(tasks, (task) => ({ labels: [...new Set([...task.labels, ...added])].filter((label) => !removed.includes(label)) }), 'changed')
+}
+
 /** Move tasks to a project, for when that isn't on screen. Can be undone. */
 export function moveTasks(tasks: Task[], project_id: string, section_id: string | null) {
   const moved = withoutSubtasks(tasks).filter((task) => task.parent_id || task.project_id !== project_id || task.section_id !== section_id)

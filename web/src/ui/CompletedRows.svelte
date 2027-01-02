@@ -2,7 +2,7 @@
   // Completed tasks, to bring back, open or delete.
   import { nameOf } from '../lib/prose'
   import { deleteTasks, reopenTask } from '../lib/actions'
-  import { resumeKeys } from '../lib/keys'
+  import { givesFocusBack } from '../lib/focus'
   import { openTask } from '../lib/router.svelte'
   import { clearSelection, completedRow, isChoosing, isSelectedCompleted, selectCompletedRange, toggleCompleted } from '../lib/selection.svelte'
   import { project } from '../lib/store.svelte'
@@ -42,11 +42,11 @@
   {#each shown as task (task.id)}
     {const selected = $derived(isSelectedCompleted(task.id))}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
-    <li class={['row', { selected }]} data-completed={task.id} {@attach completedRow(task)} {onmousedowncapture} onclickcapture={(event) => onclickcapture(event, task)}>
-      <button type="button" class="reopen" title={isChoosing() ? 'Select' : 'Reopen'} aria-label="{isChoosing() ? 'Select' : 'Reopen'} {nameOf(task)}" aria-pressed={isChoosing() ? selected : undefined} onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)); void resumeKeys() }}><Icon name="check" size={12} /></button>
+    <li class={['row', { selected }]} data-completed={task.id} {@attach completedRow(task)} {@attach givesFocusBack} {onmousedowncapture} onclickcapture={(event) => onclickcapture(event, task)}>
+      <button type="button" class="reopen" title={isChoosing() ? 'Select' : 'Reopen'} aria-label="{isChoosing() ? 'Select' : 'Reopen'} {nameOf(task)}" aria-pressed={isChoosing() ? selected : undefined} onclick={() => { reopenTask($state.snapshot(task), $state.snapshot(tasks)) }}><Icon name="check" size={12} /></button>
       <button type="button" class="open grow muted" data-open onclick={() => { clearSelection(); openTask(task.id) }}>{#if selected}<span class="visually-hidden">Selected:</span> {/if}{nameOf(task)}</button>
       {#if showProject}<span class="muted small truncate where">{project(task.project_id)?.name}</span>{/if}
-      <button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {nameOf(task)}" onclick={() => { deleteTasks([$state.snapshot(task)]); void resumeKeys() }}><Icon name="trash" size={16} /></button>
+      <button type="button" class="icon-btn delete" title="Delete" aria-label="Delete {nameOf(task)}" onclick={() => { deleteTasks([$state.snapshot(task)]) }}><Icon name="trash" size={16} /></button>
     </li>
   {/each}
 </ul>

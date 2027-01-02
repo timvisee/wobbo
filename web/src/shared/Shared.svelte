@@ -1,6 +1,7 @@
 <script lang="ts">
   import { plainOf } from '../lib/prose'
   import { tick } from 'svelte'
+  import { prefersReducedMotion } from 'svelte/motion'
   import { fly } from 'svelte/transition'
   import { markFresh } from '../lib/fresh.svelte'
   import { newId } from '../lib/id'
@@ -160,7 +161,7 @@
     field?.focus()
   }
 
-  const reveal = (id: string) => tick().then(() => document.querySelector(`[data-task="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  const reveal = (id: string) => tick().then(() => document.querySelector(`[data-task="${id}"]`)?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion.current ? 'auto' : 'smooth' }))
 
   /** Two people often think of the same thing. */
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) === 0
@@ -278,7 +279,7 @@
       {/if}
     </header>
     {#if !guest.online || slow}
-      <p class="offline small" role="status" transition:fly={{ y: -8, duration: 150 }}>
+      <p class="offline small" role="status" transition:fly={{ y: -8, duration: prefersReducedMotion.current ? 0 : 150 }}>
         <Icon name={guest.online ? 'upload' : 'offline'} size={15} />{guest.online ? 'Saving' : guest.closed ? 'Closed for maintenance' : 'No connection'}{#if guest.waiting.length}, {guest.waiting.length === 1 ? '1 change is' : `${guest.waiting.length} changes are`} waiting{/if}
       </p>
     {/if}
@@ -325,7 +326,7 @@
         {#if arrived.length}
           <div class="thanks" role="status">
             <p><Icon name="done" size={18} /><strong>{guest.waiting.length ? 'Will be sent' : 'Sent, thank you!'}</strong></p>
-            <ul>{#each arrived as { id, content } (id)}<li class="muted" in:fly={{ y: -8, duration: 150 }}>{content}</li>{/each}</ul>
+            <ul>{#each arrived as { id, content } (id)}<li class="muted" in:fly={{ y: -8, duration: prefersReducedMotion.current ? 0 : 150 }}>{content}</li>{/each}</ul>
           </div>
         {/if}
       </main>

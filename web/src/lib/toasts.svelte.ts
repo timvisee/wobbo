@@ -20,9 +20,12 @@ interface Action {
 
 export const toasts = $state<Toast[]>([])
 let lastToast = 0
+/** The last thing to undo, after its message went away. */
+let late: { run: () => void; until: number } | undefined
 
 export function toast(text: string, options: { error?: boolean; icon?: Toast['icon']; undo?: () => void; action?: Action; seconds?: number; /** Doesn't stay longer than this, whatever happens. */ most?: number; ongone?: () => void } = {}) {
   const id = ++lastToast
+  if (options.undo) late = undefined
   const action = options.undo ? { label: 'Undo', run: options.undo } : options.action
   // Adding one task after another would pile up the same message. One with undo is about something else each time.
   const same = toasts.findIndex((toast) => toast.text === text && toast.action?.label !== 'Undo')
@@ -35,7 +38,11 @@ export function toast(text: string, options: { error?: boolean; icon?: Toast['ic
   const leave = () => {
     const busy = matchMedia('(hover: hover)').matches ? '.toast:is(:hover, :focus-within)' : '.toast:focus-within'
     if (Date.now() < until && document.querySelector(busy)) setTimeout(leave, 1500)
-    else dismiss(id)
+    else {
+      // Screen readers may only just be done with it, so the keyboard can do this a bit longer.
+      if (options.undo && !options.ongone && !options.most && toasts.at(-1)?.id === id) late = { run: options.undo, until: Date.now() + 60_000 }
+      dismiss(id)
+    }
   }
   setTimeout(leave, (options.seconds ?? (action ? 8 : 5)) * 1000)
 }
@@ -52,7 +59,13 @@ export function undoLast(): boolean {
     return true
   }
   const last = toasts.findLast(({ action }) => action?.label === 'Undo')
-  if (!last) return false
+  if (!last) {
+    if (!late || Date.now() > late.until) return false
+    late.run()
+    late = undefined
+    announce('Undone')
+    return true
+  }
   last.action!.run()
   dismiss(last.id)
   announce('Undone')
@@ -77,6 +90,7 @@ export function dismiss(id: number) {
 
 /** Nothing that was done before can be undone anymore. */
 export function dismissUndo() {
+  late = undefined
   for (const { id } of toasts.filter(({ action }) => action?.label === 'Undo')) dismiss(id)
 }
 

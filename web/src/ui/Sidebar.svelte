@@ -6,6 +6,7 @@
   import { templateDialog } from '../lib/template-actions.svelte'
   import { isFlexible } from '../lib/chores'
   import { tick } from 'svelte'
+  import { isLost, toContent } from '../lib/focus'
   import { fromAction } from 'svelte/attachments'
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
   import { go, route } from '../lib/router.svelte'
@@ -143,6 +144,15 @@
     keep('signed-out', store.user?.has_sso ? 'sso' : 'yes', sessionStorage)
     return request('POST', '/auth/logout')
   }
+
+  /** Keep the focus on what moved to another list. */
+  async function follow(path: string) {
+    await tick()
+    if (!isLost()) return
+    const link = [...document.querySelectorAll<HTMLAnchorElement>('aside a')].find((link) => link.pathname === path)
+    if (link) link.focus()
+    else toContent()
+  }
 </script>
 
 {#snippet more(about: About, name: string)}
@@ -258,11 +268,11 @@
             {const owner = $derived(project.owner_id === store.user?.id)}
             {#if !project.archived}<button type="button" onclick={() => { close(); onadd({ project_id: project.id }) }}><Icon name="plus" size={16} />Add task</button>{/if}
             <button type="button" onclick={() => { close(); dialog = { kind: 'edit', project } }}><Icon name="edit" size={16} />Rename or edit…</button>
-            <button type="button" onclick={() => { close(); updateProject(project, { favorite: !project.favorite }) }}><Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
+            <button type="button" onclick={() => { close(); updateProject(project, { favorite: !project.favorite }); void follow(`/project/${project.id}`) }}><Icon name="star" size={16} fill={project.favorite} />{project.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
             <button type="button" onclick={() => { close(); dialog = { kind: 'share', project } }}><Icon name="users" size={16} />{owner ? 'Share…' : 'People…'}</button>
             <button type="button" onclick={() => { close(); dialog = { kind: 'look', project } }}><Icon name="palette" size={16} />Look…</button>
             {#if owner}
-              <button type="button" onclick={() => { close(); archiveProject(project, !project.archived) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
+              <button type="button" onclick={() => { close(); archiveProject(project, !project.archived); void follow(`/project/${project.id}`) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
               <hr />
               <button type="button" class="danger" onclick={() => { close(); void confirmDeleteProject(project) }}><Icon name="trash" size={16} />Delete</button>
             {:else}
@@ -273,7 +283,7 @@
             {const saved = $derived(labelSettings(label))}
             <button type="button" onclick={() => { close(); onadd({ labels: [label] }) }}><Icon name="plus" size={16} />Add task</button>
             <button type="button" onclick={() => { close(); renaming = label; dialog = { kind: 'label', label } }}><Icon name="edit" size={16} />Rename or edit…</button>
-            <button type="button" onclick={() => { close(); saveLabel({ name: label, color: saved?.color ?? 'gray', favorite: !saved?.favorite }, label) }}><Icon name="star" size={16} fill={saved?.favorite} />{saved?.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
+            <button type="button" onclick={() => { close(); saveLabel({ name: label, color: saved?.color ?? 'gray', favorite: !saved?.favorite }, label); void follow(`/label/${encodeURIComponent(label)}`) }}><Icon name="star" size={16} fill={saved?.favorite} />{saved?.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
             <hr />
             <button type="button" class="danger" onclick={() => { close(); void removeLabel(label) }}><Icon name="trash" size={16} />Delete</button>
           {/if}

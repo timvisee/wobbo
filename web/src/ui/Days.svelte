@@ -60,7 +60,7 @@
 
 {#if !compact || open}
   <div class="row month">
-    <strong class="grow">{format(month, { month: 'long', year: 'numeric' })}</strong>
+    <strong class="grow" aria-live="polite">{format(month, { month: 'long', year: 'numeric' })}</strong>
     <button type="button" class="icon-btn" aria-label="Previous month" onclick={() => (month = addMonths(month, -1))}>‹</button>
     <button type="button" class="icon-btn" aria-label="Next month" onclick={() => (month = addMonths(month, 1))}>›</button>
   </div>

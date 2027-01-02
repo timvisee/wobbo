@@ -10,6 +10,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Better
 
+- With the keyboard, you go on where you were in more places, such as after undo, deleting from the details of a task, or hiding the sidebar. `z` undoes the last thing for a minute longer than its message.
 - Android and iOS: opening a task marks its notifications as read, like on the web.
 - Android: a second account on the same server is easier to add.
 - A day before a date is understood too, as in `friday 9 jan`.

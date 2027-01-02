@@ -254,7 +254,7 @@
             <span title={describeRule(task.recurrence!)}><Ripeness {...ripe} />{#if ripe.phase === 'good'}<span class="visually-hidden">Good time,</span>{/if}{describeRipeness(task, store.today, true)}</span>
           {:else if due || task.recurrence}
             <span class={urgency} title={task.recurrence ? describeRule(task.recurrence) : undefined}>
-              {#if !hideDate}<Icon name="calendar" size={13} />{/if}{due}{#if task.recurrence}<Icon name="repeat" size={13} />{/if}
+              {#if !hideDate}<Icon name="calendar" size={13} />{/if}{#if urgency === 'overdue'}<span class="visually-hidden">Overdue,</span> {/if}{due}{#if task.recurrence}<Icon name="repeat" size={13} />{/if}
             </span>
           {/if}
           {#if card && children.length}<span><Icon name="subtasks" size={13} />{progress}</span>{/if}
@@ -280,7 +280,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class={['task', { card, done, completing, selected, waiting, swiping: swipe, away, fresh: isFresh(task.id) }]} style:translate={swipe ? `${swipe.x}px` : undefined} data-task={task.id} bind:this={row} {@attach swipes(canSwipe, (next) => (swipe = next), swiped)} {oncontextmenu} {onmousedowncapture} {onclickcapture} {onclick}>
     <button type="button" class={['check', { important: task.priority < 4 }]} style:--color={priorityColor(task.priority)}
-      aria-label={done ? `Reopen ${nameOf(task)}` : `Complete ${nameOf(task)}`} onclick={tapped}>
+      aria-label={done ? `Reopen ${nameOf(task)}` : `Complete ${nameOf(task)}`} title={task.priority < 4 ? `Priority: ${PRIORITY_NAMES[task.priority]}` : undefined} onclick={tapped}>
       <Icon name="check" size={13} />
     </button>
     {#if hasLink(task.content) || hasLink(summary)}

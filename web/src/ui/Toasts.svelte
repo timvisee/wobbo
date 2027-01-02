@@ -21,6 +21,11 @@
   $effect(() => {
     if (ready) for (const toast of shown) toast.heard = true
   })
+  /** The button that was pressed is about to go away. */
+  const leave = () => {
+    (document.activeElement as HTMLElement | null)?.blur()
+    void resumeKeys()
+  }
   const motion = (duration: number) => (prefersReducedMotion.current ? 0 : duration)
 
   // Shown in the top layer, above dialogs. Raised again for every new message,
@@ -41,8 +46,8 @@
     <div class={['toast', { error: toast.error }]} in:fly={{ y: 20, duration: motion(150) }} out:fade={{ duration: motion(100) }}>
       {#if toast.icon}<span class="icon"><Icon name={toast.icon} size={13} /></span>{/if}
       <span class="text">{toast.text}</span>
-      {#if toast.action}<button type="button" class="action" title={toast.action.label === 'Undo' && store.user ? `Undo (${lettersWork() ? 'z' : 'Ctrl Z'})` : undefined} onclick={() => { toast.action?.run(); dismiss(toast.id); void resumeKeys() }}>{toast.action.label}</button>{/if}
-      <button type="button" class="dismiss" aria-label="Dismiss" onclick={() => dismiss(toast.id)}><Icon name="close" size={15} /></button>
+      {#if toast.action}<button type="button" class="action" title={toast.action.label === 'Undo' && store.user ? `Undo (${lettersWork() ? 'z' : 'Ctrl Z'})` : undefined} onclick={() => { toast.action?.run(); dismiss(toast.id); leave() }}>{toast.action.label}</button>{/if}
+      <button type="button" class="dismiss" aria-label="Dismiss" onclick={() => { dismiss(toast.id); leave() }}><Icon name="close" size={15} /></button>
     </div>
   {/each}
 </div>

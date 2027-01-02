@@ -9,10 +9,15 @@ import { descendantsOf, subtasksOf, task as findTask } from './store.svelte'
 
 /** The last task that had the focus, to continue there when it goes away. */
 let last: { id: string; index: number; path: string } | undefined
+/** The place of the last subtask that had it, in the details of a task. */
+let lastBelow = 0
+const rowsIn = (dialog: Element) => [...dialog.querySelectorAll<HTMLElement>('[data-task]')]
 if (typeof document !== 'undefined')
   document.addEventListener('focusin', ({ target }) => {
     const element = target as Element
     if (element.matches('main')) return
+    const below = element.closest<HTMLElement>('dialog [data-task]')
+    if (below) lastBelow = rowsIn(below.closest('dialog')!).indexOf(below)
     const row = element.closest<HTMLElement>('main [data-task]')
     if (row) last = { id: row.dataset.task!, index: taskRows().indexOf(row), path: location.pathname }
     // Dialogs and the selection bar are about the same task.
@@ -28,8 +33,14 @@ const focus = (row?: HTMLElement) => {
 export async function resume() {
   await tick()
   if (!isLost()) return
+  // The page behind a dialog can't have it.
+  const dialog = [...document.querySelectorAll<HTMLElement>('dialog[open]')].at(-1)
+  if (dialog) {
+    const rows = rowsIn(dialog)
+    return (rows[Math.min(lastBelow, rows.length - 1)]?.querySelector<HTMLElement>('[data-open]') ?? dialog).focus({ preventScroll: true })
+  }
   const all = taskRows()
-  const row = last && (all.find((row) => row.dataset.task === last!.id) ?? all[Math.min(last.index, all.length - 1)])
+  const row = last?.path === location.pathname && (all.find((row) => row.dataset.task === last!.id) ?? all[Math.min(last.index, all.length - 1)])
   if (row) row.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true })
   else toContent()
 }
@@ -107,6 +118,7 @@ function onCompletedKey(event: KeyboardEvent): boolean {
   } else if (key === 'Escape') {
     if (!selection.length && !isChoosing()) return false
     clearSelection()
+    void resume()
   } else {
     const task = row && taskOfRow(row)
     if (event.repeat && ['s', 'Delete'].includes(key)) return true
@@ -160,6 +172,8 @@ export function onTaskKey(event: KeyboardEvent): boolean {
   } else if (key === 'Escape') {
     if (!selection.length) return false
     clearSelection()
+    // It may have been in the bar.
+    void resume()
   } else {
     const task = findTask(row?.dataset.task ?? null)
     const tasks = selection.length ? selection : task ? [task] : []

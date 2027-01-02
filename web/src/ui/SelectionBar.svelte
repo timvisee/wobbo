@@ -1,7 +1,7 @@
 <script lang="ts">
   // What can be done with the selected tasks.
   import { onDestroy, untrack } from 'svelte'
-  import { completeTasks, deleteTasks, moveTasks, updateTasks } from '../lib/actions'
+  import { completeTasks, deleteTasks, moveTasks, relabelTasks, updateTasks } from '../lib/actions'
   import { resume } from '../lib/keys'
   import { clearSelection, isChoosing, selectedCompleted, selectedTasks } from '../lib/selection.svelte'
   import { Rescheduling } from '../lib/rescheduling.svelte'
@@ -27,11 +27,6 @@
   let picking = $state(false)
   $effect(() => { if (!picking) untrack(dates.apply) })
   onDestroy(() => queueMicrotask(dates.apply))
-  function relabel(next: string[]) {
-    const added = next.filter((label) => !labels.includes(label))
-    const removed = labels.filter((label) => !next.includes(label))
-    updateTasks(tasks, (task) => ({ labels: [...new Set([...task.labels, ...added])].filter((label) => !removed.includes(label)) }), 'changed')
-  }
   /** Afterwards, tasks may not be on screen anymore. Never keep those selected. */
   function finish(action: () => void) {
     action()
@@ -56,7 +51,7 @@
     </Popover>
     <Popover label="Labels">
       {#snippet button()}<Icon name="label" />{/snippet}
-      {#snippet children()}<LabelMenu value={labels} onchange={relabel} />{/snippet}
+      {#snippet children()}<LabelMenu value={labels} onchange={(next) => relabelTasks(tasks, labels, next)} />{/snippet}
     </Popover>
     <Popover label="Move to">
       {#snippet button()}<Icon name="move" />{/snippet}

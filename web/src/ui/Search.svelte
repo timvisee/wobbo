@@ -9,7 +9,7 @@
   import { ADMIN_TABS, SECTIONS, showHeading, TABS } from '../lib/tabs'
   import { templateDialog } from '../lib/template-actions.svelte'
   import { EXAMPLES } from '../lib/templates'
-  import { chooseTheme, color, priorityColor } from '../lib/theme.svelte'
+  import { PRIORITY_NAMES, chooseTheme, color, priorityColor } from '../lib/theme.svelte'
   import Icon, { type IconName } from './Icon.svelte'
   import Modal from './Modal.svelte'
 
@@ -143,7 +143,7 @@
     {#each results as result, i (result.key)}
       {#if !query.trim() && result.group && result.group !== results[i - 1]?.group}<p class="group" role="presentation">{result.group}</p>{/if}
       <button type="button" role="option" aria-selected={i === active} tabindex="-1" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
-        {#if result.priority}<span class="circle" style:--color={priorityColor(result.priority)}></span>{:else if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
+        {#if result.priority}<span class="circle" style:--color={priorityColor(result.priority)}></span>{#if result.priority < 4}<span class="visually-hidden">Priority: {PRIORITY_NAMES[result.priority]}.</span>{/if}{:else if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
         <span class="grow words"><span class="truncate">{result.name}</span><span class="small muted truncate hint">{result.hint}</span></span>
       </button>
     {/each}

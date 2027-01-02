@@ -73,15 +73,16 @@
 <div class="picker">
   <form onsubmit={submit}>
     <input class="field" data-autofocus bind:value={text} placeholder="Like “every Friday 9:00”" aria-label="Type a date" />
-    {#if text}
-      <p class="small muted">
+    <!-- Always there, or screen readers don't say what changes in it. -->
+    <p class="small muted" role="status">
+      {#if text}
         {#if typed.due_date}
           ↵ {formatDate(preview.due_date ?? typed.due_date, today)} {preview.due_time ? formatTime(preview.due_time) : ''} {preview.recurrence ? `· ${describeRule(preview.recurrence)}` : ''}
         {:else}
           Try “tomorrow 17:00” or “every 2 weeks”
         {/if}
-      </p>
-    {/if}
+      {/if}
+    </p>
   </form>
   <Days value={value.due_date} onpick={pick} />
 

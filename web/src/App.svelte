@@ -98,7 +98,12 @@
   })
 
   const sidebar = remembered<'shown' | 'hidden'>('sidebar', 'shown')
-  const toggleSidebar = () => (sidebar.value = sidebar.value === 'shown' ? 'hidden' : 'shown')
+  async function toggleSidebar() {
+    sidebar.value = sidebar.value === 'shown' ? 'hidden' : 'shown'
+    await tick()
+    // The button is in another place now.
+    if (isLost() || document.activeElement?.checkVisibility?.() === false) [...document.querySelectorAll<HTMLElement>('[aria-label="Hide sidebar"], [aria-label^="Show sidebar"]')].find((button) => button.offsetParent)?.focus()
+  }
 
   const page = $derived(route.path.split('/')[1] || settings().home)
   const param = $derived.by(() => {
@@ -452,6 +457,9 @@
 <style>
   .app { display: grid; grid-template-columns: var(--sidebar, 272px) 1fr; height: 100dvh; }
   aside { background: var(--bg-side); overflow-y: auto; }
+  /* The bar for what is selected covers the last ones. */
+  main:has(> :global([role='toolbar'])) { scroll-padding-bottom: 90px; }
+  @media (max-width: 760px) { main:has(> :global([role='toolbar'])) { scroll-padding-bottom: 140px; } }
   main { background: var(--bg); overflow-y: auto; min-width: 0; position: relative; }
   .skip { position: fixed; top: 8px; left: 8px; z-index: 30; }
   .skip:not(:focus) { translate: 0 -200%; }
