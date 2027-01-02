@@ -88,3 +88,15 @@ test('opens a demo for the phone apps too', async ({ page, demo }) => {
   await page.getByRole('button', { name: 'Open a demo account' }).click()
   await expect(page.getByText('Use Wobbo on Pixel 9 as Eva?')).toBeVisible()
 })
+
+test('scrolls to the end of the sign-in page on small screens', async ({ page, demo }) => {
+  for (const [width, height] of [[320, 480], [568, 320], [844, 390]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto(demo.url + '/?sign-in')
+    const last = page.getByRole('button', { name: 'Forgot your password?' })
+    await expect(last).not.toBeInViewport()
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+    await expect(last).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  }
+})
