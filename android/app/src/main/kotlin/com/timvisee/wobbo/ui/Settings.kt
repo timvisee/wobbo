@@ -494,7 +494,7 @@ private fun ReminderSettings() = FormPage("Reminders") {
             Toggle("By email", "To ${email.address}", email.on) { value -> ui.ask(if (value) "PUT" else "DELETE", "/me/notifications/email") { status.reload() } }
             if (email.problem != null) ErrorText("The last one didn’t arrive. ${email.problem}.")
         }
-        if (status.value?.allowed == true) {
+        if (status.value?.allowed == true && state.user?.demoUntil == null) {
             val ntfy = status.value.ntfy
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -623,15 +623,16 @@ private fun AccountSettings() = FormPage("Account") {
         TextLink(button, about = if (button == title) null else "$button: $title", color = if (danger) tones.danger else tones.accent, onClick = onClick)
     }
     Row("Name", "Shown to people you share projects with", "Change") { ui.askName("Name", user.name) { name -> ui.ask("PATCH", "/me", jsonOf("name" to name)) { ui.tell("Name saved") } } }
-    if (auth?.passwordLogin == true) {
+    if (user.demoUntil != null) DemoDevices(user.email)
+    if (auth?.passwordLogin == true && user.demoUntil == null) {
         if (user.hasPassword) Row("Email address", "You sign in with it, and others use it to share projects with you", "Change") { ui.changeEmail(user.email) }
         Row("Password", if (user.hasPassword) "Choose a new one when someone may know it" else "Choose one to sign in without single sign-on too", if (user.hasPassword) "Change" else "Choose") { ui.changePassword(user.hasPassword) { passwords++ } }
         if (user.hasPassword) TwoStep(user.twoStep)
     }
     // That has to end up in the browser anyway.
-    if (auth?.sso != null) Row("Single sign-on", if (user.hasSso) "Your account is connected to ${auth.sso}" else "Connect your account to sign in with ${auth.sso}", "On the website") { ui.web("/settings/account") }
+    if (auth?.sso != null && user.demoUntil == null) Row("Single sign-on", if (user.hasSso) "Your account is connected to ${auth.sso}" else "Connect your account to sign in with ${auth.sso}", "On the website") { ui.web("/settings/account") }
 
-    Part("Devices", Symbol.Devices, "Everywhere you are signed in. Don’t recognize one? Sign it out, and choose a new password.") {
+    Part("Devices", Symbol.Devices, "Everywhere you are signed in. Don’t recognize one? Sign it out${if (user.demoUntil == null) ", and choose a new password" else ""}.") {
         val list = remote("/me/sessions", sessions)
         LaunchedEffect(passwords) { if (passwords > 0) list.reload() }
         ErrorText(list.error)

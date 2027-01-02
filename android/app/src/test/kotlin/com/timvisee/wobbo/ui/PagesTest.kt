@@ -106,6 +106,21 @@ class PagesTest {
     private fun shadowStart(activity: MainActivity, intent: Intent) = org.robolectric.util.ReflectionHelpers.callInstanceMethod<Unit>(activity, "onNewIntent", org.robolectric.util.ReflectionHelpers.ClassParameter.from(Intent::class.java, intent))
 
     @Test
+    fun `a demo account tells when it ends`() {
+        server.state = server.state.replace("\"is_admin\": true", "\"demo_until\": ${System.currentTimeMillis() + 23 * 3_600_000 + 1_800_000}")
+        space = runBlocking { app.accounts.add(SignedIn(server.address, "secret", json.decodeFromString(Data.serializer(), server.state))) }
+        server.answers += mapOf("POST /me/demo/code" to server.answer(200, """{"code": "K7PM-2XQ9", "expires_at": 1}"""))
+        open("/browse")
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Demo · 23 hours left").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Demo · 23 hours left").performClick()
+        compose.onNodeWithText("Delete now…").assertExists()
+        open("/settings/account")
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Show a code").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show a code").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(5000) { compose.onAllNodesWithText("K7PM-2XQ9").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun `every page opens`() {
         for ((page, text) in listOf(
             "/today" to "Take out the bins", "/upcoming" to "Hike to the glacier", "/search" to "Search", "/browse" to "Trip", "/inbox" to "Inbox",

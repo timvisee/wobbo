@@ -109,6 +109,7 @@ fun BrowsePage() {
                 IconButton(Symbol.Settings, "Settings") { ui.open("/settings") }
             }
         }
+        me.demoUntil?.let { item("demo") { DemoPill(it) } }
         item("pages") {
             Column {
                 fun count(n: Int) = if (n > 0) "$n" else null

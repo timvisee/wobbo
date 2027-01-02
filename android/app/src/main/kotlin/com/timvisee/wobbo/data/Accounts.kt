@@ -113,6 +113,8 @@ class Accounts(private val context: Context, vault: Vault, private val scope: Co
     }
 
     private suspend fun signedOut(space: Space) {
+        // Not right here, as this is called from what that stops.
+        if (space.isOver) return Unit.also { scope.launch { remove(space) } }
         list.value = list.value?.map { if (it.id == space.id) space.account else it }
         onRemoved(space.id)
     }

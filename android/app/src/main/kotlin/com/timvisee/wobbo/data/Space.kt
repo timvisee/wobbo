@@ -636,8 +636,13 @@ class Space(
     /** Nothing may be stored again after that. */
     @Volatile private var removed = false
 
+    /** A demo account that is gone by now, as nobody can sign in to it without another device. */
+    @Volatile var isOver = false
+        private set
+
     private suspend fun signedOut() {
         if (removed) return
+        isOver = state.value.user?.demoUntil != null
         connections.update { it.copy(loaded = false, stuck = null) }
         account = account.copy(session = null)
         withContext(writer) {

@@ -333,7 +333,7 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
                 Alignment.Center,
             ) { content() }
             Tile("None", look.header == null, { look = look.copy(header = null) }) { Small("None") }
-            Tile("Choose a picture", false, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Symbol.Upload, tones.muted) }
+            if (state.user?.demoUntil == null) Tile("Choose a picture", false, { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Symbol.Upload, tones.muted) }
             Tile("More headers", false, { browseHeaders(colorNamed(look.tint ?: project.color), look.header) { look = look.copy(header = it) } }) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Symbol.Plus, tones.muted, size = 16.dp); Small("More") }
             }

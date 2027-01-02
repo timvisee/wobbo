@@ -36,6 +36,8 @@ data class User(
     val hasCalendar: Boolean = false,
     val twoStep: Boolean = false,
     val createdAt: Long = 0,
+    /** When a demo account is deleted. Nothing for others. */
+    val demoUntil: Long? = null,
     /** Only what was chosen, see [Settings]. */
     val settings: JsonObject = JsonObject(emptyMap()),
 )

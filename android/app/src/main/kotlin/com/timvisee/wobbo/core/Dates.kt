@@ -88,6 +88,17 @@ fun formatPastDay(date: String, today: String): String =
     else format(date, if (date.take(4) == today.take(4)) "EEEEdMMM" else "EEEEdMMMy")
 
 /** Within a sentence: today, Friday, 5 Jan. */
+/** How long a demo stays. Rounded down, so that it never promises too much. */
+fun timeLeft(until: Long, now: Long): String {
+    val minutes = (until - now) / 60_000
+    return when {
+        minutes >= 72 * 60 -> plural((minutes / (24 * 60)).toInt(), "day")
+        minutes >= 60 -> plural((minutes / 60).toInt(), "hour")
+        minutes >= 1 -> plural(minutes.toInt(), "minute")
+        else -> "less than a minute"
+    }
+}
+
 fun inText(date: String, today: String): String =
     formatDate(date, today).let { if (it in listOf("Today", "Tomorrow", "Yesterday")) it.lowercase() else it }
 
