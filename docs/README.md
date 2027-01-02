@@ -18,6 +18,7 @@ For whoever runs the server:
 - [Email](email.md): reminders, invites and forgotten passwords by email
 - [Backups](backups.md): make them, and put one back
 - [Security](security.md): what is protected, what is up to you, and how to report a problem
+- [Demo mode](demo.md): let visitors try it with an account that is deleted after a day
 - [Administration](administration.md): people, limits, maintenance, and what to do when locked out
 
 For connecting other things:

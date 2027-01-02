@@ -16,7 +16,8 @@ what to do when something is wrong.
 4. **Let the proxy set `X-Forwarded-For`.** Caddy does this by itself, for nginx it's in
    the [example](server.md#https). Without it everyone counts as one address: a few wrong
    passwords by one person then keep others out for some minutes.
-5. **Keep sign-up closed**, which is the default. Send invites instead.
+5. **Keep sign-up closed**, which is the default. Send invites instead. For a server that
+   anyone can try, see [Demo mode](demo.md).
 6. **Protect the backups and `.env`.** Backups have everything of everyone, and are not
    encrypted.
 7. **Update** when there is a new version, and the proxy and system as well.

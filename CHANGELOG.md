@@ -9,6 +9,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Give a shared project a look that only you see, like you could with its name and color.
 - Make someone else the owner of a project, under *Share*. You stay in it.
 - You get a notification when someone adds you to a project, or makes you its owner.
+- Demo mode, for a server that anyone can try: visitors open an account with examples in it, which is deleted after a day. See [Demo mode](docs/demo.md).
 
 ### Better
 
