@@ -334,7 +334,7 @@ export function completeTasks(tasks: Task[], special?: { text: string; undo: Ste
     })),
   )
   const [{ task: first, next, turn }] = included
-  const again = next && `${isFlexible(first) ? 'again around' : 'next up'} ${turn ? `${turn.name}, ` : ''}${formatDate(next, today)}`
+  const again = next && `${turn ? `${turn.name} is next, ` : isFlexible(first) ? 'again ' : 'next up '}${isFlexible(first) ? 'around ' : ''}${formatDate(next, today)}`
   const undo = () => changeAll([...included.map(({ task, done, next, waiters }) => (next ? undoOccurrence(task, done, waiters) : reopenStep({ ...task, completed_at: at }))), ...(special ? [special.undo] : [])])
   toast(tasks.length === 1 && again ? `Done, ${again}${follows}` : text, { undo, icon: 'check' })
   return undo
@@ -442,6 +442,14 @@ export function addProject(input: Pick<Project, 'name' | 'color' | 'layout' | 'l
 
 export const updateProject = (project: Project, input: Partial<Project>) =>
   change('PATCH', `/projects/${project.id}`, input, () => applyProject(project, input), project.name)
+
+export function archiveProject(project: Project, archived = true) {
+  updateProject(project, { archived })
+  toast(`“${project.name}” ${archived ? 'archived' : 'is back'}`, { undo: () => {
+    const found = store.projects.find(({ id }) => id === project.id)
+    if (found) updateProject(found, { archived: !archived })
+  } })
+}
 
 /** What someone calls it goes before what it's called for everyone. */
 export function applyProject(project: Project, { name, color, ...input }: Partial<Project>) {

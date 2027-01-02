@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { pullsDown } from '../lib/touch'
+  import { ignoreRepeat, pullsDown } from '../lib/touch'
   import { tick, untrack, type Snippet } from 'svelte'
   import { isLost, toContent } from '../lib/focus'
   import { tintOf, type Look } from '../lib/looks'
@@ -32,6 +32,8 @@
 
   let dialog: HTMLDialogElement
   let pressedOutside = false
+  /** Where something in it was clicked last. */
+  let clicked: MouseEvent | undefined
   const id = Symbol()
 
   /** Continue where the keyboard was. Browsers only do this for a dialog that closes itself. */
@@ -60,6 +62,7 @@
     // Untracked, as this would otherwise run again for every other dialog.
     untrack(() => dialogs.push(id))
     return () => {
+      ignoreRepeat(clicked)
       dialogs.splice(dialogs.indexOf(id), 1)
       tick().then(() => {
         giveBack(from)
@@ -74,12 +77,13 @@
   bind:this={dialog}
   aria-label={title}
   tabindex="-1"
-  class={{ full }}
+  class={{ full, bare }}
   data-tint={tint['data-tint']}
   style="--width: {width}px; {tint.style ?? ''}"
   {onclose}
   onmousedown={(event) => (pressedOutside = event.target === dialog && !document.querySelector('[popover=auto]:popover-open'))}
   onclick={(event) => event.target === dialog && pressedOutside && dialog.close()}
+  onclickcapture={(event) => (clicked = event)}
   {@attach show}
 >
   <div class="grip"></div>

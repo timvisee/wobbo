@@ -183,7 +183,7 @@ details[open] > summary:not(:has(svg))::before { transform: translateY(-2px) rot
 @media (forced-colors: none) {
   :where([type='checkbox'], [type='radio']) {
     appearance: none; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; margin: 0;
-    border: 1.5px solid color-mix(in oklab, var(--muted) 75%, var(--line)); border-radius: 5px; background: var(--bg-raised); cursor: pointer;
+    border: 1.5px solid color-mix(in oklab, var(--muted) 75%, var(--line)); border-radius: min(5px, 0.4rem); background: var(--bg-raised); cursor: pointer;
     transition: background-color 0.12s, border-color 0.12s;
   }
   :where([type='radio']) { border-radius: 50%; }
@@ -208,6 +208,8 @@ label.stack { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
 label.stack .field { font-weight: 400; font-size: 15px; }
 
 .btn {
+  user-select: none;
+  -webkit-user-select: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -253,7 +255,8 @@ label.stack .field { font-weight: 400; font-size: 15px; }
   color: var(--muted);
   transition: background-color 0.12s, color 0.12s;
 }
-.icon-btn:hover, .icon-btn[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
+@media (hover: hover) { .icon-btn:hover { background: var(--bg-hover); color: var(--text); } }
+.icon-btn[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
 .icon-btn:active, .pill:active { background: color-mix(in oklab, var(--text) 8%, var(--bg-hover)); }
 
 .pill {
@@ -270,7 +273,8 @@ label.stack .field { font-weight: 400; font-size: 15px; }
   white-space: nowrap;
   transition: background-color 0.12s;
 }
-.pill:hover, .pill[aria-expanded='true'] { background: var(--bg-hover); }
+@media (hover: hover) { .pill:hover { background: var(--bg-hover); } }
+.pill[aria-expanded='true'] { background: var(--bg-hover); }
 .pill.set { color: var(--text); }
 .pill span { overflow: hidden; text-overflow: ellipsis; }
 
@@ -306,12 +310,12 @@ label.stack .field { font-weight: 400; font-size: 15px; }
 .tabs { display: flex; gap: 22px; margin-bottom: 28px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tabs a { padding: 7px 1px 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); white-space: nowrap; }
 .tabs a:hover { color: var(--text); }
+/* A shade where there is more to scroll to. The covers move along with the links. */
+nav.tabs { background: linear-gradient(to right, var(--bg) 40%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--bg) 40%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, var(--line), transparent) left / 14px 100% no-repeat scroll, linear-gradient(to left, var(--line), transparent) right / 14px 100% no-repeat scroll; }
 .tabs [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
 
 @media (max-width: 760px) {
   .page { padding: 18px 16px 40px; }
-  /* A shade where there is more to scroll to. The covers move along with the links. */
-  nav.tabs { background: linear-gradient(to right, var(--bg) 40%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--bg) 40%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, var(--line), transparent) left / 14px 100% no-repeat scroll, linear-gradient(to left, var(--line), transparent) right / 14px 100% no-repeat scroll; }
 }
 /* Keeps iOS from zooming in on focus, also with a phone on its side. */
 @media (max-width: 760px), (hover: none) {

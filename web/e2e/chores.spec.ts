@@ -87,7 +87,7 @@ test('takes turns, also offline', async ({ app, browser }) => {
   // Both do it, one of them offline. That counts once.
   await page.context().setOffline(true)
   await page.getByRole('button', { name: 'Complete Dishes' }).click()
-  await expect(page.getByText('Done, next up Bob, Tomorrow')).toBeVisible()
+  await expect(page.getByText('Done, Bob is next, Tomorrow')).toBeVisible()
   await bob.api('POST', `/tasks/${(await bob.task('Dishes'))!.id}/complete`, { today: await day(app, 0), due_date: await day(app, 0) })
   await page.context().setOffline(false)
   await expect(page.getByText(/offline/i)).toHaveCount(0, { timeout: 20_000 })

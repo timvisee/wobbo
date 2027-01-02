@@ -72,7 +72,7 @@ test('says so when a task is deleted while its name is typed', async ({ app }) =
   await app.nameOf('Shared one').click()
   await page.getByRole('dialog').getByLabel('Task name').fill('Shared one and more')
   await app.api('DELETE', `/tasks/${id}`)
-  await expect(page.getByText(/Couldn't save “Shared one/)).toBeVisible()
+  await expect(page.getByText(/Couldn’t save “Shared one/)).toBeVisible()
 })
 
 test('holding a key down completes only one task', async ({ app }) => {

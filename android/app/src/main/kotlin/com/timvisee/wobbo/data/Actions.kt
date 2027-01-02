@@ -286,7 +286,7 @@ class Actions(private val space: Space) {
         }
         val first = included[0]
         val text = if (tasks.size == 1 && first.next != null) {
-            "Done, ${if (first.task.isFlexible) "again around" else "next up"} ${first.turn?.let { "${it.name}, " } ?: ""}${inText(first.next, today)}"
+            "Done, ${first.turn?.let { "${it.name} is next, " } ?: if (first.task.isFlexible) "again " else "next up "}${if (first.task.isFlexible) "around " else ""}${inText(first.next, today)}"
         } else special ?: "${count(tasks)} completed"
         tell("$text$follows", done = true, undo)
         return undo
@@ -494,6 +494,9 @@ class Actions(private val space: Space) {
         // The server takes this many at once.
         space.change("POST", "/notices/read", jsonOf("ids" to notices.map { it.id }.take(200))) { data -> data.copy(unread = without(data.unread, notices.map { it.taskId ?: it.projectId })) }
     }
+
+    /** Whoever opens a task knows about it. */
+    fun readNoticesOf(taskId: String) = space.change("POST", "/notices/read", jsonOf("task_id" to taskId)) { it.copy(unread = it.unread - setOf(taskId)) }
 
     fun readAllNotices(latest: Notice) = space.change("POST", "/notices/read", jsonOf("until" to latest.id)) { it.copy(unread = emptyList()) }
 

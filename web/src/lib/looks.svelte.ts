@@ -128,7 +128,7 @@ export async function shrink(file: Blob): Promise<string> {
     if (file.size > 50_000_000) throw new Error()
     bitmap = await createImageBitmap(file)
   } catch {
-    throw new Error("This picture can't be used here. Try a JPEG or PNG.")
+    throw new Error("This picture can’t be used here. Try a JPEG or PNG.")
   }
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')

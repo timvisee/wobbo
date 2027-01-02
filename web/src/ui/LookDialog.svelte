@@ -166,7 +166,7 @@
 <style>
   form { display: grid; gap: 16px; padding: 8px 18px 18px; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-  legend { font-weight: 600; font-size: 14px; padding-bottom: 6px; }
+  legend { padding: 0 0 6px; font-weight: 600; font-size: 14px; }
   .who { display: flex; flex-wrap: wrap; gap: 6px 18px; }
   .who label { display: flex; align-items: center; gap: 8px; }
   .who + p { margin-top: -8px; }

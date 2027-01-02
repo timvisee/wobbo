@@ -237,3 +237,22 @@ export function colorStatusBar() {
   const href = dark ? '/manifest-dark.webmanifest' : '/manifest.webmanifest'
   if (byManifest && manifest && manifest.getAttribute('href') !== href) manifest.setAttribute('href', href)
 }
+
+/** The second half of a double tap isn't for what was under a dialog that closed. */
+export function ignoreRepeat(first: MouseEvent | undefined) {
+  // Zero for the keyboard.
+  if (!first?.detail || performance.now() - first.timeStamp > 100) return
+  const ignore = (event: MouseEvent) => {
+    if (!event.detail || Math.hypot(event.clientX - first.clientX, event.clientY - first.clientY) > 24) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+  const stop = () => {
+    removeEventListener('click', ignore, true)
+    removeEventListener('keydown', stop, true)
+  }
+  addEventListener('click', ignore, true)
+  // Going on with the keyboard means that this was it.
+  addEventListener('keydown', stop, true)
+  setTimeout(stop, 350)
+}

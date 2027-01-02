@@ -147,7 +147,7 @@ fun changed(changes: JsonObject, today: String, me: String?): List<String> = bui
     changes.change("wait_until")?.let { (_, to) -> add(to.text?.let { "hid it until ${whenText(Schedule(it), today)}" } ?: "stopped hiding it until a date") }
     named("waits_for", "made it no longer wait for another task", { "made it wait for “$it”" }, "made it wait for another task")
     if ((changes["description"] as? JsonPrimitive)?.booleanOrNull == true) add("changed its description")
-    if ((changes["turns"] as? JsonPrimitive)?.booleanOrNull == true) add("changed who take turns")
+    if ((changes["turns"] as? JsonPrimitive)?.booleanOrNull == true) add("changed who takes turns")
 }
 
 /** What happened, to go after the name of who did it. */

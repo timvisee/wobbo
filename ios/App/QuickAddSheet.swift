@@ -436,7 +436,12 @@ struct DateSheet: View {
                     Button("No date", systemImage: "calendar.badge.minus", role: .destructive) { finish(Schedule()) }.foregroundStyle(tones.danger)
                 }
                 Section {
-                    DatePicker("Day", selection: Binding(get: { toDate(schedule.dueDate ?? today) }, set: { schedule.dueDate = localDate($0) }), displayedComponents: .date)
+                    DatePicker("Day", selection: Binding(get: { toDate(schedule.dueDate ?? today) }, set: {
+                        let date = localDate($0)
+                        schedule.dueDate = date
+                        // An end before that is over, or it would be done after once.
+                        if let rule = schedule.recurrence, let end = endOf(rule), end < date { schedule.recurrence = withEnd(rule, nil) }
+                    }), displayedComponents: .date)
                         .datePickerStyle(.graphical)
                     if let date = schedule.dueDate {
                         let count = space.state.open.count { $0.dueDate == date && !$0.isFlexible && ($0.assigneeId == nil || $0.assigneeId == space.state.me) }

@@ -94,8 +94,18 @@
   const base = $derived(pickedPlace ?? (exists(defaults) ? { project_id: defaults.project_id!, section_id: defaults.section_id ?? null } : { project_id: inbox().id, section_id: null }))
   /** Nor is “today” still the day that it was started. */
   const day = $derived(defaults.due_date && defaults.due_date < store.today ? store.today : defaults.due_date)
+  // Pasting a list offers to add every line as a task.
+
+  const MAX_PASTED = 500
+  let pasted = $state<string[]>(untrack(() => defaults.pasted ?? []))
+  /** Lines that were too many. */
+  let left = $state(untrack(() => defaults.left ?? 0))
+  let pastedText = $state(untrack(() => (defaults.pasted ? (defaults.text ?? '') : '')))
+  /** Whether to add them one by one, as long as the text wasn't changed since. */
+  const separate = $derived(pasted.length > 0 && text === pastedText)
   const parsed = $derived(
-    parse(text, { ...parseContext(base.project_id, !!defaults.parent_id), ignored }),
+    // The lines of a list each have their own date and labels.
+    separate ? { ...parse('', { today: store.today }), content: text } : parse(text, { ...parseContext(base.project_id, !!defaults.parent_id), ignored }),
   )
   const typedPlace = $derived(`${parsed.project_id ?? ''}/${parsed.section_id ?? ''}`)
   const location = $derived.by(() => {
@@ -201,18 +211,9 @@
   }
   /** Clicking between the fields doesn't leave the one that is in use. */
   function keepFocus(event: MouseEvent) {
-    if (!(event.target as Element).closest('button, a, input, textarea, select, label, [popover]') && form?.contains(document.activeElement)) event.preventDefault()
+    if (!(event.target as Element).closest('button:not(:disabled), a, input, textarea, select, label, [popover]') && form?.contains(document.activeElement)) event.preventDefault()
   }
 
-  // Pasting a list offers to add every line as a task.
-
-  const MAX_PASTED = 500
-  let pasted = $state<string[]>(untrack(() => defaults.pasted ?? []))
-  /** Lines that were too many. */
-  let left = $state(untrack(() => defaults.left ?? 0))
-  let pastedText = $state(untrack(() => (defaults.pasted ? (defaults.text ?? '') : '')))
-  /** Whether to add them one by one, as long as the text wasn't changed since. */
-  const separate = $derived(pasted.length > 0 && text === pastedText)
   function onpaste(event: ClipboardEvent) {
     const lines = linesOf(event.clipboardData?.getData('text/plain') ?? '')
     pasted = lines.length > 1 && !text.trim() ? lines.slice(0, MAX_PASTED) : []

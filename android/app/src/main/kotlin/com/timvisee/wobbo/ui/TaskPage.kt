@@ -2,6 +2,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -118,6 +119,8 @@ private fun TaskContent(task: Task) {
         val content = ui.current.task(task.id)?.content?.let { typedOf(it).first }
         if (naming == null && content != null && typed.text != content) naming = content
     }
+
+    LaunchedEffect(task.id, task.id in state.data.unread) { if (task.id in state.data.unread) ui.actions.readNoticesOf(task.id) }
 
     // Others would see a comment, so it's only sent when that is asked for.
     val draft = "comment ${task.id}"
@@ -317,14 +320,14 @@ private fun Properties(task: Task, before: () -> Unit) {
             Text((project?.name ?: "") + (section?.let { " / ${it.name}" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val color = if (task.isDone || task.dueDate == null || task.isFlexible) tones.text else if (task.dueDate < today) tones.overdue else if (task.dueDate == today) tones.today else tones.text
-        val dated = if (ripe != null) "${describeRipeness(task, today)}, ${describeRule(task.recurrence!!)}, around ${formatSchedule(task.schedule, today)}" else listOf(formatSchedule(task.schedule, today).ifEmpty { "None" }, task.recurrence?.let(::describeRule).orEmpty()).filter { it.isNotEmpty() }.joinToString()
+        val dated = if (ripe != null) "${describeRipeness(task, today)}, ${describeRule(task.recurrence!!)}, around ${inText(task.dueDate!!, today)}" else listOf(formatSchedule(task.schedule, today).ifEmpty { "None" }, task.recurrence?.let(::describeRule).orEmpty()).filter { it.isNotEmpty() }.joinToString()
         Property("Date", dated, { open { task -> ui.pickDate(task.schedule) { change -> ui.reschedule(listOf(task.id), change) } } }, { Icon(Symbol.Calendar, if (task.dueDate == null) tones.muted else color) }) {
             if (ripe != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(describeRipeness(task, today))
                     RipenessBar(ripe)
                 }
-                Small("${describeRule(task.recurrence!!).replaceFirstChar { it.uppercase() }}, around ${formatSchedule(task.schedule, today)}")
+                Small("${describeRule(task.recurrence!!).replaceFirstChar { it.uppercase() }}, around ${inText(task.dueDate!!, today)}")
             } else if (task.dueDate != null) {
                 Text(formatSchedule(task.schedule, today), color = color)
                 if (task.recurrence != null) Small(describeRule(task.recurrence).replaceFirstChar { it.uppercase() } + (task.lastDoneAt?.let { ", last done ${agoInDays(localDate(it), today)}" } ?: ""))
@@ -433,11 +436,11 @@ fun Ui.editText(title: String, value: String, start: String = value, /** What to
 
 /** What happened to a task. Only loads once it is opened. */
 @Composable
-private fun TaskActivity(id: String) {
+private fun TaskActivity(id: String, side: Dp = 20.dp) {
     var open by remember { mutableStateOf(false) }
     val turned by animateFloatAsState(if (open) 90f else 0f, label = "fold")
     Column {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.padding(20.dp, 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.padding(side, 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Icon(Symbol.Right, tones.muted, 14.dp, modifier = Modifier.rotate(turned))
             Text("Activity", color = tones.muted)
         }
@@ -469,9 +472,9 @@ private fun CompletedTaskPage(id: String) {
     val ui = ui
     val state = state
     val connection by ui.space.connection.collectAsState()
-    val (loaded, missing) = loaded("/tasks/$id", Task.serializer())
+    val (loaded, missing) = loaded("/tasks/$id", Task.serializer(), quiet = true)
     val task = loaded?.takeIf { it.isDone }
-    val (comments) = loaded("/tasks/$id/comments", commentList)
+    val (comments) = loaded("/tasks/$id/comments", commentList, quiet = true)
     Tinted(task?.projectId) { Column(Modifier.fillMaxSize().background(tones.background).statusBarsPadding()) {
         TopBar()
         // An open one can only be from right before the state is loaded again.
@@ -496,7 +499,7 @@ private fun CompletedTaskPage(id: String) {
                     Button("Delete", icon = Symbol.Trash, kind = Weight.Danger) { ui.delete(listOf(task)); ui.leave("/task/$id") }
                 }
             }
-            item { TaskActivity(id) }
+            item { TaskActivity(id, 0.dp) }
         }
     } }
 }

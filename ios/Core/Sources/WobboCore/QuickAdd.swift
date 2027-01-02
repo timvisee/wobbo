@@ -111,6 +111,8 @@ private let part = "(?: \(period)\(detail))?"
 private let ownDay = "\\d(?:st|nd|rd|th)(?!\\s+month)|(?:first|last)\\s+day"
 
 /** Such as “apr 15”, “april 15th”, “15 apr” and “15th of april”. */
+/** In front of a date that says more. Not that of a repeat. */
+private let onDay = "(?:(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)\(day),? )?"
 private let monthDay = "(?:(\(month)) (?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?! (?:miles|km|kilometers|meters|people|times|laps|minutes|hours|days|weeks|months|years)\(end))|(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(\(month)))"
 
 /** Such as “3”, “three” and “other”, or one without. */
@@ -261,9 +263,9 @@ private let dates: [(pattern: String, read: Reader<String>)] = [
         default: return addMonths(today, much)
         }
     }),
-    ("(\\d{4})-(\\d{1,2})-(\\d{1,2})", { groups, _ in makeDate(Int(groups[0]!)!, Int(groups[1]!)!, Int(groups[2]!)!) }),
-    ("(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})", { groups, _ in makeDate(Int(groups[3]!)!, Int(groups[2]!)!, Int(groups[0]!)!) }),
-    ("\(monthDay)(?:,? (\\d{4}))?", { groups, today in
+    ("\(onDay)(\\d{4})-(\\d{1,2})-(\\d{1,2})", { groups, _ in makeDate(Int(groups[0]!)!, Int(groups[1]!)!, Int(groups[2]!)!) }),
+    ("\(onDay)(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})", { groups, _ in makeDate(Int(groups[3]!)!, Int(groups[2]!)!, Int(groups[0]!)!) }),
+    ("\(onDay)\(monthDay)(?:,? (\\d{4}))?", { groups, today in
         let month = monthNumber((groups[0] ?? groups[3])!), day = Int((groups[1] ?? groups[2])!)!
         return groups[4].map { makeDate(Int($0)!, month, day) } ?? nextYearDay(today, month, day)
     }),

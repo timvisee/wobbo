@@ -73,7 +73,7 @@ function readFile(name: string, bytes: Uint8Array, context: Context): Import {
     const google = googleLists(data)
     if (google) return only(...readGoogle(google, context))
     const lists: Lists = {}
-    if (!collect(lists, baseName(name), data) || !(lists.tasks || lists.projects)) throw new ImportError(`${quote(fileName(name))} isn't an export with tasks`)
+    if (!collect(lists, baseName(name), data) || !(lists.tasks || lists.projects)) throw new ImportError(`${quote(fileName(name))} isn’t an export with tasks`)
     return only(...readLists(lists, context))
   }
   if (/\.(ics|ical|ifb)$/i.test(name) || /^\s*BEGIN:VCALENDAR/i.test(text)) return only(...readCalendar(name, text, context))
@@ -190,7 +190,7 @@ function readProject(path: string, text: string, columns: string[], rows: string
       const notes = [cell('DESCRIPTION')]
       const schedule = readSchedule(cell('DATE'), cell('DATE_LANG'), context.today, order)
       if (!schedule) {
-        project.problems.push(`${quote(content)}: the date “${cell('DATE')}” wasn't understood, so it's in the description`)
+        project.problems.push(`${quote(content)}: the date “${cell('DATE')}” wasn’t understood, so it’s in the description`)
         notes.push(`Date: ${cell('DATE')}`)
       }
       if (cell('DEADLINE')) notes.push(`Deadline: ${cell('DEADLINE')}`)
@@ -206,8 +206,8 @@ function readProject(path: string, text: string, columns: string[], rows: string
       if (current.parent === undefined && project.sections.length) current.section = project.sections.length - 1
       project.tasks.push(current)
     } else if (type !== 'meta' && content) {
-      const why = type === 'note' ? 'has a note without a task' : type ? `is a “${type}”, which isn't known` : 'has no type'
-      project.problems.push(`Row ${number + 2} ${why}, so it's left out: ${quote(content)}`)
+      const why = type === 'note' ? 'has a note without a task' : type ? `is a “${type}”, which isn’t known` : 'has no type'
+      project.problems.push(`Row ${number + 2} ${why}, so it’s left out: ${quote(content)}`)
     }
   }
   openParents(project.tasks)
@@ -265,7 +265,7 @@ function readRows(path: string, text: string, rows: string[][], context: Context
   const base = newProject(context, file, `csv:${print}`)
   const used = new Set(columns.values())
   const unused = rows[header].filter((name, index) => name.trim() && !used.has(index) && tasks.some((row) => row[index]?.trim()))
-  if (unused.length) base.problems.push(`Columns that aren't known are left out: ${unused.join(', ')}`)
+  if (unused.length) base.problems.push(`Columns that aren’t known are left out: ${unused.join(', ')}`)
   if (header) base.problems.push(`${header} ${header === 1 ? 'line' : 'lines'} above the names of the columns ${header === 1 ? 'is' : 'are'} left out`)
   // Numbers only make sense when 1 is the most urgent. Others count the other way around.
   const numbers = tasks.map((row) => read(row, 'priority')).filter((value) => /^\d+$/.test(value)).map(Number)
@@ -276,7 +276,7 @@ function readRows(path: string, text: string, rows: string[][], context: Context
   for (const [number, row] of tasks.entries()) {
     const cell = (column: Column) => read(row, column)
     if (!cell('title')) {
-      base.problems.push(`Row ${header + number + 2} has no name, so it's left out`)
+      base.problems.push(`Row ${header + number + 2} has no name, so it’s left out`)
       continue
     }
     const name = cell('project')
@@ -292,7 +292,7 @@ function readRows(path: string, text: string, rows: string[][], context: Context
     const written = [cell('due'), time].filter(Boolean).join(' ')
     let schedule = readSchedule(written, '', context.today, order)
     if (!schedule || (time && !schedule.due_time)) {
-      problem(`the date “${written}” wasn't understood, so it's in the description`)
+      problem(`the date “${written}” wasn’t understood, so it’s in the description`)
       notes.push(`Date: ${written}`)
       schedule = {}
     }
@@ -302,14 +302,14 @@ function readRows(path: string, text: string, rows: string[][], context: Context
       const recurrence = /FREQ=/i.test(repeat) ? due && readRule(repeat, due) : readSchedule(/^every/i.test(repeat) ? repeat : `every ${repeat}`, '', due ?? context.today)?.recurrence ?? WORDS[repeat.toLowerCase()]
       if (recurrence) schedule = { ...schedule, due_date: due ?? context.today, recurrence }
       else {
-        problem(`the repeat “${repeat}” wasn't understood, so it's in the description`)
+        problem(`the repeat “${repeat}” wasn’t understood, so it’s in the description`)
         notes.push(`Repeats: ${repeat}`)
       }
     }
     notes.push(assigned(cell('assignee')))
     const level = cell('priority').toLowerCase()
     const priority = /^\d+$/.test(level) ? (clear ? Number(level) : 4) : PRIORITIES[level]
-    if (!priority) problem(`the priority “${cell('priority')}” isn't known`)
+    if (!priority) problem(`the priority “${cell('priority')}” isn’t known`)
     const item = newTask(content, notes, {
       ...schedule, priority: priority ?? 4, labels: [...labels, ...cell('labels').split(/[,;|]/)], at: readMoment(cell('createdAt'), context.today, order),
     })
@@ -341,7 +341,7 @@ function addNested(found: { project: ImportProject; item: ImportTask; section: s
     if (!parent) return undefined
     const { byId, byName } = places.get(project)!
     const at = byId.get(parent) ?? byName.get(parent)
-    if (at === undefined) project.problems.push(`${quote(found[index].item.task.content)}: the task ${quote(parent)} that it is part of isn't in this project, so it's on its own`)
+    if (at === undefined) project.problems.push(`${quote(found[index].item.task.content)}: the task ${quote(parent)} that it is part of isn’t in this project, so it’s on its own`)
     return at !== index ? at : undefined
   })
   // Those that are part of themselves become tasks of their own.
@@ -388,7 +388,7 @@ function readJson(text: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
-    throw new ImportError("This JSON file can't be read")
+    throw new ImportError("This JSON file can’t be read")
   }
 }
 
@@ -470,7 +470,7 @@ function readExport(data: Export, newId: () => string): Import {
 /** Names and contents of the files in a ZIP file. */
 export async function readZip(bytes: Uint8Array<ArrayBuffer>): Promise<[string, Uint8Array<ArrayBuffer>][]> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const broken = () => new ImportError("This ZIP file can't be read")
+  const broken = () => new ImportError("This ZIP file can’t be read")
   // The list of files is at the end, found through a record after it.
   let end = bytes.length - 22
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--

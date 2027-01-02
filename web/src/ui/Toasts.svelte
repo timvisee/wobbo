@@ -57,7 +57,7 @@
   /* There it would cover the buttons, and there are no tabs to stay clear of. */
   @media (max-width: 760px) { :global(dialog) .toasts { inset: calc(60px + env(safe-area-inset-top)) 12px auto; margin-inline: auto; } }
   /* A task has its name at the top, and no buttons at the bottom. */
-  @media (max-width: 760px) { :global(dialog.full) .toasts { inset: auto 12px calc(14px + env(safe-area-inset-bottom) + var(--keyboard, 0px)); } }
+  @media (max-width: 760px) { :global(dialog.full.bare) .toasts { inset: auto 12px calc(14px + env(safe-area-inset-bottom) + var(--keyboard, 0px)); } }
   .toasts.raised { inset: auto auto calc(126px + env(safe-area-inset-bottom) + var(--keyboard, 0px)) 50%; width: max-content; translate: -50%; }
   .toasts.raised:popover-open { justify-items: center; }
   .text { overflow-wrap: anywhere; }

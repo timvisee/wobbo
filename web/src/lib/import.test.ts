@@ -30,7 +30,7 @@ test('splits CSV', () => {
 
 test('reads a project', async () => {
   const [project] = await read('Home [2203306141].csv', CSV)
-  expect(project).toMatchObject({ name: 'Home', inbox: false, layout: 'board', sections: ['Chores, daily', 'Later'], problems: ['“Child”: the date “jeden Tag” wasn\'t understood, so it\'s in the description'] })
+  expect(project).toMatchObject({ name: 'Home', inbox: false, layout: 'board', sections: ['Chores, daily', 'Later'], problems: ['“Child”: the date “jeden Tag” wasn’t understood, so it’s in the description'] })
   const [loose, hi, child, grandchild, last] = project.tasks
   expect(project.tasks).toHaveLength(5)
   expect(loose.section).toBeUndefined()
@@ -98,7 +98,7 @@ test('reads ZIP files', async () => {
   expect((await readZip(zip([['é.csv', 'x'], ['b', 'y'.repeat(9000)]]))).map(([name, bytes]) => [name, decode(bytes)])).toEqual([['é.csv', 'x'], ['b', 'y'.repeat(9000)]])
   const projects = await read('backup.zip', zip([['Home [1].csv', CSV], ['Work [2].csv', CSV], ['notes.txt', '']]))
   expect(projects.map(({ name }) => name)).toEqual(['Home', 'Work'])
-  await expect(read('x.zip', 'nothing')).rejects.toThrow("can't be read")
+  await expect(read('x.zip', 'nothing')).rejects.toThrow("can’t be read")
 })
 
 test('reads our own export', async () => {
@@ -113,7 +113,7 @@ test('reads our own export', async () => {
   expect(project).toMatchObject({ archived: true, sections: ['A'] })
   expect(project.tasks[0]).toMatchObject({ section: 0, completed_at: 9, comments: [{ content: 'Ben: Hi', at: 7 }] })
   expect(project.tasks[1]).toMatchObject({ parent: 0 })
-  await expect(read('x.json', '[]')).rejects.toThrow("isn't an export")
+  await expect(read('x.json', '[]')).rejects.toThrow("isn’t an export")
 })
 
 test('reads CSV from other programs', async () => {
@@ -221,7 +221,7 @@ test('reads tasks from a calendar', async () => {
   expect(a.task).toMatchObject({ due_date: '2027-02-02', due_time: '01:00', description: 'Repeats: FREQ=MONTHLY;BYDAY=2MO;COUNT=3' })
   expect(project.tasks).toHaveLength(5)
   expect(project.problems).toHaveLength(4)
-  await expect(read('x.ics', 'nothing')).rejects.toThrow("isn't a calendar")
+  await expect(read('x.ics', 'nothing')).rejects.toThrow("isn’t a calendar")
 })
 
 test.each([
@@ -288,8 +288,8 @@ test('reads the data of another app, with completed tasks', async () => {
     expect(projects[0].problems).toEqual([expect.stringContaining('jeden Tag')])
   }
   check(await read('data.json', JSON.stringify(lists)))
-  await expect(read('x.json', '{"a": [1]}')).rejects.toThrow("isn't an export")
-  await expect(read('x.json', '{')).rejects.toThrow("can't be read")
+  await expect(read('x.json', '{"a": [1]}')).rejects.toThrow("isn’t an export")
+  await expect(read('x.json', '{')).rejects.toThrow("can’t be read")
 })
 
 test('completed rows and other downloads of a file', async () => {

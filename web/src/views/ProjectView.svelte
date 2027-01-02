@@ -10,7 +10,7 @@
   import { color } from '../lib/theme.svelte'
   import { go } from '../lib/router.svelte'
   import { isLost, toContent } from '../lib/focus'
-  import { addSection, archiveSection, confirmDeleteProject, confirmLeaveProject, deleteSection, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
+  import { archiveProject, addSection, archiveSection, confirmDeleteProject, confirmLeaveProject, deleteSection, renameSection, reorderSections, reorderTasks, updateProject, updateTask, updateTasks } from '../lib/actions'
   import { dropPlace, keepTint } from '../lib/dragging'
   import { clearSelection, targetsOf } from '../lib/selection.svelte'
   import { foldedSections } from '../lib/folding.svelte'
@@ -327,7 +327,7 @@
             <hr />
             <button type="button" onclick={() => { close(); dialog = 'edit' }}><Icon name="edit" size={16} />Edit</button>
             {#if owner}
-              <button type="button" onclick={() => { close(); update({ archived: !project.archived }) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
+              <button type="button" onclick={() => { close(); archiveProject(project, !project.archived) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
               <button type="button" class="danger" onclick={() => { close(); void confirmDeleteProject(project) }}><Icon name="trash" size={16} />Delete</button>
             {:else}
               <button type="button" class="danger" onclick={() => { close(); void confirmLeaveProject(project) }}><Icon name="logout" size={16} />Leave</button>
@@ -345,7 +345,7 @@
   <div class="groups" {@attach calm}>
     {#if !board || tasksIn(null).length || completedBySection.has(null) || !sections.length}
       <section>
-        {#if board}<div class="row section-title"><h2 class="muted">No section</h2></div>{/if}
+        {#if board}<div class="row section-title"><h2 class="muted">No section</h2><span class="muted small">{tasksIn(null).length || ''}</span></div>{/if}
         {@render content(null)}
       </section>
     {/if}

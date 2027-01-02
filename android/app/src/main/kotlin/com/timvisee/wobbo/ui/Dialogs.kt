@@ -416,7 +416,7 @@ fun Ui.shareProject(id: String) = sheet(current.project(id)?.let { "Share “${i
             var email by remember { mutableStateOf("") }
             fun add(address: String, name: String) = ask("POST", "/projects/$id/members", jsonOf("email" to address)) { tell("Shared with $name"); if (address == email) email = "" }
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                Field(email, { email = it }, Modifier.weight(1f), hint = "Email address of someone here", type = KeyboardType.Email) { if (email.isNotBlank()) add(email.trim(), email.trim()) }
+                Field(email, { email = it }, Modifier.weight(1f), hint = "Email address", type = KeyboardType.Email) { if (email.isNotBlank()) add(email.trim(), email.trim()) }
                 Button("Add", kind = Weight.Primary, enabled = email.isNotBlank()) { add(email.trim(), email.trim()) }
             }
             // People from other projects, who are likely to be meant again.
@@ -569,7 +569,7 @@ private fun Ui.editGuestLink(project: Project, link: GuestLink?, done: () -> Uni
     Column(formPadding, Arrangement.spacedBy(8.dp)) {
         for (row in LINK_PRESETS.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in row) Column(
-                Modifier.weight(1f).clip(shapes.medium).background(if (option === preset) tones.accentSoft else tones.hover).selectable(option === preset, role = Role.RadioButton) { can = option.can }.padding(12.dp),
+                Modifier.weight(1f).clip(shapes.medium).background(if (option === preset) tones.accentSoft else tones.hover).border(1.5.dp, if (option === preset) tones.accent else Color.Transparent, shapes.medium).selectable(option === preset, role = Role.RadioButton) { can = option.can }.padding(12.dp),
             ) {
                 Icon(option.icon, tones.accent, 19.dp)
                 Text(option.name, style = type.titleSmall)

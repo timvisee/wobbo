@@ -108,7 +108,7 @@ class Notifier(private val app: App) {
 
     fun forget(accountId: String) {
         PushReceiver.stop(app, accountId)
-        prefs.edit { for (name in listOf("pushed", "seen", "later", "open")) remove("$name $accountId") }
+        prefs.edit { for (name in listOf("pushed", "seen", "later", "open", "news")) remove("$name $accountId") }
         // Whoever signs in next shouldn't see these.
         for (shown in manager.activeNotifications) if (shown.tag?.startsWith("$accountId ") == true) manager.cancel(shown.tag, shown.id)
         planSoon()
@@ -187,6 +187,16 @@ class Notifier(private val app: App) {
             else if (task != null || tag in before || shown.notification.extras.getBoolean("known")) hide(tag)
         }
         if (open != before) prefs.edit { putStringSet("open $accountId", open) }
+        // What was read elsewhere. One that got here before the app knows that it's unread stays.
+        val told = prefs.getStringSet("news $accountId", null).orEmpty()
+        val news = HashSet<String>()
+        for (shown in manager.activeNotifications) {
+            val tag = shown.tag ?: continue
+            if (shown.notification.channelId != OTHERS || !tag.startsWith("$accountId ")) continue
+            val task = shown.notification.extras.getString("task") ?: continue
+            if (task in state.data.unread) news += tag else if (tag in told) hide(tag)
+        }
+        if (news != told) prefs.edit { putStringSet("news $accountId", news) }
     }
 
     private fun firstTime(key: String): Boolean = synchronized(this) {
@@ -237,7 +247,7 @@ class Notifier(private val app: App) {
             .setContentIntent(open).setAutoCancel(true).setCategory(if (push.due != null) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_SOCIAL)
             // Names of tasks are nobody else's business.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addExtras(Bundle().apply { putString("due", push.due); putBoolean("known", known) })
+            .addExtras(Bundle().apply { putString("due", push.due); putBoolean("known", known); putString("task", push.task) })
         val accounts = app.accounts.all.value.orEmpty()
         if (accounts.size > 1) notification.setSubText(accounts.find { it.id == accountId }?.let { account -> if (accounts.count { it.server == account.server } > 1) account.email else Uri.parse(account.server).host })
         if (push.due != null && push.task != null) {

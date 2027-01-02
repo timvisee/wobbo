@@ -92,7 +92,7 @@ class SignedIn(val server: String, val session: String, val data: Data)
 
 suspend fun exchange(attempt: Attempt, code: String): SignedIn {
     val answer = Api(attempt.server) { null }.send("POST", "/auth/app/token", jsonOf("code" to code, "verifier" to attempt.verifier))
-    val session = answer.cookies.firstNotNullOfOrNull { cookie -> cookie.substringBefore(';').takeIf { it.startsWith("session=") }?.substringAfter('=') }
+    val session = answer.session
         ?: throw ApiError("The server didn’t sign you in. Please try again", 500)
     val data = Api(attempt.server) { session }.get("/state", Data.serializer())
     if (data.user == null) throw ApiError("The server didn’t sign you in. Please try again", 500)

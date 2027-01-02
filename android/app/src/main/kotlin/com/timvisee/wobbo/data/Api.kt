@@ -38,6 +38,8 @@ val USER_AGENT = "Wobbo/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.REL
 
 class Answer(val body: ByteArray, val tag: String?, val unchanged: Boolean, val cookies: List<String>) {
     val text get() = body.decodeToString()
+    /** When this is a new one, such as after choosing another password. */
+    val session get() = cookies.firstNotNullOfOrNull { cookie -> cookie.substringBefore(';').takeIf { it.startsWith("session=") }?.substringAfter('=')?.ifEmpty { null } }
 }
 
 /** [server] is where it is, without a slash at the end. */

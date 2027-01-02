@@ -176,7 +176,7 @@ extension Space {
         let ready = all.flatMap(\.waiters).compactMap { state.task($0.id) }.filter { !$0.isDone && ($0.waitUntil ?? "") <= today }
         let follows = ready.isEmpty ? "" : ready.count == 1 ? ", “\(ready[0].name)” is up next" : ", \(ready.count) more tasks are up next"
         var text = told ?? "\(amount(all.map(\.task))) completed"
-        if all.count == 1, let next = first.next { text = "Done, \(first.task.isFlexible ? "again around" : "next up") \(first.turn.map { "\($0.name), " } ?? "")\(inText(next, today: today))" }
+        if all.count == 1, let next = first.next { text = "Done, \(first.turn.map { "\($0.name) is next, " } ?? (first.task.isFlexible ? "again " : "next up "))\(first.task.isFlexible ? "around " : "")\(inText(next, today: today))" }
         let undo = { [weak self] in
             guard let self else { return }
             change(all.map { done in

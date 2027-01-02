@@ -119,6 +119,9 @@ const dayIndex = (text: string) =>
   ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'].indexOf(text.slice(0, 2).toLowerCase())
 const monthNumber = (text: string) => MONTHS.indexOf(text.slice(0, 3).toLowerCase()) + 1
 
+/** In front of a date that says more. Not that of a repeat. */
+const ON_DAY = `(?:(?<!every\\s)(?<!each\\s)(?<!and\\s)(?<!next\\s)${DAY},? )?`
+
 /** The first day matching a weekday, on or after a date. */
 const nextWeekday = (from: string, day: number) => addDays(from, (day - weekday(from) + 7) % 7)
 
@@ -260,10 +263,10 @@ const DATES: [string, (groups: string[], today: string) => string | null][] = [
       return addMonths(today, much * (unit.toLowerCase() === 'year' ? 12 : 1))
     },
   ],
-  ['(\\d{4})-(\\d{1,2})-(\\d{1,2})', ([year, month, day]) => makeDate(+year, +month, +day)],
-  ['(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})', ([day, _, month, year]) => makeDate(+year, +month, +day)],
+  [`${ON_DAY}(\\d{4})-(\\d{1,2})-(\\d{1,2})`, ([year, month, day]) => makeDate(+year, +month, +day)],
+  [`${ON_DAY}(\\d{1,2})([-.])(\\d{1,2})\\2(\\d{4})`, ([day, _, month, year]) => makeDate(+year, +month, +day)],
   [
-    `${MONTH_DAY}(?:,? (\\d{4}))?`,
+    `${ON_DAY}${MONTH_DAY}(?:,? (\\d{4}))?`,
     ([month1, day1, day2, month2, year], today) => {
       const month = monthNumber(month1 ?? month2)
       const day = Number(day1 ?? day2)

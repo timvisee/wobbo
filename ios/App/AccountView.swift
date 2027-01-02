@@ -228,7 +228,7 @@ private struct EmailSheet: View {
     var body: some View {
         AskSheet(
             title: "Email address", button: "Save email address", isReady: !email.trimmed.isEmpty && email.trimmed != current && !password.isEmpty,
-            ask: ("POST", "/me/email", ["email": .string(email.trimmed), "password": .string(password)]), done: { _ in space.tell("Email address saved") }
+            ask: ("POST", "/me/email", ["email": .string(email.trimmed), "password": .string(password)]), done: { space.tell($0["confirm"]?.flag == true ? "Open the link that was sent to \(email.trimmed) to confirm it" : "Email address saved") }
         ) {
             TextField("Email address", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("Your password, to confirm", text: $password).textContentType(.password)

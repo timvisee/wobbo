@@ -67,7 +67,7 @@ fun BrowsePage() {
     ) {
         ProjectMark(project)
         Text(project.name, Modifier.weight(1f), style = type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (state.isShared(project.id)) Icon(Symbol.Users, tones.muted, 15.dp)
+        if (state.isShared(project.id)) Icon(Symbol.Users, tones.muted, 15.dp, modifier = Modifier.semantics { contentDescription = "Shared" })
         val count = state.countOf(project.id)
         if (count > 0) Small("$count")
     }
@@ -409,7 +409,7 @@ fun TrashPage() {
                         TaskName(task.content, maxLines = 2, struck = task.isDone)
                         Small(listOfNotNull(state.project(task.projectId)?.name, if (item.tasks.size > 1) plural(item.tasks.size - 1, "subtask") else null).joinToString(" · "))
                     }
-                    TextLink("Restore") {
+                    TextLink("Restore", about = "Restore ${task.name}") {
                         ui.actions.restore(item.tasks)
                         ui.tell("Restored to ${state.project(task.projectId)?.name ?: "its project"}", "Open") { ui.openTask(task.id) }
                     }

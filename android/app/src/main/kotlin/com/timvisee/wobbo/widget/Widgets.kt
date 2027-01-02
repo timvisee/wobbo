@@ -146,8 +146,8 @@ object Widgets {
                 val late = isOverdue(task, state.today)
                 val time = task.dueTime?.takeIf { !task.isFlexible }?.let { formatTime(it, hour12) }.orEmpty()
                 // What the page or the header says already is left out.
-                val day = task.dueDate?.takeIf { late || (page != "/today" && page != "/upcoming") }?.let { formatDate(it, state.today) }.orEmpty()
-                Row(task, "$day $time".trim(), if (late) Urgency.Late else if (task.dueDate != null && task.dueDate <= state.today) Urgency.Today else Urgency.Later, if (content.showProject) state.project(task.projectId)?.name.orEmpty() else "", task.id in before)
+                val day = if (task.isFlexible && page != "/upcoming") describeRipeness(task, state.today, short = true) else task.dueDate?.takeIf { late || (page != "/today" && page != "/upcoming") }?.let { formatDate(it, state.today) }.orEmpty()
+                Row(task, "$day $time".trim(), if (late) Urgency.Late else if (!task.isFlexible && task.dueDate != null && task.dueDate <= state.today) Urgency.Today else Urgency.Later, if (content.showProject) state.project(task.projectId)?.name.orEmpty() else "", task.id in before)
             }
         }
     }

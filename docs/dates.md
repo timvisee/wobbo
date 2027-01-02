@@ -24,6 +24,7 @@ this list stays in the name of the task.
 | `in 3 days`, `in a week`, `in two months`, `in a couple of days`, `in 1 year` | Counting from today |
 | `5 jan`, `jan 5`, `5th of january`, `january 5th` | The first time that it's that day |
 | `5 jan 2028`, `jan 5, 2028` | That day |
+| `friday 5 jan`, `fri 2028-01-07` | That date, whatever day it is |
 | `2028-01-05`, `5-1-2028`, `5.1.2028` | The same. The day comes first, unless the year does |
 | `on the 15th`, `by the 15th` | The first 15th of a month |
 

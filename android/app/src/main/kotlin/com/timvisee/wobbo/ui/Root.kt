@@ -365,7 +365,9 @@ fun Ui.askSignOut() = launch {
     }
     val waiting = space.connection.value.waiting
     val app = context.app
-    ask("Sign out of ${space.account.server.substringAfter("://")}?", if (waiting > 0) "${plural(waiting, "change")} on this device can’t be sent anymore, and will be lost." else "Your tasks stay on the server, and are removed from this device.", "Sign out", waiting > 0) {
+    val server = space.account.server.substringAfter("://")
+    val several = app.accounts.all.value.orEmpty().count { it.server == space.account.server } > 1
+    ask(if (several) "Sign out ${space.account.email} of $server?" else "Sign out of $server?", if (waiting > 0) "${plural(waiting, "change")} on this device can’t be sent anymore, and will be lost." else "Your tasks stay on the server, and are removed from this device.", "Sign out", waiting > 0) {
         app.scope.launch { app.accounts.remove(space) }
     }
 }

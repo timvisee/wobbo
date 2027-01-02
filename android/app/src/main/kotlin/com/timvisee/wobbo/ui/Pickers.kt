@@ -60,6 +60,9 @@ fun Ui.pickDate(value: Schedule, removable: Boolean = value.dueDate != null, tit
     onSheetClosed(::apply)
 }
 
+/** On another day. An end before that is over, or it would be done after once. */
+private fun Schedule.from(date: String) = copy(dueDate = date, recurrence = recurrence?.let { rule -> if ((endOf(rule) ?: date) < date) withEnd(rule, null) else rule })
+
 @Composable
 private fun DatePicker(value: Schedule, removable: Boolean, note: String?, close: () -> Unit, onChange: ((Schedule) -> Schedule) -> Unit) {
     val state = state
@@ -68,7 +71,7 @@ private fun DatePicker(value: Schedule, removable: Boolean, note: String?, close
     var text by remember { mutableStateOf("") }
     val typed = remember(text, today) { parseDate(text, Context(today, localTime(), flexible = isFlexible(value.recurrence) || state.uses(Feature.Chores))) }
     fun pick(date: String?) {
-        onChange { if (date != null) it.copy(dueDate = date) else Schedule() }
+        onChange { if (date != null) it.from(date) else Schedule() }
         close()
     }
     Column(Modifier.padding(sheetPadding).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
@@ -93,7 +96,7 @@ private fun DatePicker(value: Schedule, removable: Boolean, note: String?, close
         Days(value.dueDate, onPick = ::pick)
         Line()
         TimeRow(value.dueTime) { time -> onChange { it.copy(dueDate = it.dueDate ?: today, dueTime = time) } }
-        Select("Repeat", listOf<Pair<String?, String>>(null to "Never") + repeatsFor(value, today), value.recurrence) { rule ->
+        Select("Repeat", listOf<Pair<String?, String>>(null to "Never") + repeatsFor(value, today), value.recurrence?.let { withEnd(it, null) }) { rule ->
             // Until the same day as before.
             onChange { it.copy(dueDate = it.dueDate ?: today, recurrence = if (rule == null || endOf(rule) != null) rule else withEnd(rule, it.recurrence?.let(::endOf))) }
         }
@@ -156,7 +159,8 @@ private fun repeatsFor(value: Schedule, today: String): List<Pair<String?, Strin
         "FREQ=DAILY" to "Every day", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" to "Every weekday", "FREQ=WEEKLY;BYDAY=$code" to "Every $name", "FREQ=MONTHLY;BYMONTHDAY=$day" to "Every month on the ${ordinal(day)}",
         "FREQ=MONTHLY;BYDAY=$nth$code" to "Every ${NTH_NAMES[nth]} $name of the month", "FREQ=YEARLY" to "Every year on ${format(date, "dMMMM")}",
     )
-    val rule = value.recurrence
+    // When it ends is below it.
+    val rule = value.recurrence?.let { withEnd(it, null) }
     return if (rule == null || options.any { it.first == rule }) options else listOf(rule to describeRule(rule).replaceFirstChar { it.uppercase() }) + options
 }
 

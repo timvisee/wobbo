@@ -54,7 +54,7 @@ export function readChecklist(path: string, text: string, context: Context): Imp
       current.notes.push(unescape(line.trim()))
     } else if (!item) {
       finish()
-      project.problems.push(`Line ${number + 1} isn't part of a list, so it's left out: ${quote(line.trim())}`)
+      project.problems.push(`Line ${number + 1} isn’t part of a list, so it’s left out: ${quote(line.trim())}`)
     }
   }
   finish()

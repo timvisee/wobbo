@@ -144,7 +144,7 @@
       {#if !query.trim() && result.group && result.group !== results[i - 1]?.group}<p class="group" role="presentation">{result.group}</p>{/if}
       <button type="button" role="option" aria-selected={i === active} tabindex="-1" id="result-{i}" class={{ active: i === active }} onclick={() => run(result)} onmousemove={() => (active = i)}>
         {#if result.priority}<span class="circle" style:--color={priorityColor(result.priority)}></span>{:else if result.color}<span class="dot" style:background={result.color}></span>{:else}<Icon name={result.icon} size={16} />{/if}
-        <span class="grow truncate">{result.name}</span><span class="small muted truncate hint">{result.hint}</span>
+        <span class="grow words"><span class="truncate">{result.name}</span><span class="small muted truncate hint">{result.hint}</span></span>
       </button>
     {/each}
   </div>
@@ -157,7 +157,11 @@
   .group { padding: 10px 10px 4px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
   /* At the bottom of the screen, so the text field would move with every result. */
   @media (max-width: 760px) { .results { height: 75vh; height: calc(80dvh - var(--keyboard, 0px)); max-height: none; } }
+  .words { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .words > :first-child { flex: 1; }
   .hint { flex: none; max-width: 45%; }
+  /* Below it, as the word that was searched for could fall off otherwise. */
+  @media (max-width: 760px) { .words { display: block; } .words > span { display: block; max-width: none; } }
   .results .dot { margin: 3px; }
   .circle { flex: none; width: 14px; height: 14px; margin: 1px; border: 1.5px solid var(--color); border-radius: 50%; }
 </style>

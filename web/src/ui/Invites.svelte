@@ -25,8 +25,10 @@
     adding?: boolean
     /** Instead of only hiding the form. */
     oncancel?: () => void
+    /** How many people there are, as one may have used a link. */
+    used?: number
   }
-  let { path, adding = $bindable(false), oncancel }: Props = $props()
+  let { path, adding = $bindable(false), oncancel, used }: Props = $props()
 
   const HOUR = 3_600_000
   const DAY = 24 * HOUR
@@ -56,7 +58,10 @@
     }
     loading = false
   }
-  untrack(load)
+  $effect(() => {
+    void used
+    untrack(load)
+  })
 
   async function create(event: SubmitEvent) {
     event.preventDefault()

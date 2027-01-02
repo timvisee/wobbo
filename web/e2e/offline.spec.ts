@@ -214,7 +214,7 @@ test('can skip a change that the server fails on', async ({ app, connection }) =
   for (let i = 0; i < 6; i++) await page.evaluate(() => dispatchEvent(new Event('online'))).then(() => page.waitForTimeout(250))
   await page.getByRole('button', { name: 'Skip “Poison”' }).click()
   await app.sure('Skip change')
-  await expect(page.getByText(/Couldn't save “Poison”/)).toBeVisible()
+  await expect(page.getByText(/Couldn’t save “Poison”/)).toBeVisible()
   connection.set('up')
   await page.evaluate(() => dispatchEvent(new Event('online')))
   await app.savedTask('Fine').not.toBeNull()
@@ -222,7 +222,7 @@ test('can skip a change that the server fails on', async ({ app, connection }) =
   // Stays until it is dismissed.
   await page.reload()
   await page.getByRole('button', { name: 'Dismiss' }).click()
-  await expect(page.getByText(/Couldn't save/)).toHaveCount(0)
+  await expect(page.getByText(/Couldn’t save/)).toHaveCount(0)
 })
 
 test('keeps changes when they can not be stored', async ({ app, connection }) => {
@@ -342,7 +342,7 @@ test('gets past a change that something in between refuses', async ({ app, conne
   await page.getByRole('button', { name: 'Skip “Huge”' }).click()
   await app.sure('Skip change')
   await app.savedTask('Small').not.toBeNull()
-  await expect(page.getByText(/Couldn't save “Huge”/)).toBeVisible()
+  await expect(page.getByText(/Couldn’t save “Huge”/)).toBeVisible()
 })
 
 test('keeps what was being typed when the session ends', async ({ app }) => {
@@ -705,11 +705,11 @@ test('catches up after others deleted and changed a lot meanwhile', async ({ app
   await other.api('PATCH', '/tasks/' + kept.id, { content: 'Renamed' })
   connection.set('up')
   await wake(page)
-  await expect(page.getByText(/Couldn't save “.*it no longer exists/)).toHaveCount(4, { timeout: 15_000 })
+  await expect(page.getByText(/Couldn’t save “.*it no longer exists/)).toHaveCount(4, { timeout: 15_000 })
   await app.savedTask('Renamed').toMatchObject({ priority: 2 })
   await expect(app.row('Renamed')).toBeVisible()
   await page.getByRole('button', { name: 'Dismiss all 4 messages' }).click()
-  await expect(page.getByText(/Couldn't save/)).toHaveCount(0)
+  await expect(page.getByText(/Couldn’t save/)).toHaveCount(0)
   await other.page.context().close()
 })
 

@@ -90,7 +90,7 @@
       await show(all, mine)
       if (found) asking = undefined
     } catch (error) {
-      if (mine === attempt) showError(error instanceof ImportError || error instanceof ApiError ? error : new Error("This file can't be read"))
+      if (mine === attempt) showError(error instanceof ImportError || error instanceof ApiError ? error : new Error("This file can’t be read"))
     }
     // Allow choosing the same file again.
     input.value = ''

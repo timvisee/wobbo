@@ -310,4 +310,15 @@ class SpaceTest {
         eventually("it is sent") { server.changes.any { "$it" == "DELETE /projects/${project.id}" } }
         listening.cancel()
     }
+
+    @Test
+    fun `a new password keeps this device signed in`(): Unit = runBlocking {
+        val space = open()
+        space.synchronize()
+        server.answers = mapOf("POST /me/password" to server.answer(204, "", "set-cookie" to "session=fresh; HttpOnly; Path=/"))
+        space.request("POST", "/me/password", jsonOf("password" to "lamp tulip orbit"))
+        assertEquals("session=fresh", server.received.last { it.path == "/state" }.cookie)
+        assertEquals("fresh", database.accounts().single().session)
+        assertEquals(0, signedOut)
+    }
 }

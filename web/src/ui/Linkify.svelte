@@ -38,5 +38,5 @@
   input { flex: none; width: 15px; height: 15px; margin: 0.25em 0 0; accent-color: var(--accent); }
   input:disabled { opacity: 1; }
   /* Room for a finger, also next to it. */
-  @media (hover: none) { .item:has(.box) { padding-block: 4px; } .box { margin: -6px -7px -6px -12px; padding: 6px 7px 6px 12px; } input { width: 18px; height: 18px; } }
+  @media (hover: none) { .item:has(.box) { padding-block: 4px; } .box { margin: -6px -7px -6px -12px; padding: 6px 7px 6px 12px; } input { width: 18px; height: 18px; margin-top: 0.1em; } }
 </style>

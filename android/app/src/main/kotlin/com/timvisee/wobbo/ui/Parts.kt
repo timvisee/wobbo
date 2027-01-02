@@ -136,8 +136,8 @@ fun Button(text: String, modifier: Modifier = Modifier, kind: Weight = Weight.Pl
 }
 
 @Composable
-fun TextLink(text: String, modifier: Modifier = Modifier, color: Color = tones.accent, style: TextStyle = type.labelMedium, onClick: () -> Unit) =
-    Text(text, modifier.clip(shapes.small).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp), color, style = style)
+fun TextLink(text: String, modifier: Modifier = Modifier, color: Color = tones.accent, style: TextStyle = type.labelMedium, /** What it's for, when several say the same. */ about: String? = null, onClick: () -> Unit) =
+    Text(text, modifier.then(if (about != null) Modifier.semantics { contentDescription = about } else Modifier).clip(shapes.small).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp), color, style = style)
 
 @Composable
 fun Heading(text: String, modifier: Modifier = Modifier, count: String = "", style: TextStyle = type.titleMedium) {

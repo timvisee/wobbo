@@ -89,7 +89,7 @@ export async function loadAccount({ token, signal, progress, ...choices }: Loadi
         collect(lists, 'sections', sections)
       } catch (error) {
         if (!(error instanceof Refused)) throw error
-        problems.push(`The open tasks of the archived project “${name}” couldn't be loaded`)
+        problems.push(`The open tasks of the archived project “${name}” couldn’t be loaded`)
       }
     })
   }
@@ -111,7 +111,7 @@ export async function loadAccount({ token, signal, progress, ...choices }: Loadi
       } catch (error) {
         // Some subscriptions only give the most recent ones.
         if (!(error instanceof Refused)) throw error
-        problems.push(`Tasks that were completed from ${params.since.slice(0, 10)} to ${params.until.slice(0, 10)} couldn't be loaded`)
+        problems.push(`Tasks that were completed from ${params.since.slice(0, 10)} to ${params.until.slice(0, 10)} couldn’t be loaded`)
       }
     })
   }

@@ -20,7 +20,7 @@
     {#if store.server.version}<p class="muted">Version {store.server.version}</p>{/if}
   </div>
 </div>
-<p>A calm todo app for yourself, your household or your team, that runs on a server of your own.{#if serverName() !== 'Wobbo'} This one is called {serverName()}.{/if}</p>
+<p>A calm todo app for yourself, your household or your team, that runs on a server of your own.{#if serverName() !== 'Wobbo'}{' '}This one is called {serverName()}.{/if}</p>
 <ul>
   {#each LINKS as { href, icon, title, text } (href)}
     <li><a {href} target="_blank" rel="noreferrer"><Icon name={icon} /><span><strong>{title}</strong><span class="muted small">{text}</span></span></a></li>

@@ -2,6 +2,8 @@
   // Gives the app on this device access to the account, see src/app_sign_in.rs.
   import { api } from '../lib/api'
   import { APP } from '../lib/app-link'
+  import { keep } from '../lib/keep'
+  import { request } from '../lib/sync.svelte'
   import { foundApp } from '../lib/app-link.svelte'
   import { serverName, store } from '../lib/store.svelte'
   import Empty from '../ui/Empty.svelte'
@@ -15,6 +17,12 @@
   let error = $state('')
   /** For browsers that only open an app from a click. */
   let link = $state('')
+
+  /** Signing in again comes back to this page. */
+  function other() {
+    keep('signed-out', store.user?.has_sso ? 'sso' : 'yes', sessionStorage)
+    void request('POST', '/auth/logout')
+  }
 
   async function allow() {
     busy = true
@@ -43,7 +51,7 @@
     <Empty mood="hello" title="Use Wobbo{device ? ` on ${device}` : ' for Android'} as {store.user?.name}?" text="The app gets access to your account on {serverName()}. Only continue if you just started signing in from the app yourself." />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <button type="button" class="btn primary" disabled={busy} onclick={allow}>Continue to the app</button>
-    <p class="muted small">Signed in as {store.user?.email}. Sign out in the settings first to use another account.</p>
+    <p class="muted small">Signed in as {store.user?.email}. <button type="button" class="link" onclick={other}>Use another account</button></p>
   {/if}
 </div>
 

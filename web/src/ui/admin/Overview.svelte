@@ -4,6 +4,7 @@
   import { localDate } from '../../lib/dates'
   import { checkHealth, type Count, type ServerInfo } from '../../lib/health'
   import { store } from '../../lib/store.svelte'
+  import { connection } from '../../lib/sync.svelte'
   import { DEFAULT_KIND, KINDS, type Kind } from './kinds'
   import Heatmap from '../Heatmap.svelte'
   import PersonPicker from './PersonPicker.svelte'
@@ -42,8 +43,9 @@
   })
   void load()
   $effect(() => {
+    void connection.online
     const wanted = who?.id ?? ''
-    void ask<typeof activity>('GET', `/admin/activity?user=${wanted}`).then((result) => { if (wanted === (who?.id ?? '')) activity = result })
+    void ask<typeof activity>('GET', `/admin/activity?user=${wanted}`).then((result) => { if (wanted === (who?.id ?? '')) activity = result ?? activity })
   })
 
   const counts = $derived.by(() => {

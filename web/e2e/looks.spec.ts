@@ -138,7 +138,7 @@ test('uses a picture, also without a connection', async ({ app, context, browser
   }
   await choose()
   await dialog.getByLabel('Choose a picture').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
-  await expect(dialog.getByRole('alert')).toContainText("can't be used")
+  await expect(dialog.getByRole('alert')).toContainText("can’t be used")
   await dialog.getByLabel('Choose a picture').setInputFiles(await picture(app))
   await expect(dialog.getByRole('radio', { name: 'Your picture' })).toBeChecked()
   await expect(dialog.getByRole('alert')).toHaveCount(0)

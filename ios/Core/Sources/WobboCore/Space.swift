@@ -282,6 +282,11 @@ struct Step {
             if before.stuck != nil { throw ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", status: 500) }
             if before.waiting > 0 { throw ApiError("") }
             let answer = try await api.send(method, path, body.map(JSON.object), user: account.userId)
+            // Such as after choosing another password, which ends all others.
+            if let session = Api.sessionCookie(answer.cookies), !removed {
+                account.session = session
+                onAccount(account)
+            }
             await synchronize()
             return (try? JSONDecoder().decode(JSON.self, from: answer.body))?.fields ?? [:]
         } catch let error as ApiError {

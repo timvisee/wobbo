@@ -292,7 +292,12 @@ class Space(
             if (before.closed != null && before.waiting > 0) throw ApiError(before.closed, CLOSED)
             if (before.stuck != null) throw ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", 500)
             if (before.waiting > 0) throw ApiError("", 0)
-            val text = api.send(method, path, body, account.userId).text
+            val answer = api.send(method, path, body, account.userId)
+            val text = answer.text
+            answer.session?.let { session ->
+                account = account.copy(session = session)
+                withContext(writer) { if (!removed) database.save(account) }
+            }
             synchronize()
             return if (text.isEmpty()) JsonObject(emptyMap()) else Api.decode(text, JsonElement.serializer())
         } catch (error: ApiError) {
@@ -306,7 +311,7 @@ class Space(
     }
 
     /** Load something that isn't part of the state, or what it was last time. */
-    suspend fun <T> load(path: String, type: KSerializer<T>, keep: Boolean = true): T? {
+    suspend fun <T> load(path: String, type: KSerializer<T>, keep: Boolean = true, /** Whoever asks says so itself when it's gone. */ quiet: Boolean = false): T? {
         try {
             val answer = api.send("GET", path, user = account.userId)
             val result = Api.decode(answer.text, type)
@@ -317,6 +322,7 @@ class Space(
                 error.status == CLOSED -> closed(error)
                 error.isUnreachable -> disconnected(error)
                 error.status == 401 -> synchronizeSoon()
+                quiet && error.status == 404 -> Unit
                 else -> tell(error.message, error = true)
             }
         }

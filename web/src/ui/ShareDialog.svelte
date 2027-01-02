@@ -59,7 +59,7 @@
   {#if owner}
     <div class="tabs" role="group" aria-label="Share with">
       <button type="button" aria-pressed={tab === 'people'} onclick={() => (tab = 'people')}><Icon name="users" size={17} />People</button>
-      <button type="button" aria-pressed={tab === 'links'} onclick={() => (tab = 'links')}><Icon name="link" size={17} />Guest links</button>
+      <button type="button" aria-pressed={tab === 'links'} onclick={() => { tab = 'links'; problem = '' }}><Icon name="link" size={17} />Guest links</button>
     </div>
   {/if}
   <div class="content">
@@ -78,13 +78,13 @@
         </div>
       {/if}
       {#if !inviting}
-        <button type="button" class="link row" onclick={() => (inviting = true)}><Icon name="link" size={16} />Create an invite link</button>
+        <button type="button" class="link row" onclick={() => { inviting = true; problem = '' }}><Icon name="link" size={16} />Create an invite link</button>
       {:else}
         <p class="small muted">
           {store.user?.is_admin ? 'Whoever opens the link can create an account if they have none.' : 'The link is only for people who already have an account.'}
         </p>
       {/if}
-      <Invites path="/projects/{project.id}/invites" bind:adding={inviting} />
+      <Invites path="/projects/{project.id}/invites" bind:adding={inviting} used={members.length} />
     {/if}
     {#if members.length > MANY}<input class="field" type="search" placeholder="Find someone among {members.length} people" aria-label="Find someone" bind:value={query} />{/if}
     <ul>

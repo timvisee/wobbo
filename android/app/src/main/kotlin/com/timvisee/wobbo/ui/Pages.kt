@@ -203,7 +203,7 @@ data class Stats(val total: Int = 0, val recent: List<Recent> = emptyList()) {
 
 /** Something from the server that isn't part of the state. Loads again when anything changes. */
 @Composable
-fun <T : Any> loaded(path: String, type: kotlinx.serialization.KSerializer<T>, wait: Long = 0): kotlin.Pair<T?, Boolean> {
+fun <T : Any> loaded(path: String, type: kotlinx.serialization.KSerializer<T>, wait: Long = 0, quiet: Boolean = false): kotlin.Pair<T?, Boolean> {
     val ui = ui
     val connection by ui.space.connection.collectAsState()
     @Suppress("UNCHECKED_CAST")
@@ -212,7 +212,7 @@ fun <T : Any> loaded(path: String, type: kotlinx.serialization.KSerializer<T>, w
     LaunchedEffect(path, connection.loads, connection.online, connection.waiting) {
         if (value == null) ui.space.remembered(path, type)?.let { value = it }
         delay(wait)
-        val result = ui.space.load(path, type)
+        val result = ui.space.load(path, type, quiet = quiet)
         if (result != null) {
             value = result
             ui.loaded[path] = result

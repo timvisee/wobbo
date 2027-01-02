@@ -231,7 +231,7 @@ export async function request<T = true>(method: string, path: string, body?: unk
   try {
     if (connection.closed && connection.waiting) throw new ApiError(connection.closed, CLOSED)
     if (connection.stuck) throw new ApiError("Earlier changes have to be saved first, but the server can’t do that right now. Try again later", 500)
-    if (connection.waiting) throw new ApiError("This isn't possible while offline", 0)
+    if (connection.waiting) throw new ApiError("This isn’t possible while offline", 0)
     const result = await api<T>(method, path, body)
     if (path === '/auth/logout' || path === '/me/delete') {
       clearNotices()
@@ -243,7 +243,7 @@ export async function request<T = true>(method: string, path: string, body?: unk
     if (isUnreachable(error)) {
       disconnected(error)
       // It may have arrived, with only the answer getting lost.
-      toast(online ? 'The connection was lost. Check whether this worked, as it may have.' : "This isn't possible while offline", { error: true })
+      toast(online ? 'The connection was lost. Check whether this worked, as it may have.' : "This isn’t possible while offline", { error: true })
     } else {
       refused(error as Error)
     }
@@ -387,7 +387,7 @@ export const isReachable = () => api('GET', '/auth', undefined, undefined, 5000)
 /** Say that a change is not going to be saved, along with what was written. */
 function refuse({ user, name, body }: Change, reason: string) {
   const { content, description } = (body ?? {}) as Record<string, string | undefined>
-  addNotice(user, `Couldn't save ${name ? `“${plainOf(name)}”` : 'a change'}: ${reason}`, [content, description].filter(Boolean).join('\n\n') || undefined)
+  addNotice(user, `Couldn’t save ${name ? `“${plainOf(name)}”` : 'a change'}: ${reason}`, [content, description].filter(Boolean).join('\n\n') || undefined)
 }
 
 /** Give up on the change that the server fails to save, to get on with the rest. */

@@ -1,5 +1,7 @@
 package com.timvisee.wobbo
 
+import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -137,12 +139,19 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    private fun openInBrowser(text: String) {
+        val url = Regex("https?://\\S+").find(text)?.value ?: return
+        runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this, Uri.parse(url)) }
+    }
+
     private fun receive(text: String, selected: Boolean = false, title: String? = null) {
         if (text.isEmpty()) return
         // Apps share an address along with a title, but a sentence that someone selected is what they want.
         val link = if (selected && text.any { it.isWhitespace() }) null else Link.inText(text)
         lifecycleScope.launch {
             if (link != null && link.inApp != null && open(link)) return@launch
+            // An invite or a guest link of a server that someone here uses.
+            if (link != null && link.isForBrowser && app.accounts.run { start(); link.accountIn(all.value.orEmpty(), null) } != null) return@launch openInBrowser(text)
             // Ask the server whether it's Wobbo, but only when it looks like that.
             if (link != null && link.isLikely && runCatching { findServer(link.server, 4.seconds) }.isSuccess) return@launch Welcoming.offer(link)
             Welcoming.cancel()

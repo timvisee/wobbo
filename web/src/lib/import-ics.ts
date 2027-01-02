@@ -56,7 +56,7 @@ function later({ date, time }: When, duration: string): When | undefined {
 }
 
 export function readCalendar(path: string, text: string, context: Context): ImportProject[] {
-  if (!/^\s*BEGIN:VCALENDAR/i.test(text)) throw new ImportError(`${quote(baseName(path))} isn't a calendar file`)
+  if (!/^\s*BEGIN:VCALENDAR/i.test(text)) throw new ImportError(`${quote(baseName(path))} isn’t a calendar file`)
   const projects: ImportProject[] = []
   // Long lines continue on the next one, which then starts with a space.
   const lines = text.replace(/(?:\r\n|\n|\r)[ \t]/g, '').split(/\r\n|\n|\r/)
@@ -88,7 +88,7 @@ export function readCalendar(path: string, text: string, context: Context): Impo
   const project = newProject(context, name || baseName(path), `ics:${fingerprint(text)}`)
   if (skipped.VEVENT) project.problems.push(`${skipped.VEVENT} ${skipped.VEVENT === 1 ? 'event is' : 'events are'} left out, only tasks are imported`)
   if (skipped.VJOURNAL) project.problems.push(`${skipped.VJOURNAL} ${skipped.VJOURNAL === 1 ? 'note is' : 'notes are'} left out, only tasks are imported`)
-  if (broken) project.problems.push(`${broken} ${broken === 1 ? "line isn't" : "lines aren't"} valid and left out`)
+  if (broken) project.problems.push(`${broken} ${broken === 1 ? "line isn’t" : "lines aren’t"} valid and left out`)
   readTodos(todos, project, context)
   projects.push(project)
   return projects
@@ -114,7 +114,7 @@ function readTodos(todos: Property[][], project: ImportProject, { today }: Conte
     if (start && !due && get('DURATION')) due = later(start, get('DURATION')!.value)
     for (const date of ['DUE', 'DTSTART']) {
       if (!get(date) || readWhen(get(date))) continue
-      problem(`the date “${get(date)!.value}” wasn't understood, so it's in the description`)
+      problem(`the date “${get(date)!.value}” wasn’t understood, so it’s in the description`)
       notes.push(`Date: ${get(date)!.value}`)
     }
     let recurrence: string | undefined
@@ -124,7 +124,7 @@ function readTodos(todos: Property[][], project: ImportProject, { today }: Conte
       due ??= start
       recurrence = due && readRule(rule, due.date)
       if (!recurrence) {
-        problem("how it repeats isn't possible here, so it's in the description")
+        problem("how it repeats isn’t possible here, so it’s in the description")
         notes.push(`Repeats: ${rule}`)
       }
       if (get('EXDATE') || get('RDATE') || all('RRULE').length > 1) problem('exceptions to how it repeats are left out')

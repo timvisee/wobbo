@@ -189,7 +189,7 @@
         // The form there starts with the address as it is now.
         await start()
         go('/settings/account', true)
-      } else if (register || choosing || isConfirm || (signedOut && !isInvite)) go('/', true)
+      } else if (register || choosing || isConfirm || (signedOut && !isInvite && !isApp)) go('/', true)
       await start()
       // A new address can be confirmed without being signed in.
       if (!store.user && !joined?.email) {
@@ -200,7 +200,7 @@
       error = (failure as Error).message
       if (isUnreachable(failure)) error += '. Check your connection, and try again.'
       // Most likely that is what was wrong.
-      const field = form?.querySelector<HTMLInputElement>(askingCode ? '[name=code]' : '[type=password]')
+      const field = form?.querySelector<HTMLInputElement>(askingCode ? '[name=code]' : (failure as ApiError).status === 409 ? '[type=email]:not([readonly])' : '[type=password]')
       field?.focus()
       field?.select()
     }

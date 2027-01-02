@@ -56,7 +56,7 @@
   const preview = $derived(reschedule(value, typed, today))
 
   function pick(date: string | null) {
-    onchange((current) => (date ? { ...current, due_date: date } : { due_date: null, due_time: null, recurrence: null }))
+    onchange((current) => (date ? { ...current, due_date: date, recurrence: current.recurrence && ((endOf(current.recurrence) ?? date) < date ? withEnd(current.recurrence, null) : current.recurrence) } : { due_date: null, due_time: null, recurrence: null }))
     close()
   }
 
@@ -102,6 +102,8 @@
         {#each repeats as [rule, name] (rule)}<option value={rule}>{name}</option>{/each}
       </select>
     </label>
+    <!-- Longer than the field. -->
+    {#if rule && describeRule(rule).length > 24}<p class="small muted whole">{describeRule(rule)}</p>{/if}
     {#if rule}
       <div class="time">
         <label>
@@ -138,5 +140,6 @@
   .flex input { margin: 3px 0 0; }
   .flex .small { display: block; line-height: 1.35; }
   .options .field { padding: 5px 8px; min-width: 0; }
+  .whole { margin: -2px 0 0 calc(56px * var(--text-size, 1)); line-height: 1.35; }
   .clear { padding: 5px; }
 </style>

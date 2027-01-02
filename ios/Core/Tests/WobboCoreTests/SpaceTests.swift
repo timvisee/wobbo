@@ -34,6 +34,9 @@ private final class FakeServer: Transport, @unchecked Sendable {
                 names.append(name)
                 version += 1
             }
+            if what == "POST /me/password" {
+                return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["x-wobbo": "1", "Set-Cookie": "session=fresh; HttpOnly; Path=/"])!)
+            }
             guard what == "GET /state" else { return answer(200, "{}") }
             if request.value(forHTTPHeaderField: "If-None-Match") == "v\(version)" { return answer(304, "") }
             let tasks = names.map { #"{"id":"\#($0.lowercased())","project_id":"inbox","content":"\#($0)"}"# }.joined(separator: ",")
@@ -183,6 +186,15 @@ private final class FakeServer: Transport, @unchecked Sendable {
         await again.synchronize()
         #expect(server.changes.last?.what == "POST /tasks" && server.changes.last?.cookie == "session=new")
         #expect(again.connection.waiting == 0)
+    }
+
+    @Test func aNewPasswordKeepsThisDeviceSignedIn() async {
+        let space = device.open()
+        await space.synchronize()
+        var kept: String?
+        space.onAccount = { kept = $0.session }
+        await space.request("POST", "/me/password", ["password": "lamp tulip orbit"])
+        #expect(kept == "fresh" && server.received.last?.cookie == "session=fresh")
     }
 
     @Test func aFullDeviceKeepsGoing() async throws {

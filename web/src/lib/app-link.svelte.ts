@@ -25,9 +25,12 @@ function stay() {
   keep(STAY, '', sessionStorage)
 }
 const query = new URLSearchParams(location.search)
+/** Who it was opened for, which can be someone else than is signed in to this browser. */
+export const openedFor = query.get('from') === 'app' ? query.get('user') : null
 if (query.get('from') === 'app') {
   stay()
   query.delete('from')
+  query.delete('user')
   history.replaceState(history.state, '', location.pathname + (query.size ? `?${query}` : ''))
 }
 

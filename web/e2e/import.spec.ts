@@ -276,7 +276,7 @@ test('imports from another Wobbo with a key', async ({ page, browser }) => {
 
     await dialog.getByLabel('API key').fill('wrong')
     await dialog.getByRole('button', { name: 'Continue' }).click()
-    await expect(dialog.getByRole('alert')).toContainText('isn\'t accepted')
+    await expect(dialog.getByRole('alert')).toContainText('isn’t accepted')
     await dialog.getByLabel('API key').fill(key)
     await dialog.getByRole('button', { name: 'Continue' }).click()
     await expect(dialog.getByRole('checkbox', { name: /Garden/ })).toBeChecked()

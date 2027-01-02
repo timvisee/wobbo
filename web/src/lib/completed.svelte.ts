@@ -10,6 +10,16 @@ import type { Task } from './types'
 
 const PORTION = 200
 
+/** What the server counted, with what it has yet to hear about. */
+export function withWaiting<T extends { at: number; project_id?: string | null }>(counted: T[]): T[] {
+  if (connection.online) return counted
+  const latest = Math.max(0, ...counted.map(({ at }) => at))
+  return [...counted, ...store.tasks.flatMap(({ completed_at, last_done_at, project_id }) => {
+    const at = completed_at ?? last_done_at
+    return at && at > latest ? [{ at, project_id } as T] : []
+  })]
+}
+
 /** The same as the server does, see `completed` in `src/tasks.rs`. */
 const wordsOf = (search: string) => fold(search).split(/\s+/).filter(Boolean)
 const hasAll = (text: string, words: string[]) => !words.length || words.every((word) => fold(text).includes(word))

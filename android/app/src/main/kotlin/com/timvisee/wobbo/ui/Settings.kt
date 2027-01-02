@@ -400,7 +400,7 @@ private fun ReminderSettings() = FormPage("Reminders") {
             val alarms = ui.context.getSystemService(AlarmManager::class.java)
             if (Build.VERSION.SDK_INT >= 31 && remember(times) { !alarms.canScheduleExactAlarms() }) Row(verticalAlignment = Alignment.CenterVertically) {
                 Small("Reminders can be up to an hour late, as Android doesn’t let Wobbo use exact times yet.", Modifier.weight(1f))
-                TextLink("Allow") { runCatching { ui.context.startActivity(Intent(ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ui.context.packageName}"))) } }
+                TextLink("Allow", about = "Allow exact times") { runCatching { ui.context.startActivity(Intent(ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ui.context.packageName}"))) } }
             }
             if (pushed) {
                 val problem = status.value?.pushProblem
@@ -426,8 +426,8 @@ private fun ReminderSettings() = FormPage("Reminders") {
                     Small(ntfy?.url ?: "For other devices, such as a computer")
                     if (ntfy?.problem != null) ErrorText("The last one didn’t arrive. ${ntfy.problem}.")
                 }
-                if (ntfy != null) TextLink("Test") { test("ntfy") }
-                TextLink(if (ntfy != null) "Change" else "Set up") { ui.setUpNtfy(status.value, status.reload) }
+                if (ntfy != null) TextLink("Test", about = "Test the ntfy topic") { test("ntfy") }
+                TextLink(if (ntfy != null) "Change" else "Set up", about = if (ntfy != null) "Change the ntfy topic" else "Set up an ntfy topic") { ui.setUpNtfy(status.value, status.reload) }
             }
         }
         ErrorText(status.error)
@@ -504,7 +504,7 @@ private fun TemplateSettings() = FormPage("Templates") {
             Text(template.name, style = type.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Small(describe(template.data))
         }
-        TextLink("Use") { ui.useTemplate(template) }
+        TextLink("Use", about = "Use ${template.name}") { ui.useTemplate(template) }
         if (template.id.isNotEmpty()) IconButton(Symbol.More, "Actions for ${template.name}") {
             ui.sheet(template.name) { close ->
                 Item("Edit", Symbol.Edit, about = "Opens it as a project, to change it like any other") { close(); ui.editTemplate(template) }
@@ -529,6 +529,8 @@ private fun AccountSettings() = FormPage("Account") {
     val state = state
     val user = state.user ?: return@FormPage
     val auth = remote("/auth", AuthInfo.serializer()).value
+    /** How many were chosen, as that signs out others. */
+    var passwords by remember { mutableIntStateOf(0) }
     Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Avatar(user.id, user.name, 48.dp)
         Column {
@@ -542,12 +544,12 @@ private fun AccountSettings() = FormPage("Account") {
             Text(title, style = type.bodyLarge)
             Small(about)
         }
-        TextLink(button, color = if (danger) tones.danger else tones.accent, onClick = onClick)
+        TextLink(button, about = if (button == title) null else "$button: $title", color = if (danger) tones.danger else tones.accent, onClick = onClick)
     }
     Row("Name", "Shown to people you share projects with", "Change") { ui.askName("Name", user.name) { name -> ui.ask("PATCH", "/me", jsonOf("name" to name)) { ui.tell("Name saved") } } }
     if (auth?.passwordLogin == true) {
         if (user.hasPassword) Row("Email address", "You sign in with it, and others use it to share projects with you", "Change") { ui.changeEmail(user.email) }
-        Row("Password", if (user.hasPassword) "Choose a new one when someone may know it" else "Choose one to sign in without single sign-on too", if (user.hasPassword) "Change" else "Choose") { ui.changePassword(user.hasPassword) }
+        Row("Password", if (user.hasPassword) "Choose a new one when someone may know it" else "Choose one to sign in without single sign-on too", if (user.hasPassword) "Change" else "Choose") { ui.changePassword(user.hasPassword) { passwords++ } }
         if (user.hasPassword) TwoStep(user.twoStep)
     }
     // That has to end up in the browser anyway.
@@ -555,6 +557,7 @@ private fun AccountSettings() = FormPage("Account") {
 
     Part("Devices", Symbol.Devices, "Everywhere you are signed in. Don’t recognize one? Sign it out, and choose a new password.") {
         val list = remote("/me/sessions", sessions)
+        LaunchedEffect(passwords) { if (passwords > 0) list.reload() }
         ErrorText(list.error)
         for (session in list.value.orEmpty()) {
             val (name, mobile) = describeDevice(session.userAgent)
@@ -564,7 +567,7 @@ private fun AccountSettings() = FormPage("Account") {
                     Text(name)
                     Small("${if (session.current) "This device" else if (now() - session.lastUsedAt < 300_000) "Active now" else "Last active ${ago(session.lastUsedAt, now(), state.today)}"} · Signed in ${inText(localDate(session.createdAt), state.today)}")
                 }
-                if (!session.current) TextLink("Sign out") { ui.ask("DELETE", "/me/sessions/${session.id}") { ui.tell("$name is signed out"); list.reload() } }
+                if (!session.current) TextLink("Sign out", about = "Sign out $name") { ui.ask("DELETE", "/me/sessions/${session.id}") { ui.tell("$name is signed out"); list.reload() } }
             }
         }
         if ((list.value?.size ?: 0) > 2) Button("Sign out all other devices") { ui.ask("DELETE", "/me/sessions") { ui.tell("Other devices are signed out"); list.reload() } }
@@ -592,17 +595,17 @@ private fun Ui.changeEmail(current: String) = sheet("Email address") { close ->
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     Column(Modifier.padding(sheetPadding).padding(bottom = 18.dp), Arrangement.spacedBy(12.dp)) {
-        Field(email, { email = it }, label = "Email address", type = KeyboardType.Email)
-        Field(password, { password = it }, label = "Your password, to confirm", secret = true)
+        Field(email, { email = it; error = "" }, label = "Email address", type = KeyboardType.Email)
+        Field(password, { password = it; error = "" }, label = "Your password, to confirm", secret = true)
         ErrorText(error)
         Button("Save email address", Modifier.fillMaxWidth(), Weight.Primary, enabled = email.trim() != current && password.isNotEmpty()) {
             error = ""
-            ask("POST", "/me/email", jsonOf("email" to email.trim(), "password" to password), { error = it }) { close(); tell("Email address saved") }
+            ask("POST", "/me/email", jsonOf("email" to email.trim(), "password" to password), { error = it }) { close(); tell(if ((it["confirm"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true") "Open the link that was sent to ${email.trim()} to confirm it" else "Email address saved") }
         }
     }
 }
 
-private fun Ui.changePassword(has: Boolean) = sheet("Password") { close ->
+private fun Ui.changePassword(has: Boolean, done: () -> Unit) = sheet("Password") { close ->
     var current by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var again by remember { mutableStateOf("") }
@@ -618,7 +621,7 @@ private fun Ui.changePassword(has: Boolean) = sheet("Password") { close ->
         ErrorText(if (again.isNotEmpty() && again.length >= password.length && again != password) "These are not the same" else error)
         Button("Save password", Modifier.fillMaxWidth(), Weight.Primary, enabled = password.isNotEmpty() && again == password && (!has || current.isNotEmpty())) {
             error = ""
-            ask("POST", "/me/password", jsonOf("current" to current, "password" to password, "revoke_keys" to revoke), { error = it }) { close(); tell("Password saved, other devices are signed out") }
+            ask("POST", "/me/password", jsonOf("current" to current, "password" to password, "revoke_keys" to revoke), { error = it }) { close(); done(); tell("Password saved, other devices are signed out") }
         }
     }
 }
@@ -754,7 +757,7 @@ private fun Ui.deleteAccount() = sheet("Delete your account?", full = true) { cl
             Button("Go to people", kind = Weight.Primary) { close(); web("/admin/people") }
             return@Column
         }
-        Text("Your inbox${if (preview.projects > 0) " and ${plural(preview.projects, "project")} that only you use" else ""} will be gone, with ${plural(preview.openTasks, "open task")} and everything you completed there.")
+        Text("Your inbox${if (preview.projects > 0) " and ${plural(preview.projects, "project")} that only you use" else ""} will be gone${if (preview.openTasks > 0) ", with ${plural(preview.openTasks, "open task")} and everything you completed there" else ", with everything you completed there"}.")
         if (preview.passedOn.isNotEmpty()) Text("Projects that you share go to someone else in them:\n" + preview.passedOn.joinToString("\n") { "• ${it.name} to ${it.to}" })
         Text("Links, displays, API keys and webhooks that you made stop working. This can’t be undone.")
         Field(typed, { typed = it; error = "" }, label = if (preview.needsPassword) "Your password, to confirm" else "Type $email to confirm", secret = preview.needsPassword, type = KeyboardType.Email)
@@ -763,7 +766,10 @@ private fun Ui.deleteAccount() = sheet("Delete your account?", full = true) { cl
             val app = context.app
             launch {
                 val done = space.request("POST", "/me/delete", if (preview.needsPassword) jsonOf("password" to typed) else jsonOf("email" to typed.trim())) { error = it }
-                if (done != null) app.scope.launch { app.accounts.remove(space) }
+                if (done != null) app.scope.launch {
+                    app.accounts.remove(space)
+                    app.accounts.current.value?.tell("The account of $email is deleted")
+                }
             }
         }
     }

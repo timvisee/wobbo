@@ -95,7 +95,7 @@ extension Overview {
         if let (_, to) = change(changes, "wait_until") { all.append(to.text.map { "hid it until \(when(Schedule(dueDate: $0)))" } ?? "stopped hiding it until a date") }
         named("waits_for", "made it no longer wait for another task", { "made it wait for “\($0)”" }, "made it wait for another task")
         if changes["description"]?.flag == true { all.append("changed its description") }
-        if changes["turns"]?.flag == true { all.append("changed who take turns") }
+        if changes["turns"]?.flag == true { all.append("changed who takes turns") }
         return all
     }
 
@@ -212,6 +212,16 @@ extension Space {
         change("POST", "/notices/read", ["ids": JSON(notices.prefix(200).map(\.id))]) { data in
             var data = data
             for subject in notices.map({ $0.taskId ?? $0.projectId }) { if let index = data.unread.firstIndex(of: subject) { data.unread.remove(at: index) } }
+            return data
+        }
+    }
+
+    /** Whoever opens a task knows about it. */
+    public func readNotices(of task: String) {
+        guard state.data.unread.contains(task) else { return }
+        change("POST", "/notices/read", ["task_id": .string(task)]) { data in
+            var data = data
+            data.unread.removeAll { $0 == task }
             return data
         }
     }

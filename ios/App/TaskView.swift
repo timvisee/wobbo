@@ -213,6 +213,7 @@ private struct TaskPage: View {
         .onChange(of: phase) { if phase != .active { save() } }
         .onDisappear(perform: save)
         .task(id: task.commentCount) { await space.loadComments(task.id) }
+        .onChange(of: space.state.data.unread.contains(task.id), initial: true) { space.readNotices(of: task.id) }
     }
 
     // What is typed is saved once someone goes on to something else.

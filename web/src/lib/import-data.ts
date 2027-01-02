@@ -145,7 +145,7 @@ function readTask(id: string, item: Item, project: ImportProject, labelNames: Ma
   const written = first(due, 'date', 'datetime')
   const notes = [first(item, 'description')]
   const problem = (what: string, about: string) => {
-    project.problems.push(`${quote(content)}: ${what} wasn't understood, so it's in the description`)
+    project.problems.push(`${quote(content)}: ${what} wasn’t understood, so it’s in the description`)
     notes.push(about)
   }
   // With seconds, and sometimes an exact moment.

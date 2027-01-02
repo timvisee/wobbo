@@ -10,6 +10,12 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Better
 
+- Android and iOS: opening a task marks its notifications as read, like on the web.
+- Android: a second account on the same server is easier to add.
+- A day before a date is understood too, as in `friday 9 jan`.
+- Archiving a project can be undone.
+- Without a connection, statistics and the count of today include what you just completed.
+- Phones: search results show more of the name.
 - Changing a template goes on from any device, and its tasks stay out of your lists there.
 - Sharing a project says right below the field what is wrong with an address.
 - Phones: messages no longer cover the name of an open task.
@@ -34,6 +40,10 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Fixed
 
+- Android and iOS: choosing a new password no longer signs out the app itself.
+- Android and iOS: changing your email address says so when you still have to confirm it.
+- A task that repeats until a day no longer stops after once when you move it past that day.
+- Phones: tapping twice to close a task no longer opens what is below it.
 - Planning your day: a card that you were swiping could disappear when something got in between, such as a screenshot.
 - Undoing a completed repeating task makes tasks wait for it again, also in projects that you aren't in.
 - Undoing *Stop waiting* works for a task in a project that you aren't in.

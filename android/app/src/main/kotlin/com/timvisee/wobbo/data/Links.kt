@@ -16,6 +16,9 @@ data class Link(val server: String, val page: String, val user: String? = null) 
     /** Whether it looks like one of ours. The start page could be of anything. */
     val isLikely get() = inApp != null && page != "/"
 
+    /** These are only on the website. */
+    val isForBrowser get() = page.startsWith("/invite/") || page.startsWith("/shared/")
+
     /** Who to open it for. Someone else on the same server may not have access. */
     fun accountIn(accounts: List<Account>, current: String?): Account? {
         val there = accounts.filter { isSame(it.server, server) }

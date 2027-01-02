@@ -95,7 +95,7 @@ export function changed(changes: Changes, { today, me }: Context): string[] {
   if (wait_until) parts.push(wait_until.to ? `hid it until ${when({ due_date: wait_until.to, due_time: null, recurrence: null }, today)}` : 'stopped hiding it until a date')
   if (waits_for) parts.push(waits_for.to === null ? 'made it no longer wait for another task' : waits_for.to ? `made it wait for ${quote(waits_for.to)}` : 'made it wait for another task')
   if (description) parts.push('changed its description')
-  if (turns) parts.push('changed who take turns')
+  if (turns) parts.push('changed who takes turns')
   return parts
 }
 

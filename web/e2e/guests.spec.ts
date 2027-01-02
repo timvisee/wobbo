@@ -133,7 +133,7 @@ test('asks for a password, and ends when turned off', async ({ app, browser }) =
   const guest = await visit(browser, app, url)
   await guest.getByLabel('Password').fill('rose')
   await guest.getByRole('button', { name: 'Open' }).click()
-  await expect(guest.getByText("That's not the password")).toBeVisible()
+  await expect(guest.getByText("That’s not the password")).toBeVisible()
   await guest.getByLabel('Password').fill('tulip')
   await guest.getByRole('button', { name: 'Open' }).click()
   await expect(guest.getByText('Milk')).toBeVisible()

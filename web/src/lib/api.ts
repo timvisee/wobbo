@@ -6,7 +6,8 @@ export class ApiError extends Error {
     /** Something in between answered with a page, most likely to sign in. */
     readonly blocked = false,
   ) {
-    super(message)
+    // The server writes them straight.
+    super(message.replace(/(?<=\p{L})'(?=\p{L})/gu, '’'))
   }
 }
 

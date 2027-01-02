@@ -10,7 +10,7 @@
   import { dndzone, type DndEvent } from 'svelte-dnd-action'
   import { go, route } from '../lib/router.svelte'
   import { dropPlace, realClicks } from '../lib/dragging'
-  import { type TaskInput, confirmDeleteLabel, confirmDeleteProject, confirmLeaveProject, reorderProjects, saveLabel, updateProject } from '../lib/actions'
+  import { archiveProject, type TaskInput, confirmDeleteLabel, confirmDeleteProject, confirmLeaveProject, reorderProjects, saveLabel, updateProject } from '../lib/actions'
   import { usualMode } from '../lib/appearance.svelte'
   import { settings, updateSettings, uses } from '../lib/settings.svelte'
   import { activeProjects, allLabels, availableTasks, inbox, isShared, labelSettings, openTasks, remembered, store, waitingTasks } from '../lib/store.svelte'
@@ -262,7 +262,7 @@
             <button type="button" onclick={() => { close(); dialog = { kind: 'share', project } }}><Icon name="users" size={16} />{owner ? 'Share…' : 'People…'}</button>
             <button type="button" onclick={() => { close(); dialog = { kind: 'look', project } }}><Icon name="palette" size={16} />Look…</button>
             {#if owner}
-              <button type="button" onclick={() => { close(); updateProject(project, { archived: !project.archived }) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
+              <button type="button" onclick={() => { close(); archiveProject(project, !project.archived) }}><Icon name="archive" size={16} />{project.archived ? 'Unarchive' : 'Archive'}</button>
               <hr />
               <button type="button" class="danger" onclick={() => { close(); void confirmDeleteProject(project) }}><Icon name="trash" size={16} />Delete</button>
             {:else}

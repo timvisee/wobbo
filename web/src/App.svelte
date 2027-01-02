@@ -10,7 +10,7 @@
   import { onDialogKey, onTaskKey } from './lib/keys'
   import { applySettings, settings, shareTimezone, uses } from './lib/settings.svelte'
   import { hint, isOff } from './lib/shortcuts.svelte'
-  import { openByItself } from './lib/app-link.svelte'
+  import { openByItself, openedFor } from './lib/app-link.svelte'
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
   import { clearSelection, isChoosing, selectAll, selectedCompleted, selectedTasks } from './lib/selection.svelte'
@@ -145,8 +145,10 @@
   // Once per visit, or two open devices could keep correcting each other.
   const signedIn = $derived(!!store.user)
   $effect(() => {
-    if (!signedIn) return
+    if (!signedIn) return void (menuOpen = false)
     sessionStorage.removeItem('signed-out')
+    const { id, email } = untrack(() => store.user!)
+    if (openedFor && openedFor !== id) toast(`This browser is signed in as ${email}, which isn’t the account in the app. Sign out here to use that one.`, { seconds: 20 })
     untrack(shareTimezone)
     untrack(openByItself)
   })
