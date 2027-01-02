@@ -39,7 +39,7 @@ class ChooseActivity : ComponentActivity() {
             val current = app.accounts.current.collectAsState().value
             val first = current?.state?.collectAsState()?.value
             WobboTheme(first?.settings?.look ?: Appearance(), isDark(Device.theme), first?.accent ?: "green", Device.colors) {
-                Choices(spaces ?: return@WobboTheme, current) { choice ->
+                Choices(spaces ?: return@WobboTheme, current, Widgets.choiceOf(this, id)) { choice ->
                     Widgets.choose(this, id, choice)
                     app.scope.launch { Widgets.update(applicationContext) }
                     setResult(Activity.RESULT_OK, result)
@@ -51,22 +51,23 @@ class ChooseActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Choices(spaces: List<Space>, current: Space?, onChoose: (Choice) -> Unit) = LazyColumn(
+private fun Choices(spaces: List<Space>, current: Space?, /** When it's changed later on. */ before: Choice?, onChoose: (Choice) -> Unit) = LazyColumn(
     Modifier.fillMaxSize().background(tones.background), contentPadding = WindowInsets.safeDrawing.add(WindowInsets(0.dp, 16.dp, 0.dp, 16.dp)).asPaddingValues(),
 ) {
     item { Text(if (spaces.isEmpty()) "Open Wobbo to sign in first" else "Choose a list", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), tones.text, style = type.headlineMedium) }
     for (space in spaces.sortedByDescending { it.id == current?.id }) item(space.id) {
         val state by space.state.collectAsState()
         fun choose(page: String) = onChoose(Choice(space.id, page))
+        fun isChosen(page: String) = before == Choice(space.id, page)
         CompositionLocalProvider(LocalState provides state) {
             Column {
                 // There can be more than one.
                 if (spaces.size > 1) Small("${space.account.name}, ${space.account.server.substringAfter("://")}", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
-                Item("Today", Symbol.Today) { choose("/today") }
-                Item("Upcoming", Symbol.Calendar) { choose("/upcoming") }
-                if (state.data.projects.any { state.isShared(it.id) }) Item("Assigned to me", Symbol.User) { choose("/assigned") }
-                for (project in state.activeProjects) Item(project.name, lead = { ProjectMark(project) }) { choose(if (project.isInbox) "/inbox" else "/project/${project.id}") }
-                for (name in state.labels) Item(name, Symbol.Label, color = labelColor(name)) { choose(labelPath(name)) }
+                Item("Today", Symbol.Today, chosen = isChosen("/today")) { choose("/today") }
+                Item("Upcoming", Symbol.Calendar, chosen = isChosen("/upcoming")) { choose("/upcoming") }
+                if (state.data.projects.any { state.isShared(it.id) }) Item("Assigned to me", Symbol.User, chosen = isChosen("/assigned")) { choose("/assigned") }
+                for (project in state.activeProjects) (if (project.isInbox) "/inbox" else "/project/${project.id}").let { page -> Item(project.name, chosen = isChosen(page), lead = { ProjectMark(project) }) { choose(page) } }
+                for (name in state.labels) Item(name, Symbol.Label, chosen = isChosen(labelPath(name)), color = labelColor(name)) { choose(labelPath(name)) }
             }
         }
     }
