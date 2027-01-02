@@ -360,8 +360,8 @@ fun Ui.accountSheet() = sheet("Accounts") { close ->
 }
 
 fun Ui.askSignOut() = launch {
-    // What can still be undone only waits for that.
-    if (space.connection.value.held > 0) {
+    // What can still be undone only waits for that. Others are on their way.
+    if (space.connection.value.run { held > 0 || waiting > 0 && online }) {
         space.release()
         withTimeoutOrNull(3000) { space.connection.first { it.waiting == 0 } }
     }

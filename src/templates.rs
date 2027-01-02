@@ -240,6 +240,20 @@ pub async fn use_template(
         {
             fields.assignee_id = None;
         }
+        fields.check_turns(&mut tx, &project_id).await?;
+        // Sections that were there already can be gone by now.
+        if let Some(Some(section)) = &fields.section_id {
+            let found: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sections WHERE id = $1 AND project_id = $2",
+            )
+            .bind(section)
+            .bind(&project_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if found == 0 {
+                fields.section_id = None;
+            }
+        }
         position += 1;
         let mut task = Task::new(id, project_id.clone(), &user.id);
         task.position = position;

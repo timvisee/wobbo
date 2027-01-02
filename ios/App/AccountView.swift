@@ -213,9 +213,23 @@ private struct SignsOut: ViewModifier {
     @Environment(Space.self) private var space
     @Environment(AppModel.self) private var model
     @Binding var leaving: Bool
+    @State private var asking = false
 
     func body(content: Content) -> some View {
-        content.alert("Sign out?", isPresented: $leaving) {
+        content.onChange(of: leaving) {
+            guard leaving else { return }
+            leaving = false
+            Job {
+                // What was just changed may only need a moment.
+                if space.hasChanges, space.connection.online {
+                    space.releaseChanges()
+                    Job { await space.synchronize() }
+                    for _ in 0..<30 where space.hasChanges { try? await Job.sleep(for: .milliseconds(100)) }
+                }
+                asking = true
+            }
+        }
+        .alert("Sign out?", isPresented: $asking) {
             Button("Sign out", role: .destructive) { Job { await model.remove(space.account.key) } }
             Button("Cancel", role: .cancel) {}
         } message: {

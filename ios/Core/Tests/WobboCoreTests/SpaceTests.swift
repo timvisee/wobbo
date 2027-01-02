@@ -441,6 +441,17 @@ extension SpaceTests {
         #expect(space.state.task(id)?.dueDate == next)
     }
 
+    /** The app may not have loaded since. The server decides then. */
+    @Test func widgetsKnowMoreThanTheApp() async {
+        let device = Device(), space = device.open()
+        await space.synchronize()
+        let errand = Errand(.complete("unknown", due: "2027-01-05T19:30"))
+        space.perform(errand)
+        await space.synchronize()
+        let sent = device.server.changes.last
+        #expect(sent?.body["due_date"]?.text == "2027-01-05" && sent?.body["today"]?.text == space.state.today)
+    }
+
     @Test func refusalsAlsoTellAboutTheConnection() async {
         let device = Device(), space = device.open()
         await space.synchronize()

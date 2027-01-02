@@ -284,7 +284,7 @@ class Actions(private val space: Space) {
             Step("POST", "/tasks/$id/complete", jsonOf("today" to today, "due_date" to dueDate, "at" to at), done.task.content) { it.completing(id, today, at) }
         })
         val undo = {
-            space.change(included.map { if (it.next != null) undoOccurrence(it.task, it.below, it.waiters) else reopenStep(it.task.copy(completedAt = at)) } + listOfNotNull(undoSpecial))
+            space.change(included.map { if (it.next != null) undoOccurrence(it.task, it.below, it.waiters) else reopenStep(it.task.copy(completedAt = at), own = true) } + listOfNotNull(undoSpecial))
         }
         val first = included[0]
         val text = if (tasks.size == 1 && first.next != null) {
@@ -301,7 +301,7 @@ class Actions(private val space: Space) {
             "done" to done.map { jsonOf("id" to it.id, "completed_at" to it.completedAt) }, "assignee_id" to task.assigneeId, "wait_until" to task.waitUntil,
             "released" to released.map { JsonArray(listOf(toJson(it.first), toJson(it.second))) },
         )
-        return Step("POST", "/tasks/${task.id}/reopen?due_date=${task.dueDate}", body, task.content) { data ->
+        return Step("POST", "/tasks/${task.id}/reopen?due_date=${task.dueDate}&own=true", body, task.content) { data ->
             val times = done.associate { it.id to it.completedAt }
             data.mapTasks {
                 if (it.id == task.id) it.copy(dueDate = task.dueDate, recurrence = task.recurrence, lastDoneAt = task.lastDoneAt, waitUntil = task.waitUntil, assigneeId = if (it.turns.isNotEmpty()) task.assigneeId else it.assigneeId)
@@ -310,7 +310,8 @@ class Actions(private val space: Space) {
         }
     }
 
-    private fun reopenStep(task: Task) = Step("POST", "/tasks/${task.id}/reopen", null, task.content) { before ->
+    /** Only if it's our [own], when undoing that. Someone else may have done it for real meanwhile. */
+    private fun reopenStep(task: Task, own: Boolean = false) = Step("POST", "/tasks/${task.id}/reopen${if (own) "?own=true" else ""}", null, task.content) { before ->
         val data = if (before.task(task.id) == null) before.copy(tasks = before.tasks + task) else before
         val along = data.descendantsOf(task.id).filter { it.completedAt == task.completedAt }.map { it.id }.toSet() + data.ancestorsOf(task).map { it.id } + task.id
         data.mapTasks { if (it.id in along) it.copy(completedAt = null) else it }

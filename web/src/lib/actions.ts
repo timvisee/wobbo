@@ -337,7 +337,7 @@ export function completeTasks(tasks: Task[], special?: { text: string; undo: Ste
   )
   const [{ task: first, next, turn }] = included
   const again = next && `${turn ? `${turn.name} is next, ` : isFlexible(first) ? 'again ' : 'next up '}${isFlexible(first) ? 'around ' : ''}${formatDate(next, today)}`
-  const undo = () => changeAll([...included.map(({ task, done, next, waiters }) => (next ? undoOccurrence(task, done, waiters) : reopenStep({ ...task, completed_at: at }))), ...(special ? [special.undo] : [])])
+  const undo = () => changeAll([...included.map(({ task, done, next, waiters }) => (next ? undoOccurrence(task, done, waiters) : reopenStep({ ...task, completed_at: at }, true))), ...(special ? [special.undo] : [])])
   toast(tasks.length === 1 && again ? `Done, ${again}${follows}` : text, { undo, icon: 'check' })
   return undo
 }
@@ -345,7 +345,7 @@ export function completeTasks(tasks: Task[], special?: { text: string; undo: Ste
 /** Take back completing an occurrence of a recurring task. */
 const undoOccurrence = ({ id, content, due_date, assignee_id, last_done_at, wait_until }: Task, done: { id: string; completed_at: number }[], released: [string, string][]): Step => ({
   method: 'POST',
-  path: `/tasks/${id}/reopen?due_date=${due_date}`,
+  path: `/tasks/${id}/reopen?due_date=${due_date}&own=true`,
   body: { done, assignee_id, wait_until, released },
   name: content,
   apply: () => {
@@ -360,9 +360,10 @@ const undoOccurrence = ({ id, content, due_date, assignee_id, last_done_at, wait
   },
 })
 
-const reopenStep = (task: Task): Step => ({
+/** Only if it's our `own`, when undoing that. Someone else may have done it for real meanwhile. */
+const reopenStep = (task: Task, own = false): Step => ({
   method: 'POST',
-  path: `/tasks/${task.id}/reopen`,
+  path: `/tasks/${task.id}/reopen${own ? '?own=true' : ''}`,
   name: task.content,
   apply: () => {
     const { id, completed_at } = task

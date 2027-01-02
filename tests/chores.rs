@@ -112,8 +112,6 @@ async fn turns_are_for_members() {
     household!(server, anna, bob, cleo, project, people);
     let [a, b, c] = &people;
     let unknown = uuid::Uuid::new_v4().to_string();
-    anna.err("POST", "/tasks", daily(&project, &[a, &unknown]), 400)
-        .await;
     // Alone or twice the same person means no turns.
     let task = anna.task(daily(&project, &[a, a])).await;
     let found = anna.find(&task).await.unwrap();
@@ -122,6 +120,8 @@ async fn turns_are_for_members() {
 
     // Whoever is next takes over from someone who leaves.
     let path = format!("/tasks/{task}");
+    anna.err("PATCH", &path, json!({ "turns": [a, unknown] }), 400)
+        .await;
     anna.ok(
         "PATCH",
         &path,
@@ -272,4 +272,66 @@ async fn skips_who_cannot_sign_in() {
     anna.ok("POST", &format!("/tasks/{other}/complete"), done)
         .await;
     assert_eq!(anna.find(&other).await.unwrap()["assignee_id"], *c);
+}
+
+/// What was done offline arrives later than what others did.
+#[tokio::test(flavor = "multi_thread")]
+async fn late_changes_respect_what_others_did() {
+    household!(server, anna, bob, cleo, project, people);
+    let [a, b, c] = &people;
+    let path = format!("/tasks/{}", anna.task(daily(&project, &[])).await);
+
+    // Bob did it for real. Anna only tapped it by accident, and took that back.
+    bob.ok("POST", &format!("{path}/complete"), complete("2027-01-05"))
+        .await;
+    anna.ok("POST", &format!("{path}/complete"), complete("2027-01-05"))
+        .await;
+    let undo = format!("{path}/reopen?due_date=2027-01-05&own=true");
+    anna.ok("POST", &undo, json!({})).await;
+    assert_eq!(anna.state().await["tasks"][0]["due_date"], "2027-01-06");
+    // That works for Bob.
+    bob.ok("POST", &undo, json!({})).await;
+    assert_eq!(anna.state().await["tasks"][0]["due_date"], "2027-01-05");
+
+    // Nobody did it, it's on another day now.
+    bob.ok("PATCH", &path, json!({ "due_date": "2027-01-07" }))
+        .await;
+    let (status, body) = anna
+        .call("POST", &format!("{path}/complete"), complete("2027-01-05"))
+        .await;
+    assert_eq!(status, 409, "{body}");
+
+    // The same without repeating.
+    let once = json!({ "content": "Lamp", "project_id": project });
+    let path = format!("/tasks/{}", anna.task(once).await);
+    let (done, undo) = (
+        format!("{path}/complete"),
+        format!("{path}/reopen?own=true"),
+    );
+    bob.ok("POST", &done, json!({ "today": "2027-01-05" }))
+        .await;
+    anna.ok("POST", &undo, Value::Null).await;
+    assert!(anna.ok("GET", &path, Value::Null).await["completed_at"].is_i64());
+    bob.ok("POST", &undo, Value::Null).await;
+    assert!(anna.ok("GET", &path, Value::Null).await["completed_at"].is_null());
+
+    // Cleo left before these arrived.
+    anna.ok(
+        "DELETE",
+        &format!("/projects/{project}/members/{c}"),
+        Value::Null,
+    )
+    .await;
+    let task = anna.task(daily(&project, &[c, b, a])).await;
+    let state = anna.state().await;
+    let tasks = state["tasks"].as_array().unwrap();
+    let task = tasks.iter().find(|each| each["id"] == task).unwrap();
+    assert_eq!(task["turns"], json!([b, a]));
+    let (id, gone) = (
+        uuid::Uuid::now_v7().to_string(),
+        uuid::Uuid::now_v7().to_string(),
+    );
+    let fields = json!({ "id": id, "content": "Sweep", "section_id": gone, "recurrence": "FREQ=DAILY", "due_date": "2027-01-05", "turns": [c, a] });
+    let body = json!({ "project_id": project, "sections": [], "tasks": [fields] });
+    anna.ok("POST", "/templates/use", body).await;
 }

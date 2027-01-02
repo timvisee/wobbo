@@ -8,8 +8,7 @@ extension Space {
     // Tasks.
 
     /** Add a task. Returns its ID. */
-    @discardableResult public func addTask(_ input: Fields, id: String = newId()) -> String {
-        let at = now()
+    @discardableResult public func addTask(_ input: Fields, id: String = newId(), at: Int64 = now()) -> String {
         var body = input
         body["id"] = .string(id)
         // A parent decides the project.
@@ -159,8 +158,8 @@ extension Space {
         complete([task], told: "Completed for good", undoing: updateStep(task, ["recurrence": JSON(task.recurrence)]))
     }
 
-    @discardableResult func complete(_ tasks: [Task], told: String?, undoing: Step? = nil) -> (() -> Void)? {
-        let data = state.data, today = state.today, at = now()
+    @discardableResult func complete(_ tasks: [Task], told: String?, undoing: Step? = nil, /** When, if that was before. */ at earlier: Int64? = nil) -> (() -> Void)? {
+        let data = state.data, today = earlier.map { localDate(ms: $0) } ?? state.today, at = earlier ?? now()
         let all = data.withoutSubtasks(tasks.compactMap { state.task($0.id) }.filter { !$0.isDone }).map { task in
             let below = data.below(task.id)
             return (
@@ -183,7 +182,7 @@ extension Space {
                 if done.next != nil { return undoOccurrence(done.task, done.below, done.waiters) }
                 var task = done.task
                 task.completedAt = at
-                return reopenStep(task)
+                return reopenStep(task, own: true)
             } + [undoing].compactMap { $0 })
         }
         tell(text + follows, undo: undo)
@@ -219,7 +218,7 @@ extension Space {
             "done": .array(done.map { .object(["id": .string($0.id), "completed_at": JSON($0.completedAt)]) }), "assignee_id": JSON(task.assigneeId), "wait_until": JSON(task.waitUntil),
             "released": .array(released.map { .array([.string($0.id), .string($0.other)]) }),
         ]
-        return Step(method: "POST", path: "/tasks/\(task.id)/reopen?due_date=\(task.dueDate ?? "")", body: body, name: task.content) { data in
+        return Step(method: "POST", path: "/tasks/\(task.id)/reopen?due_date=\(task.dueDate ?? "")&own=true", body: body, name: task.content) { data in
             data.mapTasks { each in
                 if each.id == task.id {
                     (each.dueDate, each.recurrence, each.lastDoneAt, each.waitUntil) = (task.dueDate, task.recurrence, task.lastDoneAt, task.waitUntil)
@@ -229,8 +228,9 @@ extension Space {
         }
     }
 
-    private func reopenStep(_ task: Task) -> Step {
-        Step(method: "POST", path: "/tasks/\(task.id)/reopen", name: task.content) { before in
+    /** Only if it's our `own`, when undoing that. Someone else may have done it for real meanwhile. */
+    private func reopenStep(_ task: Task, own: Bool = false) -> Step {
+        Step(method: "POST", path: "/tasks/\(task.id)/reopen\(own ? "?own=true" : "")", name: task.content) { before in
             var data = before
             if data.task(task.id) == nil { data.tasks.append(task) }
             let along = Set(data.below(task.id).filter { $0.completedAt == task.completedAt }.map(\.id) + data.above(task).map(\.id) + [task.id])

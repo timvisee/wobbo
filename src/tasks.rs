@@ -750,6 +750,17 @@ pub fn check_time(time: &str) -> Result<()> {
 }
 
 impl TaskInput {
+    /// Leave out who can't take turns in this project anymore, as a new task can
+    /// arrive long after it was made.
+    pub async fn check_turns(&mut self, conn: &mut Conn, project_id: &str) -> Result<()> {
+        if let Some(ids) = self.turns.take() {
+            let mut turns = Turns(ids);
+            turns.retain(&projects::member_ids(conn, project_id).await?);
+            self.turns = Some(turns.0);
+        }
+        Ok(())
+    }
+
     /// Apply this input to a task, validating the result.
     pub async fn apply(self, conn: &mut Conn, user_id: &str, task: &mut Task) -> Result<()> {
         if let Some(content) = self.content {
@@ -1066,6 +1077,7 @@ pub async fn create(
     };
     let mut task = Task::new(id, project_id, &user.id);
     task.created_at = happened(input.at);
+    input.check_turns(&mut tx, &task.project_id).await?;
     input.apply(&mut tx, &user.id, &mut task).await?;
     app.require_room(&mut tx, &task.project_id, 1).await?;
     append(&mut tx, &mut task).await?;
@@ -1083,6 +1095,13 @@ pub async fn update(
     let mut tx = app.write().await?;
     let mut task = find(&mut tx, &user.id, &id).await?;
     let old_project = task.project_id.clone();
+    // The task itself is still there, unlike what "not found" says.
+    if let Some(id) = &input.project_id
+        && *id != old_project
+        && require_member(&mut tx, &user.id, id).await.is_err()
+    {
+        return Err(Error::bad("that project is gone"));
+    }
     input.apply(&mut tx, &user.id, &mut task).await?;
     // Restoring from the trash isn't limited, that would lose the task.
     if old_project != task.project_id && task.completed_at.is_none() {
@@ -1543,6 +1562,21 @@ pub async fn complete(
     let task = find(&mut tx, &user.id, &id).await?;
     let other_occurrence =
         task.recurrence.is_some() && input.due_date.is_some() && input.due_date != task.due_date;
+    if task.completed_at.is_none() && other_occurrence {
+        // Someone may have done it already, or this was sent twice.
+        let done: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM completions WHERE task_id = $1 AND due_date = $2",
+        )
+        .bind(&id)
+        .bind(&input.due_date)
+        .fetch_one(&mut *tx)
+        .await?;
+        if done == 0 {
+            return Err(Error::conflict(
+                "its date was changed in the meantime, so it's still open",
+            ));
+        }
+    }
     if task.completed_at.is_some() || other_occurrence {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -1565,6 +1599,10 @@ pub async fn complete(
 pub struct Reopen {
     /// Go back to this occurrence of a recurring task, which has moved on.
     pub due_date: Option<String>,
+    /// Only when this user completed it, to undo that. Someone else may have done
+    /// it for real in the meantime.
+    #[serde(default)]
+    pub own: bool,
 }
 
 /// What it takes to go back to an earlier occurrence.
@@ -1711,6 +1749,22 @@ pub async fn reopen(
 ) -> Result<StatusCode> {
     let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &id).await?;
+    if input.own {
+        let by: Option<String> = sqlx::query_scalar(
+            "SELECT user_id FROM completions
+             WHERE task_id = $1 AND (completed_at = $2 OR due_date = $3)
+             ORDER BY completed_at DESC LIMIT 1",
+        )
+        .bind(&id)
+        .bind(task.completed_at)
+        .bind(&input.due_date)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
+        if by.is_some_and(|by| by != user.id) {
+            return Ok(StatusCode::NO_CONTENT);
+        }
+    }
     if let (Some(due_date), None) = (&input.due_date, task.completed_at) {
         let completions: Vec<(Option<String>, i64)> = sqlx::query_as(
             "SELECT before, completed_at FROM completions WHERE task_id = $1 AND due_date = $2

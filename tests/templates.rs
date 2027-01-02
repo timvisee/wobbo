@@ -135,7 +135,6 @@ async fn using_a_template_is_all_or_nothing() {
         json!({ "id": new_id(), "content": " " }),
         json!({ "id": new_id(), "content": "Bad", "due_date": "soon" }),
         json!({ "id": new_id(), "content": "Bad", "parent_id": secret_task }),
-        json!({ "id": new_id(), "content": "Bad", "section_id": new_id() }),
     ] {
         let body = json!({ "project_id": own, "sections": [{ "id": new_id(), "name": "New" }], "tasks": [good, bad] });
         let (status, _) = bob.call("POST", "/templates/use", body).await;
@@ -151,9 +150,9 @@ async fn using_a_template_is_all_or_nothing() {
     assert_eq!(state["sections"], json!([]));
     assert_eq!(anna.state().await["tasks"].as_array().unwrap().len(), 1);
 
-    // People who have no access by now are left out.
+    // People who have no access by now are left out, and so are sections that are gone.
     let id = new_id();
-    let body = json!({ "project_id": secret, "sections": [], "tasks": [{ "id": id, "content": "A", "assignee_id": bob_id }] });
+    let body = json!({ "project_id": secret, "sections": [], "tasks": [{ "id": id, "content": "A", "assignee_id": bob_id, "section_id": new_id(), "turns": [bob_id, new_id()] }] });
     anna.ok("POST", "/templates/use", body).await;
     assert_eq!(anna.find(&id).await.unwrap()["assignee_id"], Value::Null);
 

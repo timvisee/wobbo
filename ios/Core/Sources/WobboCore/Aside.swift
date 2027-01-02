@@ -48,9 +48,14 @@ extension Space {
     public func perform(_ errand: Errand) {
         updateToday()
         switch errand.what {
-        case .add(let input): if state.task(errand.id) == nil { addTask(input, id: errand.id) }
-        // It may have been done elsewhere, and then its next time is another one.
-        case .complete(let id, let due): if let task = state.task(id), !task.isDone, task.recurrence == nil || task.occurrence == due { complete(task) }
+        case .add(let input): if state.task(errand.id) == nil { addTask(input, id: errand.id, at: errand.at) }
+        case .complete(let id, let due):
+            let task = state.task(id)
+            if let task, !task.isDone, task.recurrence == nil || task.occurrence == due { complete([task], told: nil, at: errand.at) }
+            // The widget may know more than we do, so the server decides. It knows when this was done already.
+            else if task?.isDone != true {
+                change("POST", "/tasks/\(id)/complete", ["today": .string(localDate(ms: errand.at)), "due_date": JSON(due.map { String($0.prefix(10)) }), "at": .int(errand.at)], name: task?.content) { $0 }
+            }
         }
     }
 }

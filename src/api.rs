@@ -1202,7 +1202,9 @@ async fn complete_task(
         again: false,
     };
     let user = key.user.clone();
-    tasks::complete(State(app.clone()), user, Path(id.clone()), Json(input)).await?;
+    if !unchanged {
+        tasks::complete(State(app.clone()), user, Path(id.clone()), Json(input)).await?;
+    }
     let task = find_task(&app, &key, &id).await?;
     let outcome = match task.completed_at {
         _ if unchanged => "unchanged",
@@ -1231,7 +1233,13 @@ async fn reopen_task(
     key.require_write()?;
     find_task(&app, &key, &id).await?;
     let Json(ReopenIn { due_date }) = input.unwrap_or_default();
-    let (user, input) = (key.user.clone(), Reopen { due_date });
+    let (user, input) = (
+        key.user.clone(),
+        Reopen {
+            due_date,
+            own: false,
+        },
+    );
     tasks::reopen(
         State(app.clone()),
         user,
