@@ -24,6 +24,11 @@ public struct Account: Codable, Equatable, Sendable {
         self.session = session
     }
 
+    /** To tell it apart from the others, which can be at another server. */
+    public func label(among all: [Account]) -> String {
+        all.contains { $0.email == email && $0.key != key } ? "\(email) · \(server.components(separatedBy: "://").last ?? server)" : email
+    }
+
     /** The same for everyone who signs in again. */
     public var key: String { digest("\(server) \(userId)") }
 }

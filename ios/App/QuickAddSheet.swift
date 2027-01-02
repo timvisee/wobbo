@@ -2,7 +2,7 @@ import SwiftUI
 import WobboCore
 
 /** Where a new task goes, unless what is typed says otherwise. */
-struct NewTask: Identifiable {
+struct NewTask: Identifiable, Equatable {
     let id = UUID()
     var projectId: String?
     var sectionId: String?
@@ -508,11 +508,12 @@ struct DateSheet: View {
 }
 
 struct QuickRow: View {
+    @Environment(\.dynamicTypeSize) private var size
     let day: QuickDay
     var body: some View {
-        HStack {
-            Label(day.name, systemImage: day.icon)
-            Spacer()
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+            Label(day.name, systemImage: day.icon).frame(maxWidth: .infinity, alignment: .leading)
             Text(show(day.date, .dateTime.weekday(.abbreviated).day().month(.abbreviated))).foregroundStyle(.secondary)
         }
     }

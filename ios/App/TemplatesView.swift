@@ -30,8 +30,9 @@ struct TemplatesView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { if !name.trimmed.isEmpty { space.saveTemplate(name.trimmed, template.data, id: template.id) } }
         }
-        .confirmationDialog("Delete the template “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { template in
+        .alert("Delete the template “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { template in
             Button("Delete template", role: .destructive) { space.deleteTemplate(template) }
+            Button("Cancel", role: .cancel) {}
         } message: { _ in Text("Projects made from it stay.") }
     }
 
@@ -41,6 +42,10 @@ struct TemplatesView: View {
         Button("Rename", systemImage: "character.cursor.ibeam") { (renaming, name) = (template, template.name) }
         Button("Delete", systemImage: "trash", role: .destructive) { removing = template }
     }
+}
+
+private extension Template {
+    var key: String { id.isEmpty ? name : id }
 }
 
 extension String {
@@ -97,7 +102,7 @@ struct UseTemplateSheet: View {
     }
 
     private func rows(_ list: [Template]) -> some View {
-        ForEach(list, id: \.name) { template in
+        ForEach(list, id: \.key) { template in
             NavigationLink { ApplyTemplate(template: template, into: use.into, finish: { dismiss() }) } label: { TemplateRow(template: template) {}.allowsHitTesting(false) }
         }
     }
@@ -274,11 +279,12 @@ struct TemplateBanner: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(tones.accentSoft, in: .rect(cornerRadius: 14)).listRowSeparator(.hidden)
-            .confirmationDialog("Stop editing “\(template.name)”?", isPresented: $stopping, titleVisibility: .visible) {
+            .alert("Stop editing “\(template.name)”?", isPresented: $stopping) {
                 Button("Stop editing", role: .destructive) {
                     space.stopEditing(project)
                     dismiss()
                 }
+                Button("Cancel", role: .cancel) {}
             } message: { Text("Your changes to the template will be lost.") }
         } else if space.isLeftOver(project.id) {
             VStack(alignment: .leading, spacing: 9) {

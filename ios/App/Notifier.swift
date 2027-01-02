@@ -97,13 +97,15 @@ import WobboCore
         let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { !$0.hasPrefix("later ") }
         let ids = Set(wanted.map(\.id))
         center.removePendingNotificationRequests(withIdentifiers: waiting.filter { !ids.contains($0) })
+        var failed: Set<String> = []
         for each in wanted where planned == nil || planned?.contains(each) == false {
             var parts = gregorian.dateComponents([.year, .month, .day, .hour, .minute, .second], from: each.reminder.at)
             // Or the system reads the year in the calendar of the device, which can be another one.
             parts.calendar = gregorian
-            try? await center.add(UNNotificationRequest(identifier: each.id, content: content(each.reminder, account: each.account, name: each.name), trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+            do { try await center.add(UNNotificationRequest(identifier: each.id, content: content(each.reminder, account: each.account, name: each.name), trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))) } catch { failed.insert(each.id) }
         }
-        planned = wanted
+        // The rest is tried again, such as once the system allows them.
+        planned = wanted.filter { !failed.contains($0.id) }
     }
 
     private func content(_ reminder: Reminder, account: String, name: String) -> UNNotificationContent {
@@ -170,12 +172,19 @@ import WobboCore
 
     // What is chosen in a notification, also without opening the app.
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
+    // Not the `async` ones, as those answer the system outside of the main thread, which ends the app.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .list, .sound]) }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        nonisolated(unsafe) let done = done
         let request = response.notification.request, info = request.content.userInfo
-        await act(response.actionIdentifier, account: info["account"] as? String ?? "", text: (response as? UNTextInputNotificationResponse)?.userText, task: info["task"] as? String ?? "", due: info["due"] as? String, project: info["project"] as? String ?? "",
-                  request: request.identifier, title: request.content.title, name: request.content.subtitle, body: request.content.body)
+        let action = response.actionIdentifier, text = (response as? UNTextInputNotificationResponse)?.userText
+        let account = info["account"] as? String ?? "", task = info["task"] as? String ?? "", due = info["due"] as? String, project = info["project"] as? String ?? ""
+        let id = request.identifier, title = request.content.title, name = request.content.subtitle, body = request.content.body
+        Job { @MainActor in
+            await act(action, account: account, text: text, task: task, due: due, project: project, request: id, title: title, name: name, body: body)
+            done()
+        }
     }
 
     private func act(_ action: String, account: String, text: String?, task id: String, due: String?, project: String, request: String, title: String, name: String, body: String) async {

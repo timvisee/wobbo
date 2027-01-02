@@ -6,17 +6,20 @@ import WobboCore
 /** A setting with what it's for, and something to change it. */
 struct SettingRow<Trailing: View>: View {
     @Environment(\.tones) private var tones
+    @Environment(\.dynamicTypeSize) private var size
     let title: String
     let about: String
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack {
+        // Large text leaves no room next to it.
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
+        layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 Footnote(about)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             trailing.buttonStyle(.borderless).foregroundStyle(tones.accent)
         }
     }
@@ -114,7 +117,7 @@ struct AccountView: View {
                 }
                 devices
                 Section {
-                    SettingRow(title: "Sign out", about: "On this iPhone only") { Button("Sign out") { leaving = true } }
+                    SettingRow(title: "Sign out", about: "On this iPhone only") { Button("Sign out") { leaving = true }.accessibilityLabel("Sign out on this iPhone") }
                     SettingRow(title: "Delete account", about: "For good, with everything that only you use") { Button("Delete", role: .destructive) { sheet = .delete }.foregroundStyle(tones.danger) }
                 }
             }
@@ -124,7 +127,7 @@ struct AccountView: View {
             .alert("Name", isPresented: $naming) {
                 TextField("Name", text: $name)
                 Button("Cancel", role: .cancel) {}
-                Button("Save") { if !name.trimmed.isEmpty { ask("PATCH", "/me", ["name": .string(name.trimmed)], told: "Name saved") } }
+                Button("Save") { if !name.trimmed.isEmpty { ask("PATCH", "/me", ["name": .string(name.trimmed)], told: "Name saved") } }.disabled(name.trimmed.isEmpty)
             }
             .signsOut($leaving)
             .sheet(item: $sheet) { sheet in
@@ -184,7 +187,7 @@ struct AccountView: View {
                         .lineLimit(1)
                     }
                     Spacer()
-                    if !session.current { Button("Sign out") { end(session, device.name) }.buttonStyle(.borderless).foregroundStyle(tones.accent) }
+                    if !session.current { Button("Sign out") { end(session, device.name) }.accessibilityLabel("Sign out \(device.name)").buttonStyle(.borderless).foregroundStyle(tones.accent) }
                 }
             }
             if let sessions, sessions.count > 2 { Button("Sign out all other devices") { Job { if await space.request("DELETE", "/me/sessions") != nil { self.sessions?.removeAll { !$0.current }; space.tell("Other devices are signed out") } } } }
@@ -207,8 +210,9 @@ private struct SignsOut: ViewModifier {
     @Binding var leaving: Bool
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Sign out?", isPresented: $leaving, titleVisibility: .visible) {
+        content.alert("Sign out?", isPresented: $leaving) {
             Button("Sign out", role: .destructive) { Job { await model.remove(space.account.key) } }
+            Button("Cancel", role: .cancel) {}
         } message: {
             if space.hasChanges { Text(space.connection.waiting == 1 ? "1 change wasn’t sent yet, and will be lost." : "\(space.connection.waiting) changes weren’t sent yet, and will be lost.") }
             else { Text("This removes everything of this account from this iPhone.") }

@@ -81,12 +81,13 @@ struct LabelEditor: View {
                     .disabled(clean.isEmpty || exists)
                 }
             }
-            .confirmationDialog("Delete @\(previous ?? "")?", isPresented: $deleting, titleVisibility: .visible) {
+            .alert("Delete @\(previous ?? "")?", isPresented: $deleting) {
                 Button("Delete label", role: .destructive) {
                     space.deleteLabel(previous!)
                     dismiss()
                     changed(nil)
                 }
+                Button("Cancel", role: .cancel) {}
             } message: { Text("It’s taken off all tasks, also for others in projects you share. The tasks stay.") }
         }
         .presentationDetents([.medium, .large])

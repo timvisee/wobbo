@@ -108,7 +108,7 @@ final class AppModel {
 
     /** From a widget, or “Open in the app” on the website. */
     func open(_ url: URL) {
-        if url.scheme == callbackScheme, url.path == "/add" { return target = .add }
+        if url.scheme == callbackScheme, url.path == "/add" { return target = .add(NewTask()) }
         guard let link = PageLink(url) else { return }
         guard let account = link.account(in: accounts, current: Home.current) else {
             UserDefaults.standard.set(link.server, forKey: "server")
@@ -185,7 +185,7 @@ final class AppModel {
 
 /** Where to go in the app. */
 enum Target: Equatable {
-    case today, upcoming, add, search, route(Route)
+    case today, upcoming, add(NewTask), search, route(Route)
 
     /** By a path on the website. What the app doesn't have opens the first page. */
     @MainActor init(_ page: String, _ state: Overview) {
@@ -204,6 +204,10 @@ enum Target: Equatable {
         case ("activity", 1): self = .route(.activity(nil))
         case ("trash", 1): self = .route(.trash)
         case ("upcoming", 1): self = .upcoming
+        // For the list that comes after it.
+        case ("add", _):
+            let isDay = parts.count == 2 && parts[1] == "today", id = parts.last ?? ""
+            self = .add(NewTask(projectId: parts.contains("project") && state.project(id) != nil ? id : nil, dueDate: isDay ? state.today : nil, label: parts.count == 3 && parts[1] == "label" ? id : nil, assigneeId: parts.count == 2 && id == "assigned" ? state.me : nil))
         case ("search", 1): self = .search
         case ("settings", _): self = .route(["general": .general, "appearance": .appearance, "reminders": .reminders, "features": .features, "labels": .labels, "templates": .templates, "account": .account, "data": .data, "tips": .tips, "about": .about][parts.count > 1 ? parts[1] : ""] ?? .settings)
         default: self = .today

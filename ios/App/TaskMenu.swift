@@ -148,6 +148,8 @@ private struct SelectionBar: View {
         .labelStyle(.iconOnly).type(.title3).foregroundStyle(tones.text).frame(height: 54).padding(.horizontal, 8)
         .background(tones.raised, in: .rect(cornerRadius: 27)).overlay { RoundedRectangle(cornerRadius: 27).strokeBorder(tones.line, lineWidth: 1) }.shadow(color: .black.opacity(0.12), radius: 10, y: 3)
         .padding(.horizontal, 16).padding(.bottom, 6)
+        // There are as many buttons as fit.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .sheets($sheet, for: tasks) { selection.clear() }
         // Others may have completed or deleted them meanwhile.
         .onChange(of: tasks.isEmpty) { if tasks.isEmpty { selection.clear() } }

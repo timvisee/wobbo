@@ -45,8 +45,9 @@ struct ShareSheet: View {
                 }
                 .navigationTitle("Share “\(project.name)”").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-                .confirmationDialog("Remove \(removing?.name ?? "") from “\(project.name)”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { member in
+                .alert("Remove \(removing?.name ?? "") from “\(project.name)”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { member in
                     Button("Remove \(member.name)", role: .destructive) { space.removeMember(project, member.id) }
+                    Button("Cancel", role: .cancel) {}
                 } message: { _ in Text("Their tasks stay in the project, without them.") }
             }
         }
@@ -91,7 +92,7 @@ struct ShareSheet: View {
         Section("Invite links") {
             ForEach(invites) { invite in
                 VStack(alignment: .leading, spacing: 4) {
-                    LinkRow(link: "\(space.account.server)/invite/\(invite.token)")
+                    LinkRow(link: "\(space.account.server)/invite/\(invite.token)", about: "invite link")
                     Footnote("\(invite.maxUses == 1 ? "Works once" : "Used \(invite.uses) of \(invite.maxUses) times") · Expires \(moment(invite.expiresAt))")
                 }
                 .swipeActions { Button("Revoke", systemImage: "trash") { revoking = invite }.tint(.red) }
@@ -126,12 +127,14 @@ struct CopyButton: View {
 
 struct LinkRow: View {
     let link: String
+    /** What it's for, as there can be several. */
+    var about = "link"
     var body: some View {
         HStack {
             Text(link.components(separatedBy: "://").last ?? link).lineLimit(1).truncationMode(.middle).type(.subheadline)
             Spacer()
-            CopyButton(title: "Copy", text: link)
-            ShareLink(item: URL(string: link)!) { Label("Share", systemImage: "square.and.arrow.up") }
+            CopyButton(title: "Copy \(about)", text: link)
+            ShareLink(item: URL(string: link)!) { Label("Share \(about)", systemImage: "square.and.arrow.up") }
         }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
     }
@@ -210,7 +213,7 @@ private struct GuestLinks: View {
                     Toggle(isOn: Binding(get: { link.enabled }, set: { on in send("PATCH", link, ["enabled": .bool(on)]) })) { Text(link.name).type(.headline) }
                     Footnote(link.can.text)
                     Footnote(state(link))
-                    if link.enabled, !link.expired { LinkRow(link: "\(space.account.server)/shared/\(link.token)") }
+                    if link.enabled, !link.expired { LinkRow(link: "\(space.account.server)/shared/\(link.token)", about: "link “\(link.name)”") }
                 }
                 .swipeActions { Button("Delete", systemImage: "trash") { deleting = link }.tint(.red); Button("Edit", systemImage: "pencil") { editing = Edited(link: link) } }
                 .contextMenu { Button("Edit", systemImage: "pencil") { editing = Edited(link: link) }; Button("Delete", systemImage: "trash", role: .destructive) { deleting = link } }
@@ -221,8 +224,9 @@ private struct GuestLinks: View {
             Footnote(space.state.data.server.guestLinks ? "For people without an account. Whoever has the link can use this project within the limits you choose." : "Guest links are turned off on this server, so these don’t work now.")
                 .task { await reload() }
                 .sheet(item: $editing) { each in GuestLinkEditor(project: project, link: each.link) { Job { await reload() } } }
-                .confirmationDialog("Delete the link “\(deleting?.name ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { link in
+                .alert("Delete the link “\(deleting?.name ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { link in
                     Button("Delete link", role: .destructive) { send("DELETE", link) }
+                    Button("Cancel", role: .cancel) {}
                 } message: { _ in Text("It stops working for everyone who has it.") }
         }
     }
@@ -292,7 +296,7 @@ private struct GuestLinkEditor: View {
                     Toggle("Ask for a password", isOn: $protect)
                     // Shown, as it's meant to be told to others.
                     if protect { TextField(link?.hasPassword == true ? "Unchanged" : "Something easy to tell", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled() }
-                } footer: { if !problem.isEmpty { Text(problem).type(.footnote).foregroundStyle(tones.danger) } }
+                } footer: { if !problem.isEmpty { Text(problem).type(.footnote).foregroundStyle(tones.danger) } else if protect, !ready, can.view || can.add { Footnote("The password needs at least 4 characters.") } }
             }
             .navigationTitle(link == nil ? "New guest link" : "Edit guest link").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -340,12 +344,12 @@ struct TurnsSheet: View {
                             Text("\((turns.firstIndex(of: id) ?? 0) + 1)").foregroundStyle(.secondary).frame(width: 22)
                             Text(members.first { $0.id == id }?.name ?? "")
                             Spacer()
-                            Button("Leave out", systemImage: "minus.circle") { turns.removeAll { $0 == id } }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                            Button("Leave out \(members.first { $0.id == id }?.name ?? "")", systemImage: "minus.circle") { turns.removeAll { $0 == id } }.labelStyle(.iconOnly).buttonStyle(.borderless)
                         }
                     }
                     .onMove { turns.move(fromOffsets: $0, toOffset: $1) }
                     ForEach(members.filter { !turns.contains($0.id) && !$0.disabled }) { member in Button(member.name, systemImage: "plus") { turns.append(member.id) }.foregroundStyle(.tint) }
-                } footer: { Footnote("Completing the task gives it to the next person. Hold someone to change the order.") }
+                } footer: { Footnote(turns.count == 1 ? "Add someone else, as it takes two to take turns." : "Completing the task gives it to the next person. Hold someone to change the order.") }
                 if task.recurrence == nil {
                     Section {
                         Picker("Repeats", selection: $rule) { Text("Every day").tag("FREQ=DAILY"); Text("Every week").tag("FREQ=WEEKLY"); Text("Every 2 weeks").tag("FREQ=WEEKLY;INTERVAL=2"); Text("Every month").tag("FREQ=MONTHLY") }

@@ -9,6 +9,8 @@ struct RootView: View {
     /** Telling about a problem. */
     @State private var isTelling = false
     @State private var page: Tab
+    /** What is wrong with the connection, once that takes a moment. */
+    @State private var trouble: String?
     /** What is open in each tab. */
     @State private var paths: [Tab: [Route]]
 
@@ -28,6 +30,12 @@ struct RootView: View {
             tab(.browse, "Browse", "list.bullet") { BrowseView() }
             tab(.search, "Search", "magnifyingglass") { SearchView() }
         }
+        // Here, as switching between tabs would start the wait over.
+        .task(id: space.connection.trouble) {
+            let now = space.connection.trouble
+            if trouble == nil, now != nil { try? await Job.sleep(for: .seconds(2)) }
+            if !Job.isCancelled { trouble = now }
+        }
         .environment(\.add) { adding = $0 }.environment(selection).environment(\.calendar, space.state.calendar)
         .onChange(of: page) { selection.clear() }
         .onChange(of: model.target, initial: true) { _, target in
@@ -37,10 +45,10 @@ struct RootView: View {
             // Anything else that is open would stay in front of it.
             let others = !wasAdding && closeSheets()
             switch target {
-            case .add: Job {
+            case .add(let new): Job {
                 // Not while the other one is still going away.
                 if others || wasAdding { try? await Job.sleep(for: .milliseconds(500)) }
-                adding = NewTask()
+                adding = new
             }
             case .upcoming: page = .upcoming
             case .search: page = .search
@@ -80,7 +88,7 @@ struct RootView: View {
     private func tab(_ tab: Tab, _ title: String, _ icon: String, @ViewBuilder _ content: () -> some View) -> some View {
         Pages(path: Binding(get: { paths[tab] ?? [] }, set: { paths[tab] = $0 }), content: content)
             // Above the tab bar, on every page.
-            .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote() }.padding(.bottom, 58) } }
+            .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote(shown: trouble) }.padding(.bottom, 58) } }
             .tabItem { Label(title, systemImage: icon) }
             .badge(tab == .browse ? space.state.data.unread.count : 0)
             .tag(tab)
@@ -113,7 +121,7 @@ struct MessageNote: View {
                 .padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .id(message.id)
-                .task {
+                .task(id: message.id) {
                     AccessibilityNotification.Announcement(message.text).post()
                     // Finding the button takes longer that way.
                     let isSlow = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
@@ -126,22 +134,24 @@ struct MessageNote: View {
     }
 }
 
-/** Says when something keeps changes from being sent. A short interruption isn't mentioned. */
+extension Connection {
+    /** What keeps changes from being sent. */
+    fileprivate var trouble: String? {
+        let waiting = waiting == 0 ? "" : waiting == 1 ? ", 1 change waits" : ", \(waiting) changes wait"
+        if full { return "This iPhone is full. Keep Wobbo open until your changes are sent" }
+        if let closed = closed { return closed }
+        if let stuck = stuck { return "The server can’t save \(stuck.name.map { "“\($0)”" } ?? "a change"). Trying again" }
+        if blocked { return "Something asks to sign in before Wobbo can reach your server" }
+        return online ? nil : "Offline\(waiting)"
+    }
+}
+
+/** Says so. A short interruption isn't mentioned. */
 private struct ConnectionNote: View {
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
-    @State private var shown: String?
+    let shown: String?
     @State private var skipping = false
-
-    private var text: String? {
-        let connection = space.connection
-        let waiting = connection.waiting == 0 ? "" : connection.waiting == 1 ? ", 1 change waits" : ", \(connection.waiting) changes wait"
-        if connection.full { return "This iPhone is full. Keep Wobbo open until your changes are sent" }
-        if let closed = connection.closed { return closed }
-        if let stuck = connection.stuck { return "The server can’t save \(stuck.name.map { "“\($0)”" } ?? "a change"). Trying again" }
-        if connection.blocked { return "Something asks to sign in before Wobbo can reach your server" }
-        return connection.online ? nil : "Offline\(waiting)"
-    }
 
     var body: some View {
         ZStack {
@@ -159,10 +169,6 @@ private struct ConnectionNote: View {
             Button("Skip change", role: .destructive) { Job { await space.skipStuck() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("It’s lost then, so that the rest can be saved.") }
-        .task(id: text) {
-            if shown == nil, text != nil { try? await Job.sleep(for: .seconds(2)) }
-            if !Job.isCancelled { shown = text }
-        }
     }
 }
 

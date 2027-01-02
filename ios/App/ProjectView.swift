@@ -53,18 +53,21 @@ private struct ProjectPage: View {
         .sheet(isPresented: $saving) { SaveTemplateSheet(project: project) }
         .sheet(item: $using) { UseTemplateSheet(use: $0) }
         .sheet(isPresented: $showsArchived) { ArchivedSections(project: project) { open(.task($0)) } }
-        .confirmationDialog("Leave “\(project.name)”?", isPresented: $leaving, titleVisibility: .visible) {
+        .alert("Leave “\(project.name)”?", isPresented: $leaving) {
             Button("Leave project", role: .destructive) {
                 leave { space.removeMember(project, state.me) }
             }
+            Button("Cancel", role: .cancel) {}
         } message: { Text("Someone has to add you again to get it back.") }
-        .confirmationDialog("Delete “\(project.name)”?", isPresented: $deleting, titleVisibility: .visible) {
+        .alert("Delete “\(project.name)”?", isPresented: $deleting) {
             Button("Delete project", role: .destructive) {
                 leave { space.delete(project) }
             }
+            Button("Cancel", role: .cancel) {}
         } message: { Text("This deletes all of its tasks too\(space.state.isShared(project.id) ? ", for everyone in it" : "").") }
-        .confirmationDialog("Delete “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { section in
+        .alert("Delete “\(removing?.name ?? "")”?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { section in
             Button("Delete section", role: .destructive) { space.delete(section) }
+            Button("Cancel", role: .cancel) {}
         } message: { Text(aboutDeleting($0, space.state)) }
         .alert(section == nil ? "Add section" : "Rename section", isPresented: $naming) {
             TextField("Name", text: $name)

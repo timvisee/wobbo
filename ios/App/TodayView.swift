@@ -203,13 +203,15 @@ private struct GettingStarted: View {
         let run: @MainActor () -> Void
     }
 
-    private func finish(_ id: String) { if !finished.contains(id) { finished += "\(id) " } }
+    /** Someone else on this phone begins at the start. */
+    private func mark(_ id: String) -> String { "\(space.account.key.prefix(12))/\(id) " }
+    private func finish(_ id: String) { if !finished.contains(mark(id)) { finished += mark(id) } }
     private func website(_ path: String) { openURL(URL(string: space.account.server + path)!) }
 
     private var steps: [Step] {
         let state = space.state, isAdmin = state.user?.isAdmin == true
         var all: [Step] = []
-        func add(_ id: String, _ icon: String, _ title: String, _ text: String, done: Bool = false, _ run: @escaping @MainActor () -> Void) { all.append(Step(id: id, icon: icon, title: title, text: text, isDone: done || finished.contains(id), run: run)) }
+        func add(_ id: String, _ icon: String, _ title: String, _ text: String, done: Bool = false, _ run: @escaping @MainActor () -> Void) { all.append(Step(id: id, icon: icon, title: title, text: text, isDone: done || finished.contains(mark(id)), run: run)) }
         if isAdmin { add("setup", "gearshape", "Set up your server", "Its name, who can join, and a check of HTTPS, email and backups") { finish("setup"); website("/setup") } }
         if let shared = state.activeProjects.first(where: { !$0.isInbox && $0.ownerId != state.me }) {
             add("open", "person.2", "Open \(shared.name)", "\(state.person(shared.id, shared.ownerId)?.name ?? "Someone") shares it with you, and changes show up for everyone in it") { finish("open"); open(.project(shared.id)) }

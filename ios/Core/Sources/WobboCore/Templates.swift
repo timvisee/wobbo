@@ -403,7 +403,7 @@ extension Space {
     }
 
     public func stopEditing(_ project: Project) {
-        delete(project)
+        discard(project)
         setOrigin(project.id, nil)
     }
 

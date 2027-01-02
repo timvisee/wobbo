@@ -43,7 +43,7 @@ struct Shown: TimelineEntry {
         for task in content.groups.flatMap(\.tasks) {
             let time = task.isFlexible ? nil : task.dueTime.map { formatTime($0, hour12: hour12) }
             // What the page or the group says already is left out.
-            let day = isOverdue(task, today: state.today) || !["/today", "/upcoming"].contains(page) ? task.dueDate.map { formatDate($0, today: state.today) } : nil
+            let day = task.isFlexible && page != "/upcoming" ? describeRipeness(task, today: state.today, short: true) : isOverdue(task, today: state.today) || !["/today", "/upcoming"].contains(page) ? task.dueDate.map { formatDate($0, today: state.today) } : nil
             entry.due[task.id] = [day, time].compactMap { $0 }.joined(separator: " ")
             if content.showProject { entry.projects[task.id] = state.project(task.projectId)?.name }
         }
@@ -101,7 +101,7 @@ struct PageQuery: EntityStringQuery {
         var found: [PageChoice] = []
         for account in accounts {
             guard let state = await lookIn(account, Home.storage(account.key), userAgent: Device.userAgent, patience: 0) else { continue }
-            func add(_ page: String, _ title: String) { found.append(PageChoice(id: "\(account.key) \(page)", title: title, account: accounts.count > 1 ? account.email : "")) }
+            func add(_ page: String, _ title: String) { found.append(PageChoice(id: "\(account.key) \(page)", title: title, account: accounts.count > 1 ? account.label(among: accounts) : "")) }
             add("/today", "Today")
             add("/upcoming", "Upcoming")
             add("/assigned", "Assigned to me")
@@ -214,15 +214,14 @@ private struct ListFace: View {
                 Text(shown.content?.title ?? "Wobbo").font(.headline).foregroundStyle(Color(hex: tones.accent)).lineLimit(1)
                 Spacer(minLength: 4)
                 if let content = shown.content, content.count > 0 { Text("\(content.count)").font(.subheadline).foregroundStyle(Color(hex: tones.muted)) }
-                if family != .systemSmall, shown.account != nil { Link(destination: addLink) { Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Color(hex: tones.accent)) }.accessibilityLabel("Add task") }
+                if family != .systemSmall, shown.account != nil { Link(destination: shown.link("/add\(shown.page)") ?? addLink) { Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Color(hex: tones.accent)) }.accessibilityLabel("Add task") }
             }
             .padding(.bottom, 6)
             if lines.isEmpty {
                 Text(shown.content?.empty ?? shown.hint).font(.subheadline).foregroundStyle(Color(hex: tones.muted)).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // A header with nothing below it is of no use.
-                let fits = Array(lines.prefix(room)), last = fits.last
-                ForEach(fits.filter { line in if case .header = line, line.id == last?.id { false } else { true } }) { line in
+                ForEach(fitting(lines, room)) { line in
                     switch line {
                     case .header(let title): Text(title).font(.caption.bold()).foregroundStyle(Color(hex: tones.muted)).lineLimit(1).padding(.top, 4)
                     case .task(let task): row(task)
@@ -232,6 +231,15 @@ private struct ListFace: View {
             }
         }
         .foregroundStyle(Color(hex: tones.text))
+    }
+
+    private func fitting(_ lines: [Line], _ room: Int) -> [Line] {
+        var fits = Array(lines.prefix(room))
+        guard case .header = fits.last else { return fits }
+        fits.removeLast()
+        // Its first task takes that place, if there is one.
+        if lines.count > room { fits.append(lines[room]) }
+        return fits
     }
 
     private func row(_ task: Task) -> some View {

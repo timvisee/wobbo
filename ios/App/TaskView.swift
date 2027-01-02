@@ -490,7 +490,7 @@ struct WaitSheet: View {
         HStack {
             Label { Text(text) } icon: { Image(icon: waitIcon) }
             Spacer(minLength: 8)
-            Button("Stop waiting", action: stop).buttonStyle(.borderless).foregroundStyle(.tint).type(.subheadline)
+            Button("Stop waiting", action: stop).accessibilityLabel("Stop waiting until \(text)").buttonStyle(.borderless).foregroundStyle(.tint).type(.subheadline)
         }
     }
 

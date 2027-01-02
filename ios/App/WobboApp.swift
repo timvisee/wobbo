@@ -36,7 +36,7 @@ struct WobboApp: App {
     var open: ((Target) -> Void)? { didSet { if let waiting { open?(waiting) }; waiting = nil } }
 
     func run(_ item: UIApplicationShortcutItem) {
-        let targets: [String: Target] = ["add": .add, "search": .search, "today": .today]
+        let targets: [String: Target] = ["add": .add(NewTask()), "search": .search, "today": .today]
         guard let target = targets[item.type] else { return }
         if let open { open(target) } else { waiting = target }
     }

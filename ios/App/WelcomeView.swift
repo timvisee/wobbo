@@ -30,10 +30,11 @@ struct WelcomeView: View {
             }
             .buttonStyle(.borderedProminent).disabled(busy || typed.isEmpty).accessibilityIdentifier("sign-in")
             if model.isAdding { Button("Cancel") { model.isAdding = false } } else if let ended = model.ended {
-                ForEach(model.accounts.filter { $0.session != nil }, id: \.key) { other in Button("Open \(other.email)") { model.show(other.key) } }
+                ForEach(model.accounts.filter { $0.session != nil }, id: \.key) { other in Button("Open \(other.label(among: model.accounts))") { model.show(other.key) } }
                 Button("Remove this account", role: .destructive) { removing = true }
-                    .confirmationDialog("Remove \(ended.email) from this iPhone?", isPresented: $removing, titleVisibility: .visible) {
+                    .alert("Remove \(ended.email) from this iPhone?", isPresented: $removing) {
                         Button("Remove account", role: .destructive) { Job { await model.remove(ended.key) } }
+                        Button("Cancel", role: .cancel) {}
                     } message: { if model.unsent > 0 { Text("Changes that weren’t sent yet will be lost.") } }
             }
             Spacer()
@@ -48,8 +49,9 @@ struct WelcomeView: View {
                 .mask { LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }.ignoresSafeArea()
         }
         .onChange(of: model.ended, initial: true) { _, ended in if let ended, !model.isAdding { typed = ended.server } }
-        .confirmationDialog("This server doesn’t use HTTPS", isPresented: Binding(get: { unsafe != nil }, set: { if !$0 { unsafe = nil } }), titleVisibility: .visible, presenting: unsafe) { address in
+        .alert("This server doesn’t use HTTPS", isPresented: Binding(get: { unsafe != nil }, set: { if !$0 { unsafe = nil } }), presenting: unsafe) { address in
             Button("Continue anyway") { run { try await signIn(address) } }
+            Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Anyone on the way can read along, such as on the same Wi-Fi. Only continue on a network that you trust.")
         }

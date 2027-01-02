@@ -77,10 +77,10 @@ private func agoInDays(_ date: String, today: String) -> String {
 }
 
 /** Such as “Good time, last done 8 days ago”. */
-public func describeRipeness(_ task: Task, today: String) -> String {
+public func describeRipeness(_ task: Task, today: String, short: Bool = false) -> String {
     let last = task.lastDoneAt.map { "last done \(agoInDays(localDate(ms: $0), today: today))" } ?? "not done yet"
     switch ripeness(task, today: today)?.phase {
-    case .good: return "Good time, \(last)"
+    case .good where !short: return "Good time, \(last)"
     case .late: return "Been a while, \(last)"
     default: return last.prefix(1).uppercased() + last.dropFirst()
     }

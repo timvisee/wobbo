@@ -88,7 +88,7 @@ private struct ShareView: View {
             }
             Section {
                 Picker("Project", selection: $project) { ForEach(state.activeProjects) { Text($0.name).tag($0.id) } }
-                if accounts.count > 1 { Picker("Account", selection: $key) { ForEach(accounts, id: \.key) { Text($0.email).tag($0.key) } } }
+                if accounts.count > 1 { Picker("Account", selection: $key) { ForEach(accounts, id: \.key) { Text($0.label(among: accounts)).tag($0.key) } } }
             }
         }
     }

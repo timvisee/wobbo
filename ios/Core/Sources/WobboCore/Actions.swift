@@ -309,6 +309,9 @@ extension Space {
         }
     }
 
+    /** Without a word about it. */
+    func discard(_ project: Project) { change([Step(method: "DELETE", path: "/projects/\(project.id)", name: project.name) { $0.withoutProject(project.id) }]) }
+
     public func delete(_ project: Project) {
         let before = state.data, place = before.projects.firstIndex { $0.id == project.id } ?? 0
         let step = Step(method: "DELETE", path: "/projects/\(project.id)", name: project.name) { $0.withoutProject(project.id) }
