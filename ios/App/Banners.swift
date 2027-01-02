@@ -148,7 +148,7 @@ struct DemoPill: View {
         TimelineView(.periodic(from: .now, by: 15)) { time in
             let left = timeLeft(until, milliseconds(time.date))
             Button { explaining = true } label: { Label("Demo · \(left) left", systemImage: "clock").type(.subheadline, .semibold).frame(maxWidth: .infinity).padding(.vertical, 2) }
-                .foregroundStyle(tones.text).listRowBackground(tones.soon.opacity(0.2))
+                .foregroundStyle(tones.text)
                 .alert("This is a demo account", isPresented: $explaining) {
                     Button("Use it on another device") { open(.account) }
                     Button("Delete now…", role: .destructive) { deleting = true }
@@ -159,6 +159,7 @@ struct DemoPill: View {
                     Button("Cancel", role: .cancel) {}
                 } message: { Text("With everything in it, on all of your devices. This can’t be undone.") }
         }
+        .listRowBackground(tones.background.overlay(tones.soon.opacity(0.2)))
     }
 
     private func delete() {
