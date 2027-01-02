@@ -21,7 +21,7 @@
   import Details from './Details.svelte'
   import Edit from './Edit.svelte'
   import Row from './Row.svelte'
-  import type { Change, Details as Input, GuestTask } from './changes'
+  import type { Change, Details as Input, Draft, GuestTask } from './changes'
   import { account, change, current, guest, incognito, unlock } from './guest.svelte'
   import Loading from '../ui/Loading.svelte'
   import { copy } from '../lib/clipboard'
@@ -76,7 +76,15 @@
   $effect(() => { if (found) last = found })
   const shown = $derived(found ?? (changed && last?.id === opened ? last : undefined))
   const show = (task: GuestTask) => (opened = task.id)
-  const close = () => (opened = undefined)
+  const close = () => (opened = draft = undefined)
+  let draft = $state.raw<Draft>()
+  // Someone can turn it off in the meantime.
+  $effect(() => {
+    if (!view || can.change || !draft) return
+    const typed = [draft.input.content, draft.input.description].filter(Boolean).join('\n')
+    draft = undefined
+    if (typed) toast('Changing tasks was turned off, so this wasn’t saved', { error: true, seconds: 600, action: { label: 'Copy', run: () => void copy(typed) } })
+  })
 
   // Adding.
 
@@ -217,7 +225,8 @@
 {/snippet}
 
 {#if guest.status === 'gone'}
-  {const unsent = $derived(guest.waiting.flatMap((change) => (change.kind === 'add' || change.kind === 'edit' ? [[change.input.content, change.input.description].filter(Boolean).join('\n')] : [])).filter(Boolean))}
+  {const typed = $derived(draft ? [[draft.input.content, draft.input.description].filter(Boolean).join('\n')] : [])}
+  {const unsent = $derived([...typed, ...guest.waiting.flatMap((change) => (change.kind === 'add' || change.kind === 'edit' ? [[change.input.content, change.input.description].filter(Boolean).join('\n')] : []))].filter(Boolean))}
   <main class="message">
     <Mascot mood="puzzled" />
     <h1>This link doesn’t work anymore</h1>
@@ -326,7 +335,7 @@
   </div>
   {#if shown}
     {#key shown.id}
-      {#if can.change && (shown.completed_at === null || changed)}<Edit bind:changed task={shown} sections={view.sections} look={view.look} today={view.today} onclose={close} onsave={(input) => change({ kind: 'edit', id: shown.id, input, by: by() })} />
+      {#if can.change && (shown.completed_at === null || changed)}<Edit bind:changed bind:draft task={shown} sections={view.sections} look={view.look} today={view.today} onclose={close} onsave={(input) => change({ kind: 'edit', id: shown.id, input, by: by() })} />
       {:else}<Details task={shown} {view} ontoggle={toggle} onopen={show} onclose={close} />{/if}
     {/key}
   {/if}

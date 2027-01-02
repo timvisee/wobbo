@@ -13,6 +13,18 @@ public func linkTo(_ server: String, _ task: Task) -> String {
 
 private let link = try! NSRegularExpression(pattern: #"(?<=^|\s)\[([^\[\]\n]{1,1000})\]\((https?://[^\s()<>]+)\)(?=[.,;:!?)]*(?:\s|$))"#)
 
+private let taskLink = try! NSRegularExpression(pattern: #"(?<=/today\?task=)[\w-]+"#)
+
+/** Let links to tasks go to what those became, by their old ID. */
+func relink(_ text: String, _ became: [String: String]) -> String {
+    guard !became.isEmpty, text.contains("?task=") else { return text }
+    var whole = text as NSString
+    for found in taskLink.matches(in: text, range: NSRange(location: 0, length: whole.length)).reversed() {
+        if let id = became[whole.substring(with: found.range)] { whole = whole.replacingCharacters(in: found.range, with: id) as NSString }
+    }
+    return whole as String
+}
+
 /** A name to edit, in which links to other tasks are `&` and what those are called. `idIn` knows the addresses of tasks. */
 public func toTyped(_ content: String, idIn: (String) -> String?, find: (String) -> Task?) -> (text: String, refs: [Task]) {
     guard content.contains("](") else { return (content, []) }

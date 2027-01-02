@@ -229,6 +229,17 @@ class CoreTest {
         assertEquals(listOf(4..22), linksIn("See https://example.com."))
     }
 
+    @Test fun `links in a template go to the new tasks`() {
+        fun link(id: String) = "[x](https://a.example/today?task=$id)"
+        val tasks = listOf(Task("a", "own", content = "Do ${link("b")}", description = "${link("b")} ${link("z")}", position = 1.0), Task("b", "own", content = "B", position = 2.0))
+        val data = snapshot(Project("own", name = "Trip", color = "blue"), emptyList(), tasks, "2026-01-01")
+        assertEquals(listOf(null, "b"), data.tasks.map { it.was })
+        var id = 0
+        val made = expand(data, "2026-01-01", "p", emptyList(), emptyList()) { "id${++id}" }
+        assertEquals("Do ${link("id2")}", made[0]["content"].text)
+        assertEquals("${link("id2")} ${link("z")}", made[0]["description"].text)
+    }
+
     @Test
     fun templates() {
         val day = "2026-02-01"

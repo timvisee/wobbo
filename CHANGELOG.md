@@ -36,6 +36,13 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Undoing *Stop waiting* works for a task in a project that you aren't in.
 - Merging a project that you have twice leaves archived sections in the archive, and needs a recent sync of your own.
 - *Delete all* deletes all completed tasks, and not only the last 200.
+- Undoing a repeating task keeps what someone else completed after it.
+- Links to other tasks go to the copy after using a template, copying a task, importing or merging, and importing keeps waiting for tasks in other projects.
+- Typing `#`, `/` or `+` works when two projects, sections or people have the same name.
+- The `z` key right after completing a task undoes that one, and not the one before.
+- Guests keep what they are typing when the link gets a password or changes.
+- *Only for me* and *For everyone* keep the name and color that you just chose.
+- High contrast: recognized words, chores and the dots of *Plan my day* are visible.
 - Long names and words no longer run off the screen on a phone.
 - Administration counts projects that are shared with someone as theirs too.
 - Guests and wall displays no longer get completed tasks of archived sections.

@@ -1496,7 +1496,9 @@ async fn merges_a_project_that_is_here_twice() {
         let new = json!({ "content": name, "parent_id": parent, "waits_for": null });
         ben.ok("POST", "/tasks", new).await;
     }
-    change(&mut ben, "Dig", json!({ "waits_for": rake })).await;
+    let link = format!("[Rake](http://here/today?task={})", rake.as_str().unwrap());
+    let dig_input = json!({ "waits_for": rake, "description": link });
+    change(&mut ben, "Dig", dig_input).await;
     change(&mut ben, "Mow", json!({ "parent_id": dig["id"] })).await;
     let path = format!("/tasks/{}/comments", rake.as_str().unwrap());
     ben.ok("POST", &path, json!({ "content": "With the big one" }))
@@ -1542,6 +1544,8 @@ async fn merges_a_project_that_is_here_twice() {
         let rake = task(&mut anna, "Rake").await;
         let dig = task(&mut anna, "Dig").await;
         assert_eq!(dig["waits_for"], rake["id"]);
+        let about = dig["description"].as_str().unwrap();
+        assert!(about.contains(rake["id"].as_str().unwrap()), "{about}");
         assert_eq!(task(&mut anna, "In dig").await["parent_id"], dig["id"]);
         assert_eq!(task(&mut anna, "In rake").await["parent_id"], rake["id"]);
         assert_eq!(task(&mut anna, "Water").await["priority"], 2);

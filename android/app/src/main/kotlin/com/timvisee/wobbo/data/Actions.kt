@@ -159,12 +159,13 @@ class Actions(private val space: Space) {
     fun duplicate(task: Task): String {
         val copies = HashMap<String, String>()
         val within = data.descendantsOf(task.id).map { it.id }.toSet()
+        val ids = (within + task.id).associateWith { newId() }
         fun copy(original: Task, parentId: String?): List<JsonObject> {
-            val id = newId()
+            val id = ids.getValue(original.id)
             copies[original.id] = id
             // Copied subtasks wait for each other, as far as those are added before.
             val waitsFor = if (original.waitsFor in within) copies[original.waitsFor] else original.waitsFor
-            return listOf(fieldsOf(original) + jsonOf("id" to id, "parent_id" to parentId, "waits_for" to waitsFor)) +
+            return listOf(fieldsOf(original) + jsonOf("id" to id, "content" to relink(original.content, ids), "description" to relink(original.description, ids), "parent_id" to parentId, "waits_for" to waitsFor)) +
                 state.subtasksOf(original.id).filter { !it.isDone }.flatMap { copy(it, id) }
         }
         return addTasks(copy(task, task.parentId)).first().also { tell("Task copied") }
@@ -240,6 +241,9 @@ class Actions(private val space: Space) {
 
     /** Restore from the trash, given a task followed by its subtasks. */
     fun restore(tasks: List<Task>) = space.change(listOf(restoreStep(tasks)))
+
+    /** Delete what was only just added. */
+    fun takeBack(ids: List<String>) = space.change(ids.filter { data.tasks.any { task -> task.id == it } }.map { id -> Step("DELETE", "/tasks/$id") { it.removing(id) } })
 
     fun delete(tasks: List<Task>) {
         val included = data.withoutSubtasks(tasks)

@@ -29,6 +29,8 @@ data class TemplateTask(
     @EncodeDefault(NEVER) val wait: Int? = null,
     /** Position in the list of the task that it waits for. */
     @EncodeDefault(NEVER) val after: Int? = null,
+    /** What its ID was, if others have a link to it. */
+    @EncodeDefault(NEVER) val was: String? = null,
     /** Position in the list of sections. */
     @EncodeDefault(NEVER) val section: Int? = null,
     /** Position in the list of tasks, always an earlier one. */
@@ -97,6 +99,8 @@ fun snapshot(project: Project?, sections: List<Section>, tasks: List<Task>, day:
         val index = indexes.getValue(task.id)
         result[index] = result[index].copy(after = after)
     }
+    val texts = result.map { "${it.content}\n${it.description}" }.filter { "?task=" in it }
+    if (texts.isNotEmpty()) for ((id, index) in indexes) if (texts.any { "?task=$id" in it }) result[index] = result[index].copy(was = id)
     return TemplateData(
         kind = if (project != null) "project" else "task", color = project?.color ?: "gray", layout = project?.layout ?: "list",
         look = project?.look?.withoutImage()?.let { TemplateLook(it.tint, it.header, it.emoji) }, sections = sections.map { it.name }, tasks = result,
@@ -134,10 +138,11 @@ fun dateOf(task: TemplateTask, on: String): String? = task.day?.let { fit(task.r
 /** The tasks to add for a template, parents first. */
 fun expand(data: TemplateData, on: String, projectId: String, sections: List<String>, people: List<String>, newId: () -> String): List<JsonObject> {
     val ids = data.tasks.map { newId() }
+    val became = data.tasks.mapIndexedNotNull { i, task -> task.was?.let { it to ids[i] } }.toMap()
     return data.tasks.mapIndexed { i, item ->
         JsonObject(buildMap {
-            putAll(jsonOf("id" to ids[i], "content" to item.content, "project_id" to projectId, "due_date" to dateOf(item, on)))
-            if (item.description.isNotEmpty()) put("description", toJson(item.description))
+            putAll(jsonOf("id" to ids[i], "content" to relink(item.content, became), "project_id" to projectId, "due_date" to dateOf(item, on)))
+            if (item.description.isNotEmpty()) put("description", toJson(relink(item.description, became)))
             if (item.priority != 4) put("priority", toJson(item.priority))
             if (item.labels.isNotEmpty()) put("labels", toJson(item.labels))
             if (item.dueTime != null) put("due_time", toJson(item.dueTime))

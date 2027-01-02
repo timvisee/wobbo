@@ -17,6 +17,8 @@ export interface ImportTask {
   parent?: number
   /** Position in the list of tasks. */
   waits_for?: number
+  /** The ID in the file of one in another project. */
+  waits_outside?: string
   completed_at?: number
   /** Every time that the user completed it. Left out to count a completed task once. */
   done?: { at: number; due_date?: string | null }[]

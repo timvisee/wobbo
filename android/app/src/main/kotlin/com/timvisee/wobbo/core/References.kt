@@ -14,6 +14,12 @@ fun linkTo(server: String, task: Task) =
 
 private val LINK = Regex("""(?<=^|\s)\[([^\[\]\n]{1,1000})]\((https?://[^\s()<>]+)\)(?=[.,;:!?)]*(?:\s|$))""")
 
+private val TASK_LINK = Regex("""(https?://[^\s()<>]*/today\?task=)([\w-]+)""")
+
+/** Let links to tasks go to what those [became], by their old ID. */
+fun relink(text: String, became: Map<String, String>): String =
+    if (became.isEmpty()) text else TASK_LINK.replace(text) { link -> became[link.groupValues[2]]?.let { link.groupValues[1] + it } ?: link.value }
+
 /** A name to edit, in which links to other tasks are `&` and what those are called. [idIn] knows the addresses of tasks. */
 fun toTyped(content: String, idIn: (String) -> String?, find: (String) -> Task?): Pair<String, List<Task>> {
     val refs = mutableListOf<Task>()

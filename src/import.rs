@@ -91,6 +91,8 @@ struct ImportTask {
     parent: Option<usize>,
     /// The task that it waits for, which may be further on.
     waits_for: Option<usize>,
+    /// The ID in the file of one in another project that it waits for.
+    waits_outside: Option<String>,
     completed_at: Option<i64>,
     /// Every time that the user completed it. When left out, that is once for a
     /// completed task.
@@ -104,6 +106,14 @@ struct ImportTask {
 }
 
 impl ImportTask {
+    /// Whether something in it goes to a task.
+    fn has_link(&self) -> bool {
+        let texts = [&self.task.content, &self.task.description];
+        let mut texts = texts.into_iter().flatten();
+        let mut comments = self.comments.iter().map(|comment| &comment.content);
+        texts.any(|text| text.contains("?task=")) || comments.any(|text| text.contains("?task="))
+    }
+
     fn name(&self) -> Option<&str> {
         self.task.content.as_deref().map(str::trim)
     }
@@ -383,6 +393,10 @@ pub async fn import(
     let progress = input
         .progress
         .filter(|id| !input.preview && client_id(Some(id.clone())).is_ok());
+    // By their ID in the file, over all projects.
+    let mut became: HashMap<String, String> = HashMap::new();
+    let mut waits_outside = vec![];
+    let mut linked = vec![];
     for project in input.projects {
         let file_id = project.id.clone();
         let start = handled;
@@ -493,7 +507,13 @@ pub async fn import(
         let mut waits = vec![];
         let mut finished = vec![];
         let (mut added, mut open) = (0, 0);
+        let mut known_as = vec![];
         for (index, item) in project.tasks.into_iter().enumerate() {
+            known_as.push((
+                item.source.clone(),
+                item.waits_outside.clone(),
+                item.has_link(),
+            ));
             if let Some(id) = progress.as_ref().filter(|_| told.elapsed() >= TELL_EVERY) {
                 app.hub.imported(&user.id, id, start + index);
                 told = Instant::now();
@@ -799,6 +819,14 @@ pub async fn import(
             .filter_map(|(id, other)| Some((id, placed.get(other)?.as_ref()?.id.clone())))
             .collect();
         waiting::wait_again(&mut tx, None, &waits).await?;
+        for ((source, other, has_link), placed) in known_as.into_iter().zip(&placed) {
+            let Some(Placed { id, .. }) = placed else {
+                continue;
+            };
+            became.extend(source.map(|source| (source, id.clone())));
+            waits_outside.extend(other.map(|other| (id.clone(), other)));
+            linked.extend(has_link.then(|| id.clone()));
+        }
         if open > 0 {
             app.require_room(&mut tx, &project_id, 0).await?;
         }
@@ -830,6 +858,13 @@ pub async fn import(
         }
         changed.push(project_id);
     }
+    // Now that all of them are here.
+    let waits: Vec<_> = waits_outside
+        .into_iter()
+        .filter_map(|(id, other)| Some((id, became.get(&other)?.clone())))
+        .collect();
+    waiting::wait_again(&mut tx, None, &waits).await?;
+    tasks::relink_all(&mut tx, &linked, &became, Some(&app.config.public_url)).await?;
     let result = json!({ "tasks": all_added, "completed": all_finished, "updated": all_updated, "known": results });
     // Leaves everything as it was.
     if input.preview {

@@ -189,12 +189,14 @@ extension Space {
     @discardableResult public func duplicate(_ task: Task) -> String {
         let within = Set(state.data.below(task.id).map(\.id))
         var copies: [String: String] = [:]
+        let ids = Dictionary((within.union([task.id])).map { ($0, newId()) }) { $1 }
         func copy(_ original: Task, _ parentId: String?) {
             var input = everything(of: original)
             input["parent_id"] = JSON(parentId)
             // Copied subtasks wait for each other, as far as those are added before.
             if let other = original.waitsFor, within.contains(other) { input["waits_for"] = JSON(copies[other]) }
-            let id = addTask(input)
+            (input["content"], input["description"]) = (.string(relink(original.content, ids)), .string(relink(original.description, ids)))
+            let id = addTask(input, id: ids[original.id]!)
             copies[original.id] = id
             for next in state.subtasks(of: original.id) where !next.isDone { copy(next, id) }
         }

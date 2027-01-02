@@ -47,6 +47,8 @@ const SHOW_DONE_MS: i64 = 2 * DAY_MS;
 /// Repeating tasks show when they were last done.
 const KEEP_DONE_MS: i64 = 2 * 366 * DAY_MS;
 const MAX_CONTENT: usize = 500;
+/// Members can have given it a longer name, which is still there when changing it.
+const MAX_CHANGED: usize = 2000;
 const MAX_DESCRIPTION: usize = 5000;
 /// Open tasks in a project that were added by guests.
 const MAX_OPEN: i64 = 1000;
@@ -808,11 +810,11 @@ struct GuestTask {
 }
 
 impl GuestTask {
-    fn check(self) -> Result<TaskInput> {
+    fn check(self, max_name: usize) -> Result<TaskInput> {
         let long = |text: &Option<String>, max| {
             text.as_ref().is_some_and(|text| text.chars().count() > max)
         };
-        if long(&self.content, MAX_CONTENT) {
+        if long(&self.content, max_name) {
             return Err(Error::bad("Task name is too long"));
         }
         if long(&self.description, MAX_DESCRIPTION) {
@@ -946,7 +948,7 @@ async fn add_task(
     };
     task.guest_name = (!member).then_some(name);
     task.created_at = happened(input.at);
-    let input = input.check()?;
+    let input = input.check(MAX_CONTENT)?;
     input.apply(&mut tx, &guest.owner.id, &mut task).await?;
     tasks::append(&mut tx, &mut task).await?;
     tx.commit().await?;
@@ -972,7 +974,7 @@ async fn change_task(
     }
     set_author(&user, input.by.take())?;
     let mut task = guest.task(&mut tx, &id).await?;
-    let input = input.check()?;
+    let input = input.check(MAX_CHANGED)?;
     input.apply(&mut tx, &guest.owner.id, &mut task).await?;
     tasks::save(&mut tx, &task).await?;
     tx.commit().await?;

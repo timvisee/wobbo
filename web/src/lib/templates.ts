@@ -2,6 +2,7 @@
 // day you leave for a packing list, which is picked when using the template.
 
 import { DAY_CODES, addDays, daysBetween, daysInMonth, nthWeekday, format, weekday } from './dates'
+import { relink } from './references'
 import { withoutImage, type Look } from './looks'
 import type { Task } from './types'
 
@@ -15,6 +16,8 @@ export type TemplateTask = { content: string } & Partial<Pick<Task, (typeof FIEL
   wait?: number
   /** Position in the list of the task that it waits for. */
   after?: number
+  /** What its ID was, if others have a link to it. */
+  was?: string
   /** Position in the list of sections. */
   section?: number
   /** Position in the list of tasks, always an earlier one. */
@@ -77,6 +80,8 @@ export function snapshot({ kind, color, layout, look, sections, tasks }: Source,
     const after = indexes.get(waits_for ?? '')
     if (after !== undefined) result[indexes.get(id)!].after = after
   }
+  const texts = result.map(({ content, description = '' }) => `${content}\n${description}`).filter((text) => text.includes('?task='))
+  if (texts.length) for (const [id, index] of indexes) if (texts.some((text) => text.includes(`?task=${id}`))) result[index].was = id
   const plain = kind === 'project' ? withoutImage(look) : undefined
   return { version: 1, kind, color, layout, ...(plain && { look: plain }), sections: sections.map(({ name }) => name), tasks: result }
 }
@@ -125,6 +130,7 @@ interface Target {
 /** The tasks to add for a template, parents first. */
 export function expand({ tasks }: TemplateData, on: string, { project_id, sections, people }: Target, newId: () => string) {
   const ids = tasks.map(newId)
+  const became = new Map(tasks.flatMap(({ was }, i) => (was ? [[was, ids[i]] as const] : [])))
   return tasks.map((item, i) => {
     const fields = Object.fromEntries(FIELDS.filter((field) => item[field] !== undefined).map((field) => [field, item[field]])) as Partial<Task>
     if (!people.includes(fields.assignee_id ?? '')) delete fields.assignee_id
@@ -132,7 +138,8 @@ export function expand({ tasks }: TemplateData, on: string, { project_id, sectio
     return {
       ...fields,
       id: ids[i],
-      content: item.content,
+      content: relink(item.content, became),
+      ...(item.description && { description: relink(item.description, became) }),
       project_id,
       ...(item.parent !== undefined ? { parent_id: ids[item.parent] } : { section_id: sections[item.section ?? -1] ?? null }),
       due_date: dateOf(item, on),

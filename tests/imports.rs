@@ -550,3 +550,37 @@ async fn labels_all_that_is_new() {
     let body = json!({ "projects": [project("csv:2", "Work", &tasks)], "labels": many });
     anna.err("POST", "/import", body, 400).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keeps_what_goes_to_other_tasks() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let link = "[Buy flour](https://old.example/today?task=old-flour)";
+    let elsewhere = "[This](https://old.example/today?task=not-here)";
+    let ice = json!({ "source": "old-ice", "waits_outside": "old-flour", "comments": [{ "content": format!("See {link}") }] });
+    let mut ice = task("Ice the cake", ice);
+    ice["task"]["content"] = json!(format!("Ice {link}"));
+    ice["task"]["description"] = json!(format!("{link}, {elsewhere} and /today?task=old-flour"));
+    let lost = json!({ "source": "old-lost", "waits_outside": "not-here" });
+    let tasks = [ice, task("Lost", lost)];
+    let party = project("wobbo:a", "Party", &tasks);
+    let flour = task("Buy flour", json!({ "source": "old-flour" }));
+    let shop = project("wobbo:b", "Shop", &[flour]);
+    anna.ok("POST", "/import", json!({ "projects": [party, shop] }))
+        .await;
+    let flour = id_of(&mut anna, "Buy flour").await;
+    let state = anna.state().await;
+    let mut all = state["tasks"].as_array().unwrap().iter();
+    let ice = all.find(|task| task["waits_for"] == json!(flour)).unwrap();
+    let content = ice["content"].as_str().unwrap();
+    assert!(content.ends_with(&format!("/today?task={flour})")) && !content.contains("old."));
+    let description = ice["description"].as_str().unwrap();
+    assert!(description.contains(elsewhere) && description.ends_with("/today?task=old-flour"));
+    assert!(description.contains(&format!("/today?task={flour}),")));
+    let path = format!("/tasks/{}/comments", ice["id"].as_str().unwrap());
+    let comments = anna.ok("GET", &path, Value::Null).await;
+    let comment = comments[0]["content"].as_str().unwrap();
+    assert!(comment.contains(&flour), "{comment}");
+    let lost = id_of(&mut anna, "Lost").await;
+    assert!(anna.find(&lost).await.unwrap()["waits_for"].is_null());
+}

@@ -7,7 +7,7 @@
   import { PRIORITY_NAMES } from '../lib/theme.svelte'
   import { askFirst } from '../lib/question.svelte'
   import Modal from '../ui/Modal.svelte'
-  import type { Details, GuestTask, View } from './changes'
+  import type { Details, Draft, GuestTask, View } from './changes'
 
   interface Props {
     task: GuestTask
@@ -18,8 +18,10 @@
     onclose: () => void
     /** Whether something was changed that isn't saved. */
     changed?: boolean
+    /** What that is, for when this goes away for another reason than closing it. */
+    draft?: Draft
   }
-  let { task, sections, look, onsave, onclose, changed = $bindable(false) }: Props = $props()
+  let { task, sections, look, onsave, onclose, changed = $bindable(false), draft = $bindable() }: Props = $props()
 
   // As it was when opened. Only what is different gets sent, so that others can
   // change something else in the meantime.
@@ -29,8 +31,12 @@
   const before = untrack(() => ({
     content: named.text, description: task.description, due_date: task.due_date ?? '', due_time: task.due_time ?? '', priority: task.priority, section_id: task.section_id ?? '',
   }))
-  let after = $state({ ...before })
-  $effect(() => { changed = JSON.stringify(after) !== JSON.stringify(before) })
+  let after = $state(untrack(() => ({ ...before, ...(draft?.id === task.id && draft.input) })))
+  $effect(() => {
+    changed = JSON.stringify(after) !== JSON.stringify(before)
+    // Only what is different, as the rest can change in the meantime.
+    draft = changed ? { id: task.id, input: Object.fromEntries(Object.entries(after).filter(([name, value]) => before[name as keyof typeof before] !== value)) } : undefined
+  })
   onDestroy(() => (changed = false))
   async function leave({ target }: Event) {
     if (!changed || (await askFirst({ title: 'Leave without saving?', text: 'What you changed is lost then.', button: 'Leave', danger: true }))) onclose()

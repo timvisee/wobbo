@@ -218,7 +218,8 @@ extension Overview {
         default: subtask ? [] : sections(of: place).map(\.name)
         }
         let typed = String(word.dropFirst()), query = fold(typed)
-        let found = names.filter { (query.isEmpty || fold($0).contains(query)) && $0.lowercased() != typed.lowercased() }
+        var seen = Set<String>()
+        let found = names.filter { seen.insert($0).inserted }.filter { (query.isEmpty || fold($0).contains(query)) && $0.lowercased() != typed.lowercased() }
         return (word, Array((found.filter { fold($0).hasPrefix(query) } + found.filter { !fold($0).hasPrefix(query) }).prefix(30)))
     }
 }

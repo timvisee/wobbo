@@ -86,6 +86,19 @@ async fn completing_passes_the_turn_on_once() {
         assert_eq!(found["turns"], json!([b, a, c]));
     }
 
+    // Not when someone went on with the next one, which stays done.
+    cleo.ok("POST", &done, complete("2027-01-07")).await;
+    bob.ok("POST", &done, complete("2027-01-08")).await;
+    cleo.ok("POST", &undo, json!({ "assignee_id": c })).await;
+    let found = anna.find(&task).await.unwrap();
+    assert_eq!(found["due_date"], "2027-01-09");
+    let undo = format!("{path}/reopen?due_date=2027-01-08");
+    bob.ok("POST", &undo, json!({})).await;
+    let found = anna.find(&task).await.unwrap();
+    assert_eq!(found["due_date"], "2027-01-08");
+    let back = json!({ "due_date": "2027-01-07", "assignee_id": c });
+    anna.ok("PATCH", &path, back).await;
+
     // Someone who takes no part is only for once.
     anna.ok("PATCH", &path, json!({ "turns": [a, b] })).await;
     assert_eq!(assignee(&mut anna).await, json!(a));

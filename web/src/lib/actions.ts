@@ -3,6 +3,7 @@
 // only has to be right enough until then.
 
 import { nameOf } from './prose'
+import { relink } from './references'
 import { askFirst, quoted, type Question } from './question.svelte'
 import { toRestore } from './reopened'
 import { SvelteSet } from 'svelte/reactivity'
@@ -82,14 +83,15 @@ export function newTask(input: NewTask, added: Task[], position: number): Task {
 /** Copy a task along with its open subtasks. */
 export function duplicateTask(task: Task): Task {
   const copies = new Map<string, string>()
+  const ids = new Map([task, ...descendantsOf(task.id)].map(({ id }) => [id, newId()]))
   const within = new Set(descendantsOf(task.id).map(({ id }) => id))
   /** Copied subtasks wait for each other, as far as those are added before. */
   const other = (id: string | null) => (id && within.has(id) ? (copies.get(id) ?? null) : id)
   const copy = ({ id: original, content, description, priority, project_id, section_id, due_date, due_time, recurrence, assignee_id, turns, labels, wait_until, waits_for }: Task, parent_id: string | null): NewTask[] => {
-    const id = newId()
+    const id = ids.get(original)!
     copies.set(original, id)
     const children = subtasksOf(original).filter((child) => child.completed_at === null)
-    return [{ id, content, description, priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, turns: [...(turns ?? [])], labels: [...labels], wait_until, waits_for: other(waits_for) }, ...children.flatMap((child) => copy(child, id))]
+    return [{ id, content: relink(content, ids), description: relink(description, ids), priority, project_id, section_id, parent_id, due_date, due_time, recurrence, assignee_id, turns: [...(turns ?? [])], labels: [...labels], wait_until, waits_for: other(waits_for) }, ...children.flatMap((child) => copy(child, id))]
   }
   return addTasks(copy(task, task.parent_id))[0]
 }

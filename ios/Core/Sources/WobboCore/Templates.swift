@@ -27,12 +27,14 @@ public struct TemplateTask: Codable, Equatable, Sendable {
     public var wait: Int?
     /** Position in the list of the task that it waits for. */
     public var after: Int?
+    /** What its ID was, if others have a link to it. */
+    public var was: String?
     /** Position in the list of sections. */
     public var section: Int?
     /** Position in the list of tasks, always an earlier one. */
     public var parent: Int?
 
-    enum CodingKeys: String, CodingKey { case content, description, priority, labels, recurrence, turns, day, wait, after, section, parent, dueTime = "due_time", assigneeId = "assignee_id" }
+    enum CodingKeys: String, CodingKey { case content, description, priority, labels, recurrence, turns, day, wait, after, was, section, parent, dueTime = "due_time", assigneeId = "assignee_id" }
 
     init(_ content: String, day: Int? = nil, recurrence: String? = nil, section: Int? = nil) { (self.content, self.day, self.recurrence, self.section) = (content, day, recurrence, section) }
 
@@ -49,6 +51,7 @@ public struct TemplateTask: Codable, Equatable, Sendable {
         day = try fields.decodeIfPresent(Int.self, forKey: .day)
         wait = try fields.decodeIfPresent(Int.self, forKey: .wait)
         after = try fields.decodeIfPresent(Int.self, forKey: .after)
+        was = try fields.decodeIfPresent(String.self, forKey: .was)
         section = try fields.decodeIfPresent(Int.self, forKey: .section)
         parent = try fields.decodeIfPresent(Int.self, forKey: .parent)
     }
@@ -60,7 +63,7 @@ public struct TemplateTask: Codable, Equatable, Sendable {
         if priority != 4 { try fields.encode(priority, forKey: .priority) }
         if !labels.isEmpty { try fields.encode(labels, forKey: .labels) }
         if !turns.isEmpty { try fields.encode(turns, forKey: .turns) }
-        for (key, text) in [(CodingKeys.dueTime, dueTime), (.recurrence, recurrence), (.assigneeId, assigneeId)] { try fields.encodeIfPresent(text, forKey: key) }
+        for (key, text) in [(CodingKeys.dueTime, dueTime), (.recurrence, recurrence), (.assigneeId, assigneeId), (.was, was)] { try fields.encodeIfPresent(text, forKey: key) }
         for (key, number) in [(CodingKeys.day, day), (.wait, wait), (.after, after), (.section, section), (.parent, parent)] { try fields.encodeIfPresent(number, forKey: key) }
     }
 }
@@ -180,6 +183,8 @@ func snapshot(_ project: Project?, _ sections: [ProjectSection], _ tasks: [Task]
     }
     for task in children[""] ?? [] { add(task, nil) }
     for task in tasks { if let other = task.waitsFor, let after = indexes[other], let index = indexes[task.id] { result[index].after = after } }
+    let texts = result.map { "\($0.content)\n\($0.description)" }.filter { $0.contains("?task=") }
+    if !texts.isEmpty { for (id, index) in indexes where texts.contains(where: { $0.contains("?task=\(id)") }) { result[index].was = id } }
     return TemplateData(kind: project == nil ? "task" : "project", color: project?.color ?? "gray", layout: project?.layout ?? "list", look: project?.look?.withoutImage(), sections: sections.map(\.name), tasks: result)
 }
 
@@ -212,10 +217,11 @@ public func dateOf(_ task: TemplateTask, on day: String) -> String? { task.day.m
 /** The tasks to add for a template, parents first. */
 func expand(_ data: TemplateData, on day: String, projectId: String, sections: [String], people: [String], newId: () -> String) -> [Fields] {
     let ids = data.tasks.map { _ in newId() }
+    let became = Dictionary(zip(data.tasks, ids).compactMap { task, id in task.was.map { ($0, id) } }) { $1 }
     func at<T>(_ list: [T], _ index: Int?) -> T? { index.flatMap { list.indices.contains($0) ? list[$0] : nil } }
     return data.tasks.enumerated().map { i, item in
-        var input: Fields = ["id": .string(ids[i]), "content": .string(item.content), "project_id": .string(projectId), "due_date": JSON(dateOf(item, on: day))]
-        if !item.description.isEmpty { input["description"] = .string(item.description) }
+        var input: Fields = ["id": .string(ids[i]), "content": .string(relink(item.content, became)), "project_id": .string(projectId), "due_date": JSON(dateOf(item, on: day))]
+        if !item.description.isEmpty { input["description"] = .string(relink(item.description, became)) }
         if item.priority != 4 { input["priority"] = JSON(item.priority) }
         if !item.labels.isEmpty { input["labels"] = JSON(item.labels) }
         if let time = item.dueTime { input["due_time"] = .string(time) }

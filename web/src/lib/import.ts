@@ -438,6 +438,7 @@ function readExport(data: Export, newId: () => string): Import {
         section: sections.get(task.section_id ?? '')?.index,
         parent: indexes.get(task.parent_id ?? ''),
         waits_for: indexes.get(task.waits_for ?? ''),
+        waits_outside: task.waits_for && !known.has(task.waits_for) ? task.waits_for : undefined,
         completed_at: task.completed_at ?? undefined,
         done,
         mine,

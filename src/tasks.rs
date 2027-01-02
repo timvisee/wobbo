@@ -473,6 +473,93 @@ pub struct Mentioned {
     content: String,
 }
 
+/// What the address of a task has in it, before its ID.
+const LINK: &str = "/today?task=";
+
+/// Let links to tasks go to what those became, by their old ID. With a site, also
+/// those to another one.
+pub fn relink(text: &str, same: &HashMap<String, String>, site: Option<&str>) -> String {
+    let mut result = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(LINK) {
+        let (before, after) = (&rest[..at], &rest[at + LINK.len()..]);
+        let end = after
+            .find(|letter: char| !letter.is_ascii_alphanumeric() && !"-_".contains(letter))
+            .unwrap_or(after.len());
+        let start = before
+            .rfind(|letter: char| letter.is_whitespace() || "()<>".contains(letter))
+            .map_or(0, |at| {
+                at + before[at..].chars().next().map_or(1, char::len_utf8)
+            });
+        let is_address = ["http://", "https://"]
+            .iter()
+            .any(|scheme| before[start..].starts_with(scheme));
+        match same.get(&after[..end]) {
+            Some(id) if is_address => {
+                match site {
+                    Some(site) => result.extend([&before[..start], site]),
+                    None => result.push_str(before),
+                }
+                result.extend([LINK, id]);
+            }
+            _ => result.push_str(&rest[..at + LINK.len() + end]),
+        }
+        rest = &after[end..];
+    }
+    result + rest
+}
+
+/// Change the links in these tasks and their comments, see `relink`.
+pub async fn relink_all(
+    conn: &mut Conn,
+    ids: &[String],
+    same: &HashMap<String, String>,
+    site: Option<&str>,
+) -> Result<()> {
+    if same.is_empty() {
+        return Ok(());
+    }
+    for id in ids {
+        let task: Option<(String, String)> =
+            sqlx::query_as("SELECT content, description FROM tasks WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?;
+        let Some((content, description)) = task else {
+            continue;
+        };
+        let new = (
+            relink(&content, same, site),
+            relink(&description, same, site),
+        );
+        if new != (content, description) {
+            sqlx::query("UPDATE tasks SET content = $1, description = $2 WHERE id = $3")
+                .bind(new.0)
+                .bind(new.1)
+                .bind(id)
+                .execute(&mut *conn)
+                .await?;
+        }
+        let comments: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, content FROM comments WHERE task_id = $1 AND content LIKE '%/today?task=%'",
+        )
+        .bind(id)
+        .fetch_all(&mut *conn)
+        .await?;
+        for (comment, content) in comments {
+            let new = relink(&content, same, site);
+            if new != content {
+                sqlx::query("UPDATE comments SET content = $1 WHERE id = $2")
+                    .bind(new)
+                    .bind(comment)
+                    .execute(&mut *conn)
+                    .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The completed tasks that these have a link to, as clients only know about open ones.
 pub async fn mentioned(conn: &mut Conn, user_id: &str, tasks: &[Task]) -> Result<Vec<Mentioned>> {
     let mut ids = BTreeSet::new();
@@ -481,7 +568,7 @@ pub async fn mentioned(conn: &mut Conn, user_id: &str, tasks: &[Task]) -> Result
         .flat_map(|task| [&task.content, &task.description])
     {
         for (_, rest) in text
-            .match_indices("/today?task=")
+            .match_indices(LINK)
             .map(|(at, mark)| text.split_at(at + mark.len()))
         {
             let end =
@@ -1638,7 +1725,15 @@ pub async fn reopen(
             .bind(due_date)
             .execute(&mut *tx)
             .await?;
-        if undone.rows_affected() > 0 && task.recurrence.is_some() {
+        // Someone may have completed the next one since, which stays done.
+        let later: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM completions WHERE task_id = $1 AND due_date > $2",
+        )
+        .bind(&id)
+        .bind(due_date)
+        .fetch_one(&mut *tx)
+        .await?;
+        if undone.rows_affected() > 0 && task.recurrence.is_some() && later == 0 {
             let before: ReopenDetails = match before.into_iter().flatten().next() {
                 Some(before) => serde_json::from_str(&before)?,
                 None => ReopenDetails::default(),

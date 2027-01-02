@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { EXAMPLES, describe, describeDay, expand, firstDay, fit, snapshot, suggestDay, type TemplateData } from './templates'
 import type { Task } from './types'
 
@@ -7,6 +7,7 @@ const task = (id: string, input: Partial<Task> = {}): Task => ({
   assignee_id: null, created_by: null, position: 0, completed_at: null, created_at: 0, labels: [], turns: [], last_done_at: null, guest_name: null, wait_until: null, waits_for: null, comment_count: 0, ...input,
 })
 const base = { kind: 'project', color: 'blue', layout: 'board', sections: [{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }] } as const
+vi.stubGlobal('location', { origin: 'https://todo.example.com' })
 let n = 0
 const newId = () => `new${++n}`
 
@@ -88,4 +89,13 @@ test('changing a template keeps what can’t be seen while doing that', () => {
   const again = (extra: object) => snapshot({ ...data, tasks: [task('Bins', { ...input, content: 'Bins', ...extra })] }, on, given).tasks[0]
   expect(again({})).toEqual(weekly)
   expect(again({ due_date: '2026-05-25' })).toMatchObject({ day: 12, turns: ['a', 'b'] })
+})
+
+test('lets links between tasks go to the new ones', () => {
+  const link = (id: string) => `[x](${location.origin}/today?task=${id})`
+  const data = snapshot({ ...base, sections: [], tasks: [task('a', { content: `Do ${link('b')}`, description: `${link('b')} and ${link('other')}` }), task('b', { position: 1 }), task('c', { position: 2 })] }, '2027-01-01')
+  expect(data.tasks.map(({ was }) => was)).toEqual([undefined, 'b', undefined])
+  let next = 0
+  const made = expand(data, '2027-01-01', { project_id: 'q', sections: [], people: [] }, () => `n${next++}`)
+  expect(made[0]).toMatchObject({ content: `Do ${link('n1')}`, description: `${link('n1')} and ${link('other')}` })
 })

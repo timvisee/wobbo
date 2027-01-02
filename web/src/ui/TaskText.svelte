@@ -118,7 +118,8 @@
       '/': () => (subtask ? [] : sectionsOf(projectId).map(({ name }) => name)),
     }[word[0]]!()
     const query = word.slice(1).toLowerCase()
-    return names.filter((name) => fold(name).includes(fold(query)) && name.toLowerCase() !== query).slice(0, 50).map((name) => ({ key: name, label: name, mark: word[0], insert: `${word[0]}${name} ` }))
+    // Only the name is filled in, so twice the same one is no choice.
+    return [...new Set(names)].filter((name) => fold(name).includes(fold(query)) && name.toLowerCase() !== query).slice(0, 50).map((name) => ({ key: name, label: name, mark: word[0], insert: `${word[0]}${name} ` }))
   })
   $effect(() => {
     void word
@@ -285,7 +286,7 @@
 </script>
 
 <!-- Already while adding a task, or text would jump at the first label. -->
-<div class={['text', { roomy: autofocus || parsed.matches.length }]}>
+<div class={['text task-text', { roomy: autofocus || parsed.matches.length }]}>
   <!-- Shows the text, as a text field can't style parts of it. -->
   <div class={['shown', { above: marked }]} aria-hidden={!marked} bind:this={shown}>{#if marked}<Inline text={named!} name />{:else}{#each pieces as { text, match, plain }, i}{#if match}<mark data-piece={i} style:--color={match.kind === 'priority' ? priorityColor(parsed.priority ?? 4) : undefined}>{text}</mark>{:else if plain}<span data-piece={i}>{text}</span>{:else}{text}{/if}{/each}{/if}&#8203;</div>
   <textarea rows="1" maxlength="2000" enterkeyhint="done" data-autofocus={autofocus || undefined} bind:this={input} bind:value={() => value, (next) => edit(next, input.selectionEnd)} {placeholder} aria-label="Task name"

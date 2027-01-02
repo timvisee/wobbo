@@ -32,9 +32,11 @@
   const different = $derived(!!shared && (input.name.trim() !== shared.name || input.color !== shared.color))
 
   function choose(me: boolean) {
+    // What they changed already is for whom they choose now.
+    const now = onlyMe ? project! : shared!
+    const untouched = input.name === now.name && input.color === now.color
     onlyMe = me
-    if (me) Object.assign(input, { name: project!.name, color: project!.color })
-    else Object.assign(input, shared)
+    if (untouched) Object.assign(input, me ? { name: project!.name, color: project!.color } : shared)
   }
 
   function submit(event: SubmitEvent) {

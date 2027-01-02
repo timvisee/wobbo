@@ -131,3 +131,31 @@ test('deleting all completed tasks includes those that aren’t shown yet', asyn
   await expect(page.getByText('Nothing completed yet')).toBeVisible()
   await expect.poll(async () => (await app.api('GET', '/trash')).length, { timeout: 20_000 }).toBe(205)
 })
+
+test('projects with the same name don’t get in the way of typing', async ({ app }) => {
+  const { page } = app
+  for (const color of ['teal', 'red']) await app.api('POST', '/projects', { name: 'Duo', color, layout: 'list' })
+  await app.open('/today', 'Today')
+  await page.keyboard.press('q')
+  const field = page.getByRole('dialog').getByLabel('Task name')
+  await field.pressSequentially('Paint door #Du')
+  await expect(page.getByRole('option', { name: /Duo/ })).toHaveCount(1)
+  await field.press('Enter')
+  await expect(field).toHaveValue('Paint door #Duo ')
+  await field.press('Enter')
+  await expect.poll(async () => !!(await app.task('Paint door'))).toBe(true)
+})
+
+test('undo right after a click is for that task', async ({ app }) => {
+  const { page } = app
+  for (const name of ['Two', 'Three']) await app.addTask(name, { due_date: await day(app, 0) })
+  await app.open('/today', 'Today')
+  await page.getByRole('button', { name: 'Complete Two' }).click()
+  await expect(page.getByText('Three')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Complete Two' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Complete Three' }).click()
+  await page.keyboard.press('z')
+  await page.waitForTimeout(700)
+  await expect(page.getByRole('button', { name: 'Complete Three' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Complete Two' })).toHaveCount(0)
+})

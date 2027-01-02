@@ -406,6 +406,12 @@ impl<'a> Merging<'a> {
         let sections = self.sections(conn, &mine).await?;
         self.take(conn, &same, &mine, &sections).await?;
         let comments = self.comments(conn).await?;
+        let became = self.same.iter();
+        let became = became.filter_map(|(id, other)| Some((id.clone(), other.clone()?)));
+        let became: HashMap<String, String> = became.collect();
+        let mut ids: Vec<String> = mine.iter().map(|task| task.id.clone()).collect();
+        ids.extend(became.values().cloned());
+        tasks::relink_all(conn, &ids, &became, None).await?;
         self.remember(conn, &mine).await?;
         self.move_syncs(conn, &sections).await?;
         self.archive(conn).await?;

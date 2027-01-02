@@ -35,6 +35,12 @@ export interface View {
 
 export type Details = Partial<Omit<GuestTask, 'id' | 'completed_at' | 'guest_name'>>
 
+/** What someone is changing about a task, as in the fields. */
+export interface Draft {
+  id: string
+  input: { [name: string]: string | number }
+}
+
 /** `by` is the name of the guest. */
 export type Change = {
   /** To tell changes apart, also between tabs. */

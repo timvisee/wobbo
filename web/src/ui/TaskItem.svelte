@@ -29,6 +29,7 @@
   import Self from './TaskItem.svelte'
   import TaskEditor, { type Defaults } from './TaskEditor.svelte'
   import TaskMenu from './TaskMenu.svelte'
+  import { pending } from '../lib/toasts.svelte'
 
   interface Props {
     task: Task
@@ -83,6 +84,7 @@
   let target: Task | undefined
   function stop() {
     clearTimeout(timer)
+    pending.delete(stop)
     target = undefined
     completing = false
     away = false
@@ -105,6 +107,7 @@
     else {
       completing = true
       target = { ...task }
+      pending.add(stop)
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish()
       else timer = setTimeout(settle, 380)
     }

@@ -40,8 +40,17 @@ export function toast(text: string, options: { error?: boolean; icon?: Toast['ic
   setTimeout(leave, (options.seconds ?? (action ? 8 : 5)) * 1000)
 }
 
+/** Stops what is about to happen, such as completing a task after its animation. */
+export const pending = new Set<() => void>()
+
 /** Undo the last thing that still can be, for the keyboard. */
 export function undoLast(): boolean {
+  const stop = [...pending].at(-1)
+  if (stop) {
+    stop()
+    announce('Undone')
+    return true
+  }
   const last = toasts.findLast(({ action }) => action?.label === 'Undo')
   if (!last) return false
   last.action!.run()

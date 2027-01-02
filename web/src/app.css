@@ -356,8 +356,10 @@ label.stack .field { font-weight: 400; font-size: 15px; }
    says needs another way to show then. */
 @media (forced-colors: active) {
   .check:not(.done, .done *, .completing *, .checking *, :hover) svg, .colors label:not(:has(:checked)) svg { visibility: hidden; }
-  .dot, .avatar, .meter, .meter *, .bar, .columns .column, .colors label, [data-level], [type='radio'] { forced-color-adjust: none; }
+  .dot, .dots i, .ripeness, .ripeness b, .avatar, .meter, .meter *, .bar, .columns .column, .colors label, [data-level], [type='radio'] { forced-color-adjust: none; }
   .btn, .toast, .plus, .backdrop { border: 1px solid; }
   .task.selected, .menu .active, [aria-pressed='true'], nav [aria-current], label:has(> input[type='radio']:checked) { outline: 2px dashed Highlight; outline-offset: -2px; }
+  .ripeness { border: 1px solid CanvasText; }
+  .task-text mark { background: Mark; color: MarkText; }
   :focus-visible:not(.main, main), label:has(:focus-visible) { outline: 3px solid Highlight !important; }
 }

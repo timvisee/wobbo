@@ -89,3 +89,15 @@ private let today = "2026-01-07" // A Wednesday.
     space.removeMember(project, "me")
     #expect(space.state.project("own") == nil)
 }
+
+@Test func linksInATemplateGoToTheNewTasks() {
+    func link(_ id: String) -> String { "[x](https://a.example/today?task=\(id))" }
+    var (first, second) = (Task(id: "a", projectId: "own", content: "Do \(link("b"))"), Task(id: "b", projectId: "own", content: "B"))
+    (first.description, first.position, second.position) = ("\(link("b")) é \(link("z"))", 1, 2)
+    let data = snapshot(Project(id: "own", name: "Trip", color: "blue"), [], [first, second], day: "2026-01-01")
+    #expect(data.tasks.map(\.was) == [nil, "b"])
+    var id = 0
+    let made = expand(data, on: "2026-01-01", projectId: "p", sections: [], people: []) { id += 1; return "id\(id)" }
+    #expect(made[0]["content"]?.text == "Do \(link("id2"))")
+    #expect(made[0]["description"]?.text == "\(link("id2")) é \(link("z"))")
+}

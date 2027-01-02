@@ -90,6 +90,29 @@ test('changes tasks as a guest', async ({ app, browser }) => {
   await guest.context().close()
 })
 
+test('keeps what a guest types when the link changes', async ({ app, browser }) => {
+  const { link, project, url } = await share(app, { view: true, change: true })
+  const long = `Bread ${'with seeds '.repeat(60)}`.trim()
+  await app.addTask(long, { project_id: project })
+  const guest = await visit(browser, app, url)
+  await guest.getByRole('button', { name: 'Change Bread' }).click()
+  await guest.getByLabel('Note').fill('From the market')
+  const path = `/links/${link}`
+  await app.api('PATCH', path, { password: 'tulip' })
+  await guest.getByLabel('Password').fill('tulip')
+  await guest.getByRole('button', { name: 'Open' }).click()
+  await expect(guest.getByLabel('Note')).toHaveValue('From the market')
+  await guest.getByLabel('Name').fill(`${long} too`)
+  await guest.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(async () => (await app.task(`${long} too`))?.description).toBe('From the market')
+  await guest.getByRole('button', { name: 'Change Bread' }).click()
+  await guest.getByLabel('Note').fill('From the baker')
+  await app.api('PATCH', path, { change: false })
+  await expect(guest.getByText('Changing tasks was turned off')).toBeVisible()
+  await expect(guest.getByRole('button', { name: 'Copy' })).toBeVisible()
+  await guest.context().close()
+})
+
 test('a drop box takes tasks, and shows none', async ({ app, browser }) => {
   const { project, url } = await share(app, { add: true })
   await app.addTask('Secret', { project_id: project })
