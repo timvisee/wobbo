@@ -67,7 +67,7 @@ object Welcoming {
     private fun prefs(context: Context) = context.getSharedPreferences("sign-in", Context.MODE_PRIVATE)
 
     /** [allow] asks for access to the local network. */
-    fun find(context: Context, scope: CoroutineScope, allow: suspend () -> Boolean, typed: String = address, /** They use this one already. */ trusted: String? = null) {
+    fun find(context: Context, scope: CoroutineScope, allow: suspend () -> Boolean, typed: String = address, /** They use this one already. */ trusted: String? = null, email: String? = null) {
         if (busy || typed.isBlank()) return
         busy = true
         error = ""
@@ -88,7 +88,7 @@ object Welcoming {
                     // Not everything on the local network looks like it.
                     if (failure.isUnreachable && !asked && context.lacksLocalNetwork() && allow()) findServer(typed) else throw failure
                 }
-                if (found.address.isEncrypted || found.address == trusted) open(context, found.address) else doubtful = found
+                if (found.address.isEncrypted || found.address == trusted) open(context, found.address, email) else doubtful = found
             } catch (failure: ApiError) {
                 error = failure.message
                 reason = failure.reason
@@ -100,9 +100,9 @@ object Welcoming {
         }
     }
 
-    fun open(context: Context, server: String) {
+    fun open(context: Context, server: String, email: String? = null) {
         doubtful = null
-        val attempt = Attempt.to(server)
+        val attempt = Attempt.to(server, email)
         // The app can be stopped while someone is in the browser.
         prefs(context).edit().putString("server", server).putString("state", attempt.state).putString("verifier", attempt.verifier).putBoolean("adding", adding)
             .putString("next server", next?.server).putString("next page", next?.page).putString("next user", next?.user).putLong("at", System.currentTimeMillis()).commit()
@@ -273,7 +273,7 @@ fun SignInAgain(space: Space) {
             KeptAway()
             Button("Sign in again", Modifier.fillMaxWidth(), Weight.Primary, busy = Welcoming.busy) { 
                 // It may have got HTTPS since, which is tried first.
-                Welcoming.find(context, scope, allow, space.account.server.let { if (it.isEncrypted) it else it.substringAfter("://") }, trusted = space.account.server)
+                Welcoming.find(context, scope, allow, space.account.server.let { if (it.isEncrypted) it else it.substringAfter("://") }, trusted = space.account.server, email = space.account.email)
             }
             for (other in all.orEmpty()) if (other.id != space.id) Button("Use ${other.email}", Modifier.fillMaxWidth()) { scope.launch { context.app.accounts.open(other.id) } }
             Button("Use another account", Modifier.fillMaxWidth()) { Welcoming.adding = true }

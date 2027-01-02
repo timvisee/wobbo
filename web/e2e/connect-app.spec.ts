@@ -26,3 +26,14 @@ test('a link that is not complete says so', async ({ app }) => {
   await app.page.goto(app.url + '/connect-app')
   await expect(app.page.getByText('This link isn’t complete')).toBeVisible()
 })
+
+test('signing in again only takes the password', async ({ app, isMobile }) => {
+  const { page } = app
+  await page.context().clearCookies()
+  await page.goto(`${app.url}${PATH}&email=anna%40example.com`)
+  await expect(page.getByLabel('Email')).toHaveValue('anna@example.com')
+  if (!isMobile) await expect(page.getByLabel('Password')).toBeFocused()
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Use Wobbo on Pixel 9 as Anna?')).toBeVisible()
+})

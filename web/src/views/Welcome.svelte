@@ -56,7 +56,9 @@
   let forgot = $state(false)
   /** Who a link was sent to, if they have an account. */
   let sentTo = $state('')
-  let email = $state('')
+  // The app knows who signs in again.
+  const given = (route.path === '/connect-app' && new URLSearchParams(location.search).get('email')) || ''
+  let email = $state(given)
   let name = $state('')
   let password = $state('')
   /** The password is right, and now a code is needed too. */
@@ -130,7 +132,7 @@
   // Type right away, except where that makes a keyboard cover half of the page.
   $effect(() => {
     void [register, asking, choosing, askingCode, backup]
-    if (matchMedia('(pointer: fine)').matches) form?.querySelector<HTMLInputElement>('input:not([readonly])')?.focus()
+    if (matchMedia('(pointer: fine)').matches) (form?.querySelector<HTMLInputElement>(given && !register && !asking ? '[type=password]' : 'input:not([readonly])') ?? form?.querySelector('input'))?.focus()
   })
 
   /** Signing in to the app, which happens here. */

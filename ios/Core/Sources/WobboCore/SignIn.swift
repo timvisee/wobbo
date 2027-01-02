@@ -62,9 +62,11 @@ public struct Attempt: Sendable {
     var challenge: String { Attempt.encode(Data(SHA256.hash(data: Data(verifier.utf8)))) }
 
     /** The page to open. */
-    public func page(device: String) -> URL {
+    public func page(device: String, email: String? = nil) -> URL {
         var parts = URLComponents(string: "\(server)/connect-app")!
-        parts.queryItems = [URLQueryItem(name: "challenge", value: challenge), URLQueryItem(name: "state", value: state), URLQueryItem(name: "device", value: device)]
+        parts.queryItems = [URLQueryItem(name: "challenge", value: challenge), URLQueryItem(name: "state", value: state), URLQueryItem(name: "device", value: device)] + (email.map { [URLQueryItem(name: "email", value: $0)] } ?? [])
+        // A plus means a space to others.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return parts.url!
     }
 

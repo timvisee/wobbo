@@ -67,7 +67,7 @@ struct WelcomeView: View {
 
     private func signIn(_ address: String) async throws {
         let attempt = Attempt(server: address)
-        let back = try await browser.authenticate(using: attempt.page(device: UIDevice.current.model), callbackURLScheme: callbackScheme)
+        let back = try await browser.authenticate(using: attempt.page(device: UIDevice.current.model, email: model.isAdding || model.ended?.server != address ? nil : model.ended?.email), callbackURLScheme: callbackScheme)
         guard let code = attempt.code(from: back) else { return error = "Signing in didn’t work. Please try again" }
         let (account, data) = try await Api.signIn(attempt, code: code, userAgent: Device.userAgent)
         try model.start(account, data)

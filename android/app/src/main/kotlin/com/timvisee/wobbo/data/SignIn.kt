@@ -73,17 +73,17 @@ suspend fun findServer(typed: String, patience: Duration = 10.seconds): FoundSer
 }
 
 /** Someone who went to the browser to sign in. The [verifier] shows that it was us who asked, like PKCE. */
-class Attempt(val server: String, val state: String, val verifier: String) {
+class Attempt(val server: String, val state: String, val verifier: String, /** Who signs in again. */ val email: String? = null) {
     /** The page to open. */
     val page: Uri
         get() = Uri.parse("$server/connect-app").buildUpon()
             .appendQueryParameter("challenge", encode(MessageDigest.getInstance("SHA-256").digest(verifier.encodeToByteArray())))
-            .appendQueryParameter("state", state).appendQueryParameter("device", Build.MODEL).build()
+            .appendQueryParameter("state", state).appendQueryParameter("device", Build.MODEL).apply { email?.let { appendQueryParameter("email", it) } }.build()
 
     companion object {
         private fun encode(bytes: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         private fun random() = encode(ByteArray(32).also(SecureRandom()::nextBytes))
-        fun to(server: String) = Attempt(server, random(), random())
+        fun to(server: String, email: String? = null) = Attempt(server, random(), random(), email)
     }
 }
 
