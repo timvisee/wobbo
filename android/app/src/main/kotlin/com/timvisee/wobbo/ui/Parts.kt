@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -159,7 +160,7 @@ fun Dot(color: Color, size: Dp = 10.dp, modifier: Modifier = Modifier) = Box(mod
 
 /** What tells a project apart: its emoji or its color. */
 @Composable
-fun ProjectMark(project: Project?, modifier: Modifier = Modifier) = Box(modifier.width(20.dp), Alignment.Center) {
+fun ProjectMark(project: Project?, modifier: Modifier = Modifier) = Box(modifier.width(20.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)), Alignment.Center) {
     val emoji = project?.look?.emoji?.takeIf { state.settings.looks }
     if (project?.isInbox == true && emoji == null) Icon(Symbol.Inbox, tones.muted, 19.dp)
     else if (emoji != null) Text(emoji, fontSize = 15.sp, maxLines = 1) else Dot(colorNamed(project?.color))

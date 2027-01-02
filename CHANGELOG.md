@@ -29,6 +29,7 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Undoing *Stop waiting* works for a task in a project that you aren't in.
 - Merging a project that you have twice leaves archived sections in the archive, and needs a recent sync of your own.
 - Guests and wall displays no longer get completed tasks of archived sections.
+- Android: the description of a task is visible again while you type it. In 0.1.2 it had no height.
 - Android: after changing the look for everyone, *Undo* could lose your own picture.
 - iOS: menus are readable with a dark background in the light theme.
 - iOS: tapping a task twice in a widget could complete the next time of it too.

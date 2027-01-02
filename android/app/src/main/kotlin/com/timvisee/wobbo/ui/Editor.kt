@@ -515,12 +515,12 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
     }
 }
 
-/** Text of several lines, which continues lists. */
 /** For suggesting other tasks after `&`. */
 data class Mentions(val projectId: String, val self: String? = null)
 
+/** Text of several lines, which continues lists. Say so when its height is limited. */
 @Composable
-fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium, mentions: Mentions? = null) = Column(modifier) {
+fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null, onFocus: (Boolean) -> Unit = {}, style: TextStyle = type.bodyMedium, mentions: Mentions? = null, isLimited: Boolean = false) = Column(modifier) {
     val tones = tones
     // A new field tells that it has no focus yet, which doesn't mean that someone left it.
     var had by remember { mutableStateOf(false) }
@@ -540,7 +540,8 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
     }
     BasicTextField(
         field.state,
-        Modifier.weight(1f, false).fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused || had) onFocus(it.isFocused); had = it.isFocused }.semantics { contentDescription = hint },
+        // Leaves room for what is suggested. Without a limit to its height there would be nothing to share.
+        (if (isLimited) Modifier.weight(1f, false) else Modifier).fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused || had) onFocus(it.isFocused); had = it.isFocused }.semantics { contentDescription = hint },
         textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         inputTransformation = change,
         decorator = { inner ->

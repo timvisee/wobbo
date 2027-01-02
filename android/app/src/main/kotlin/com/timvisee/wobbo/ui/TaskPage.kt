@@ -246,7 +246,7 @@ private fun TaskContent(task: Task) {
         }
         Line()
         Row(Modifier.background(tones.background).navigationBarsPadding().padding(horizontal = sides()).padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).clip(shapes.large).background(tones.hover).padding(horizontal = 14.dp, vertical = 11.dp).heightIn(max = 130.dp)) { MultilineField(comment, { comment = it }, "Comment", Modifier.fillMaxWidth(), mentions = Mentions(task.projectId, task.id)) }
+            Box(Modifier.weight(1f).clip(shapes.large).background(tones.hover).padding(horizontal = 14.dp, vertical = 11.dp).heightIn(max = 130.dp)) { MultilineField(comment, { comment = it }, "Comment", Modifier.fillMaxWidth(), isLimited = true, mentions = Mentions(task.projectId, task.id)) }
             if (comment.isNotBlank()) Box(
                 Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tones.accent).clickable(role = Role.Button) {
                     ui.actions.addComment(task, comment.trim())

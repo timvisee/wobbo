@@ -189,6 +189,18 @@ class PagesTest {
         assertTrue(server.changes.isEmpty())
     }
 
+    /** It can have the focus and a text without any height. */
+    private fun assertFieldShows() = compose.onNode(isFocused()).fetchSemanticsNode().size.let { assertTrue("$it", it.height > 15) }
+
+    @Test
+    fun `a task without a description can get one`() {
+        open("/task/parts")
+        waitFor("Add subtask")
+        compose.onNodeWithContentDescription("Description").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        assertFieldShows()
+    }
+
     @Test
     fun `asking for the description goes on typing there`() {
         open("/today")
@@ -196,6 +208,7 @@ class PagesTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Description").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Description").performClick()
         compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasContentDescription("Description")).fetchSemanticsNodes().isNotEmpty() }
+        assertFieldShows()
     }
 
     @Test
@@ -224,6 +237,7 @@ class PagesTest {
         compose.waitUntil(5000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(isFocused()).performTextInput(" too")
         waitFor("https://example.com/oven too")
+        assertFieldShows()
     }
 
     @Test
@@ -240,6 +254,7 @@ class PagesTest {
         waitFor("Look at it")
         compose.onNodeWithText("Look at it").performClick()
         compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasContentDescription("Description")).fetchSemanticsNodes().isNotEmpty() }
+        assertFieldShows()
     }
 
     @Test
