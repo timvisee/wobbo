@@ -8,6 +8,9 @@ A todo app for yourself, your household or your team, that you host yourself.
 
 </div>
 
+> [!NOTE]
+> Wobbo is still in development. Things may break until the first stable version, so keep backups.
+
 <a href="https://wobbo.app/tour/#workshop"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/dark.png"><img src="docs/images/board.png" alt="A trip as a board"></picture></a>
 
 Wobbo keeps your tasks on your own server, and works on your computer and phone,

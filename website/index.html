@@ -37,7 +37,7 @@
 <h1>Hi, I’m Wobbo.<br>I keep the list.</h1>
 <p class="lead">You decide what to do today, and I remember the rest. For yourself, your household or your team.</p>
 <!-- The main button. Make this “Create an account” once there is a public server. -->
-<div class="buttons"><a class="button" href="tour/">Take the tour</a><a class="button plain" href="self-host/">Run it yourself</a></div>
+<div class="buttons"><a class="button" href="tour/">Take the tour</a><a class="button plain" href="self-host/">Run it yourself</a><p class="in-development-label"><a href="#home">In development</a></p></div>
 </div></div>
 <svg class="face" id="face" viewBox="0 0 860 600" aria-hidden="true">
 <ellipse class="cheek" cx="118" cy="372" rx="74" ry="50"/><ellipse class="cheek" cx="742" cy="372" rx="74" ry="50"/>
@@ -97,9 +97,10 @@
 <div class="tablet"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/wall-dark.webp"><img class="" src="assets/wall.webp" width="1280" height="800" alt="The wall display, with the tasks of today for each person and the days ahead" loading="lazy"></picture></div>
 </div></section>
 
-<section class="home"><div class="wide pair">
+<section class="home" id="home"><div class="wide pair">
 <div class="text"><h2>I live at your place</h2><p>Your tasks stay on your own server, not on mine. I’m open source, so you can see everything I do. To look around first, run this. Nothing is kept when you stop it:</p>
 <div class="code"><pre><code>docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo</code></pre><button type="button" data-copy>Copy</button></div>
+<p class="in-development"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.6v.1M10.3 4.2 2.9 17.3a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>I’m still in development, so things may break until my first stable version. Keep backups.</span></p>
 <div class="buttons"><a class="button" href="self-host/">Set it up for real</a></div></div>
 <dl class="facts">
 <div><dt>One program</dt><dd>With SQLite there is nothing else to run. PostgreSQL works too.</dd></div>

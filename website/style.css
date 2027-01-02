@@ -190,6 +190,16 @@ dd { margin: 3px 0 0; }
 .way { opacity: 0.3; }
 .land, footer { --near: light-dark(#2f7059, #141f3a); }
 .stars { display: none; }
+/* Until the first stable version. To remove it, search for "in-development", also in the pages. */
+.in-development-label { flex: 0 0 100%; margin-top: 0.25rem; font-size: 0.9375rem; font-weight: 600; }
+.in-development-label a { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.3125rem 0.8125rem; border-radius: 99px; text-decoration: none; background: color-mix(in srgb, currentColor 11%, transparent); transition: background 0.2s; }
+.in-development-label a:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.in-development-label a::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #ffc94d; box-shadow: 0 0 0 0.1875rem color-mix(in srgb, currentColor 14%, transparent); }
+.in-development { display: flex; gap: 0.75rem; align-items: center; width: fit-content; margin-top: 1.125rem; padding: 0.75rem 1rem; border-radius: 1rem; background: light-dark(#ffe9bd, #43320f); color: light-dark(#4a3206, #ffe3a6); font-size: 1rem; line-height: 1.4; }
+.in-development svg { width: 1.5rem; flex: none; }
+.home .text .in-development { background: #ffc94d1f; color: #ffdc94; }
+section > .wide > .in-development { margin: 0 0 2.5rem; }
+
 @media (prefers-color-scheme: dark) { .stars { display: block; } }
 footer { background: var(--near); color: #eef6f0; padding-block: 1.75rem 2.5rem; }
 footer .wide { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; align-items: center; }

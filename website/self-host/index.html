@@ -34,7 +34,8 @@
 <img class="wobble" src="../assets/wobbo-hello.svg" width="290" height="290" alt=""></div></div>
 </header>
 <main id="main">
-<section><ol class="wide steps">
+<section><div class="wide"><p class="in-development"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16.6v.1M10.3 4.2 2.9 17.3a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>I’m still in development, so things may break until my first stable version. Keep backups.</span></p></div>
+<ol class="wide steps">
 <li><div><h2>Look around</h2><p>Open <code>localhost:8080</code> and create an account. Everything is gone once you stop it.</p></div>
 <div><div class="code"><pre><code>docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo</code></pre><button type="button" data-copy>Copy</button></div><p>Or start with examples in it. This prints three accounts to sign in with:</p><div class="code"><pre><code>docker run --rm -it -p 127.0.0.1:8080:8080 timvisee/wobbo sh -c 'wobbo demo &amp;&amp; exec wobbo'</code></pre><button type="button" data-copy>Copy</button></div></div></li>
 <li><div><h2>Set it up for real</h2><p>In a new directory, with Docker Compose. This runs me with PostgreSQL, keeps everything in volumes, and makes a backup every day.</p></div>
@@ -52,7 +53,6 @@ docker compose up -d</code></pre><button type="button" data-copy>Copy</button></
 </dl></li>
 </ol></section>
 <section class="tinted"><div class="wide"><h2>Good to know</h2><ul class="more">
-<li><h3>I’m still young</h3><p>These are my first versions. Keep backups, and look at <a href="https://github.com/timvisee/wobbo/blob/master/CHANGELOG.md">what changed</a> before you upgrade.</p></li>
 <li><h3>Small computers are fine</h3><p>The image also works on a Raspberry Pi with a 64-bit system, and on other ARM machines.</p></li>
 <li><h3>Rather not run a server?</h3><p>There is no hosted version yet. If there will be one, you’ll find it on this website.</p></li>
 </ul></div></section>
