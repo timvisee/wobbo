@@ -25,6 +25,11 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 ### Fixed
 
 - Planning your day: a card that you were swiping could disappear when something got in between, such as a screenshot.
+- Undoing a completed repeating task makes tasks wait for it again, also in projects that you aren't in.
+- Undoing *Stop waiting* works for a task in a project that you aren't in.
+- Merging a project that you have twice leaves archived sections in the archive, and needs a recent sync of your own.
+- Guests and wall displays no longer get completed tasks of archived sections.
+- Android: after changing the look for everyone, *Undo* could lose your own picture.
 - iOS: menus are readable with a dark background in the light theme.
 - iOS: tapping a task twice in a widget could complete the next time of it too.
 - iOS: a time with digits such as ٥ could close the app.

@@ -130,6 +130,8 @@ test('works without a server, and catches up exactly once', async ({ app, connec
   await page.keyboard.press('Enter')
   await expect(app.dialog.getByText('Ask neighbor')).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(app.dialog).toHaveCount(0)
+  await expect(page).not.toHaveURL(/task=/)
   await expect(tab.page.getByRole('link', { name: 'Garden' })).toBeVisible()
   await tab.page.close()
 

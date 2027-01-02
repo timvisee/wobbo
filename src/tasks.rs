@@ -805,10 +805,25 @@ impl TaskInput {
         if let Some(waits_for) = self.waits_for {
             task.waits_for = waits_for;
         }
+        let former: Option<String> =
+            sqlx::query_scalar("SELECT waited_for FROM tasks WHERE id = $1")
+                .bind(&task.id)
+                .fetch_optional(&mut *conn)
+                .await?
+                .flatten();
+        if explicit_wait && waited_for.is_some() && task.waits_for != waited_for {
+            sqlx::query("UPDATE tasks SET waited_for = $1 WHERE id = $2")
+                .bind(&waited_for)
+                .bind(&task.id)
+                .execute(&mut *conn)
+                .await?;
+        }
         if let Some(other) = &task.waits_for {
             // Being gone is as good as done. Someone else may have chosen one that
-            // this user can't see, which stays.
-            let known = task.waits_for == waited_for || find(conn, user_id, other).await.is_ok();
+            // this user can't see, which stays, and can be put back.
+            let known = task.waits_for == waited_for
+                || task.waits_for == former
+                || find(conn, user_id, other).await.is_ok();
             let parent_id = task.parent_id.as_deref();
             let problem = match known {
                 true => waiting::problem(conn, &task.id, parent_id, other).await?,
@@ -1342,9 +1357,21 @@ impl Task {
 
 /// Remember that a task was completed, for statistics.
 pub async fn insert_completion(conn: &mut Conn, user_id: &str, task: &Task, at: i64) -> Result<()> {
+    insert_completion_after(conn, user_id, task, at, None).await
+}
+
+/// Also remember how a repeating task was before it moved on.
+pub async fn insert_completion_after(
+    conn: &mut Conn,
+    user_id: &str,
+    task: &Task,
+    at: i64,
+    before: Option<&ReopenDetails>,
+) -> Result<()> {
+    let before = before.map(serde_json::to_string).transpose()?;
     sqlx::query(
-        "INSERT INTO completions (id, user_id, task_id, project_id, due_date, completed_at)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO completions (id, user_id, task_id, project_id, due_date, completed_at, before)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(new_id())
     .bind(user_id)
@@ -1352,6 +1379,7 @@ pub async fn insert_completion(conn: &mut Conn, user_id: &str, task: &Task, at: 
     .bind(&task.project_id)
     .bind(&task.due_date)
     .bind(at)
+    .bind(before)
     .execute(conn)
     .await?;
     Ok(())
@@ -1436,9 +1464,11 @@ pub async fn complete(
     } else {
         (task, happened(input.at))
     };
-    finish(&mut tx, &task, today, at).await?;
+    let before = before_moving_on(&mut tx, &task).await?;
+    let next = finish(&mut tx, &task, today, at).await?;
     // Subtasks that were completed along with it don't count separately.
-    insert_completion(&mut tx, &user.id, &task, at).await?;
+    let before = next.is_some().then_some(&before);
+    insert_completion_after(&mut tx, &user.id, &task, at, before).await?;
     tx.commit().await?;
     app.notify_project(&task.project_id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -1595,14 +1625,29 @@ pub async fn reopen(
     let mut tx = app.write().await?;
     let task = find(&mut tx, &user.id, &id).await?;
     if let (Some(due_date), None) = (&input.due_date, task.completed_at) {
+        let before: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT before FROM completions WHERE task_id = $1 AND due_date = $2
+             ORDER BY completed_at DESC",
+        )
+        .bind(&id)
+        .bind(due_date)
+        .fetch_all(&mut *tx)
+        .await?;
         let undone = sqlx::query("DELETE FROM completions WHERE task_id = $1 AND due_date = $2")
             .bind(&id)
             .bind(due_date)
             .execute(&mut *tx)
             .await?;
         if undone.rows_affected() > 0 && task.recurrence.is_some() {
-            let body = body.map(|Json(body)| body).unwrap_or_default();
-            go_back(&mut tx, Some(&user.id), &task, due_date, body).await?;
+            let before: ReopenDetails = match before.into_iter().flatten().next() {
+                Some(before) => serde_json::from_str(&before)?,
+                None => ReopenDetails::default(),
+            };
+            let released = before.released.clone();
+            let details = body.map_or(before, |Json(body)| body);
+            go_back(&mut tx, Some(&user.id), &task, due_date, details).await?;
+            // Also in projects that this user isn't in.
+            waiting::wait_again(&mut tx, None, &released).await?;
         }
         tx.commit().await?;
         app.notify_project(&task.project_id).await?;

@@ -418,8 +418,9 @@ class Actions(private val space: Space) {
         // The same as the others isn't a look of their own.
         if (!onlyMe) saveShared(look, picture) else if (look == before) dropOwn() else saveOwn(look, picture)
         // The server only keeps the pictures in use, so those can't come back.
-        val lost = listOfNotNull(own?.image.takeIf { project.ownLook }, before?.image.takeIf { !onlyMe }) - listOfNotNull(look?.image).toSet()
-        if (lost.isNotEmpty()) return tell("Look saved")
+        // Their own picture becomes that of everyone, and would go with it.
+        val lost = (project.ownLook && own?.image != null && (!onlyMe || own.image != look?.image)) || (!onlyMe && before?.image != null && before.image != look?.image)
+        if (lost) return tell("Look saved")
         tell("Look saved") {
             if (!onlyMe) saveShared(before)
             if (project.ownLook) saveOwn(own) else if (onlyMe) dropOwn()

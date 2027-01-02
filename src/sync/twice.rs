@@ -14,7 +14,8 @@ pub(super) struct Shared {
     sync_id: String,
     account_id: String,
     created_at: i64,
-    /// Whether it's the same as there, without tasks that are only here.
+    /// Whether it's the same as there, without open tasks that are only here. Those who
+    /// join can see comments and completed ones that are.
     same: i64,
 }
 
@@ -171,7 +172,8 @@ pub async fn find_doubles(conn: &mut Conn, user_id: &str) -> Result<Vec<Double>>
     .bind(user_id)
     .fetch_all(&mut *conn)
     .await?;
-    // Those that they aren't in yet. Who started last is asked, and not both.
+    // Those that they aren't in yet. Who started last is asked, and not both. Only when
+    // their own sync is recent, as they can have been removed there since.
     let mine: Vec<(String, String, String, i64)> = sqlx::query_as(
         "SELECT DISTINCT o.remote_id, o.project_id, s.account_id, s.created_at
          FROM account_syncs s
@@ -181,9 +183,11 @@ pub async fn find_doubles(conn: &mut Conn, user_id: &str) -> Result<Vec<Double>>
          JOIN sync_projects t ON t.remote_id = o.remote_id AND t.sync_id <> s.id
             AND t.included = 1 AND t.project_id <> o.project_id
          WHERE s.user_id = $1 AND s.address IS NULL
+            AND s.state = 'on' AND s.problem IS NULL AND s.synced_at >= $2
          ORDER BY o.project_id",
     )
     .bind(user_id)
+    .bind(now() - RECENT_MS)
     .fetch_all(&mut *conn)
     .await?;
     for (remote_id, project_id, account_id, created_at) in mine {
@@ -417,12 +421,13 @@ impl<'a> Merging<'a> {
 
     /// The same sections there, which are added for tasks that need them.
     async fn sections(&self, conn: &mut Conn, mine: &[Task]) -> Result<HashMap<String, String>> {
-        let load = "SELECT id, name FROM sections WHERE project_id = $1 ORDER BY position, id";
-        let others: Vec<(String, String)> = sqlx::query_as(load)
+        let load =
+            "SELECT id, name, archived FROM sections WHERE project_id = $1 ORDER BY position, id";
+        let others: Vec<(String, String, i64)> = sqlx::query_as(load)
             .bind(self.into)
             .fetch_all(&mut *conn)
             .await?;
-        let ours: Vec<(String, String)> = sqlx::query_as(load)
+        let ours: Vec<(String, String, i64)> = sqlx::query_as(load)
             .bind(self.from)
             .fetch_all(&mut *conn)
             .await?;
@@ -439,22 +444,26 @@ impl<'a> Merging<'a> {
         .await?;
         let synced: HashMap<String, String> = synced.into_iter().collect();
         let mut sections = HashMap::new();
-        for (id, name) in ours {
-            let same = others.iter().find(|(_, other)| *other == name);
+        for (id, name, archived) in ours {
+            // Tasks don't come back from the archive, or disappear in it.
+            let same = others
+                .iter()
+                .find(|(_, other, other_archived)| *other == name && *other_archived == archived);
             let other = if let Some(other) = synced.get(&id) {
                 other.clone()
-            } else if let Some((other, _)) = same {
+            } else if let Some((other, ..)) = same {
                 other.clone()
             } else if mine.iter().any(|t| t.section_id.as_ref() == Some(&id)) {
                 let new = new_id();
                 sqlx::query(
-                    "INSERT INTO sections (id, project_id, name, position)
-                     SELECT $1, $2, $3, COALESCE(MAX(position), 0) + 1 FROM sections
+                    "INSERT INTO sections (id, project_id, name, archived, position)
+                     SELECT $1, $2, $3, $4, COALESCE(MAX(position), 0) + 1 FROM sections
                      WHERE project_id = $2",
                 )
                 .bind(&new)
                 .bind(self.into)
                 .bind(&name)
+                .bind(archived)
                 .execute(&mut *conn)
                 .await?;
                 new

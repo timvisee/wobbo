@@ -104,7 +104,11 @@ export class App {
   }
   row = (text: string) => this.page.locator('main [data-task]').filter({ hasText: text })
   nameOf = (text: string) => this.row(text).locator('[data-open]').first()
-  undo = () => this.page.getByRole('button', { name: 'Undo' }).last().click()
+  async undo() {
+    // Right after a dialog closes, only messages from before it are there.
+    await this.page.waitForTimeout(150)
+    await this.page.getByRole('button', { name: 'Undo' }).last().click()
+  }
 
   async quickAdd(...texts: string[]) {
     await this.page.keyboard.press('q')

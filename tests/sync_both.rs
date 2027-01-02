@@ -1483,6 +1483,14 @@ async fn merges_a_project_that_is_here_twice() {
     let beds = ben.ok("POST", &path, json!({ "name": "Beds" })).await;
     let dig = json!({ "content": "Dig", "project_id": own, "section_id": beds["id"] });
     let dig = ben.ok("POST", "/tasks", dig).await;
+    // Stays away, also when the other has an open section with this name.
+    let old = ben.ok("POST", &path, json!({ "name": "Old" })).await;
+    let bury = json!({ "content": "Bury", "project_id": own, "section_id": old["id"] });
+    ben.ok("POST", "/tasks", bury).await;
+    let old = format!("/sections/{}", old["id"].as_str().unwrap());
+    ben.ok("PATCH", &old, json!({ "archived": true })).await;
+    let theirs = format!("/projects/{garden}/sections");
+    anna.ok("POST", &theirs, json!({ "name": "Old" })).await;
     let rake = task(&mut ben, "Rake").await["id"].clone();
     for (name, parent) in [("In dig", &dig["id"]), ("In rake", &rake)] {
         let new = json!({ "content": name, "parent_id": parent, "waits_for": null });
@@ -1507,7 +1515,7 @@ async fn merges_a_project_that_is_here_twice() {
     assert_eq!(anna.state().await["doubles"], json!([]));
     let merge = json!({ "project_id": own, "into": garden });
     anna.err("POST", "/me/doubles", merge.clone(), 400).await;
-    let expected = json!({ "moved": 3, "same": 2, "left": 1, "comments": 1 });
+    let expected = json!({ "moved": 4, "same": 2, "left": 1, "comments": 1 });
     let mut preview = merge.clone();
     preview["preview"] = json!(true);
     assert_eq!(ben.ok("POST", "/me/doubles", preview).await, expected);
@@ -1527,7 +1535,9 @@ async fn merges_a_project_that_is_here_twice() {
         names.sort();
         assert_eq!(
             names,
-            ["Dig", "In dig", "In rake", "Rake", "Secret", "Water"]
+            [
+                "Bury", "Dig", "In dig", "In rake", "Rake", "Secret", "Water"
+            ]
         );
         let rake = task(&mut anna, "Rake").await;
         let dig = task(&mut anna, "Dig").await;
@@ -1539,6 +1549,12 @@ async fn merges_a_project_that_is_here_twice() {
         let sections = state["sections"].as_array().unwrap();
         let beds = sections.iter().find(|s| s["name"] == "Beds").unwrap();
         assert_eq!(dig["section_id"], beds["id"]);
+        let bury = task(&mut anna, "Bury").await["section_id"].clone();
+        let old = sections.iter().find(|s| s["id"] == bury).unwrap();
+        assert_eq!(
+            (&old["name"], &old["archived"]),
+            (&json!("Old"), &json!(true))
+        );
         let path = format!("/tasks/{}/comments", rake["id"].as_str().unwrap());
         let comments = anna.ok("GET", &path, Value::Null).await;
         assert_eq!(comments[0]["content"], "With the big one");
@@ -1592,6 +1608,18 @@ async fn merges_without_an_invite_and_goes_on_both_ways() {
     assert_eq!(anna.state().await["doubles"], json!([]));
     let double = ben.state().await["doubles"][0].clone();
     assert_eq!(double["other_id"], garden);
+    // Ben can have been removed there since.
+    let synced_at: i64 = sqlx::query_scalar("SELECT MAX(synced_at) FROM account_syncs")
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let set = "UPDATE account_syncs SET synced_at = $1 WHERE created_at =
+        (SELECT MAX(created_at) FROM account_syncs)";
+    for (at, count) in [(1, 0), (synced_at, 1)] {
+        sqlx::query(set).bind(at).execute(&app.db).await.unwrap();
+        let doubles = ben.state().await["doubles"].clone();
+        assert_eq!(doubles.as_array().unwrap().len(), count);
+    }
     other.log();
 
     let keep = json!({ "project_id": double["project_id"], "into": garden });

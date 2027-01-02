@@ -83,7 +83,7 @@
     event.preventDefault()
     const next = result($state.snapshot(look) as Look)
     const current = onlyMe ? project.look : sharedLook(project)
-    if (!same(next, result(filled(current))) || (together && !onlyMe && project.own_look)) void setLook(project, next, onlyMe, next?.image ? added[next.image] : undefined)
+    if (!same(next, result(filled(current))) || (!onlyMe && project.own_look)) void setLook(project, next, onlyMe, next?.image ? added[next.image] : undefined)
     onclose()
   }
 </script>

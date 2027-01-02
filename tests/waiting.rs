@@ -239,6 +239,11 @@ async fn for_tasks_that_someone_can_see() {
     ben.ok("PATCH", &path, json!({ "priority": 1, "waits_for": first }))
         .await;
     assert_eq!(waits(&mut ben, &second).await, first);
+    // Also when undoing that it no longer waits.
+    ben.ok("PATCH", &path, json!({ "waits_for": null })).await;
+    assert_eq!(waits(&mut ben, &second).await, NONE);
+    wait(&mut ben, &second, &first).await;
+    assert_eq!(waits(&mut ben, &second).await, first);
     wait(&mut anna, &second, &secret).await;
     let activity = ben.ok("GET", &format!("{path}/activity"), NONE).await;
     assert!(!activity.to_string().contains("Secret"), "{activity}");
@@ -406,6 +411,11 @@ async fn archived_sections_are_left_out() {
     let sub = anna
         .task(json!({ "content": "Front", "parent_id": task }))
         .await;
+    let done = json!({ "content": "Dig", "project_id": project, "section_id": section });
+    let done = anna.task(done).await;
+    let complete = format!("/tasks/{done}/complete");
+    anna.ok("POST", &complete, json!({ "today": "2027-01-01" }))
+        .await;
     let calendar = anna.ok("POST", "/me/calendar", NONE).await;
     let calendar = calendar["path"].as_str().unwrap().to_owned();
     let feed = async || {
@@ -414,7 +424,7 @@ async fn archived_sections_are_left_out() {
         let body = response.into_body().collect().await.unwrap().to_bytes();
         String::from_utf8(body.to_vec()).unwrap()
     };
-    let link = json!({ "name": "Neighbors", "view": true });
+    let link = json!({ "name": "Neighbors", "view": true, "done": true });
     let links = format!("/projects/{project}/links");
     let guests = format!("/shared/{}", token(&anna.ok("POST", &links, link).await));
     assert!(feed().await.contains("Mow"));
@@ -472,4 +482,33 @@ async fn names_with_links_to_other_tasks() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let text = String::from_utf8(body.to_vec()).unwrap();
     assert!(text.contains("SUMMARY:Ask about Buy paint today"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn undoing_reaches_projects_of_others() {
+    let server = server().await;
+    let mut anna = server.register("anna", None).await;
+    let link = anna.ok("POST", "/invites", NONE).await;
+    let mut ben = server.register("ben", Some(&token(&link))).await;
+    let project = anna.project("Home").await;
+    let members = format!("/projects/{project}/members");
+    anna.ok("POST", &members, json!({ "email": "ben@example.com" }))
+        .await;
+    let bins = json!({ "content": "Bins", "project_id": project, "due_date": "2027-01-01", "recurrence": "FREQ=WEEKLY" });
+    let bins = anna.task(bins).await;
+    let own = ben
+        .task(json!({ "content": "Clean them", "waits_for": bins }))
+        .await;
+    let path = format!("/tasks/{bins}");
+    let complete = json!({ "today": "2027-01-01", "due_date": "2027-01-01" });
+    // Without knowing about the other task, and like the API without any details.
+    for details in [json!({ "released": [] }), NONE] {
+        anna.ok("POST", &format!("{path}/complete"), complete.clone())
+            .await;
+        assert_eq!(waits(&mut ben, &own).await, NONE);
+        let undo = format!("{path}/reopen?due_date=2027-01-01");
+        anna.ok("POST", &undo, details).await;
+        assert_eq!(anna.find(&bins).await.unwrap()["due_date"], "2027-01-01");
+        assert_eq!(waits(&mut ben, &own).await, bins);
+    }
 }

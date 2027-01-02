@@ -171,8 +171,8 @@ pub async fn hidden(conn: &mut Conn, user_id: &str, today: &str) -> Result<HashS
             JOIN project_members m ON m.project_id = t.project_id AND m.user_id = $1
             LEFT JOIN tasks other ON other.id = t.waits_for AND other.completed_at IS NULL
             LEFT JOIN sections s ON s.id = t.section_id
-            WHERE t.completed_at IS NULL
-                AND (t.wait_until > $2 OR other.id IS NOT NULL OR s.archived = 1)
+            WHERE s.archived = 1 OR (t.completed_at IS NULL
+                AND (t.wait_until > $2 OR other.id IS NOT NULL))
             UNION SELECT child.id FROM tasks child JOIN waiting ON child.parent_id = waiting.id
          ) SELECT id FROM waiting",
     )

@@ -907,12 +907,13 @@ async fn section_at(
     place.clone().ok_or_else(unknown)
 }
 
-/// Add a section, or find the one with this name.
+/// Add a section, or find the one with this name. Tasks would be hidden in an archived one.
 pub async fn section(conn: &mut Conn, project_id: &str, name: &str, reuse: bool) -> Result<String> {
     let name = clean_text(name, "Section name", 120)?;
     if reuse {
         let found: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM sections WHERE project_id = $1 AND name = $2 ORDER BY position LIMIT 1",
+            "SELECT id FROM sections WHERE project_id = $1 AND name = $2 AND archived = 0
+             ORDER BY position LIMIT 1",
         )
         .bind(project_id)
         .bind(&name)

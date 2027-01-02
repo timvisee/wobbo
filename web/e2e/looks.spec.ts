@@ -66,7 +66,7 @@ test('gives a project a look that everyone sees', async ({ app, browser }) => {
 })
 
 test('has another look for one person', async ({ app, browser }) => {
-  const { page, dialog } = app
+  const { dialog } = app
   const { id } = await app.api('POST', '/projects', { name: 'House', color: 'teal', layout: 'list' })
   await app.api('PUT', `/projects/${id}/look`, { look: { tint: 'pink', header: 'hills' } })
   const { token } = await app.api('POST', `/projects/${id}/invites`)
