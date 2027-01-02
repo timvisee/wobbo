@@ -13,8 +13,9 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Changing a template goes on from any device, and its tasks stay out of your lists there.
 - Sharing a project says right below the field what is wrong with an address.
 - Phones: messages no longer cover the name of an open task.
-- Android: the keyboard comes back after choosing a date or priority for a new task, and adding a list can be undone.
-- Android: search can show everything that it finds.
+- `Ctrl A` selects all tasks on the page, once you selected one.
+- Search can show everything that it finds, and adding a pasted list can be undone.
+- Android: the keyboard comes back after choosing a date or priority for a new task, and *Add* stays visible when the phone is on its side.
 - iOS: a task that waits for another one shows that at the top, and a tap opens the other task.
 - iOS: the menu of a project starts with what you use most.
 - iOS: a comment that you didn't send yet is kept, also when the app closes.
@@ -39,6 +40,9 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Merging a project that you have twice leaves archived sections in the archive, and needs a recent sync of your own.
 - *Delete all* deletes all completed tasks, and not only the last 200.
 - Undoing a repeating task keeps what someone else completed after it.
+- A template that you are changing no longer goes to another account while syncing, and you can keep it as a project when the template is gone.
+- Importing a file again leaves tasks alone that you stopped waiting with.
+- Deleting and restoring many tasks at once is faster.
 - Links to other tasks go to the copy after using a template, copying a task, importing or merging, and importing keeps waiting for tasks in other projects.
 - Typing `#`, `/` or `+` works when two projects, sections or people have the same name.
 - The `z` key right after completing a task undoes that one, and not the one before.

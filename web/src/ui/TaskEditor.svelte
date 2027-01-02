@@ -46,7 +46,7 @@
   import { onListEnter, styles } from '../lib/prose'
   import { fitting } from '../lib/references'
   import { parse } from '../lib/quickadd'
-  import { addTask, addTasks } from '../lib/actions'
+  import { addTask, addTasks, takeBack } from '../lib/actions'
   import { openTask } from '../lib/router.svelte'
   import { inbox, isShared, membersOf, parseContext, person, project, store, task as findTask } from '../lib/store.svelte'
   import { announce, toast } from '../lib/toasts.svelte'
@@ -233,7 +233,7 @@
     const tasks = addTasks(inputs)
     onadded?.(tasks)
     reset()
-    toast(`${inputs.length} tasks added`, { icon: 'plus' })
+    toast(`${inputs.length} tasks added`, { icon: 'plus', undo: () => takeBack(tasks.map(({ id }) => id)) })
   }
 </script>
 

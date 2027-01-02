@@ -88,6 +88,8 @@ test('a pasted list becomes separate tasks', async ({ app }) => {
   await app.dialog.getByRole('button', { name: 'Add 3 tasks' }).click()
   await app.saved((state) => state.tasks.length).toBe(3)
   expect(await app.task('Beta')).toMatchObject({ priority: 2 })
+  await app.undo()
+  await app.saved((state) => state.tasks.length).toBe(0)
 })
 
 test('details can be typed while editing', async ({ app }) => {

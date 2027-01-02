@@ -475,6 +475,7 @@ struct Step {
                 fresh.comments = state.data.comments
                 tag = answer.tag
                 show(fresh)
+                followOrigins(fresh)
                 if user.name != account.name || user.email != account.email {
                     account.name = user.name
                     account.email = user.email

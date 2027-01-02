@@ -148,6 +148,8 @@ class PagesTest {
         open("/project/home")
         compose.onNodeWithContentDescription("View").performClick()
         waitFor("Show waiting tasks")
+        // Or it answers with the view from before.
+        server.close()
         compose.onNodeWithText("Show waiting tasks").performClick()
         compose.onNodeWithText("Show completed tasks").performClick()
         // Only asked while those are shown, so the sheet knows.

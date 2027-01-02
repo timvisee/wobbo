@@ -264,7 +264,11 @@ pub async fn changes(
         .filter(|cursor| restored.is_none_or(|restored| cursor.seq > restored));
 
     let projects = projects::load_shared(&mut tx, user_id).await?;
-    let projects: Vec<_> = projects.into_iter().filter(|p| key.allows(&p.id)).collect();
+    // Not those that are only there to change a template.
+    let projects: Vec<_> = projects
+        .into_iter()
+        .filter(|p| key.allows(&p.id) && p.editing.is_none())
+        .collect();
     let ids: BTreeSet<String> = projects.iter().map(|project| project.id.clone()).collect();
     let mut follows = all_follows(&mut tx, user_id).await?;
     let mut list = vec![];

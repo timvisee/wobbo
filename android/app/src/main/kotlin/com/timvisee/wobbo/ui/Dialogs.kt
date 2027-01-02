@@ -618,7 +618,21 @@ fun TemplateBanner(project: Project) {
     val ui = ui
     val state = state
     val origin = ui.origins[project.id]?.takeIf { it.editing } ?: return
-    val template = state.data.templates.find { it.id == origin.template } ?: return
+    val template = state.data.templates.find { it.id == origin.template }
+    if (template == null) return Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(shapes.large).background(tones.accentSoft).padding(14.dp), Arrangement.spacedBy(9.dp)) {
+        Text("The template that you were editing is gone.", style = type.titleSmall)
+        Text("You can go on with this as a project.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button("Keep the project", kind = Weight.Primary) {
+                ui.origins[project.id] = null
+                if (project.editing != null) ui.actions.update(project, jsonOf("editing" to null))
+            }
+            Button("Delete it", kind = Weight.Quiet) {
+                ui.actions.deleteWithUndo(project)
+                ui.leave("/project/${project.id}")
+            }
+        }
+    }
     fun done() {
         ui.actions.delete(project)
         ui.origins[project.id] = null

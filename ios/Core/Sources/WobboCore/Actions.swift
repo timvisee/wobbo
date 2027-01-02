@@ -129,6 +129,11 @@ extension Space {
         tell("Restored to \(state.project(tasks[0].projectId)?.name ?? "its project")")
     }
 
+    /** Delete what was only just added. */
+    public func takeBack(_ ids: [String]) {
+        change(ids.filter { state.task($0) != nil }.map { id in Step(method: "DELETE", path: "/tasks/\(id)") { $0.removing(id) } })
+    }
+
     public func delete(_ tasks: [Task]) {
         let data = state.data
         let included = data.withoutSubtasks(tasks)

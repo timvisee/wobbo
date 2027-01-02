@@ -58,6 +58,8 @@ struct QuickAddSheet: View {
     /** Whether what is kept is from here, when it started with a text. */
     @State private var isMine = false
     @State private var added = 0
+    /** A list that was added last. */
+    @State private var batch: [String] = []
     /** The last one, and where it went. */
     @State private var last: (id: String, place: String)?
     /** Until when the last one doesn’t show up. */
@@ -135,9 +137,16 @@ struct QuickAddSheet: View {
             .scrollIndicators(.hidden)
             HStack(spacing: 14) {
                 Button(added > 0 && draft.isEmpty ? "Done" : "Cancel", action: cancel).accessibilityIdentifier("cancel-task")
-                if added > 0 { 
+                if added > 0 {
                     let text = Label("\(added == 1 ? "Added" : "\(added) added")\(last.map { $0.place } ?? "")\(hidden.isEmpty ? "" : ", hidden \(hidden)")", systemImage: "checkmark").type(.footnote).lineLimit(1)
                     if let last { Button { show(last.id) } label: { text }.accessibilityHint("Opens the task") } else { text.foregroundStyle(.secondary) }
+                    if !batch.isEmpty {
+                        Button("Undo") {
+                            space.takeBack(batch)
+                            added -= batch.count
+                            batch = []
+                        }.type(.footnote)
+                    }
                 }
                 Spacer()
                 Button(pasted.isEmpty ? "Add" : "Add \(pasted.count) tasks", action: save).buttonStyle(.borderedProminent).foregroundStyle(isReady(parsed) ? tones.onAccent : tones.muted).disabled(!isReady(parsed)).accessibilityIdentifier("save-task")
@@ -242,6 +251,7 @@ struct QuickAddSheet: View {
         if let before = new.before { space.placeBefore(ids, before) }
         // Ready for the next one.
         added += ids.count
+        batch = ids.count > 1 ? ids : []
         last = nil
         if new.parentId == nil, ids.count == 1, let task = state.task(ids[0]) { last = (task.id, task.projectId == page.projectId ? "" : state.project(task.projectId).map { " to \($0.name)" } ?? "") }
         clear()

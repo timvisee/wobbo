@@ -13,7 +13,7 @@
   import { openByItself } from './lib/app-link.svelte'
   import { startReminders } from './lib/reminders.svelte'
   import { confirmDeleteLabel } from './lib/actions'
-  import { clearSelection, isChoosing, selectedCompleted, selectedTasks } from './lib/selection.svelte'
+  import { clearSelection, isChoosing, selectAll, selectedCompleted, selectedTasks } from './lib/selection.svelte'
   import { change, connection, start } from './lib/sync.svelte'
   import { colorStatusBar, swipes, type Swipe } from './lib/touch'
   import { ADMIN_TABS, TABS } from './lib/tabs'
@@ -270,6 +270,12 @@
     const typing = !!document.querySelector('dialog[open]') || !!(event.target as Element).closest('input, textarea, select, dialog, [popover]:not([role=status])')
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z' && !typing) {
       if (undoLast()) event.preventDefault()
+      return
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a' && !typing) {
+      if (!selectedTasks().length && !selectedCompleted().length && !isChoosing()) return
+      event.preventDefault()
+      void selectAll().then((count) => announce(`${count} selected`))
       return
     }
     if (event.ctrlKey || event.metaKey) return

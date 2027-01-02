@@ -26,6 +26,8 @@ test('clicks with modifiers select tasks and ranges', async ({ app }) => {
   await selected(app).toBe('T3,T4,Sub,T5')
   await pick(app, 'T1', 'Shift')
   await selected(app).toBe('T1,T2,T3')
+  await app.page.keyboard.press('ControlOrMeta+a')
+  await selected(app).toBe('T1,T2,T3,T4,Sub,T5')
   expect(await app.page.evaluate(() => getSelection()!.toString())).toBe('')
   await app.page.keyboard.press('Escape')
   await selected(app).toBe('')

@@ -185,6 +185,8 @@ struct SearchView: View {
     @State private var text = ""
     @State private var using: TemplateUse?
     @State private var adding = false
+    /** How many tasks to show. */
+    @State private var most = 100
 
     var body: some View {
         let state = space.state, query = text.trimmed, words = wordsOf(query)
@@ -199,7 +201,10 @@ struct SearchView: View {
                 }
             }
             ForEach(near) { row($0) }
-            if !tasks.isEmpty { Section { TaskRows(tasks: Array(tasks.prefix(100))) } header: { Heading("Tasks") } }
+            if !tasks.isEmpty { Section {
+                TaskRows(tasks: Array(tasks.prefix(most)))
+                if tasks.count > most { Button("\(tasks.count - most) more", systemImage: "chevron.down") { most += 200 }.foregroundStyle(.tint) }
+            } header: { Heading("Tasks") } }
             if !others.isEmpty { Section { ForEach(others) { row($0) } } header: { Heading("Also") } }
             if !query.isEmpty {
                 Section {
@@ -210,6 +215,7 @@ struct SearchView: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
+        .onChange(of: text) { most = 100 }
         .navigationTitle("Search")
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks, projects, settings and more").autocorrectionDisabled()
         .sheet(item: $using) { UseTemplateSheet(use: $0) }

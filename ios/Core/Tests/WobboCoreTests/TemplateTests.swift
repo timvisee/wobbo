@@ -57,6 +57,16 @@ private let today = "2026-01-07" // A Wednesday.
     #expect(known.editing?.given == space.origins[id]?.given && known.editing?.template == template.id)
     space.setOrigin(id, nil)
     #expect(space.editTemplate(template) == id && space.state.open.count == open)
+    // Until someone keeps the project on another device, once the server knows about it.
+    space.setOrigin(id, Origin(template: template.id, day: today, editing: true))
+    var kept = space.state.data
+    for i in kept.projects.indices { kept.projects[i].editing = nil }
+    space.followOrigins(kept)
+    #expect(space.origin(of: id)?.editing == true)
+    space.followOrigins(space.state.data)
+    space.followOrigins(kept)
+    #expect(space.origin(of: id)?.editing == false)
+    space.setOrigin(id, nil)
     #expect(space.saveEdited(space.state.project(id)!)?.data == template.data)
     #expect(space.state.project(id) == nil && space.origins.isEmpty && space.state.data.templates == [template])
 

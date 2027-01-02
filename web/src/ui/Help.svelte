@@ -17,7 +17,7 @@
   const taskKeys = pick([
     [on ? '↑ ↓ or j k' : '↑ ↓', 'Go to a task'], ['Enter', 'Open it'], on && ['e or x', 'Complete it'], on && ['d', 'Change the date'], on && ['1 to 4', 'Set the priority'], ['Delete', 'Delete it'], ['Alt ↑ ↓', 'Move it up or down'],
     ['Menu key', 'More actions'], ['Ctrl Space', 'While typing, make a recognized word plain text'],
-    [on ? 's or Ctrl click' : 'Ctrl click', 'Select several'], ['Shift click, Shift ↑ ↓', 'Select a range'], ['Esc', 'Clear the selection'],
+    [on ? 's or Ctrl click' : 'Ctrl click', 'Select several'], ['Shift click, Shift ↑ ↓', 'Select a range'], ['Ctrl A', 'Then select all'], ['Esc', 'Clear the selection'],
   ])
   const touches = [
     ['Tap the circle', 'Complete a task'], ['Tap its name', 'See and change everything about it'], ['⋯ in an open task', 'More, such as selecting several'],

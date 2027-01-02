@@ -500,6 +500,7 @@ Press `?` in the app for this list.
 | `Alt ↑` `Alt ↓` | Move it up or down |
 | `s`, or `Ctrl` click | Select several tasks |
 | `Shift` click, `Shift ↑` `Shift ↓` | Select a range |
+| `Ctrl A` | Select all tasks on the page, once one is selected |
 | `Menu` or `Shift F10` | More actions for a task |
 | `z` or `Ctrl Z` | Undo what you just did, as long as *Undo* is on screen |
 | `Ctrl Space` | While typing, turn a word that lights up into plain text |

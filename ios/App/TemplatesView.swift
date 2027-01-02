@@ -280,6 +280,13 @@ struct TemplateBanner: View {
                     dismiss()
                 }
             } message: { Text("Your changes to the template will be lost.") }
+        } else if space.isLeftOver(project.id) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("The template that you were editing is gone.").type(.subheadline, .semibold)
+                Text("You can go on with this as a project.").type(.subheadline)
+                Button("Keep the project") { space.keepEdited(project) }.buttonStyle(.borderedProminent).foregroundStyle(tones.onAccent)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(tones.accentSoft, in: .rect(cornerRadius: 14)).listRowSeparator(.hidden)
         }
     }
 }

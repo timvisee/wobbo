@@ -248,5 +248,19 @@ test('a template that is being changed stays out of the way on other devices', a
   expect(cancel.x + cancel.width).toBeLessThanOrEqual(390)
   await phone.page.getByRole('button', { name: 'Save template' }).click()
   await app.saved((state) => state.projects.length).toBe(1)
+
+  // Keeping it there makes it a normal project here.
+  await expect(page.getByRole('link', { name: 'Trip (template)' })).toHaveCount(0)
+  await app.open('/settings/templates', 'Settings')
+  await page.getByRole('button', { name: 'Edit Trip' }).click()
+  await app.savedTask('Pack bags').not.toBeNull()
+  const { templates, projects } = await app.state() as unknown as { templates: { id: string }[]; projects: { id: string; is_inbox: boolean }[] }
+  await app.api('DELETE', `/templates/${templates[0].id}`)
+  await phone.open(`/project/${projects.find(({ is_inbox }) => !is_inbox)!.id}`, 'Trip (template)')
+  await phone.page.getByRole('button', { name: 'Keep the project' }).click()
+  await app.saved((state) => (state.projects as unknown as { editing?: object }[]).some(({ editing }) => editing)).toBe(false)
+  await expect(page.getByText('The template that you were editing is gone.')).toHaveCount(0)
+  await app.open('/today', 'Today')
+  await expect(app.row('Pack bags')).toBeVisible()
   await phone.page.context().close()
 })

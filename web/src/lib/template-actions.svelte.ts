@@ -25,6 +25,8 @@ interface Origin {
   day: string
   /** The project is only there to change the template. */
   editing?: boolean
+  /** The server knows that too, so it decides until when. Not for those from before it did. */
+  told?: boolean
   given?: Given
 }
 const ORIGINS = 'template-origins'
@@ -36,7 +38,7 @@ const storedOrigins = (): Record<string, Origin> => {
   }
 }
 const origins = $state(storedOrigins())
-const updateDrafts = () => (drafts.projects = Object.keys(origins).filter((id) => origins[id].editing))
+const updateDrafts = () => (drafts.projects = Object.keys(origins).filter((id) => origins[id].editing && !origins[id].told))
 updateDrafts()
 /** Take over what other tabs did. */
 function readOrigins() {
@@ -54,8 +56,11 @@ function setOrigin(projectId: string, origin?: Origin) {
   keep(ORIGINS, JSON.stringify(origins))
 }
 export function originOf(projectId: string): Origin | undefined {
-  const elsewhere = findProject(projectId)?.editing
-  return origins[projectId] ?? (elsewhere ? { ...elsewhere, editing: true } : undefined)
+  const project = findProject(projectId)
+  const known = origins[projectId]
+  // Someone can have kept the project on another device.
+  if (known?.editing && known.told && project && !project.editing) return { ...known, editing: false }
+  return known ?? (project?.editing ? { ...project.editing, editing: true } : undefined)
 }
 export function forgetOrigin(projectId: string) {
   setOrigin(projectId)
@@ -160,7 +165,7 @@ export function applyTemplate(saved: TemplateData, { to, day, template, editing 
   }, project?.name ?? (data.tasks[0] && nameOf(data.tasks[0])))
 
   if (template && project) {
-    setOrigin(project_id, { template, day, editing, given })
+    setOrigin(project_id, { template, day, editing, told: editing, given })
   }
   const { is_inbox } = findProject(project_id)!
   go(is_inbox ? '/inbox' : `/project/${project_id}`)

@@ -728,6 +728,13 @@ async fn adds_new_projects_if_asked() {
     set_up(&mut anna, json!({ "new_there": true })).await;
     settle(&app).await;
     assert_eq!(projects(), []);
+    // Not one that is only there to change a template.
+    let draft = anna.project("Trip (template)").await;
+    let editing = json!({ "editing": { "template": "t", "day": "2027-01-02" } });
+    anna.ok("PATCH", &format!("/projects/{draft}"), editing)
+        .await;
+    settle(&app).await;
+    assert_eq!(projects(), []);
     // Also without tasks, and those follow.
     let books = anna.project("Books").await;
     settle(&app).await;

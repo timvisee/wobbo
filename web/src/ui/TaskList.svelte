@@ -11,7 +11,7 @@
   import { fromAction } from 'svelte/attachments'
   import { TRIGGERS, dndzone, type DndEvent } from 'svelte-dnd-action'
   import { keepTint, realClicks, startDragging, stopDragging } from '../lib/dragging'
-  import { targetsOf } from '../lib/selection.svelte'
+  import { targetsOf, unshown } from '../lib/selection.svelte'
   import { setDragging } from '../lib/sync.svelte'
   import type { Task } from '../lib/types'
   import TaskItem from './TaskItem.svelte'
@@ -48,7 +48,11 @@
     // The margin only counts for the element that scrolls.
     const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && (limit += PORTION), { root: element.closest('[data-scrolls], main, dialog'), rootMargin: card ? '400px' : '1200px' })
     observer.observe(element)
-    return () => observer.disconnect()
+    unshown.set(element, () => (limit = Infinity))
+    return () => {
+      observer.disconnect()
+      unshown.delete(element)
+    }
   }
 
   /** Mention how many there are when the entire selection comes along. */

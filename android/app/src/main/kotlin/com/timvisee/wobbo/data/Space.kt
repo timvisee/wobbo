@@ -123,6 +123,8 @@ class Space(
     }
 
     val isEmpty get() = state.value.user == null
+    /** Called with everything that the server has. */
+    @Volatile var onLoaded: (Data) -> Unit = {}
 
     /** Continue with a new session, starting from what the server has. */
     fun signedIn(account: Account, data: Data) {
@@ -524,6 +526,7 @@ class Space(
                 tag = answer.tag
                 states.update { State(loaded.copy(comments = it.data.comments), it.today, it.drafts) }
             }
+            onLoaded(loaded)
             val user = loaded.user!!
             if (user.name != account.name || user.email != account.email) {
                 account = account.copy(name = user.name, email = user.email)

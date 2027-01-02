@@ -34,11 +34,15 @@
     priority?: number
     /** Other words to find it by, for those that aren't found by name. */
     words?: string
+    /** Changes what is shown here, instead of going somewhere. */
+    stays?: boolean
     run: () => void
   }
 
   let query = $state('')
   let active = $state(0)
+  /** How many tasks to show. */
+  let most = $state(40)
 
   const pages: [string, string, IconName][] = [
     ['Inbox', '/inbox', 'inbox'], ['Today', '/today', 'today'], ['Upcoming', '/upcoming', 'upcoming'], ...(uses('plan') ? [['Plan my day', '/plan', 'sun'] as [string, string, IconName]] : []),
@@ -95,8 +99,10 @@
     // Those with another word for it come after the tasks, or typing a common
     // word would show settings first. So do those with it in the middle of a word.
     const others = [...actions, ...archived]
+    const inOrder = named(tasks).concat(tasks.filter(({ name }) => !matches(name)))
     return places.filter(({ name }) => starts(name)).slice(0, 8).concat(
-      named(tasks).concat(tasks.filter(({ name }) => !matches(name))).slice(0, 40),
+      inOrder.slice(0, most),
+      inOrder.length > most ? [{ key: 'more', icon: 'down', name: `${inOrder.length - most} more tasks`, stays: true, run: () => (most += 200) }] : [],
       named([...others, ...places.filter(({ name }) => !starts(name))]).slice(0, 8),
       [...others, ...places].filter(({ name, hint = '', words = '' }) => !matches(name) && starts(`${hint} ${name} ${words}`)).slice(0, 8),
       { key: 'add', icon: 'plus', name: `Add task “${text}”`, run: () => onadd(text) },
@@ -106,11 +112,12 @@
   $effect(() => {
     void query
     active = 0
+    most = 40
   })
 
   function run(result?: Result) {
     if (!result) return
-    onclose()
+    if (!result.stays) onclose()
     result.run()
   }
   function onkeydown(event: KeyboardEvent) {

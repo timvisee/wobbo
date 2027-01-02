@@ -66,3 +66,25 @@ test('shows many upcoming tasks bit by bit', async ({ app }) => {
   await page.locator(`[id="${last}"]`).getByRole('button', { name: 'Show 30 more' }).click()
   await expect(page.getByText('Day 9 task 39', { exact: true })).toBeAttached()
 })
+
+test('search can show everything, and many tasks can be deleted at once', async ({ app }) => {
+  const { page } = app
+  const tasks = Array.from({ length: 150 }, (_, n) => ({ task: { content: `Screw ${n}` }, comments: [] }))
+  await app.api('POST', '/import', { projects: [{ id: crypto.randomUUID(), name: 'Shed', color: 'teal', layout: 'list', archived: false, inbox: false, sections: [], tasks }] })
+  await app.open('/today', 'Today')
+  await page.keyboard.press('/')
+  await app.dialog.getByLabel('Search').fill('screw')
+  const found = app.dialog.getByRole('option', { name: /^Screw/ })
+  await expect(found).toHaveCount(40)
+  await app.dialog.getByRole('option', { name: '110 more tasks' }).click()
+  await expect(found).toHaveCount(150)
+  await app.dialog.getByLabel('Search').press('Escape')
+
+  await page.getByRole('link', { name: 'Shed' }).first().click()
+  await app.nameOf('Screw 0').click({ modifiers: ['ControlOrMeta'] })
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Delete')
+  await app.saved((state) => state.tasks.length).toBe(0)
+  await app.undo()
+  await app.saved((state) => state.tasks.length).toBe(150)
+})

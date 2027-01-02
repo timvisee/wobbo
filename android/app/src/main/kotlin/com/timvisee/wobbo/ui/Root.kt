@@ -127,7 +127,7 @@ fun Main(ui: Ui) {
                 Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets(bottom = below))) {
                     Pages(ui)
                     val canAdd = ui.selection.isEmpty() && ui.page.trim('/').substringBefore('/') in ADDING
-                    Column(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = with(LocalDensity.current) { ui.barHeight.toDp() })) {
+                    Column(Modifier.align(Alignment.BottomCenter).imePadding().padding(bottom = with(LocalDensity.current) { (ui.barHeights[ui.page] ?: 0).toDp() })) {
                         if (ui.sheets.isEmpty()) ToastHost(ui, canAdd)
                     }
                     if (canAdd) AddButton { ui.addTask(ui.defaults()) }

@@ -156,6 +156,8 @@ public struct Origin: Codable, Equatable, Sendable {
     public let day: String
     /** The project is only there to change the template. */
     public var editing = false
+    /** The server knows that too, so it decides until when. */
+    var told: Bool?
     /** By task. */
     var given: [String: Given] = [:]
 }
@@ -380,6 +382,25 @@ extension Space {
 
     /** The template that a project is only there to change. */
     public func edited(in projectId: String) -> Template? { origin(of: projectId).flatMap { origin in origin.editing ? state.data.templates.first { $0.id == origin.template } : nil } }
+
+    /** Whether it was for a template that is gone by now. */
+    public func isLeftOver(_ projectId: String) -> Bool { origin(of: projectId)?.editing == true && edited(in: projectId) == nil }
+
+    /** Go on with it as a normal project. */
+    public func keepEdited(_ project: Project) {
+        setOrigin(project.id, nil)
+        if project.editing != nil { update(project, ["editing": .null]) }
+    }
+
+    /** Someone can have kept the project on another device. */
+    func followOrigins(_ loaded: Snapshot) {
+        for (id, origin) in origins where origin.editing {
+            guard let project = loaded.projects.first(where: { $0.id == id }) else { continue }
+            var next = origin
+            if project.editing != nil { next.told = true } else if origin.told == true { next.editing = false }
+            if next != origin { setOrigin(id, next) }
+        }
+    }
 
     public func stopEditing(_ project: Project) {
         delete(project)

@@ -48,6 +48,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -503,27 +504,9 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
             }
         }
         Suggestions(typed, parsed, now.projectId, subtask, parent = given.parentId)
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(7.dp)) {
-            val due = now.whenDue
-            Pill(formatSchedule(due, state.today).ifEmpty { "Date" }, if (due.recurrence != null) Symbol.Repeat else Symbol.Calendar, due.dueDate != null, about = "Date") { ui.pickDate(due) { change -> schedule = change(schedule ?: due) } }
-            Pill(if (now.priority < 4) PRIORITY_NAMES[now.priority] else "Priority", Symbol.Flag, now.priority < 4, tones.priority(now.priority).takeIf { now.priority < 4 }, about = "Priority") { ui.pickPriority(now.priority) { pickedPriority = it } }
-            Pill(now.labels.joinToString().ifEmpty { "Labels" }, Symbol.Label, now.labels.isNotEmpty(), about = "Labels") { ui.pickLabels(now.labels) { pickedLabels = it; unlabeled = parsed.labels - it.toSet() } }
-            if (state.isShared(now.projectId)) {
-                val person = now.assignee
-                Pill(person?.let { it.name + (now.next?.let { next -> ", then ${next.name}" } ?: "") } ?: "Assign", Symbol.User, person != null, lead = person?.let { { Avatar(it.id, it.name, 19.dp) } }, about = "Assignee") {
-                    ui.pickTurns(now.template, { assigned = it to Unit }, { ids, repeat ->
-                        turns = ids
-                        if (ids.isNotEmpty() && now.assignee?.id !in ids) assigned = ids[0] to Unit
-                        if (repeat != null) schedule = repeating(due, repeat, state.today)
-                    })
-                }
-            }
-            if (!describing) Pill("Description", Symbol.List) { asked = true; describing = true }
-        }
-        Line()
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), if (subtask) Arrangement.End else Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        val placeButton = @Composable { modifier: Modifier ->
             if (!subtask) Row(
-                Modifier.weight(1f, false).clip(CircleShape).clickable(role = Role.Button) { ui.pickProject(now.projectId, now.sectionId, "Add to") { project, section -> over = now.typedPlace.takeIf { it != "/" }; place = project to section } }.heightIn(min = 44.dp).padding(horizontal = 9.dp),
+                modifier.clip(CircleShape).clickable(role = Role.Button) { ui.pickProject(now.projectId, now.sectionId, "Add to") { project, section -> over = now.typedPlace.takeIf { it != "/" }; place = project to section } }.heightIn(min = 44.dp).padding(horizontal = 9.dp),
                 Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
             ) {
                 val project = state.project(now.projectId)
@@ -532,8 +515,40 @@ private fun TaskEditor(given: Defaults, onPlace: (String) -> Unit, close: () -> 
                 Text((project?.name ?: "") + (section?.let { " / ${it.name}" } ?: ""), Modifier.weight(1f, false), style = type.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Symbol.Down, tones.muted, 13.dp)
             }
+        }
+        val addButton = @Composable {
             val ready = pasted.isNotEmpty() || parsed.content.isNotEmpty()
-            Button(if (pasted.isNotEmpty()) "Add ${pasted.size} tasks" else "Add", Modifier, Weight.Primary, Symbol.Plus, ready, onClick = ::submit)
+            Button(if (pasted.isNotEmpty()) "Add ${pasted.size} tasks" else "Add", Modifier, Weight.Primary, Symbol.Plus, ready, onClick = send)
+        }
+        // On its side, a phone has no room for another row above the keyboard.
+        val low = LocalConfiguration.current.screenHeightDp < 480
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = if (low) 4.dp else 10.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+                if (low) placeButton(Modifier.widthIn(max = 200.dp))
+                val due = now.whenDue
+                Pill(formatSchedule(due, state.today).ifEmpty { "Date" }, if (due.recurrence != null) Symbol.Repeat else Symbol.Calendar, due.dueDate != null, about = "Date") { ui.pickDate(due) { change -> schedule = change(schedule ?: due) } }
+                Pill(if (now.priority < 4) PRIORITY_NAMES[now.priority] else "Priority", Symbol.Flag, now.priority < 4, tones.priority(now.priority).takeIf { now.priority < 4 }, about = "Priority") { ui.pickPriority(now.priority) { pickedPriority = it } }
+                Pill(now.labels.joinToString().ifEmpty { "Labels" }, Symbol.Label, now.labels.isNotEmpty(), about = "Labels") { ui.pickLabels(now.labels) { pickedLabels = it; unlabeled = parsed.labels - it.toSet() } }
+                if (state.isShared(now.projectId)) {
+                    val person = now.assignee
+                    Pill(person?.let { it.name + (now.next?.let { next -> ", then ${next.name}" } ?: "") } ?: "Assign", Symbol.User, person != null, lead = person?.let { { Avatar(it.id, it.name, 19.dp) } }, about = "Assignee") {
+                        ui.pickTurns(now.template, { assigned = it to Unit }, { ids, repeat ->
+                            turns = ids
+                            if (ids.isNotEmpty() && now.assignee?.id !in ids) assigned = ids[0] to Unit
+                            if (repeat != null) schedule = repeating(due, repeat, state.today)
+                        })
+                    }
+                }
+                if (!describing) Pill("Description", Symbol.List) { asked = true; describing = true }
+            }
+            if (low) Box(Modifier.padding(end = 14.dp)) { addButton() }
+        }
+        if (!low) {
+            Line()
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp), if (subtask) Arrangement.End else Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                placeButton(Modifier.weight(1f, false))
+                addButton()
+            }
         }
     }
 }

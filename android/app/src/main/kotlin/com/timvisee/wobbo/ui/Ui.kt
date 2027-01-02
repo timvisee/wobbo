@@ -75,8 +75,8 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
     /** The last of what isn't part of the state, by its address. To show right away when going back. */
     val loaded = object : LinkedHashMap<String, Any>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?) = size > 30 }
     val planning = Planning(this)
-    /** Of what is at the bottom of the page, which messages stay above. */
-    var barHeight by mutableIntStateOf(0)
+    /** Of what is at the bottom of each page, which messages stay above. The one that was left is there for a moment longer. */
+    val barHeights = mutableStateMapOf<String, Int>()
 
     fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
 
@@ -273,13 +273,27 @@ class Ui(val context: Context, val space: Space, private val scope: CoroutineSco
 /** Which project a template was made from or is being changed in. Remembered on this device. */
 class Origins(private val ui: Ui) {
     @kotlinx.serialization.Serializable
-    data class Origin(val template: String, val day: String, /** The project is only there to change the template. */ val editing: Boolean = false, val given: Map<String, com.timvisee.wobbo.core.Given> = emptyMap())
+    data class Origin(val template: String, val day: String, /** The project is only there to change the template. */ val editing: Boolean = false, val given: Map<String, com.timvisee.wobbo.core.Given> = emptyMap(), /** The server knows that too, so it decides until when. */ val told: Boolean = false)
 
     private val type = kotlinx.serialization.builtins.MapSerializer(kotlinx.serialization.serializer<String>(), Origin.serializer())
     private var all by mutableStateOf(runCatching { com.timvisee.wobbo.core.json.decodeFromString(type, ui.prefs.getString("origins", null) ?: "{}") }.getOrDefault(emptyMap()))
 
     init {
         update(all)
+        ui.space.onLoaded = { data -> ui.launch { follow(data) } }
+    }
+
+    /** Someone can have kept the project on another device. */
+    private fun follow(data: com.timvisee.wobbo.core.Data) {
+        val next = all.mapValues { (id, origin) ->
+            val project = data.projects.find { it.id == id }
+            when {
+                !origin.editing || project == null -> origin
+                project.editing != null -> origin.copy(told = true)
+                else -> origin.copy(editing = !origin.told)
+            }
+        }
+        if (next != all) update(next)
     }
 
     operator fun get(projectId: String): Origin? = all[projectId] ?: ui.current.project(projectId)?.editing?.let { Origin(it.template, it.day, true, it.given) }

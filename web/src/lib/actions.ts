@@ -221,50 +221,72 @@ const waitAgain = (waiters: [string, string][]) => {
   }
 }
 
-/** Bring back a task along with its subtasks. */
-const restoreStep = (tasks: Task[], id: string, waiters: [string, string][] = []): Step => ({
+/** A task with everything below it, parents first, and what waited for those. */
+interface Tree {
+  id: string
+  tasks: Task[]
+  waiters?: [string, string][]
+}
+// The first step does it for all, as going through everything for each of them takes too long.
+
+const restoreSteps = (trees: Tree[]): Step[] => trees.map(({ id, tasks }, i) => ({
   method: 'POST',
   path: `/tasks/${id}/restore`,
   name: tasks.find((task) => task.id === id)?.content,
   apply: () => {
     gone.delete(id)
-    const exists = (table: { id: string }[], id: string | null) => (table.some((item) => item.id === id) ? id : null)
-    for (const task of tasks) {
-      if (findTask(task.id)) continue
-      store.tasks.push({ ...task, section_id: exists(store.sections, task.section_id), parent_id: exists(store.tasks, task.parent_id) })
+    if (i) return
+    const here = new Set(store.tasks.map((task) => task.id)), sections = new Set(store.sections.map((section) => section.id))
+    const back: Task[] = []
+    for (const task of trees.flatMap(({ tasks }) => tasks)) {
+      if (here.has(task.id)) continue
+      back.push({ ...task, section_id: sections.has(task.section_id!) ? task.section_id : null, parent_id: here.has(task.parent_id!) ? task.parent_id : null })
+      here.add(task.id)
     }
-    waitAgain(waiters)
+    store.tasks = store.tasks.concat(back)
+    waitAgain(trees.flatMap(({ waiters = [] }) => waiters))
   },
-})
+}))
+
+/** What deleting some tasks takes, and how to get them back. */
+function removal(ids: string[]) {
+  const below = ids.map((id) => descendantsOf(id))
+  const within = new Map(ids.flatMap((id, i) => [id, ...below[i].map((task) => task.id)].map((each) => [each, i] as const)))
+  const found = new Map(store.tasks.filter((task) => within.has(task.id)).map((task) => [task.id, task]))
+  const trees = ids.map((id, i): Required<Tree> => ({ id, tasks: [found.get(id) ?? [], below[i]].flat(), waiters: [] }))
+  for (const { id, waits_for } of store.tasks) {
+    const tree = waits_for ? within.get(waits_for) : undefined
+    if (tree !== undefined && within.get(id) !== tree) trees[tree].waiters.push([id, waits_for!])
+  }
+  const remove = trees.map(({ id }, i): Step => ({
+    method: 'DELETE',
+    path: `/tasks/${id}`,
+    apply: () => {
+      gone.add(id)
+      if (i) return
+      store.tasks = store.tasks.filter((task) => !within.has(task.id))
+      release(trees.flatMap(({ waiters }) => waiters))
+    },
+  }))
+  return { remove, restore: () => restoreSteps(trees) }
+}
 
 /** Restore from the trash, given a task followed by its subtasks. */
-export const restoreTask = (tasks: Task[]) => changeAll([restoreStep(tasks, tasks[0].id)])
+export const restoreTask = (tasks: Task[]) => changeAll(restoreSteps([{ id: tasks[0].id, tasks }]))
 
 /** Completed tasks that were deleted. Those are not part of the state, so lists leave these out. */
 export const gone = new SvelteSet<string>()
 
+/** Delete what was only just added. */
+export const takeBack = (ids: string[]) => changeAll(removal(ids.filter((id) => findTask(id))).remove)
+
 export const deleteTask = (task: Task) => deleteTasks([task])
 
 export function deleteTasks(tasks: Task[]) {
-  const steps = withoutSubtasks(tasks).map(({ id }) => {
-    const deleted = [...store.tasks.filter((task) => task.id === id), ...descendantsOf(id)]
-    const waiters = waitersOf(new Set(deleted.map((task) => task.id)))
-    const remove: Step = {
-      method: 'DELETE',
-      path: `/tasks/${id}`,
-      apply: () => {
-        gone.add(id)
-        const all = new Set([id, ...descendantsOf(id).map((task) => task.id)])
-        store.tasks = store.tasks.filter((task) => !all.has(task.id))
-        release(waiters)
-      },
-    }
-    const restore = restoreStep(deleted, id, waiters)
-    return { remove, restore }
-  })
+  const { remove, restore } = removal(withoutSubtasks(tasks).map(({ id }) => id))
   const text = `${count(tasks)} deleted`
-  changeAll(steps.map(({ remove }) => remove))
-  toast(text, { undo: () => changeAll(steps.map(({ restore }) => restore)) })
+  changeAll(remove)
+  toast(text, { undo: () => changeAll(restore()) })
 }
 
 export const completeTask = (task: Task) => completeTasks([task])

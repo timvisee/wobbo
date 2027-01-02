@@ -1,5 +1,6 @@
 // Several tasks can be selected, to change them all at once.
 
+import { tick } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { gone } from './actions'
 import { store } from './store.svelte'
@@ -100,4 +101,21 @@ export function selectCompletedRange(id: string, { from, add = false }: { from?:
     const task = rows.get(row)
     if (task) completed.set(task.id, task)
   }
+}
+
+/** What shows the rest of a list that isn't there entirely, by an element at its end. */
+export const unshown = new Map<Element, () => void>()
+
+/** Once some are selected, select all on the page. Returns how many that are by then. */
+export async function selectAll(): Promise<number> {
+  for (const [end, show] of unshown) if (end.closest('main')) show()
+  await tick()
+  if (selected.size) for (const row of taskRows()) selected.add(row.dataset.task!)
+  else if (completed.size || choosing) {
+    for (const row of completedRows()) {
+      const task = rows.get(row)
+      if (task) completed.set(task.id, task)
+    }
+  }
+  return selected.size || completed.size
 }
