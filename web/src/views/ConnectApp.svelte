@@ -13,6 +13,10 @@
   const given = query.get('state') ?? ''
   const device = query.get('device')?.trim().slice(0, 60)
 
+  /** Who signs in again in the app, which can be someone else than here. */
+  const again = query.get('email')?.trim().toLowerCase().slice(0, 200)
+  const isOther = $derived(!!again && !!store.user && again !== store.user.email.toLowerCase())
+
   let busy = $state(false)
   let error = $state('')
   /** For browsers that only open an app from a click. */
@@ -47,6 +51,11 @@
   {:else if link}
     <Empty mood="happy" title="You can go back to the app" text="It opens by itself in most browsers. The button works for a few minutes, once." />
     <a class="btn primary" href={link}>Open the app</a>
+  {:else if isOther}
+    <Empty mood="puzzled" title="You’re signed in as {store.user?.name} here" text="The app asks for {again}. Sign in with that account to go on where you left off." />
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <button type="button" class="btn primary" onclick={other}>Sign in as {again}</button>
+    <p class="muted small">Or <button type="button" class="link" disabled={busy} onclick={allow}>use the app as {store.user?.name}</button></p>
   {:else}
     <Empty mood="hello" title="Use Wobbo{device ? ` on ${device}` : ' for Android'} as {store.user?.name}?" text="The app gets access to your account on {serverName()}. Only continue if you just started signing in from the app yourself." />
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -56,7 +65,7 @@
 </div>
 
 <style>
-  .btn { display: block; width: fit-content; margin: -44px auto 0; }
+  .btn { display: block; width: fit-content; max-width: 100%; overflow-wrap: anywhere; margin: -44px auto 0; }
   p { margin-top: 18px; text-align: center; }
   .error { margin: -52px 0 62px; color: var(--danger); }
 </style>

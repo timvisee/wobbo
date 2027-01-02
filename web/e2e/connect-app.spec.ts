@@ -37,3 +37,18 @@ test('signing in again only takes the password', async ({ app, isMobile }) => {
   await page.keyboard.press('Enter')
   await expect(page.getByText('Use Wobbo on Pixel 9 as Anna?')).toBeVisible()
 })
+
+test('signing in again says when someone else uses the browser', async ({ app }) => {
+  const { page } = app
+  await page.goto(`${app.url}${PATH}&email=sam%40example.com`)
+  await expect(page.getByText('You’re signed in as Anna here')).toBeVisible()
+  await page.screenshot({ path: 'test-results/other-account.png' })
+  await page.getByRole('button', { name: 'Sign in as sam@example.com' }).click()
+  await expect(page.getByLabel('Email')).toHaveValue('sam@example.com')
+  // Or as who is here anyway.
+  await page.getByLabel('Email').fill('anna@example.com')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'use the app as Anna' }).click()
+  await expect(page.getByRole('link', { name: 'Open the app' })).toBeVisible()
+})
