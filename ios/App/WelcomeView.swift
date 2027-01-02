@@ -24,7 +24,7 @@ struct WelcomeView: View {
                 .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.go).onSubmit(begin)
                 .accessibilityLabel("Address of your server").accessibilityIdentifier("server")
-            if let error { Text(error).foregroundStyle(.red).multilineTextAlignment(.center) }
+            if let error { Text(error).foregroundStyle(.red).multilineTextAlignment(.center).spoken(error) }
             Button(action: begin) {
                 Group { if busy { ProgressView() } else { Text("Sign in") } }.frame(maxWidth: .infinity, minHeight: 28)
             }

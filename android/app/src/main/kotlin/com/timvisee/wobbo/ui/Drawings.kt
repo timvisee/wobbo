@@ -3,6 +3,8 @@
 
 package com.timvisee.wobbo.ui
 
+import kotlin.coroutines.coroutineContext
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalConfiguration
 import com.timvisee.wobbo.core.HEADERS
 import com.timvisee.wobbo.core.json
@@ -121,7 +123,8 @@ fun Wobbling(pulled: () -> Float, refreshing: Boolean, refreshed: Boolean, modif
         } else {
             jump.snapTo(0f)
             launch { grin.animateTo(0f, tween(160)) }
-            if (refreshing) while (true) {
+            // Without animations these would be over at once.
+            if (refreshing && coroutineContext[MotionDurationScale]?.scaleFactor != 0f) while (true) {
                 rock.animateTo(11f, tween(325, easing = FastOutSlowInEasing))
                 rock.animateTo(-11f, tween(325, easing = FastOutSlowInEasing))
             }

@@ -2,6 +2,9 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -135,7 +138,11 @@ fun BrowsePage() {
         items(shown.size, { "project:${shown[it].id}" }) { index ->
             val project = shown[index]
             ReorderableItem(reorder, "project:${project.id}") {
-                ProjectItem(project, Modifier.longPressDraggableHandle(
+                fun move(to: Int) = CustomAccessibilityAction(if (to < index) "Move up" else "Move down") {
+                    ui.actions.reorderProjects(shown.map { it.id }.toMutableList().apply { add(to, removeAt(index)) })
+                    true
+                }
+                ProjectItem(project, Modifier.semantics { customActions = listOfNotNull(if (index > 0) move(index - 1) else null, if (index < shown.lastIndex) move(index + 1) else null) }.longPressDraggableHandle(
                     onDragStarted = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); ui.space.setDragging(true); order = projects },
                     onDragStopped = {
                         val next = order
@@ -302,7 +309,7 @@ fun NoticesPage() {
                 read = read + group.ids
                 val problem = PROBLEMS[first.kind]
                 if (problem != null) ui.web(problem) else if (group.ids.size > 1) ui.open("/assigned") else if (first.taskId != null) ui.openTask(first.taskId) else ui.openProject(first.projectId)
-            }.background(if (group.unread) tones.accentSoft.copy(0.45f) else tones.background).padding(horizontal = 20.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp)) {
+            }.semantics { if (group.unread) stateDescription = "Unread" }.background(if (group.unread) tones.accentSoft.copy(0.45f) else tones.background).padding(horizontal = 20.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp)) {
                 if (first.kind == "due" || first.kind == "turn") Box(Modifier.size(30.dp).background(tones.hover, CircleShape), Alignment.Center) { Icon(if (first.kind == "due") Symbol.Clock else Symbol.User, tones.accent, 17.dp) }
                 else if (first.kind in PROBLEMS) Box(Modifier.size(30.dp).background(tones.danger.copy(0.14f), CircleShape), Alignment.Center) { Icon(Symbol.Alert, tones.danger, 17.dp) }
                 else Avatar(first.actorId, first.actor ?: "?", 30.dp)

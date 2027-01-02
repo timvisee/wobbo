@@ -2,6 +2,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -163,7 +164,7 @@ private fun TaskContent(task: Task) {
     val waiting = !task.isDone && state.isWaiting(task)
     val blocker = state.blockerOf(task)
     val list = rememberLazyListState()
-    val groups = rememberGroups(list, if (subtasks.isEmpty()) emptyList() else listOf(Group("subtasks", subtasks, header = { GroupHeader("Subtasks", about = "${subtasks.count { it.isDone }}/${subtasks.size}") }, drop = { ids, _, _ -> ui.actions.reorder(ids) })), true)
+    val groups = rememberGroups(list, if (subtasks.isEmpty()) emptyList() else listOf(Group("subtasks", subtasks, header = { GroupHeader("Subtasks", about = "${subtasks.count { it.isDone }}/${subtasks.size}") }, drop = { ids, _, _ -> ui.actions.reorder(ids) }, ordered = true)), true)
 
     // It is added above, which can be out of sight.
     var sent by remember { mutableIntStateOf(0) }
@@ -440,7 +441,7 @@ private fun TaskActivity(id: String, side: Dp = 20.dp) {
     var open by remember { mutableStateOf(false) }
     val turned by animateFloatAsState(if (open) 90f else 0f, label = "fold")
     Column {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.padding(side, 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Unfolded" else "Folded" }.padding(side, 13.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Icon(Symbol.Right, tones.muted, 14.dp, modifier = Modifier.rotate(turned))
             Text("Activity", color = tones.muted)
         }

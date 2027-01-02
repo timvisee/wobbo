@@ -2,6 +2,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -231,7 +232,7 @@ private fun Sheets(ui: Ui) {
         ) {
             val still = if (closing) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } } else Modifier
             Column(Modifier.weight(1f, false).fillMaxWidth().then(still).then(if (entry.full) Modifier.heightIn(min = 420.dp) else Modifier).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
-                if (entry.title != null) Text(entry.title, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp).semantics { contentDescription = entry.title }, style = type.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (entry.title != null) Text(entry.title, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp).semantics { heading() }, style = type.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 entry.content(this, close)
             }
             // It would be behind this. Not with the rest, where it can be scrolled out of sight.
@@ -307,8 +308,9 @@ private fun Status(ui: Ui) {
 
     @Composable
     fun Note(icon: Symbol, title: String, text: String, action: String? = null, run: () -> Unit = {}, dismiss: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().background(tones.hover).padding(start = 16.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
-        Icon(icon, tones.muted, 16.dp)
-        Small(listOf(title, text).filter { it.isNotEmpty() }.joinToString(" "), Modifier.weight(1f).padding(vertical = 8.dp), tones.text)
+        // Only the title is said by itself, as the rest changes with everything that waits.
+        Icon(icon, tones.muted, 16.dp, modifier = if (title.isEmpty()) Modifier else Modifier.semantics { contentDescription = title; liveRegion = LiveRegionMode.Polite })
+        Small(listOf(title, text).filter { it.isNotEmpty() }.joinToString(" "), Modifier.weight(1f).padding(vertical = 8.dp).semantics { if (title.isEmpty()) liveRegion = LiveRegionMode.Polite else contentDescription = text.ifEmpty { title } }, tones.text)
         if (action != null) TextLink(action, onClick = run)
         if (dismiss != null) IconButton(Symbol.Close, "Dismiss", Modifier.size(38.dp), size = 15.dp, onClick = dismiss)
     }

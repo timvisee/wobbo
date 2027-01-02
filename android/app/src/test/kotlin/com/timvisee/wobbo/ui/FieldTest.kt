@@ -1,5 +1,6 @@
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.test.onNodeWithTag
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +35,7 @@ class FieldTest {
 
     /** Everything before the screen gets to change once. */
     private fun quickly(name: String, keys: KeyInjectionScope.() -> Unit) {
-        val node = compose.onNodeWithContentDescription(name)
+        val node = compose.onNodeWithTag(name)
         node.requestFocus()
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -55,9 +56,9 @@ class FieldTest {
         assertEquals("milk" to "milk", value to done)
         // Undoing is a change too.
         quickly("Name") { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
-        compose.onNodeWithContentDescription("Name").assertTextEquals(value)
+        compose.onNodeWithTag("Name").assertTextEquals(value)
         compose.runOnIdle { value = "bread" }
-        compose.onNodeWithContentDescription("Name").assertTextEquals("bread")
+        compose.onNodeWithTag("Name").assertTextEquals("bread")
         quickly("Name") { pressKey(Key.S) }
         assertEquals("breads", value)
     }
@@ -65,9 +66,9 @@ class FieldTest {
     @Test
     fun `leaves out what does not belong`() {
         compose.setContent { WobboTheme { Field(value, { value = it }, label = "Uses", max = 4, clean = { it.filter(Char::isDigit) }) } }
-        compose.onNodeWithContentDescription("Uses").performTextInput("1a2b3c456")
+        compose.onNodeWithTag("Uses").performTextInput("1a2b3c456")
         assertEquals("1234", value)
-        compose.onNodeWithContentDescription("Uses").assertTextEquals("1234")
+        compose.onNodeWithTag("Uses").assertTextEquals("1234")
     }
 
     @Test
@@ -90,20 +91,20 @@ class FieldTest {
         assertEquals(listOf("milk"), submitted)
         assertEquals("", typed.text)
         // Some keyboards on screen send this instead of the key.
-        compose.onNodeWithContentDescription("Task name").performTextInput("eggs")
-        compose.onNodeWithContentDescription("Task name").performTextInput("\n")
+        compose.onNodeWithTag("Task name").performTextInput("eggs")
+        compose.onNodeWithTag("Task name").performTextInput("\n")
         compose.waitForIdle()
         assertEquals(listOf("milk", "eggs"), submitted)
-        compose.onNodeWithContentDescription("Task name").performTextInput("One\nTwo")
+        compose.onNodeWithTag("Task name").performTextInput("One\nTwo")
         assertEquals(listOf("One\nTwo") to "", pasted to typed.text)
-        compose.onNodeWithContentDescription("Task name").performTextInput("A\nB")
+        compose.onNodeWithTag("Task name").performTextInput("A\nB")
         assertEquals("A B", typed.text)
     }
 
     @Test
     fun `lists go on`() {
         compose.setContent { WobboTheme { MultilineField(value, { value = it }, "Description") } }
-        val node = compose.onNodeWithContentDescription("Description")
+        val node = compose.onNodeWithTag("Description")
         node.performTextInput("- milk")
         node.performTextInput("\n")
         assertEquals("- milk\n- ", value)

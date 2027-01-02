@@ -86,7 +86,7 @@ private struct BoardColumn: View {
                     } label: { Label("Add task to \(column.title)", systemImage: "plus").easyToTap() }.labelStyle(.iconOnly)
                 }
             }
-            .padding(.horizontal, 14).frame(height: 46).accessibilityElement(children: .contain)
+            .padding(.horizontal, 14).frame(minHeight: 46).accessibilityElement(children: .contain)
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(column.tasks) { task in
@@ -108,11 +108,11 @@ private struct BoardColumn: View {
 
     private var title: some View {
         HStack(spacing: 16) {
-            Text(column.title.isEmpty ? "Tasks" : column.title).type(.headline).lineLimit(1)
+            Text(column.title.isEmpty ? "Tasks" : column.title).type(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
             Text("\(column.tasks.count)").type(.subheadline).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
-        .frame(maxHeight: .infinity).contentShape(Rectangle())
+        .frame(minHeight: 46).contentShape(Rectangle())
     }
 
     /** A section takes the place of the one that it's let go on. */

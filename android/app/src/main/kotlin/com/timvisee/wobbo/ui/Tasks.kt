@@ -98,7 +98,7 @@ private fun Details(task: Task, showProject: Boolean, hideDate: Boolean, card: B
     // Along with the text.
     val size = with(LocalDensity.current) { 13.sp.toDp() }
     @Composable
-    fun Detail(text: String, color: Color = tones.muted, icon: Symbol? = null, lead: (@Composable () -> Unit)? = null, end: Symbol? = null) = Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    fun Detail(text: String, color: Color = tones.muted, icon: Symbol? = null, lead: (@Composable () -> Unit)? = null, end: Symbol? = null, about: String? = null) = Row(if (about != null) Modifier.semantics { contentDescription = about } else Modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (lead != null) lead()
         if (icon != null) Icon(icon, color, size)
         if (text.isNotEmpty()) Text(text, color = color, style = type.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -110,11 +110,11 @@ private fun Details(task: Task, showProject: Boolean, hideDate: Boolean, card: B
         else if (due.isNotEmpty() || (task.recurrence != null && hideDate)) {
             val date = task.dueDate!!
             val color = if (task.isDone || task.isFlexible) tones.muted else if (date < today) tones.overdue else if (date == today) tones.today else if (date == addDays(today, 1)) tones.tomorrow else tones.muted
-            Detail(due, color, Symbol.Calendar.takeIf { !hideDate }, end = Symbol.Repeat.takeIf { task.recurrence != null })
+            Detail(due, color, Symbol.Calendar.takeIf { !hideDate }, end = Symbol.Repeat.takeIf { task.recurrence != null }, about = if (task.recurrence != null) "$due, repeats".removePrefix(", ") else null)
         }
-        if (children.isNotEmpty()) Detail("${children.count { it.isDone }}/${children.size}", icon = Symbol.Subtasks)
+        if (children.isNotEmpty()) Detail("${children.count { it.isDone }}/${children.size}", icon = Symbol.Subtasks, about = "${children.count { it.isDone }} of ${children.size} subtasks done")
         if (held > 0) Detail("$held waiting for this", icon = Symbol.Wait)
-        if (task.commentCount > 0) Detail("${task.commentCount}", icon = Symbol.Comment)
+        if (task.commentCount > 0) Detail("${task.commentCount}", icon = Symbol.Comment, about = if (task.commentCount == 1) "1 comment" else "${task.commentCount} comments")
         for (label in task.labels) Detail("@$label", labelColor(label))
         if (where != null) Detail(where.name, lead = { if (where.look?.emoji != null && state.settings.looks) Text(where.look.emoji, style = type.bodySmall) else Dot(colorNamed(where.color), 8.dp) })
     }
@@ -130,16 +130,16 @@ val LocalList = staticCompositionLocalOf<() -> List<String>> { { emptyList() } }
 fun TaskRow(
     task: Task, modifier: Modifier = Modifier, showProject: Boolean = false, hideDate: Boolean = false, card: Boolean = false, level: Int = 0, unfolded: Boolean? = null, lifted: Boolean = false,
     /** Holding the row does something else already. */
-    holds: Boolean = false, last: Boolean = false, /** Being held, so letting go isn't a tap. */ held: Boolean = lifted,
+    holds: Boolean = false, /** What to do instead of dragging. */ moves: List<Pair<String, () -> Unit>> = emptyList(), last: Boolean = false, /** Being held, so letting go isn't a tap. */ held: Boolean = lifted,
 ) {
     val style = LocalStyle.current
     val own = style.tasks
-    if (own != null) Surface(own) { TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, true, held) }
-    else TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, last || style.taskStyle != null, held)
+    if (own != null) Surface(own) { TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, moves, true, held) }
+    else TaskRowContent(task, modifier, showProject, hideDate, card, level, unfolded, lifted, holds, moves, last || style.taskStyle != null, held)
 }
 
 @Composable
-private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean, hideDate: Boolean, card: Boolean, level: Int, unfolded: Boolean?, lifted: Boolean, holds: Boolean, noLine: Boolean, held: Boolean) {
+private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean, hideDate: Boolean, card: Boolean, level: Int, unfolded: Boolean?, lifted: Boolean, holds: Boolean, moves: List<Pair<String, () -> Unit>>, noLine: Boolean, held: Boolean) {
     val ui = ui
     val state = state
     val tones = tones
@@ -220,11 +220,12 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
                     else Modifier.combinedClickable(onLongClickLabel = "Select", onLongClick = { ui.toggleSelected(task.id) }) { open() },
                 )
                 .semantics {
-                    this.selected = selected
-                    if (task.priority < 4) stateDescription = "Priority: ${PRIORITY_NAMES[task.priority]}"
+                    if (ui.selection.isNotEmpty()) this.selected = selected
+                    // This is said instead of whether it's selected.
+                    if (task.priority < 4) stateDescription = (if (selected) "Selected. " else "") + "Priority: ${PRIORITY_NAMES[task.priority]}"
                     if (!task.isDone) customActions = listOf(
                         CustomAccessibilityAction("Schedule") { schedule(); true }, CustomAccessibilityAction("More actions") { ui.taskMenu(task); true }, CustomAccessibilityAction("Select") { ui.toggleSelected(task.id); true },
-                    )
+                    ) + moves.map { (name, move) -> CustomAccessibilityAction(name) { move(); true } }
                 }
                 .padding(start = if (framed) 2.dp else 8.dp, end = if (framed) 10.dp else 18.dp).alpha(if (waiting) 0.62f else 1f),
         ) {
@@ -239,7 +240,7 @@ private fun TaskRowContent(task: Task, modifier: Modifier, showProject: Boolean,
                 Details(task, showProject, hideDate, card)
             }
             if (unfolded != null && children.isNotEmpty()) Row(
-                Modifier.align(Alignment.CenterVertically).clip(shapes.small).clickable(role = Role.Button) { ui.unfold(task.id, !unfolded) }.semantics { contentDescription = "Subtasks, ${children.count { it.isDone }} of ${children.size} done" }.padding(8.dp),
+                Modifier.align(Alignment.CenterVertically).clip(shapes.small).clickable(role = Role.Button) { ui.unfold(task.id, !unfolded) }.semantics { contentDescription = "Subtasks, ${children.count { it.isDone }} of ${children.size} done"; stateDescription = if (unfolded) "Unfolded" else "Folded" }.padding(8.dp),
                 Arrangement.spacedBy(3.dp), Alignment.CenterVertically,
             ) {
                 Small("${children.count { it.isDone }}/${children.size}")
@@ -286,6 +287,8 @@ fun Drop.withSelected(ui: Ui, ids: List<String>, moved: Task) {
 
 class Group(    val key: String, val tasks: List<Task>, val showProject: Boolean = false, val hideDate: Boolean = false, /** Show this many at first. */ val most: Int = Int.MAX_VALUE,
     val header: (@Composable () -> Unit)? = null, val footer: (@Composable () -> Unit)? = null,
+    /** Whether the order is their own. */
+    val ordered: Boolean = false,
     /** Gets the new order after a drop in this group. */
     val drop: Drop? = null,
 )
@@ -308,6 +311,15 @@ class Groups internal constructor(private val ui: Ui, internal val order: Reorde
         ui.space.setDragging(true)
         // Its subtasks come along, so they are out of the way.
         dragging.value = rows().filter { row -> !(row is Row.Item && row.level > 0 && "/$id/" in row.key) && !(row is Row.Hidden && "/$id/" in row.key) }
+    }
+
+    /** For those who can't drag. */
+    internal fun moves(row: Any): List<Pair<String, () -> Unit>> {
+        val (group, task) = (row as Row.Item).let { it.group to it.task }
+        val at = group.tasks.indexOfFirst { it.id == task.id }
+        if (!group.ordered || at < 0) return emptyList()
+        fun to(next: Int): () -> Unit = { group.drop?.invoke(group.tasks.map { it.id }.toMutableList().apply { add(next, removeAt(at)) }, task, emptyList()) }
+        return listOfNotNull(if (at > 0) "Move up" to to(at - 1) else null, if (at < group.tasks.lastIndex) "Move down" to to(at + 1) else null)
     }
 
     internal fun stop(id: String) {
@@ -410,7 +422,7 @@ class GroupList internal constructor(private val rows: List<Any>, internal val c
                 },
                 onDragStopped = { control.stop(row.task.id) },
             )
-            TaskRow(row.task, handle, row.group.showProject, row.group.hideDate, unfolded = row.unfolded, lifted = lifted, holds = true, last = row.last)
+            TaskRow(row.task, handle, row.group.showProject, row.group.hideDate, unfolded = row.unfolded, lifted = lifted, holds = true, moves = control.moves(row), last = row.last)
         }
     }
 }

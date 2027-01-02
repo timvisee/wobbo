@@ -29,7 +29,12 @@ struct ErrorText: View {
     @Environment(\.tones) private var tones
     let text: String?
     init(_ text: String?) { self.text = text }
-    var body: some View { if let text, !text.isEmpty { Text(text).type(.footnote).foregroundStyle(tones.danger) } }
+    var body: some View { if let text, !text.isEmpty { Text(text).type(.footnote).foregroundStyle(tones.danger).spoken(text) } }
+}
+
+extension View {
+    /** Says what shows up by itself. */
+    func spoken(_ text: String) -> some View { onChange(of: text, initial: true) { AccessibilityNotification.Announcement(text).post() } }
 }
 
 /** A sheet with fields, and a button that asks the server. */

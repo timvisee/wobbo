@@ -42,6 +42,8 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 
 ### Fixed
 
+- A new, empty database no longer makes the server delete backups of the one before.
+- Phones: screen readers say more, such as priorities, the next task in *Plan my day*, and what is in a field. On Android they can also put tasks and projects in order.
 - iOS: tapping a reminder no longer closes the app.
 - iOS: reminders are planned when you allow notifications later on.
 - iOS: adding a task from a list widget uses its list and account, and widgets follow the theme that you chose in the app.

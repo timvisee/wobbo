@@ -156,7 +156,7 @@ struct TaskRow: View {
             }
             if let unfolded, state.subtasks(of: task.id).contains(where: { !$0.isDone }) {
                 Button { withAnimation(.snappy) { unfolded.wrappedValue.toggle() } } label: {
-                    Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(tones.muted).rotationEffect(.degrees(unfolded.wrappedValue ? 90 : 0)).frame(width: 30, height: 32).contentShape(Rectangle())
+                    Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(tones.muted).rotationEffect(.degrees(unfolded.wrappedValue ? 90 : 0)).frame(width: 30, height: 32).contentShape(Rectangle().inset(by: -7))
                 }
                 .buttonStyle(.plain).accessibilityLabel(unfolded.wrappedValue ? "Hide subtasks" : "Show subtasks")
             }
@@ -201,6 +201,8 @@ struct TaskRow: View {
 
     private struct Detail {
         let text: String
+        /** What to say instead. */
+        var spoken: String?
         var icon: String?
         var color: Color?
         @MainActor var view: some View {
@@ -209,6 +211,7 @@ struct TaskRow: View {
                 if !text.isEmpty { Text(text) }
             }
             .foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+            .accessibilityElement(children: .ignore).accessibilityLabel(spoken ?? text)
         }
     }
 
@@ -217,13 +220,13 @@ struct TaskRow: View {
         let late = isOverdue(task, today: state.today)
         if let date = task.dueDate, !task.isFlexible, showDate || late || task.dueTime != nil {
             let text = showDate || late ? state.describe(task.schedule) : formatTime(task.dueTime!, hour12: state.hour12)
-            all.append(Detail(text: text, icon: task.recurrence == nil ? nil : "repeat", color: late ? tones.overdue : !showDate ? nil : date == state.today ? tones.today : date == day(state.today, plus: 1) ? tones.tomorrow : nil))
-        } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", icon: "repeat")) }
+            all.append(Detail(text: text, spoken: task.recurrence == nil ? nil : "\(text), repeats", icon: task.recurrence == nil ? nil : "repeat", color: late ? tones.overdue : !showDate ? nil : date == state.today ? tones.today : date == day(state.today, plus: 1) ? tones.tomorrow : nil))
+        } else if task.recurrence != nil { all.append(Detail(text: task.isFlexible ? describeRule(task.recurrence!) : "", spoken: task.isFlexible ? nil : "Repeats", icon: "repeat")) }
         if task.isFlexible, !task.isDone, isGoodTime(task, today: state.today) { all.append(Detail(text: describeRipeness(task, today: state.today))) }
         if state.isWaiting(task) { all.append(Detail(text: state.describeWait(until: task.waitUntil, for: task.waitsFor), icon: waitIcon)) }
         let below = state.subtasks(of: task.id)
-        if !below.isEmpty { all.append(Detail(text: "\(below.count(where: \.isDone))/\(below.count)", icon: "checklist")) }
-        if task.commentCount > 0 { all.append(Detail(text: "\(task.commentCount)", icon: "bubble")) }
+        if !below.isEmpty { all.append(Detail(text: "\(below.count(where: \.isDone))/\(below.count)", spoken: "\(below.count(where: \.isDone)) of \(below.count) subtasks done", icon: "checklist")) }
+        if task.commentCount > 0 { all.append(Detail(text: "\(task.commentCount)", spoken: task.commentCount == 1 ? "1 comment" : "\(task.commentCount) comments", icon: "bubble")) }
         if showProject, let project = state.project(task.projectId), !project.isInbox { all.append(Detail(text: project.name)) }
         return all + task.labels.map { Detail(text: "@\($0)", color: tones.label($0, state)) }
     }
@@ -289,7 +292,7 @@ struct CheckButton: View {
                 .frame(minWidth: 32, minHeight: 32).contentShape(Rectangle().inset(by: -6))
         }
         .buttonStyle(.plain).besideText(style).sensoryFeedback(.success, trigger: done) { !$0 && $1 }
-        .accessibilityLabel("\(done ? "Reopen" : "Complete") \(task.name)")
+        .accessibilityLabel("\(done ? "Reopen" : "Complete") \(task.name)").accessibilityValue(task.priority < 4 ? "Priority: \(priorityNames[task.priority])" : "")
     }
 }
 

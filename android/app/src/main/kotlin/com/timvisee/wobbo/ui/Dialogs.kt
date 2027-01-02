@@ -343,7 +343,7 @@ fun Ui.editLook(id: String) = sheet("Look", full = true, project = { id }) { clo
         ErrorText(problem)
         if (look.header == "image") Column {
             Small("Which part to show")
-            Slider((look.position ?: 50).toFloat(), { look = look.copy(position = it.toInt()) }, valueRange = 0f..100f)
+            Slider((look.position ?: 50).toFloat(), { look = look.copy(position = it.toInt()) }, Modifier.semantics { contentDescription = "Which part to show" }, valueRange = 0f..100f)
         }
         Text("Background", style = type.titleSmall)
         ColorPicker(look.tint, plain = true) { look = look.copy(tint = it) }

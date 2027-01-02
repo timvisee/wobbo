@@ -8,6 +8,7 @@ struct PlanView: View {
     @Environment(\.tones) private var tones
     @Environment(\.add) private var add
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var stats: Stats?
     @State private var backwards = false
     @State private var steps = 0
@@ -31,7 +32,7 @@ struct PlanView: View {
                                 withAnimation(.snappy) { planning.choose(current, ["due_date": .string(isRight ? state.today : day(state.today, plus: 1))]) }
                             })
                             .id(current.task.id)
-                            .transition(.asymmetric(insertion: .move(edge: backwards ? .leading : .trailing).combined(with: .opacity), removal: .opacity))
+                            .transition(.asymmetric(insertion: still ? .opacity : .move(edge: backwards ? .leading : .trailing).combined(with: .opacity), removal: .opacity))
                         choices(current)
                         HStack {
                             Button("Back", systemImage: "chevron.left") { act(back: true) { planning.goBack() } }.disabled(!progress.canGoBack)
@@ -59,6 +60,8 @@ struct PlanView: View {
             }
         }
         .loads("/stats?days=70", into: $stats)
+        // Whoever doesn't see it would choose for a task they never heard of.
+        .onChange(of: progress.current?.task.id) { if let next = planning.progress.current { AccessibilityNotification.Announcement("\(planning.progress.number) of \(planning.progress.total): \(next.task.name)").post() } }
         // Also when the next day starts while this is open.
         .onChange(of: state.today, initial: true) { planning.open() }
         .onChange(of: [progress.current?.task.id, "\(progress.number) \(space.connection.loaded) \(space.connection.online)"], initial: true) { planning.finishWhenDone() }
@@ -161,6 +164,7 @@ struct PlanView: View {
 
 /** To the right is for today, and to the left for tomorrow. */
 private struct Swiped: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.tones) private var tones
     @Binding var isActive: Bool
     let done: (_ isRight: Bool) -> Void
@@ -176,7 +180,7 @@ private struct Swiped: ViewModifier {
         content
             .overlay(alignment: .topLeading) { mark("Today", 1) }.overlay(alignment: .topTrailing) { mark("Tomorrow", -1) }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max(1, $0) }
-            .rotationEffect(.degrees(shift / width * 9)).offset(x: shift).opacity(min(1, max(0, 1.5 - abs(shift) / width)))
+            .rotationEffect(.degrees(still ? 0 : shift / width * 9)).offset(x: shift).opacity(min(1, max(0, 1.5 - abs(shift) / width)))
             .sensoryFeedback(.impact, trigger: abs(shift) > reach) { !$0 && $1 }
             .highPriorityGesture(
                 DragGesture(minimumDistance: 18)

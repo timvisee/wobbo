@@ -98,6 +98,7 @@ struct RootView: View {
 
 /** What just happened, and how to undo it. */
 struct MessageNote: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
 
@@ -120,7 +121,7 @@ struct MessageNote: View {
                 .foregroundStyle(message.isError ? tones.danger : tones.text)
                 .background(tones.raised, in: .rect(cornerRadius: 14)).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(tones.line, lineWidth: 1) }.shadow(color: .black.opacity(0.12), radius: 10, y: 3)
                 .padding(.horizontal, 16)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .id(message.id)
                 .task(id: message.id) {
                     AccessibilityNotification.Announcement(message.text).post()
@@ -159,13 +160,17 @@ private struct TroubleWatch: View {
         let now = space.connection.trouble
         Color.clear.accessibilityHidden(true).task(id: now) {
             if trouble.shown == nil, now != nil { try? await Job.sleep(for: .seconds(2)) }
-            if !Job.isCancelled { trouble.shown = now }
+            guard !Job.isCancelled else { return }
+            // Not again for each change that waits.
+            if trouble.shown == nil, let now { AccessibilityNotification.Announcement(now).post() }
+            trouble.shown = now
         }
     }
 }
 
 /** Says so. A short interruption isn't mentioned. */
 private struct ConnectionNote: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
     let trouble: Trouble
@@ -180,7 +185,7 @@ private struct ConnectionNote: View {
                     if space.connection.stuck != nil, space.connection.attempts > 3 { Button("Skip") { skipping = true }.type(.caption, .bold) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6).foregroundStyle(tones.text).background(tones.raised, in: .capsule).overlay { Capsule().strokeBorder(tones.line, lineWidth: 1) }.shadow(color: .black.opacity(0.1), radius: 6, y: 2).padding(.horizontal, 24)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.snappy, value: shown)

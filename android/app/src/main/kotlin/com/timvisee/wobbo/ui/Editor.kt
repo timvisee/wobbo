@@ -2,6 +2,8 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -212,7 +214,10 @@ fun TaskText(typed: Typed, parsed: Parsed, modifier: Modifier = Modifier, hint: 
             val isReturn = event.key == Key.Enter || event.key == Key.NumPadEnter
             if (isReturn && event.type == KeyEventType.KeyDown) submit[0]()
             isReturn
-        }.semantics { contentDescription = "Task name" }.pointerInput(Unit) {
+        }.named("Task name", typed.field.text.isEmpty()).semantics {
+            // The same as tapping a word.
+            customActions = latest.matches.map { match -> CustomAccessibilityAction("Use “${match.text.trim()}” as text") { typed.toggle(match.start + 1, latest) } }
+        }.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(false, PointerEventPass.Initial)
                 val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
@@ -579,7 +584,7 @@ fun MultilineField(value: String, onChange: (String) -> Unit, hint: String, modi
     BasicTextField(
         field.state,
         // Leaves room for what is suggested. Without a limit to its height there would be nothing to share.
-        (if (isLimited) Modifier.weight(1f, false) else Modifier).fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused || had) onFocus(it.isFocused); had = it.isFocused }.semantics { contentDescription = hint },
+        (if (isLimited) Modifier.weight(1f, false) else Modifier).fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { if (it.isFocused || had) onFocus(it.isFocused); had = it.isFocused }.named(hint, field.state.text.isEmpty()),
         textStyle = style.copy(color = tones.text, fontWeight = FontWeight.Normal), cursorBrush = SolidColor(tones.accent), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         inputTransformation = change,
         decorator = { inner ->

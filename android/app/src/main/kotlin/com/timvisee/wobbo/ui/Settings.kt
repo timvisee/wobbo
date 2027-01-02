@@ -315,7 +315,7 @@ private fun Ui.pickColor(title: String, value: String, done: (String) -> Unit) =
             Slider(when (name) { "Hue" -> hue; "Strength" -> strength; else -> light }, {
                 typed = null
                 when (name) { "Hue" -> hue = it; "Strength" -> strength = it; else -> light = it }
-            }, valueRange = 0f..range)
+            }, Modifier.semantics { contentDescription = name }, valueRange = 0f..range)
         }
         Field(typed ?: color, { text ->
             typed = text

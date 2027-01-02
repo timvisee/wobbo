@@ -3,6 +3,10 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -193,7 +197,7 @@ fun PlanPage() {
     val fullness = describeDay(planned, done, pace)
     val day = planning.myDay(state)
     val list = rememberLazyListState()
-    val groups = rememberGroups(list, if (current == null) listOf(Group("day", day, true, true, drop = { ids, _, _ -> planning.saveOrder(ids) })) else emptyList())
+    val groups = rememberGroups(list, if (current == null) listOf(Group("day", day, true, true, drop = { ids, _, _ -> planning.saveOrder(ids) }, ordered = true)) else emptyList())
 
     Column(Modifier.fillMaxSize().background(tones.background)) {
         Box(Modifier.fillMaxWidth()) {
@@ -333,7 +337,8 @@ private fun PlanCard(item: ToPlan, count: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).shadow(3.dp, shapes.large).clip(shapes.large).background(tones.raised).border(1.dp, tones.line, shapes.large).clickable(onClickLabel = "Open task") { ui.openTask(task.id) }.padding(18.dp), Arrangement.spacedBy(9.dp)) {
         Row {
             Text(why, Modifier.weight(1f), if (reason == Reason.Overdue) tones.overdue else tones.accent, style = type.labelMedium)
-            Small(count)
+            // Says which one it is now, as someone would choose for a task they never heard of.
+            Small(count, Modifier.semantics { contentDescription = "$count: ${task.name}"; liveRegion = LiveRegionMode.Polite })
         }
         Text(task.name, style = type.headlineSmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
         val about = remember(task.description) { summaryOf(task.description) }

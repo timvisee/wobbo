@@ -2,6 +2,9 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.animateColorAsState
@@ -140,8 +143,8 @@ fun TextLink(text: String, modifier: Modifier = Modifier, color: Color = tones.a
     Text(text, modifier.then(if (about != null) Modifier.semantics { contentDescription = about } else Modifier).clip(shapes.small).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp), color, style = style)
 
 @Composable
-fun Heading(text: String, modifier: Modifier = Modifier, count: String = "", style: TextStyle = type.titleMedium) {
-    val named = modifier.semantics(true) { heading() }
+fun Heading(text: String, modifier: Modifier = Modifier, count: String = "", style: TextStyle = type.titleMedium, /** What it's in is the heading, as that can be folded. */ inside: Boolean = false) {
+    val named = if (inside) modifier else modifier.semantics(true) { heading() }
     // Such as a date, which goes below it when they don't fit next to each other.
     if (count.length > 5) FlowRow(named, Arrangement.spacedBy(7.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Text(text, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -326,7 +329,7 @@ fun Field(
             field.typed(cleaned)
         }
     }
-    val inside = Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = label ?: hint }
+    val inside = Modifier.fillMaxWidth().focusRequester(requester).named(label ?: hint, field.state.text.isEmpty())
     val style = MaterialTheme.typography.bodyLarge.copy(color = tones.text)
     val options = KeyboardOptions(if (sentences) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, sentences, if (secret) KeyboardType.Password else type, if (lines > 1) ImeAction.Default else action)
     val done = KeyboardActionHandler { default -> if (onDone != null) onDone() else default() }
@@ -347,9 +350,12 @@ fun Field(
     )
 }
 
+/** What a field is for. Only while it's empty, as screen readers say this instead of what is in it. */
+fun Modifier.named(name: String, isEmpty: Boolean) = testTag(name).semantics { if (isEmpty) contentDescription = name }
+
 @Composable
 fun ErrorText(text: String?) {
-    if (!text.isNullOrEmpty()) Small(text, color = tones.danger)
+    if (!text.isNullOrEmpty()) Small(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, tones.danger)
 }
 
 @Composable
@@ -593,7 +599,7 @@ fun TopBar(title: String = "", onBack: (() -> Unit)? = null, actions: @Composabl
     val ui = ui
     Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null || (ui.stack.size > 1 && ui.page !in TABS)) IconButton(Symbol.Left, "Back", color = tones.text) { (onBack ?: ui::back)() } else Spacer(Modifier.width(14.dp))
-        Text(title, Modifier.weight(1f), style = type.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f).semantics { if (title.isNotEmpty()) heading() }, style = type.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 }

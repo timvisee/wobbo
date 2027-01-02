@@ -1,5 +1,8 @@
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
@@ -120,7 +123,7 @@ class PagesTest {
         open("/today")
         compose.onNodeWithContentDescription("Add task").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Water plants every Sunday", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Task name").performTextInput("Buy paint tomorrow p2 #home")
+        compose.onNodeWithTag("Task name").performTextInput("Buy paint tomorrow p2 #home")
         compose.onNodeWithText("Add").performClick()
         eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
         val sent = server.changes.single { "$it" == "POST /tasks" }.json
@@ -131,13 +134,13 @@ class PagesTest {
     fun `the keyboard adds a task with the choices on screen`() {
         open("/project/home")
         compose.onNodeWithContentDescription("Add task").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Task name").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Task name").performTextInput("Buy paint")
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("Task name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("Task name").performTextInput("Buy paint")
         compose.onNodeWithContentDescription("Priority: Priority").performClick()
         waitFor("High")
         compose.onNodeWithText("High").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Priority: High").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Task name").performImeAction()
+        compose.onNodeWithTag("Task name").performImeAction()
         eventually("it is sent") { server.changes.any { "$it" == "POST /tasks" } }
         val sent = server.changes.single { "$it" == "POST /tasks" }.json
         assertEquals(listOf("Buy paint", "2"), listOf("content", "priority").map { sent[it].text ?: "${sent[it]}" })
@@ -162,11 +165,11 @@ class PagesTest {
     fun `waits for a task that is picked`() {
         open("/project/home")
         compose.onNodeWithContentDescription("Add task").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Task name").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Task name").performTextInput("Cook dinner wait until ")
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("Task name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("Task name").performTextInput("Cook dinner wait until ")
         waitFor("Pick a date…")
         compose.onNodeWithText("Next week").assertExists()
-        compose.onNodeWithContentDescription("Task name").performTextInput("stov")
+        compose.onNodeWithTag("Task name").performTextInput("stov")
         waitFor("&Fix the stove")
         compose.onNodeWithText("&Fix the stove").performClick()
         compose.onNodeWithText("Add").performClick()
@@ -179,8 +182,8 @@ class PagesTest {
     fun `mentions another task in the name`() {
         open("/project/home")
         compose.onNodeWithContentDescription("Add task").performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Task name").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Task name").performTextInput("Ask about &hik")
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("Task name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("Task name").performTextInput("Ask about &hik")
         waitFor("&Hike to the glacier")
         compose.onNodeWithText("&Hike to the glacier").performClick()
         compose.onNodeWithText("Add").performClick()
@@ -239,7 +242,7 @@ class PagesTest {
         compose.onNodeWithContentDescription("Add task").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Description").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Description").performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasContentDescription("Description")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasTestTag("Description")).fetchSemanticsNodes().isNotEmpty() }
         assertFieldShows()
     }
 
@@ -285,7 +288,7 @@ class PagesTest {
         open("/task/stove")
         waitFor("Look at it")
         compose.onNodeWithText("Look at it").performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasContentDescription("Description")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasTestTag("Description")).fetchSemanticsNodes().isNotEmpty() }
         assertFieldShows()
     }
 

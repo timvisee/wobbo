@@ -2,6 +2,7 @@
 
 package com.timvisee.wobbo.ui
 
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -206,9 +207,9 @@ private fun ProjectContent(project: Project, look: Look?) {
         Group(
             "column:${column.key}", if (isFolded) emptyList() else column.tasks, hideDate = column.key == "today",
             header = column.title?.let { title -> {
-                Row(Modifier.fillMaxWidth().padding(start = if (column.section != null) 10.dp else 20.dp, end = 6.dp, top = 14.dp).then(if (column.section != null) Modifier.clickable(onClickLabel = if (isFolded) "Unfold" else "Fold") { fold(column.key) }.semantics { stateDescription = if (isFolded) "Folded" else "Unfolded" } else Modifier).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = if (column.section != null) 10.dp else 20.dp, end = 6.dp, top = 14.dp).then(if (column.section != null) Modifier.clickable(onClickLabel = if (isFolded) "Unfold" else "Fold") { fold(column.key) }.semantics { stateDescription = if (isFolded) "Folded" else "Unfolded"; heading() } else Modifier).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (column.section != null) Icon(Symbol.Down, tones.muted, 16.dp, modifier = Modifier.padding(end = 5.dp).rotate(if (isFolded) -90f else 0f))
-                    Heading(title, Modifier.weight(1f), if (column.tasks.isEmpty()) "" else "${column.tasks.size}")
+                    Heading(title, Modifier.weight(1f), if (column.tasks.isEmpty()) "" else "${column.tasks.size}", inside = column.section != null)
                     if (column.section != null) {
                         IconButton(Symbol.Plus, "Add task to $title", size = 19.dp) { ui.addTask(Defaults(project.id, column.section.id)) }
                         IconButton(Symbol.More, "Section actions", size = 19.dp) { ui.sectionMenu(project, column.section) }
@@ -216,7 +217,7 @@ private fun ProjectContent(project: Project, look: Look?) {
                 }
             } },
             footer = if (column.completed.isEmpty() || isFolded) null else { { CompletedInside(column.completed, completed?.tasks.orEmpty()) } },
-            drop = column.drop,
+            drop = column.drop, ordered = view.sort == Sort.Manual,
         )
     }
     val shown = rememberGroups(list, groups, view.waiting)
