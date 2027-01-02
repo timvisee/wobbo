@@ -205,6 +205,8 @@ Choose *Save as template* in the menu of a project or task to use it again later
 such as a packing list. Dates count from a day you pick, for example the day you
 leave, and move along when you use the template for another day. Use one with the
 button next to *Add task*, from the search or when adding a project, or under *Settings, Templates*, where you can also change them.
+Changing one opens it as a project, until you save it. You can go on with that on another device, and its tasks stay
+out of *Today* and your reminders.
 There are a few examples to start from. Templates are personal, and are part of
 an export of your account.
 
