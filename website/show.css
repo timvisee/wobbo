@@ -4,7 +4,7 @@
 .hello nav { position: relative; z-index: 2; }
 .stage { --far: light-dark(#9cc5ae, #7d416f); --mid: light-dark(#5f9d80, #4d3160); --near: light-dark(#2f7059, #2a2146);
   position: relative; overflow: clip; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column;
-  --scene: max(100vw, 900px); color: light-dark(#0f2c3b, #fff3ea);
+  --scene: max(100vw, 56.25rem); color: light-dark(#0f2c3b, #fff3ea);
   background: linear-gradient(light-dark(#74bde4, #191a3f), light-dark(#bfe1ec, #55407a) 48%, light-dark(#fff0cf, #f0935f) 82%); }
 .stage .land { overflow: visible; --near: light-dark(#2f7059, #2a2146); }
 .stage .far, .evening .far { fill: var(--far); }
@@ -18,10 +18,10 @@
 :root:not(.moving) .mark { bottom: auto; top: 100vh; }
 
 /* The text field, in the sky. */
-.stage .try { position: relative; z-index: 1; width: 100%; padding-block: clamp(28px, 8vh, 96px) calc(var(--scene) * 0.15); }
+.stage .try { position: relative; z-index: 1; width: 100%; padding-block: clamp(1.75rem, 8vh, 6rem) calc(var(--scene) * 0.15); }
 .stage .try .text p { color: inherit; }
 .stage .demo { color: var(--ink); box-shadow: 0 24px 60px light-dark(#0f3c5a33, #0008); }
-.stage #demo-list { min-height: 134px; max-height: 134px; overflow: hidden auto; scrollbar-width: none; transition: max-height 0.3s; }
+.stage #demo-list { min-height: 8.375rem; max-height: 8.375rem; overflow: hidden auto; scrollbar-width: none; transition: max-height 0.3s; }
 .stage #demo-list.peeking { -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent); mask: linear-gradient(#000 calc(100% - 44px), transparent); }
 
 /* Wobbo, close and from a distance. */
@@ -84,20 +84,31 @@
 @keyframes near { from { transform: scale(0.9); } }
 
 @media (max-width: 960px) {
-  .stage .try .wide { grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 640px; }
+  .stage .try .wide { grid-template-columns: minmax(0, 1fr); gap: 1.125rem; max-width: 40rem; }
   .stage .try .text { max-width: none; }
 }
 @media (max-width: 560px) {
-  .stage { --scene: 1150px; }
+  .stage { --scene: 71.875rem; }
   .stage .try .text p { display: none; }
-  #demo-examples { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -14px; }
+  #demo-examples { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -0.875rem; }
   #demo-examples button { flex: none; }
-  .stage #demo-list { min-height: 71px; max-height: 71px; margin-top: 8px; }
+  .stage #demo-list { min-height: 4.4375rem; max-height: 4.4375rem; margin-top: 0.5rem; }
 }
 @media (max-width: 560px) and (max-height: 620px) {
-  .stage .try { padding-top: 18px; }
-  .stage .try .wide { gap: 12px; }
-  .stage .try h2 { font-size: 27px; }
+  .stage .try { padding-top: 1.125rem; }
+  .stage .try .wide { gap: 0.75rem; }
+  .stage .try h2 { font-size: 1.6875rem; }
+}
+
+/* A phone on its side: only the field and one task, so that Wobbo is in view too. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .stage { --scene: max(100vw, 720px); }
+  .stage .try { padding-top: 12px; }
+  .stage .try .wide { grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 640px; }
+  .stage .try h2 { font-size: 26px; }
+  .stage .try .text p, .stage #demo-examples { display: none; }
+  .stage .demo { padding: 10px; border-radius: 20px; }
+  .stage #demo-list { min-height: 71px; max-height: 71px; margin-top: 4px; }
 }
 
 /* The sky of the first scene follows the clock, and the hills the season. */
@@ -175,24 +186,24 @@
 @keyframes startle { 25% { transform: scale(0.95, 1.07); } 60% { transform: scale(1.03, 0.97); } }
 
 /* Planning a day, with cards. */
-.plan { position: relative; min-height: 396px; display: grid; grid-template-rows: 1fr auto; gap: 22px; touch-action: pan-y; }
-.pile { position: relative; min-height: 262px; }
-.card { position: absolute; inset: 0; margin: auto; width: min(100%, 490px); height: 226px; background: light-dark(#fff, #41202b); border-radius: 24px; padding: 24px 26px; box-shadow: 0 0 0 1px var(--line), 0 16px 40px light-dark(#7a2c1a24, #0007); display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; cursor: grab; transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 0.3s; }
+.plan { position: relative; min-height: 24.75rem; display: grid; grid-template-rows: 1fr auto; gap: 1.375rem; touch-action: pan-y; }
+.pile { position: relative; min-height: 16.375rem; }
+.card { position: absolute; inset: 0; margin: auto; width: min(100%, 30.625rem); height: 14.125rem; background: light-dark(#fff, #41202b); border-radius: 1.5rem; padding: 1.5rem 1.625rem; box-shadow: 0 0 0 1px var(--line), 0 16px 40px light-dark(#7a2c1a24, #0007); display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; cursor: grab; transition: transform 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 0.3s; }
 .card.held { transition: none; cursor: grabbing; }
-.card b { font: 400 clamp(24px, 2.4vw, 30px)/1.15 var(--serif); }
-.card small { font-size: 16px; color: var(--soft); margin-bottom: 8px; }
-.card span { margin-top: auto; color: var(--soft); font-size: 16px; }
-.card i { position: absolute; top: 20px; right: 22px; font: 700 16px Figtree, sans-serif; padding: 5px 13px; border-radius: 99px; background: var(--green); color: var(--card); opacity: 0; }
+.card b { font: 400 clamp(1.5rem, 2.4vw, 1.875rem)/1.15 var(--serif); }
+.card small { font-size: 1rem; color: var(--soft); margin-bottom: 0.5rem; }
+.card span { margin-top: auto; color: var(--soft); font-size: 1rem; }
+.card i { position: absolute; top: 1.25rem; right: 1.375rem; font: 700 1rem Figtree, sans-serif; padding: 0.3125rem 0.8125rem; border-radius: 6.1875rem; background: var(--green); color: var(--card); opacity: 0; }
 .card i + i { background: light-dark(#7a55c7, #b98af0); }
-.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.choices button { font: 700 17px Figtree, sans-serif; min-height: 48px; padding: 0 22px; border: 0; border-radius: 99px; background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 2px var(--line); cursor: pointer; }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.625rem; }
+.choices button { font: 700 1.0625rem Figtree, sans-serif; min-height: 3rem; padding: 0 1.375rem; border: 0; border-radius: 6.1875rem; background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 2px var(--line); cursor: pointer; }
 .choices button:first-child { background: var(--button); color: var(--on-button); box-shadow: none; }
 .choices button:hover { filter: brightness(1.08); }
-.tally { display: flex; justify-content: center; gap: 7px; min-height: 30px; align-items: center; color: var(--soft); font-size: 16px; }
-.tally u { width: 30px; height: 10px; border-radius: 9px; background: light-dark(#e9c9bf, #55303a); transition: background 0.3s; }
+.tally { display: flex; justify-content: center; gap: 0.4375rem; min-height: 1.875rem; align-items: center; color: var(--soft); font-size: 1rem; }
+.tally u { width: 1.875rem; height: 0.625rem; border-radius: 0.5625rem; background: light-dark(#e9c9bf, #55303a); transition: background 0.3s; }
 .tally u.on { background: var(--green); }
 .tally u.over { background: #ff7e67; }
 .plan .end { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; animation: drop 0.5s; }
-.plan .end img { width: 150px; }
-.plan .end { font-size: 17px; }
-.plan .end b { font: 400 30px/1.15 var(--serif); }
+.plan .end img { width: 9.375rem; }
+.plan .end { font-size: 1.0625rem; }
+.plan .end b { font: 400 1.875rem/1.15 var(--serif); }

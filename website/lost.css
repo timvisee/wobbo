@@ -3,8 +3,8 @@
 .woods { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; will-change: transform; }
 .astray nav, .astray main { position: relative; pointer-events: none; }
 .astray a { pointer-events: auto; }
-.astray main { max-width: calc(1240px + max(10vw, 36px)); padding: clamp(28px, 7vh, 90px) max(5vw, 18px) 0; }
-.astray .lead { max-width: 34ch; margin-bottom: 26px; min-height: 2.8em; }
+.astray main { max-width: calc(77.5rem + max(10vw, 2.25rem)); padding: clamp(1.75rem, 7vh, 5.625rem) max(5vw, 1.125rem) 0; }
+.astray .lead { max-width: 34ch; margin-bottom: 1.625rem; min-height: 2.8em; }
 .astray h1 { max-width: 12ch; }
 .astray .button { background: #ff8b76; color: #3a1420; }
 .sign { font: 400 38px 'Young Serif', serif; fill: #3a1420; }
@@ -15,3 +15,9 @@
   .eyes { animation-duration: 3.7s; } .late { animation-delay: 1.4s; }
 }
 @keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.08); } }
+/* Wobbo stands below the text, or next to it on a phone on its side. */
+@media (max-width: 560px) and (orientation: portrait) { .astray { min-height: max(100svh, 640px); } }
+@media (orientation: landscape) and (max-height: 620px) {
+  .woods { width: 150%; }
+  .astray .lead { max-width: 24ch; margin-bottom: 16px; }
+}

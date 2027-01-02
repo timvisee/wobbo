@@ -26,12 +26,12 @@
   let start, shown = -1, frame
   function measure() {
     const box = land.getBoundingClientRect(), around = stage.getBoundingClientRect()
-    const k = box.width / 1600, W = root.clientWidth, H = innerHeight, narrow = W <= 960
+    const k = box.width / 1600, W = root.clientWidth, H = innerHeight, low = W > H && H <= 500, narrow = W <= 960 && !low
     // The width of the face on the screen, and where its middle is.
     // On a narrow screen it goes below the buttons, and partly below the screen when there is hardly room.
     const top = buttons.getBoundingClientRect().bottom - hello.getBoundingClientRect().top + 24
-    const wide = narrow ? Math.min(W * 0.66, H * 0.36, Math.max(W * 0.4, H - top - 24)) : Math.min(W * 0.35, H * 0.72)
-    const x = narrow ? W / 2 : W * 0.725, y = narrow ? Math.max(top + wide * 0.49, H - wide * 0.4 - H * 0.09) : H * 0.56
+    const wide = narrow ? Math.min(W * 0.66, H * 0.36, Math.max(W * 0.4, H - top - 24)) : Math.min(W * (low ? 0.32 : 0.35), H * 0.72)
+    const x = narrow ? W / 2 : W * (low ? 0.75 : 0.725), y = narrow ? Math.max(top + wide * 0.49, H - wide * 0.4 - H * 0.09) : H * 0.56
     const zoom = wide / 42 / (SIZE * k)
     const far = Math.hypot(Math.max(x, W - x), Math.max(y, H - y))
     start = { x: (x - (box.left - around.left)) / k, y: 440 + (y - (box.top - around.top)) / k, zoom, body: (far / (35 * (wide / 42))) * 1.12, H }

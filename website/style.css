@@ -19,18 +19,20 @@
   --teal: light-dark(#1f6f73, #12474b);
   --green: light-dark(#23704f, #6cc3a3);
   --serif: 'Young Serif', Georgia, serif;
+  /* Everything grows along on a very large screen. Smaller than 1440p, this is the usual size. */
+  font-size: max(16px, min(0.75vw, 1.3333vh));
   scroll-behavior: smooth;
-  scroll-padding-top: 24px;
+  scroll-padding-top: 1.5rem;
 }
 *, ::before, ::after { box-sizing: border-box; min-width: 0; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 18px/1.55 Figtree, system-ui, sans-serif; overflow-x: clip; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 1.125rem/1.55 Figtree, system-ui, sans-serif; overflow-x: clip; -webkit-text-size-adjust: 100%; }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 h1, h2 { font-family: var(--serif); font-weight: 400; text-wrap: balance; }
-h1 { font-size: clamp(42px, 6vw, 80px); line-height: 1.04; letter-spacing: -0.015em; }
-h2 { font-size: clamp(32px, 4.1vw, 54px); line-height: 1.08; letter-spacing: -0.01em; }
-h3 { font-size: 20px; line-height: 1.3; font-weight: 700; }
-h2 + p { margin-top: 16px; }
+h1 { font-size: clamp(2.625rem, 6vw, 5rem); line-height: 1.04; letter-spacing: -0.015em; }
+h2 { font-size: clamp(2rem, 4.1vw, 3.375rem); line-height: 1.08; letter-spacing: -0.01em; }
+h3 { font-size: 1.25rem; line-height: 1.3; font-weight: 700; }
+h2 + p { margin-top: 1rem; }
 img, svg { display: block; max-width: 100%; height: auto; }
 a { color: inherit; text-underline-offset: 3px; }
 code { font: 0.9em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; overflow-wrap: anywhere; }
@@ -38,32 +40,32 @@ code { font: 0.9em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; over
 .skip { position: absolute; left: -999px; z-index: 9; background: var(--card); color: var(--ink); padding: 12px 18px; }
 .skip:focus { left: 12px; top: 12px; }
 
-.wide { width: 100%; max-width: 1240px; margin-inline: auto; }
-nav, section, footer { padding-inline: max(5vw, 18px); }
-section { padding-block: clamp(56px, 8vw, 120px); }
-.lead { font-size: clamp(19px, 1.6vw, 22px); line-height: 1.45; max-width: 36ch; margin-top: 22px; }
+.wide { width: 100%; max-width: 77.5rem; margin-inline: auto; }
+nav, section, footer { padding-inline: max(5vw, 1.125rem); }
+section { padding-block: clamp(3.5rem, 8vw, 7.5rem); }
+.lead { font-size: clamp(1.1875rem, 1.6vw, 1.375rem); line-height: 1.45; max-width: 36ch; margin-top: 1.375rem; }
 .text { max-width: 46ch; }
 .text p { color: var(--soft); }
 
-nav > div { display: flex; align-items: center; gap: clamp(15px, 2.4vw, 32px); padding-block: 18px; }
-nav a { text-decoration: none; font-weight: 600; font-size: 16px; padding-block: 10px; }
+nav > div { display: flex; align-items: center; gap: clamp(0.9375rem, 2.4vw, 2rem); padding-block: 1.125rem; }
+nav a { text-decoration: none; font-weight: 600; font-size: 1rem; padding-block: 0.625rem; }
 nav a:hover { text-decoration: underline; }
-nav .logo { margin-right: auto; font: 400 25px/1 var(--serif); display: flex; align-items: center; gap: 10px; }
+nav .logo { margin-right: auto; font: 400 1.5625rem/1 var(--serif); display: flex; align-items: center; gap: 0.625rem; }
 nav .logo:hover { text-decoration: none; }
-nav .logo img { width: 34px; flex: none; }
+nav .logo img { width: 2.125rem; flex: none; }
 
-.buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
-.button { display: inline-block; background: var(--button); color: var(--on-button); text-decoration: none; font-weight: 700; padding: 13px 26px; border-radius: 99px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.875rem; }
+.button { display: inline-block; background: var(--button); color: var(--on-button); text-decoration: none; font-weight: 700; padding: 0.8125rem 1.625rem; border-radius: 6.1875rem; }
 .button:hover { filter: brightness(1.12); }
 .button.plain { background: none; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
 
 /* Wobbo's face fills the first screen. */
-.hello { background: linear-gradient(var(--skin), var(--skin-low)); color: var(--on-skin); position: relative; overflow: hidden; min-height: min(820px, 90vh); display: flex; flex-direction: column; }
-.hello .words { padding: clamp(20px, 7vh, 84px) max(5vw, 18px) 72px; position: relative; z-index: 1; }
-.hello .words > div > * { max-width: 640px; }
+.hello { background: linear-gradient(var(--skin), var(--skin-low)); color: var(--on-skin); position: relative; overflow: hidden; min-height: min(51.25rem, 90vh); display: flex; flex-direction: column; }
+.hello .words { padding: clamp(1.25rem, 7vh, 5.25rem) max(5vw, 1.125rem) 4.5rem; position: relative; z-index: 1; }
+.hello .words > div > * { max-width: 40rem; }
 .hello .words .lead { max-width: min(34ch, 40vw); text-wrap: balance; }
 /* Leaves room for the text on the left, and for the links above on low screens. */
-.face { position: absolute; width: min(54vw, 860px, max(420px, 121vh - 120px)); right: max(1vw, calc(50vw - 760px)); bottom: clamp(24px, 5vh, 60px); overflow: visible; }
+.face { position: absolute; width: min(54vw, 53.75rem, max(26.25rem, 121vh - 7.5rem)); right: max(1vw, calc(50vw - 47.5rem)); bottom: clamp(1.5rem, 5vh, 3.75rem); overflow: visible; }
 .face .line { fill: none; stroke: var(--face); stroke-width: 70; stroke-linecap: round; stroke-linejoin: round; }
 /* Barely there, so that they don't distract from the face. */
 .face .cheek { fill: light-dark(#f4543f2e, #ff7e671a); }
@@ -77,12 +79,12 @@ nav .logo img { width: 34px; flex: none; }
 @keyframes wobble { 18% { transform: rotate(-11deg); } 40% { transform: rotate(8deg); } 60% { transform: rotate(-5deg); } 80% { transform: rotate(2deg); } }
 
 /* The text field that works. */
-.try .wide { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(28px, 5vw, 80px); align-items: start; }
-.demo { background: var(--card); border-radius: 26px; box-shadow: 0 1px 0 var(--line), 0 24px 60px light-dark(#7a2c1a1f, #0006); padding: clamp(14px, 2vw, 24px); }
-.demo form { display: flex; gap: 8px; border-radius: 16px; background: var(--page); box-shadow: inset 0 0 0 2px var(--line); padding: 6px; }
+.try .wide { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(1.75rem, 5vw, 5rem); align-items: start; }
+.demo { background: var(--card); border-radius: 1.625rem; box-shadow: 0 1px 0 var(--line), 0 24px 60px light-dark(#7a2c1a1f, #0006); padding: clamp(0.875rem, 2vw, 1.5rem); }
+.demo form { display: flex; gap: 0.5rem; border-radius: 1rem; background: var(--page); box-shadow: inset 0 0 0 2px var(--line); padding: 0.375rem; }
 .demo form:focus-within { box-shadow: inset 0 0 0 2.5px #ff7e67; }
 .field { position: relative; flex: 1; overflow: hidden; }
-.field > * { font: 500 clamp(17px, 1.7vw, 21px)/1.4 Figtree, system-ui, sans-serif; letter-spacing: 0; word-spacing: 0.13em; padding: 12px; white-space: pre; }
+.field > * { font: 500 clamp(1.0625rem, 1.7vw, 1.3125rem)/1.4 Figtree, system-ui, sans-serif; letter-spacing: 0; word-spacing: 0.13em; padding: 0.75rem; white-space: pre; }
 /* The field cuts off its text at the padding, so the tags end there too. */
 #demo-mirror { position: absolute; inset: 0; clip-path: inset(0 8px); color: transparent; overflow: hidden; pointer-events: none; }
 #demo-input { display: block; width: 100%; border: 0; outline: 0; background: none; color: inherit; position: relative; border-radius: 0; }
@@ -94,20 +96,20 @@ mark { color: transparent; background: var(--tone); border-radius: 3px; box-shad
 .label { --tone: light-dark(#fde0b3, #5f4417); }
 .priority { --tone: light-dark(#ffc9c1, #7a2d2a); }
 .person { --tone: light-dark(#e5d8f8, #4b3670); }
-.demo form button { border: 0; border-radius: 12px; background: var(--button); color: var(--on-button); font: 700 17px Figtree, system-ui, sans-serif; padding: 0 22px; cursor: pointer; }
-#demo-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-#demo-examples button { font: inherit; font-size: 15px; min-height: 40px; color: var(--soft); background: none; border: 1px solid var(--line); border-radius: 20px; padding: 6px 14px; cursor: pointer; text-align: left; }
+.demo form button { border: 0; border-radius: 0.75rem; background: var(--button); color: var(--on-button); font: 700 1.0625rem Figtree, system-ui, sans-serif; padding: 0 1.375rem; cursor: pointer; }
+#demo-examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+#demo-examples button { font: inherit; font-size: 0.9375rem; min-height: 2.5rem; color: var(--soft); background: none; border: 1px solid var(--line); border-radius: 1.25rem; padding: 0.375rem 0.875rem; cursor: pointer; text-align: left; }
 #demo-examples button:hover { color: var(--ink); border-color: var(--soft); }
-#demo-list { margin-top: 14px; min-height: 142px; }
-#demo-list li { display: flex; gap: 13px; padding: 12px 6px; border-top: 1px solid var(--line); }
+#demo-list { margin-top: 0.875rem; min-height: 8.875rem; }
+#demo-list li { display: flex; gap: 0.8125rem; padding: 0.75rem 0.375rem; border-top: 1px solid var(--line); }
 #demo-list li:first-child { border-top: 0; }
 #demo-list b { display: block; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-#demo-list small { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 15px; color: var(--soft); }
+#demo-list small { display: flex; flex-wrap: wrap; gap: 0 0.875rem; font-size: 0.9375rem; color: var(--soft); }
 #demo-list small .when { color: var(--green); font-weight: 600; }
 #demo-list .done b { text-decoration: line-through; color: var(--soft); }
-.check { --dot: light-dark(#8a7479, #a98a8b); flex: none; position: relative; width: 23px; height: 23px; margin-top: 1px; padding: 0; border: 2px solid var(--dot); border-radius: 50%; background: color-mix(in srgb, var(--dot) 13%, transparent); cursor: pointer; }
+.check { --dot: light-dark(#8a7479, #a98a8b); flex: none; position: relative; width: 1.4375rem; height: 1.4375rem; margin-top: 1px; padding: 0; border: 2px solid var(--dot); border-radius: 50%; background: color-mix(in srgb, var(--dot) 13%, transparent); cursor: pointer; }
 /* Easier to tap than it looks. */
-.check::before { content: ''; position: absolute; inset: -12px; }
+.check::before { content: ''; position: absolute; inset: -0.75rem; }
 .p1 { --dot: light-dark(#cf3e40, #f07b79); }
 .p2 { --dot: light-dark(#d2701f, #f0a05c); }
 .p3 { --dot: light-dark(#3176c9, #7bb0ee); }
@@ -117,8 +119,8 @@ mark { color: transparent; background: var(--tone); border-radius: 3px; box-shad
 @keyframes drop { from { opacity: 0; transform: translateY(-14px); } }
 
 /* Text next to a picture. */
-.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(28px, 5vw, 80px); align-items: center; }
-.screen { border-radius: clamp(8px, 1.2vw, 16px); box-shadow: 0 0 0 1px var(--line), 0 24px 60px light-dark(#7a2c1a26, #0008); }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: clamp(1.75rem, 5vw, 5rem); align-items: center; }
+.screen { border-radius: clamp(0.5rem, 1.2vw, 1rem); box-shadow: 0 0 0 1px var(--line), 0 24px 60px light-dark(#7a2c1a26, #0008); }
 /* In percentages, so that the corners fit the picture at every size. */
 .phone { display: flow-root; position: relative; background: light-dark(#2a1117, #0b0406); border-radius: 12.5% / 5.8%; box-shadow: 0 0 0 1px light-dark(#2a1117, #6a4149), 0 24px 60px light-dark(#7a2c1a40, #000a); }
 .phone img { width: 94%; margin: 3%; border-radius: 10.2% / 4.6%; }
@@ -127,36 +129,36 @@ mark { color: transparent; background: var(--tone); border-radius: 3px; box-shad
 .both { position: relative; padding: 0 9% 5% 0; }
 .both .phone { position: absolute; right: 0; bottom: 0; width: 25%; }
 
-.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(28px, 4vw, 64px); margin-top: clamp(36px, 4vw, 60px); }
-.three img { width: 128px; margin: 0 0 14px -12px; }
-.three p { color: var(--soft); margin-top: 6px; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.75rem, 4vw, 4rem); margin-top: clamp(2.25rem, 4vw, 3.75rem); }
+.three img { width: 8rem; margin: 0 0 0.875rem -0.75rem; }
+.three p { color: var(--soft); margin-top: 0.375rem; }
 .tinted { background: light-dark(#ffe9e2, #2a121a); }
 
 .teal { background: var(--teal); color: #fff6df; }
 .teal .text p { color: #d5e6df; }
-.teal p + p { margin-top: 12px; }
+.teal p + p { margin-top: 0.75rem; }
 .teal .button { background: #ffc94d; color: #3a1420; }
-.tablet { background: #17211f; padding: clamp(8px, 1.1vw, 16px); border-radius: clamp(14px, 2vw, 28px); box-shadow: 0 4px 0 #0c1413, 12px 20px 0 #0003; }
-.tablet img { border-radius: clamp(7px, 1vw, 14px); }
+.tablet { background: #17211f; padding: clamp(0.5rem, 1.1vw, 1rem); border-radius: clamp(0.875rem, 2vw, 1.75rem); box-shadow: 0 4px 0 #0c1413, 12px 20px 0 #0003; }
+.tablet img { border-radius: clamp(0.4375rem, 1vw, 0.875rem); }
 
 .home { background: light-dark(#3a1420, #14070c); color: #ffe6de; }
 .home .text p, .home dd { color: #dbb0a8; }
 .home .button { background: #ff8b76; color: #3a1420; }
-.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px clamp(24px, 3vw, 48px); margin: 0; }
-dt { font-weight: 700; font-size: 19px; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.625rem clamp(1.5rem, 3vw, 3rem); margin: 0; }
+dt { font-weight: 700; font-size: 1.1875rem; }
 dd { margin: 3px 0 0; }
-.code { display: flex; align-items: flex-start; gap: 8px; padding: 9px 9px 9px 20px; background: light-dark(#270b14, #26111a); color: #ffe6de; border-radius: 16px; margin-top: 20px; }
+.code { display: flex; align-items: flex-start; gap: 0.5rem; padding: 0.5625rem 0.5625rem 0.5625rem 1.25rem; background: light-dark(#270b14, #26111a); color: #ffe6de; border-radius: 1rem; margin-top: 1.25rem; }
 .home .code { background: #250a13; }
-.code pre { flex: 1; margin: 0; padding: 10px 0; white-space: pre-wrap; }
+.code pre { flex: 1; margin: 0; padding: 0.625rem 0; white-space: pre-wrap; }
 .code code { font-size: 0.84em; }
-.code button { flex: none; min-height: 44px; border: 0; border-radius: 10px; background: #4a2029; color: inherit; font: 600 15px Figtree, system-ui, sans-serif; padding: 0 16px; cursor: pointer; }
+.code button { flex: none; min-height: 2.75rem; border: 0; border-radius: 0.625rem; background: #4a2029; color: inherit; font: 600 0.9375rem Figtree, system-ui, sans-serif; padding: 0 1rem; cursor: pointer; }
 .code button:hover { background: #64303b; }
 
-.more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px clamp(28px, 4vw, 64px); margin-top: clamp(32px, 4vw, 52px); }
-.more p { color: var(--soft); font-size: 17px; }
+.more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.875rem clamp(1.75rem, 4vw, 4rem); margin-top: clamp(2rem, 4vw, 3.25rem); }
+.more p { color: var(--soft); font-size: 1.0625rem; }
 
 /* The page fades into the sky of the sign-in page. */
-.sky { --ink: light-dark(#0f2c3b, #f3f1e4); color: var(--ink); background: linear-gradient(var(--page), light-dark(#a5d3e8, #22335c) 55%, light-dark(#e4f1ec, #43507d) 85%); position: relative; padding-bottom: calc(var(--scene) * 0.285); --scene: max(100vw, 900px); overflow: hidden; text-align: center; }
+.sky { --ink: light-dark(#0f2c3b, #f3f1e4); color: var(--ink); background: linear-gradient(var(--page), light-dark(#a5d3e8, #22335c) 55%, light-dark(#e4f1ec, #43507d) 85%); position: relative; padding-bottom: calc(var(--scene) * 0.285); --scene: max(100vw, 56.25rem); overflow: hidden; text-align: center; }
 .sky .wide { position: relative; z-index: 1; }
 .sky .lead { margin-inline: auto; text-wrap: balance; }
 .sky .buttons { justify-content: center; }
@@ -177,36 +179,36 @@ dd { margin: 3px 0 0; }
 .land, footer { --near: light-dark(#2f7059, #141f3a); }
 .stars { display: none; }
 @media (prefers-color-scheme: dark) { .stars { display: block; } }
-footer { background: var(--near); color: #eef6f0; padding-block: 28px 40px; }
-footer .wide { display: flex; flex-wrap: wrap; gap: 4px 28px; align-items: center; }
-footer a { text-decoration: none; padding-block: 10px; font-size: 16px; }
+footer { background: var(--near); color: #eef6f0; padding-block: 1.75rem 2.5rem; }
+footer .wide { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; align-items: center; }
+footer a { text-decoration: none; padding-block: 0.625rem; font-size: 1rem; }
 footer a:hover { text-decoration: underline; }
-footer p { margin-right: auto; font-size: 16px; }
+footer p { margin-right: auto; font-size: 1rem; }
 
 /* The page for people who run it. */
 /* Dark in light mode too, as Wobbo can't be seen on his own color. */
 .top { background: linear-gradient(#4a1b29, #3a1420); color: #ffe6de; }
 @media (prefers-color-scheme: dark) { .top { background: linear-gradient(#2e111a, #260d15); } }
 .top .button { background: #ff8b76; color: #3a1420; }
-.top .words { padding: clamp(20px, 5vw, 64px) max(5vw, 18px) 0; }
-.top .words > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: end; }
-.top .words > div > div { padding-bottom: clamp(40px, 5vw, 72px); }
+.top .words { padding: clamp(1.25rem, 5vw, 4rem) max(5vw, 1.125rem) 0; }
+.top .words > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.5rem; align-items: end; }
+.top .words > div > div { padding-bottom: clamp(2.5rem, 5vw, 4.5rem); }
 .top .lead { max-width: 44ch; }
-.top img.wobble { width: clamp(150px, 22vw, 290px); margin-bottom: -4%; }
+.top img.wobble { width: clamp(9.375rem, 22vw, 18.125rem); margin-bottom: -4%; }
 .top nav img { margin: 0; }
-.steps { display: grid; gap: clamp(48px, 6vw, 84px); }
-.steps > li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 20px clamp(28px, 5vw, 80px); align-items: start; }
-.steps h2 { font-size: clamp(27px, 3vw, 38px); }
+.steps { display: grid; gap: clamp(3rem, 6vw, 5.25rem); }
+.steps > li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 1.25rem clamp(1.75rem, 5vw, 5rem); align-items: start; }
+.steps h2 { font-size: clamp(1.6875rem, 3vw, 2.375rem); }
 .steps .code:first-child { margin-top: 0; }
-.steps li p { color: var(--soft); margin-top: 12px; }
-.steps .code + p { margin-top: 18px; }
-.steps p + .code { margin-top: 12px; }
+.steps li p { color: var(--soft); margin-top: 0.75rem; }
+.steps .code + p { margin-top: 1.125rem; }
+.steps p + .code { margin-top: 0.75rem; }
 
 /* The face goes below the text when they don't fit next to each other. */
-.visit { text-align: center; padding-bottom: clamp(70px, 9vw, 130px); }
+.visit { text-align: center; padding-bottom: clamp(4.375rem, 9vw, 8.125rem); }
 .visit .lead { margin-inline: auto; }
 .visit .buttons { justify-content: center; }
-.visit .trio { margin-top: 44px; }
+.visit .trio { margin-top: 2.75rem; }
 .visit .trio .android { left: 0; }
 .visit .trio .iphone { right: 0; }
 /* A computer with an Android phone and an iPhone in front of it, here and on the tour. */
@@ -214,8 +216,8 @@ footer p { margin-right: auto; font-size: 16px; }
 .trio .screen { width: 74%; }
 .trio .screen img { border-radius: inherit; }
 .trio .phone { position: absolute; bottom: -7%; width: 17.5%; z-index: 1; }
-.trio .android { left: max(5vw, 18px); rotate: -2.5deg; }
-.trio .iphone { right: max(5vw, 18px); rotate: 2.5deg; }
+.trio .android { left: max(5vw, 1.125rem); rotate: -2.5deg; }
+.trio .iphone { right: max(5vw, 1.125rem); rotate: 2.5deg; }
 .trio > * { z-index: 1; }
 .trio > .phone { z-index: 2; }
 
@@ -232,44 +234,56 @@ footer p { margin-right: auto; font-size: 16px; }
 
 @media (max-width: 960px) {
   .hello { min-height: 0; }
-  .hello .words { padding-bottom: 12px; }
+  .hello .words { padding-bottom: 0.75rem; }
   .hello .words .lead { max-width: 34ch; }
-  .face { position: static; width: min(84vw, 460px); margin: 8px auto 44px; }
+  .face { position: static; width: min(84vw, 28.75rem); margin: 0.5rem auto 2.75rem; }
   .face .line { stroke-width: 80; }
 }
 @media (max-width: 860px) {
   .try .wide, .pair, .steps > li { grid-template-columns: minmax(0, 1fr); }
-  .three { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-  .three li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 0 16px; align-items: center; }
-  .three img { width: 96px; margin: 0; }
+  .three { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .three li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0 1rem; align-items: center; }
+  .three img { width: 6rem; margin: 0; }
   .more { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
-  body { font-size: 17px; }
+  body { font-size: 1.0625rem; }
   .extra { display: none; }
-  nav > div { gap: 14px; }
+  nav > div { gap: 0.875rem; }
   nav a { white-space: nowrap; }
   /* Next to each other on most phones. */
-  .hello .buttons { gap: 10px; margin-top: 24px; }
-  .hello .button { padding-inline: 18px; font-size: 16px; }
-  .hello .words { padding-top: clamp(12px, 5vh, 60px); }
-  .more, .facts { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .demo form button { padding: 0 15px; }
-  .code { padding-left: 15px; }
-  .code pre { font-size: 14.5px; }
+  .hello .buttons { gap: 0.625rem; margin-top: 1.5rem; }
+  .hello .button { padding-inline: 1.125rem; font-size: 1rem; }
+  .hello .words { padding-top: clamp(0.75rem, 5vh, 3.75rem); }
+  .more, .facts { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .demo form button { padding: 0 0.9375rem; }
+  .code { padding-left: 0.9375rem; }
+  .code pre { font-size: 0.90625rem; }
   footer p { width: 100%; }
   .top .words > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .top .words > div > div { padding-bottom: 20px; }
-  .top img.wobble { width: 128px; margin: 0 0 -6px; justify-self: end; }
+  .top .words > div > div { padding-bottom: 1.25rem; }
+  .top img.wobble { width: 8rem; margin: 0 0 -0.375rem; justify-self: end; }
   .both { padding: 0 6% 12% 0; }
   .both .phone { width: 34%; }
 }
 @media (max-width: 359px) {
-  nav > div { gap: 10px; }
-  nav a { font-size: 14px; }
-  nav .logo { font-size: 21px; gap: 4px; }
-  .hello h1 { font-size: 36px; }
-  .hello .button { padding-inline: 13px; font-size: 15px; }
+  nav > div { gap: 0.625rem; }
+  nav a { font-size: 0.875rem; }
+  nav .logo { font-size: 1.3125rem; gap: 0.25rem; }
+  .hello h1 { font-size: 2.25rem; }
+  .hello .button { padding-inline: 0.8125rem; font-size: 0.9375rem; }
+}
+/* A phone on its side: the text has to fit, with Wobbo next to it. */
+@media (orientation: landscape) and (max-height: 500px) {
+  h1, .hello h1, .wall h1 { font-size: clamp(30px, 9.5vh, 42px); }
+  nav > div { padding-block: 8px; }
+  .lead { font-size: 17px; margin-top: 12px; }
+  .hello .words, .astray main { padding-top: 10px; }
+  .hello .words .lead { max-width: 40vw; }
+  .buttons, .hello .buttons { margin-top: 18px; }
+  .hello .button { padding: 10px 18px; font-size: 16px; }
+  .hello { min-height: 100vh; }
+  .face { position: absolute; width: min(42vw, 92vh); margin: 0; right: 3vw; bottom: 5vh; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto; }

@@ -33,8 +33,8 @@
     if (wander) {
       alone += step
       // Within what the screen shows.
-      const box = woods.getBoundingClientRect(), half = Math.min(620, box.width / Math.max(box.width / 1600, box.height / 900) / 2 - 60)
-      aim = { x: 800 + Math.sin(time / 2600) * half, y: 660 + Math.sin(time / 1700) * 120 }
+      const back = woods.getScreenCTM().inverse(), [left, right] = [0, document.documentElement.clientWidth].map((x) => new DOMPoint(x, 0).matrixTransform(back).x), half = Math.min(620, (right - left) / 2 - 60)
+      aim = { x: (left + right) / 2 + Math.sin(time / 2600) * half, y: 660 + Math.sin(time / 1700) * 120 }
     }
     const much = calm.matches ? 1 : 1 - Math.exp(-9 * step)
     at.x += (aim.x - at.x) * much; at.y += (aim.y - at.y) * much

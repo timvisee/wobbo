@@ -100,6 +100,9 @@ Those of the phone, `website/assets/phone-*.webp`, come from the [Android app](a
 sign in to a server with the examples of `wobbo demo` on an emulator of 1080 by 2400 pixels, take a picture with
 `adb exec-out screencap -p` in light and dark, and make it 720 pixels wide.
 
+Sizes in the styles are in `rem`, as everything grows along on screens larger than 1440p. Use `px` only in drawings, for thin lines
+and for phones. Look at a change on a small phone (320 pixels wide), a phone on its side, a tablet, and a very large screen.
+
 ### The features
 
 [wobbo.app/features](https://wobbo.app/features/) lists everything, and what isn't possible yet. **Keep it up to date**: when you add, change
