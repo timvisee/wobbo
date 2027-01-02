@@ -5,8 +5,8 @@
   import Icon from './Icon.svelte'
   import TaskEditor, { type Defaults } from './TaskEditor.svelte'
 
-  interface Props { defaults: Defaults; label?: string; small?: boolean }
-  let { defaults, label = 'Add task', small = false }: Props = $props()
+  interface Props { defaults: Defaults; label?: string; small?: boolean; /** Easier to hit, below a section on a board. */ large?: boolean }
+  let { defaults, label = 'Add task', small = false, large = false }: Props = $props()
   let open = $state(false)
   let button = $state<HTMLElement>()
   /** What was typed when it closed, to continue with. */
@@ -39,7 +39,7 @@
 {#if open}
   <div class="editor" {@attach follow}><TaskEditor defaults={{ ...defaults, ...unfinished }} onclose={close} {onunfinished} /></div>
 {:else}
-  <button type="button" class={{ small }} bind:this={button} onclick={() => (open = true)}><Icon name="plus" size={small ? 15 : 18} />{label}</button>
+  <button type="button" class={{ small, large }} bind:this={button} onclick={() => (open = true)}><Icon name="plus" size={small ? 15 : 18} />{label}</button>
 {/if}
 
 <style>
@@ -50,6 +50,7 @@
   /* Inside, as what is around it can cut off the rest. */
   button:focus-visible { outline-offset: -2px; border-radius: 6px; }
   .small { width: auto; gap: 6px; margin-inline: -6px; padding: 4px 6px; }
+  .large { padding-block: 13px; }
   .editor { margin: 8px 0; }
-  @media (hover: none) { button, .small { padding-block: 10px; } }
+  @media (hover: none) { button:not(.large) { padding-block: 10px; } }
 </style>

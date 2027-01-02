@@ -1,5 +1,7 @@
 package com.timvisee.wobbo.ui
 
+import com.timvisee.wobbo.core.Project
+import com.timvisee.wobbo.core.User
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -382,6 +384,24 @@ class PagesTest {
         compose.waitUntil(8000) { server.changes.any { "$it" == "POST /tasks/stove/complete" } }
         compose.waitUntil(5000) { compose.onAllNodesWithText("Fix the stove").fetchSemanticsNodes().isEmpty() }
         waitFor("Take out the bins")
+    }
+
+    @Test
+    fun `holding browse switches to another account`() {
+        open("/today")
+        waitFor("Take out the bins")
+        // Just the one account.
+        compose.onNodeWithText("Browse").performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("Switch account").fetchSemanticsNodes().isEmpty())
+        val ben = Data(user = User("ben", "Ben", "ben@example.com"), projects = listOf(Project("bens", name = "Inbox", isInbox = true)))
+        val other = runBlocking { app.accounts.add(SignedIn("http://other.example.com", "other", ben)) }
+        open("/today")
+        waitFor("Take out the bins")
+        compose.onNodeWithText("Browse").performTouchInput { longClick() }
+        waitFor("Switch account")
+        compose.onNodeWithText("ben@example.com", substring = true).performClick()
+        compose.waitUntil(5000) { app.accounts.current.value?.id == other.id }
     }
 
     @Test

@@ -17,6 +17,8 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - Links to Wobbo show a picture when you share them in a chat. Shared lists, wall displays and invites have their own, with their name in it.
 - *Plan my day* has a checkbox on the card, to complete a task right there.
 - Android: *Appearance* shows a preview of your choices at the top, that you can fold.
+- *Add task* below a section on a board is larger, on Android and the web.
+- Android: hold *Browse* to switch to another account.
 - Android: the sections of a board use all of the height, also behind the button to add a task.
 - Android and iOS: in *Plan my day*, the card lies over the landscape, like on the web.
 - Android and iOS: opening a task marks its notifications as read, like on the web.

@@ -363,9 +363,14 @@ private fun PlanCard(item: ToPlan, count: String, onComplete: () -> Unit) {
             Small(count, Modifier.semantics { contentDescription = "$count: ${task.name}"; liveRegion = LiveRegionMode.Polite })
         }
         Row {
-            // Next to the middle of the first line, whatever the size of the text. Its space sticks out at the left.
+            // Next to the middle of the first line, whatever the size of the text.
             val middle = with(LocalDensity.current) { (type.headlineSmall.fontSize * 0.355f).roundToPx() }
-            Check(task, checked, Modifier.offset(x = (-10).dp).alignBy { it.measuredHeight / 2 + middle }) {
+            Check(task, checked, Modifier.alignBy { it.measuredHeight / 2 + middle }.layout { check, limits ->
+                // Takes as little room as the circle does. What can be tapped is larger.
+                val placed = check.measure(limits)
+                val circle = 20.dp.roundToPx()
+                layout(circle + 8.dp.roundToPx(), circle) { placed.place((circle - placed.width) / 2, (circle - placed.height) / 2) }
+            }, 20.dp) {
                 if (!checked) scope.launch {
                     checked = true
                     delay(260)

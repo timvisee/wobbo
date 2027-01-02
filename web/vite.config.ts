@@ -48,7 +48,8 @@ const compressed: Plugin = {
   apply: 'build',
   closeBundle() {
     for (const name of readdirSync('dist', { recursive: true, encoding: 'utf8' })) {
-      if (!/\.(js|css|html|svg|webmanifest)$/.test(name)) continue
+      // The server adds something to pages.
+      if (!/\.(js|css|svg|webmanifest)$/.test(name)) continue
       const file = join('dist', name)
       const content = readFileSync(file)
       if (content.length < 1000) continue

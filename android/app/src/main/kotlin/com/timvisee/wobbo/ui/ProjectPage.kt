@@ -489,12 +489,12 @@ private fun Board(
                                 if (column.completed.isNotEmpty()) CompletedInside(column.completed, completed?.tasks.orEmpty())
                             }
                             // The button to add a task is on top of the lowest part, so what is there can be scrolled out from under it.
-                            val below = if (column.input != null) 38.dp else 0.dp
+                            val below = if (column.input != null) 50.dp else 0.dp
                             if (with(density) { inside.toDp() + 46.dp + below > height.toDp() - 8.dp - UNDER_BUTTON }) Spacer(Modifier.height(UNDER_BUTTON - below))
                         }
-                        if (column.input != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { ui.addTask(defaultsFor(project, column.input)) }.padding(14.dp, 5.dp, 14.dp, 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                            Icon(Symbol.Plus, tones.muted, 17.dp)
-                            Text("Add task", color = tones.muted, style = type.labelMedium)
+                        if (column.input != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { ui.addTask(defaultsFor(project, column.input)) }.heightIn(min = 50.dp).padding(horizontal = 19.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                            Icon(Symbol.Plus, tones.muted, 21.dp)
+                            Text("Add task", color = tones.muted, style = type.bodyLarge)
                         }
                     }
                 } }

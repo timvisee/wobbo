@@ -188,12 +188,18 @@ private fun BoxScope.AddButton(onClick: () -> Unit) {
 private fun TabBar(ui: Ui) {
     val tones = Tones(LocalStyle.current.side.palette)
     val state = state
+    val accounts by ui.accounts.all.collectAsState()
     val today = remember(state) { state.forPage(Page.Today, state.available).count { it.dueDate != null && it.dueDate <= state.today && !it.isFlexible } }
     Row(Modifier.fillMaxWidth().background(tones.background).navigationBarsPadding().height(60.dp)) {
         for ((path, title, icon) in listOf(Triple("/today", "Today", Symbol.Today), Triple("/upcoming", "Upcoming", Symbol.Upcoming), Triple("/search", "Search", Symbol.Search), Triple("/browse", "Browse", Symbol.Menu))) {
             val chosen = ui.stack.lastOrNull { it in TABS } == path && (ui.page == path || path != "/today" || ui.stack.size == 1)
             val color = if (chosen) tones.accent else tones.muted
-            Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(role = Role.Tab, onLongClickLabel = if (path in WITH_MENU) "More" else null, onLongClick = if (path in WITH_MENU) ({ ui.pageMenu(path, title) }) else null) { ui.tab(path) }.semantics { selected = chosen }, Arrangement.Center, Alignment.CenterHorizontally) {
+            val held: Pair<String, () -> Unit>? = when {
+                path in WITH_MENU -> "More" to { ui.pageMenu(path, title) }
+                path == "/browse" && accounts.orEmpty().size > 1 -> "Switch account" to { ui.accountSheet(quick = true) }
+                else -> null
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().combinedClickable(role = Role.Tab, onLongClickLabel = held?.first, onLongClick = held?.second) { ui.tab(path) }.semantics { selected = chosen }, Arrangement.Center, Alignment.CenterHorizontally) {
                 Box {
                     Icon(icon, color, 23.dp)
                     val dot = (path == "/browse" && state.data.unread.isNotEmpty())
@@ -347,12 +353,14 @@ private fun Status(ui: Ui) {
 
 // Accounts.
 
-fun Ui.accountSheet() = sheet("Accounts") { close ->
+/** With just the accounts if it has to be [quick]. */
+fun Ui.accountSheet(quick: Boolean = false) = sheet(if (quick) "Switch account" else "Accounts") { close ->
     val all by accounts.all.collectAsState()
     for (account in all.orEmpty()) Item(account.name, about = "${account.email} · ${account.server.substringAfter("://")}${if (account.session == null) " · Signed out" else ""}", chosen = account.id == space.id, lead = { Avatar(account.userId, account.name, 34.dp) }) {
         close()
         if (account.id != space.id) launch { accounts.open(account.id) }
     }
+    if (quick) return@sheet
     Item("Add account", Symbol.Plus) { close(); Welcoming.adding = true }
     Sep()
     Item("Account settings", Symbol.User) { close(); open("/settings/account") }

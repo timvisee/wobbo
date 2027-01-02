@@ -285,7 +285,7 @@
 {#snippet content(section_id: string | null)}
   <div class={['tasks', { column: board, fill: board && !completedBySection.get(section_id) }]} data-scrolls={board || undefined}>
     <TaskList tasks={tasksIn(section_id)} card={board} ordered={view.sort === 'manual'} showWaiting={view.waiting} ondrop={(ids, id) => drop(ids, id, section_id)} />
-    <div class="adding"><AddTask defaults={{ project_id: project.id, section_id }} /></div>
+    <div class="adding"><AddTask large={board} defaults={{ project_id: project.id, section_id }} /></div>
     {#if completedBySection.get(section_id)}<div class="inside" role="group" aria-label="Completed"><CompletedRows tasks={completedBySection.get(section_id)!} most={10} card={board} /></div>{/if}
   </div>
 {/snippet}
@@ -379,7 +379,7 @@
           <TaskList tasks={group.tasks} card={board} hideDate={group.key === 'today'} showWaiting={view.waiting}
             ordered={view.group === 'none' && view.sort === 'manual'}
             ondrop={view.group === 'label' ? undefined : view.group === 'none' ? (view.sort === 'manual' ? (ids, id) => { reorderTasks(together(ids, id)[0]); finish(findTask(id)) } : undefined) : (ids, id) => dropInGroup(group, ids, id)} />
-          {#if board && (group.input || view.group === 'none')}<div class="adding"><AddTask defaults={{ project_id: project.id, ...group.input }} /></div>{/if}
+          {#if board && (group.input || view.group === 'none')}<div class="adding"><AddTask large defaults={{ project_id: project.id, ...group.input }} /></div>{/if}
         </div>
       </section>
     {/each}
@@ -465,7 +465,7 @@
   .board section { display: flex; flex-direction: column; max-height: 100%; width: 290px; flex: none; background: var(--bg-column); border-radius: 12px; padding: 6px 10px; margin: 0; scroll-snap-align: start; }
   .board .section-title { flex: none; }
   /* Every column scrolls by itself, so that its name and the button stay in reach. */
-  .column { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin-inline: -10px; padding-inline: 10px; overflow-y: auto; scrollbar-width: thin; scroll-padding-bottom: 44px; overscroll-behavior-x: auto; }
+  .column { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin-inline: -10px; padding-inline: 10px; overflow-y: auto; scrollbar-width: thin; scroll-padding-bottom: 54px; overscroll-behavior-x: auto; }
   .column .adding:not(:has(:global(form))) { position: sticky; bottom: 0; background: var(--bg-column); }
   .column > :global(*) { flex: none; }
   /* Tasks can be dropped all the way down. Changing `display` for this would take long with a lot of tasks. */

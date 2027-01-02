@@ -139,18 +139,27 @@ async fn includes_what_is_done_below_open_tasks() {
 async fn sends_compressed_files() {
     let server = server().await;
     let client = server.client();
-    let (status, headers, page) = get(&client, "/", header::ACCEPT_ENCODING, "identity").await;
+    let (status, headers, _) = get(&client, "/", header::ACCEPT_ENCODING, "identity").await;
     // The web app isn't always built.
     if status != StatusCode::OK {
         return;
     }
     assert!(!headers.contains_key(header::CONTENT_ENCODING));
-    for encoding in ["br", "gzip"] {
+    // Pages are compressed for everyone, as what they tell about a link differs.
+    // Other files were compressed before.
+    for (path, encoding, kind) in [
+        ("/", "gzip", "text/html"),
+        ("/sw.js", "gzip", "text/javascript"),
+        ("/sw.js", "br", "text/javascript"),
+    ] {
+        let (_, headers, whole) = get(&client, path, header::ACCEPT_ENCODING, "identity").await;
+        // It gives a page instead when just those are there.
+        if headers[header::CONTENT_TYPE] != kind {
+            continue;
+        }
         let accept = format!("deflate, {encoding}");
-        let (status, headers, body) = get(&client, "/", header::ACCEPT_ENCODING, &accept).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(headers[header::CONTENT_ENCODING], encoding);
-        assert_eq!(headers[header::CONTENT_TYPE], "text/html");
-        assert!(body.len() < page.len());
+        let (_, headers, body) = get(&client, path, header::ACCEPT_ENCODING, &accept).await;
+        assert_eq!(headers[header::CONTENT_ENCODING], encoding, "{path}");
+        assert!(body.len() < whole.len());
     }
 }

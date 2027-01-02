@@ -206,7 +206,7 @@
             <span class={['mark', 'tomorrow', { armed: held?.armed }]} style:opacity={held && held.x < 0 ? Math.min(1, -held.x / 70) : 0} aria-hidden="true">Tomorrow</span>
             <p class="top"><span class={['why', current!.reason]}>{why}</span><span class="muted count">{number} of {total}</span></p>
             <div class={['name', { checking: checking === mine }]} style:--color={priorityColor(task.priority)}>
-              <button type="button" class={['tick', { plain: task.priority === 4 }]} role="checkbox" aria-checked={checking === mine} aria-label="Complete {nameOf(task)}" title={shortcut('Complete it', 'e')} onclick={check}><Icon name="check" size={16} /></button>
+              <button type="button" class={['tick', { plain: task.priority === 4 }]} role="checkbox" aria-checked={checking === mine} aria-label="Complete {nameOf(task)}" title={shortcut('Complete it', 'e')} onclick={check}><Icon name="check" size={13} /></button>
               <h2><button type="button" title={shortcut('Open task', 'o')} onclick={() => openTask(task.id)}>{nameOf(task)}</button></h2>
             </div>
             {#if task.description}<p class="description muted"><Linkify text={task.description} /></p>{/if}
@@ -308,14 +308,14 @@
   .why { font-weight: 650; color: var(--accent); }
   .overdue { color: var(--overdue); }
   .count { font-variant-numeric: tabular-nums; }
-  .name { display: flex; align-items: flex-start; gap: 12px; margin: 16px 0 6px; }
+  .name { display: flex; align-items: flex-start; gap: 9px; margin: 16px 0 6px; }
   .tick {
-    position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-top: 4px; border: 2px solid var(--color); border-radius: 50%;
+    position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-top: 6px; border: 2px solid var(--color); border-radius: 50%;
     background: color-mix(in srgb, var(--color) 12%, transparent); color: transparent; transition: background 0.15s, color 0.15s;
   }
   .tick.plain { border-width: 1.5px; background: none; }
   /* Easier to hit. */
-  .tick::after { content: ''; position: absolute; inset: -10px; }
+  .tick::after { content: ''; position: absolute; inset: -12px; }
   @media (hover: hover) { .tick:hover { color: var(--color); } }
   .checking .tick { background: var(--color); color: var(--bg); }
   .checking h2 { color: var(--muted); text-decoration: line-through; }
@@ -358,7 +358,7 @@
     article { min-height: 172px; padding: 16px 18px 18px; }
     .name { margin-top: 12px; }
     h2 { font-size: 21px; }
-    .tick { margin-top: 2px; }
+    .tick { margin-top: 4px; }
     .choices { grid-template-columns: 1fr 1fr; gap: 8px; }
     .choices > button, .later > :global(button) { padding: 11px 8px 9px; }
     .day { padding: 8px 12px 6px; }

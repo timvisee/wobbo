@@ -270,8 +270,9 @@ private struct PlanCard: View {
                     Spacer()
                     Text(count).type(.footnote).foregroundStyle(.secondary)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    CheckButton(style: .title2, task: task, done: checked, toggle: check)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // Takes as little room as the circle does. What can be tapped is larger.
+                    CheckButton(style: .title2, task: task, done: checked, toggle: check).imageScale(.small).padding(.leading, -6).padding(.trailing, -4).padding(.vertical, -6)
                     Button { open(.task(task.id)) } label: { Text(task.name).type(.title2, .semibold).strikethrough(checked).foregroundStyle(checked ? tones.muted : tones.text).lineLimit(6).multilineTextAlignment(.leading) }
                         .buttonStyle(.plain).accessibilityHint("Opens the task")
                 }
