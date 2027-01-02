@@ -9,8 +9,9 @@ struct RootView: View {
     /** Telling about a problem. */
     @State private var isTelling = false
     @State private var page: Tab
-    /** What is wrong with the connection, once that takes a moment. */
-    @State private var trouble: String?
+    @State private var trouble = Trouble()
+    @State private var opener = Act<NewTask>()
+    @State private var opening = Act<Route>()
     /** What is open in each tab. */
     @State private var paths: [Tab: [Route]]
 
@@ -31,12 +32,8 @@ struct RootView: View {
             tab(.search, "Search", "magnifyingglass") { SearchView() }
         }
         // Here, as switching between tabs would start the wait over.
-        .task(id: space.connection.trouble) {
-            let now = space.connection.trouble
-            if trouble == nil, now != nil { try? await Job.sleep(for: .seconds(2)) }
-            if !Job.isCancelled { trouble = now }
-        }
-        .environment(\.add) { adding = $0 }.environment(selection).environment(\.calendar, space.state.calendar)
+        .background { TroubleWatch(trouble: trouble) }
+        .environment(\.add, opener.does { adding = $0 }).environment(selection).environment(\.calendar, space.state.calendar)
         .onChange(of: page) { selection.clear() }
         .onChange(of: model.target, initial: true) { _, target in
             guard let target, model.space === space else { return }
@@ -58,7 +55,7 @@ struct RootView: View {
             // Something else can have been asked for in the meantime.
             if model.target == target { model.target = nil }
         }
-        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add) { adding = $0 }.environment(\.open) { paths[page, default: []].append($0) }.environment(\.calendar, space.state.calendar) }
+        .sheet(item: $adding) { QuickAddSheet(new: $0).environment(\.add, opener.does { adding = $0 }).environment(\.open, opening.does { paths[page, default: []].append($0) }).environment(\.calendar, space.state.calendar) }
         .themed(space.state.settings.look, accent: space.state.accent)
         .alert("Something wasn’t saved", isPresented: $isTelling, presenting: space.problems.first) { problem in
             if let content = problem.content {
@@ -88,7 +85,7 @@ struct RootView: View {
     private func tab(_ tab: Tab, _ title: String, _ icon: String, @ViewBuilder _ content: () -> some View) -> some View {
         Pages(path: Binding(get: { paths[tab] ?? [] }, set: { paths[tab] = $0 }), content: content)
             // Above the tab bar, on every page.
-            .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote(shown: trouble) }.padding(.bottom, 58) } }
+            .overlay(alignment: .bottom) { if page == tab { VStack(spacing: 8) { MessageNote(); ConnectionNote(trouble: trouble) }.padding(.bottom, 58) } }
             .tabItem { Label(title, systemImage: icon) }
             .badge(tab == .browse ? space.state.data.unread.count : 0)
             .tag(tab)
@@ -146,14 +143,32 @@ extension Connection {
     }
 }
 
+/** What is wrong with the connection, once that takes a moment. */
+@MainActor @Observable private final class Trouble { var shown: String? }
+
+/** On its own, as the connection changes with everything that is sent and that would draw all pages again. */
+private struct TroubleWatch: View {
+    @Environment(Space.self) private var space
+    let trouble: Trouble
+
+    var body: some View {
+        let now = space.connection.trouble
+        Color.clear.accessibilityHidden(true).task(id: now) {
+            if trouble.shown == nil, now != nil { try? await Job.sleep(for: .seconds(2)) }
+            if !Job.isCancelled { trouble.shown = now }
+        }
+    }
+}
+
 /** Says so. A short interruption isn't mentioned. */
 private struct ConnectionNote: View {
     @Environment(\.tones) private var tones
     @Environment(Space.self) private var space
-    let shown: String?
+    let trouble: Trouble
     @State private var skipping = false
 
     var body: some View {
+        let shown = trouble.shown
         ZStack {
             if let shown {
                 HStack {

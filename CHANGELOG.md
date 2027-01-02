@@ -36,6 +36,8 @@ What changed in each version of Wobbo. Before you upgrade, [make a backup](docs/
 - iOS: boards can show completed tasks, and announcements of the server are shown.
 - iOS: archiving a project can be undone, and an archived project says so.
 - iOS: a comment that you send scrolls into view, and there is more room while typing a description.
+- iOS: much faster with many tasks, such as when changing pages, moving a lot of tasks at once or opening a board.
+- Searching on a phone is faster with many tasks.
 - iOS: a new project starts with typing its name, and copying something shows that it worked.
 
 ### Fixed

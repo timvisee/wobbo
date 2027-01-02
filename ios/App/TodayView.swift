@@ -27,7 +27,7 @@ struct TodayView: View {
             }
             let byDate = view.group == .date
             TaskGroups(groups: [
-                byDate && !lists.overdue.isEmpty ? TaskGroup(id: "overdue", header: AnyView(OverdueHeader(tasks: lists.overdue)), tasks: lists.overdue) : nil,
+                byDate && !lists.overdue.isEmpty ? TaskGroup(id: "overdue", header: AnyView(OverdueHeader(tasks: lists.overdue)), tasks: lists.overdue, most: 10) : nil,
                 byDate && !lists.now.isEmpty ? TaskGroup(
                     id: "now", header: lists.overdue.isEmpty ? nil : AnyView(Heading("Today")), tasks: lists.now, showDate: false, input: view.sort == .date ? ["due_date": .string(state.today)] : nil, onOrder: space.saveOrder
                 ) : nil,
@@ -122,7 +122,7 @@ struct UpcomingView: View {
         let later = shown.filter { $0.dueDate! > days.last! }
         ScrollViewReader { list in PageList {
             TaskGroups(groups: [
-                overdue.isEmpty ? nil : TaskGroup(id: "overdue", header: AnyView(OverdueHeader(tasks: overdue)), tasks: overdue),
+                overdue.isEmpty ? nil : TaskGroup(id: "overdue", header: AnyView(OverdueHeader(tasks: overdue)), tasks: overdue, most: 10),
             ].compactMap { $0 } + days.map { date in
                 TaskGroup(id: date, header: AnyView(header(date)), tasks: byDay[date] ?? [], showDate: false, most: 10, input: ["due_date": .string(date)])
             } + (later.isEmpty ? [] : [TaskGroup(id: "later", header: AnyView(Heading("Later")), tasks: later, most: 10)]))

@@ -54,7 +54,9 @@ struct Step {
 @MainActor @Observable public final class Space {
     public private(set) var account: Account
     public private(set) var state: Overview { didSet { onState() } }
-    public private(set) var connection = Connection()
+    private var link = Connection()
+    /** Everything that shows this is drawn again for each new one, so only when something is different. */
+    public private(set) var connection: Connection { get { link } set { if link != newValue { link = newValue } } }
     public private(set) var problems: [Problem]
     public private(set) var message: Message?
     /** Completed tasks that were deleted. Those are not part of the state, so lists leave these out. */

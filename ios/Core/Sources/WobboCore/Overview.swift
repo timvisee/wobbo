@@ -170,15 +170,20 @@ extension Snapshot {
         )
     }
 
+    /** Prepared once, as it takes long for thousands of tasks. */
+    private lazy var texts = open.map { task in
+        let name = fold(task.name)
+        return (task: task, name: name, all: "\(name) \(fold(task.description)) \(task.labels.map { "@\(fold($0))" }.joined(separator: " "))")
+    }
+
     /** Open tasks with all of these words, the best first. */
     public func search(_ query: String) -> [Task] {
         let words = fold(query).split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return [] }
         func has(_ text: String) -> Bool { words.allSatisfy { text.contains($0) } }
-        let found = open.compactMap { task -> (task: Task, rank: Int)? in
-            let name = fold(task.name)
-            if has(name) { return (task, name.hasPrefix(words[0]) ? 0 : 1) }
-            return has("\(name) \(fold(task.description)) \(task.labels.map { "@\(fold($0))" }.joined(separator: " "))") ? (task, 2) : nil
+        let found = texts.compactMap { task, name, all -> (task: Task, rank: Int)? in
+            guard has(all) else { return nil }
+            return (task, !has(name) ? 2 : name.hasPrefix(words[0]) ? 0 : 1)
         }
         return found.sorted { $0.rank == $1.rank ? byDate($0.task, $1.task) : $0.rank < $1.rank }.map(\.task)
     }

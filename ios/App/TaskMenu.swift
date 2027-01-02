@@ -9,7 +9,7 @@ final class Selection {
     private(set) var ids = Set<String>()
     var isOn: Bool { !ids.isEmpty }
     func toggle(_ id: String) { if ids.remove(id) == nil { ids.insert(id) } }
-    func clear() { ids = [] }
+    func clear() { if isOn { ids = [] } }
 }
 
 /** To choose something for tasks. */

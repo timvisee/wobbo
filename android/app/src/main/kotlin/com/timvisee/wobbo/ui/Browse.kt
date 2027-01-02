@@ -187,7 +187,11 @@ fun SearchPage() {
         fun starts(text: String) = startsWords(fold(text), words)
         if (words.isEmpty()) return@remember emptyList()
         var more = 0
-        val tasks = texts.filter { (_, text) -> words.all { it in text } }.map { it.first }.sortedWith(compareBy<Task> { !starts(it.name) }.thenBy { !matches(it.name) }.then(byDate)).let { more = (it.size - shown).coerceAtLeast(0); it.take(shown) }.map { task ->
+        val tasks = texts.filter { (_, text) -> words.all { it in text } }.map { (task) ->
+            // Once for each, as sorting looks at them many times.
+            val name = fold(task.name)
+            task to if (startsWords(name, words)) 0 else if (words.all { it in name }) 1 else 2
+        }.sortedWith(compareBy<Pair<Task, Int>> { it.second }.thenBy(byDate) { it.first }).map { it.first }.let { more = (it.size - shown).coerceAtLeast(0); it.take(shown) }.map { task ->
             Found(task.id, task.name, Symbol.Done, "${if (state.isWaiting(task)) "Waiting · " else ""}${state.project(task.projectId)?.name.orEmpty()}", task = task) { ui.openTask(task.id) }
         }
         val text = query.trim()

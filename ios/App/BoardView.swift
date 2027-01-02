@@ -46,7 +46,7 @@ struct BoardView: View {
         GeometryReader { area in
             let width = min(area.size.width * 0.86, 340)
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 10) {
+                LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(columns) { column in
                         BoardColumn(project: project, column: column, sorted: view.sort == .manual && [.section, .none].contains(view.group), menu: column.section.map(sectionMenu)).frame(width: width)
                     }
@@ -71,6 +71,7 @@ private struct BoardColumn: View {
     let menu: AnyView?
     /** The card that something is held above, or empty for the end. */
     @State private var target: String?
+    @State private var around = Around()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -92,13 +93,12 @@ private struct BoardColumn: View {
                         card(task).overlay(alignment: .top) { if target == task.id, sorted { Capsule().fill(tones.accent).frame(height: 3).offset(y: -6) } }
                             .draggable(task.id) { Text(task.name).type(.body).padding(12).frame(width: 260, alignment: .leading).background(tones.raised).foregroundStyle(tones.text) }
                             .dropDestination(for: String.self) { ids, _ in drop(ids, before: task.id) } isTargeted: { aim(task.id, $0) }
-                            .environment(\.around, column.tasks.map(\.id))
                     }
                     DoneRows(tasks: column.done).padding(.horizontal, 10)
                     // Anywhere below goes to the end.
                     Capsule().fill(target == "" ? tones.accent : .clear).frame(height: 3).padding(.bottom, 60)
                 }
-                .padding(.horizontal, 8).padding(.top, 6)
+                .padding(.horizontal, 8).padding(.top, 6).environment(\.around, around.with(column.tasks.map(\.id)))
             }
             .scrollIndicators(.hidden)
         }

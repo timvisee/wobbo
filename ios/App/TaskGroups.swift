@@ -31,6 +31,7 @@ struct TaskGroups: View {
     @State private var whole = Set<String>()
     /** How many completed ones to show in a group. */
     @State private var done: [String: Int] = [:]
+    @State private var around = Around()
 
     private enum Kind { case head, task(Task, Int), more(Int), done(Task), moreDone(Int) }
     private struct Row: Identifiable {
@@ -75,7 +76,7 @@ struct TaskGroups: View {
     static func head(_ id: String) -> String { "head \(id)" }
 
     var body: some View {
-        let rows = rows, shown = rows.compactMap { if case .task(let task, _) = $0.kind { task.id } else { nil } }
+        let rows = rows, shown = rows.compactMap { if case .task(let task, _) = $0.kind { task.id } else { nil } }, around = around.with(shown)
         ForEach(rows) { row in
             switch row.kind {
             case .head: row.group.header.padding(.top, row.id == rows.first?.id ? 0 : 8).padding(.bottom, 0).accessibilityAddTraits(.isHeader).listRowSeparator(.hidden).moveDisabled(true)
@@ -84,7 +85,7 @@ struct TaskGroups: View {
                     task: task, showProject: showProject && level == 0, showDate: row.group.showDate || level > 0, level: level,
                     unfolded: Binding(get: { shows(task) }, set: { folding.set(task, $0) })
                 )
-                .environment(\.around, shown).moveDisabled(level > 0 || row.group.input == nil)
+                .environment(\.around, around).moveDisabled(level > 0 || row.group.input == nil)
             case .more(let count): Button("Show \(count) more") { _ = withAnimation { whole.insert(row.group.id) } }.type(.footnote).foregroundStyle(.tint).buttonStyle(.borderless).listRowSeparator(.hidden).moveDisabled(true)
             case .done(let task): CompletedRow(task: task, others: row.group.done, showProject: false).moveDisabled(true)
             case .moreDone(let count):
@@ -117,9 +118,19 @@ struct TaskGroups: View {
 
 extension EnvironmentValues {
     /** The tasks that are shown around this one, in order. */
-    @Entry var around: [String] = []
+    @Entry var around = Around()
     /** Shows something instead of the current page. */
-    @Entry var replace: @MainActor (Route) -> Void = { _ in }
+    @Entry var replace = Act<Route>()
+}
+
+/** The same one for as long as the list is there, see `Act`. */
+@MainActor final class Around {
+    private(set) var ids: [String] = []
+    nonisolated init() {}
+    func with(_ ids: [String]) -> Self {
+        self.ids = ids
+        return self
+    }
 }
 
 /** Remembers the list that a task was opened from, to go to the next one. */

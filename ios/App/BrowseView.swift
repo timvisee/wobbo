@@ -186,7 +186,7 @@ struct SearchView: View {
     @State private var using: TemplateUse?
     @State private var adding = false
     /** How many tasks to show. */
-    @State private var most = 100
+    @State private var most = 40
 
     var body: some View {
         let state = space.state, query = text.trimmed, words = wordsOf(query)
@@ -215,7 +215,7 @@ struct SearchView: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
-        .onChange(of: text) { most = 100 }
+        .onChange(of: text) { most = 40 }
         .navigationTitle("Search")
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tasks, projects, settings and more").autocorrectionDisabled()
         .sheet(item: $using) { UseTemplateSheet(use: $0) }

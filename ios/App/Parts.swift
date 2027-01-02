@@ -11,11 +11,22 @@ enum Route: Hashable {
     var hasTabs: Bool { if case .task = self { false } else { true } }
 }
 
+/** Something to do for what is inside. This stays the same one, as everything that gets a new one is drawn again. */
+@MainActor final class Act<Value> {
+    private var run: (Value) -> Void = { _ in }
+    nonisolated init() {}
+    func callAsFunction(_ value: Value) { run(value) }
+    func does(_ run: @escaping (Value) -> Void) -> Self {
+        self.run = run
+        return self
+    }
+}
+
 extension EnvironmentValues {
     /** Opens something on top of the current page. */
-    @Entry var open: @MainActor (Route) -> Void = { _ in }
+    @Entry var open = Act<Route>()
     /** Shows the sheet to add a task. */
-    @Entry var add: @MainActor (NewTask) -> Void = { _ in }
+    @Entry var add = Act<NewTask>()
 }
 
 /** A tab with its own pages. */
@@ -24,6 +35,9 @@ struct Pages<Content: View>: View {
     @Environment(Space.self) private var space
     @Binding var path: [Route]
     @ViewBuilder let content: Content
+    @State private var opening = Act<Route>()
+    @State private var replacing = Act<Route>()
+    @State private var links = Links()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -59,17 +73,27 @@ struct Pages<Content: View>: View {
         }
         .onChange(of: path) { selection?.clear() }
         // Links to other tasks stay in the app.
-        .environment(\.openURL, OpenURLAction { url in
+        .environment(\.openURL, links.does { url in
             guard let id = space.taskIn(url.absoluteString) else { return .systemAction }
             if path.last != .task(id) { path.append(.task(id)) }
             return .handled
         })
-        .environment(\.open) { route in if path.last != route { path.append(route) } }
-        .environment(\.replace) { route in
+        .environment(\.open, opening.does { route in if path.last != route { path.append(route) } })
+        .environment(\.replace, replacing.does { route in
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) { if path.isEmpty { path = [route] } else { path[path.count - 1] = route } }
-        }
+        })
+    }
+}
+
+/** Like `Act`, for links in text. */
+@MainActor private final class Links {
+    private var run: (URL) -> OpenURLAction.Result = { _ in .systemAction }
+    private lazy var action = OpenURLAction { [unowned self] in run($0) }
+    func does(_ run: @escaping (URL) -> OpenURLAction.Result) -> OpenURLAction {
+        self.run = run
+        return action
     }
 }
 
@@ -108,7 +132,7 @@ struct TaskRow: View {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle.dotted").font(.title2).foregroundStyle(isSelected ? tones.accent : tones.muted).frame(minWidth: 32, minHeight: 32).besideText().accessibilityHidden(true)
             } else { CheckButton(task: task, done: task.isDone || completing, toggle: toggle) }
             Tappable(hasLinks: selection?.isOn != true && hasLinks(task.content)) { if let selection, selection.isOn { selection.toggle(task.id) } else {
-                Trail.open(task.id, from: around)
+                Trail.open(task.id, from: around.ids)
                 open(.task(task.id))
             } } content: {
                 VStack(alignment: .leading, spacing: 3) {
@@ -280,6 +304,8 @@ struct TaskRows: View {
     var onOrder: (([String]) -> Void)?
     var isGrouped = false
 
+    @State private var around = Around()
+
     private var folding: Folding { .shared }
     private func shows(_ task: Task) -> Bool { folding.shows(task, space.state.settings, inProject: !showProject || isGrouped) }
 
@@ -293,13 +319,13 @@ struct TaskRows: View {
     }
 
     var body: some View {
-        let rows = rows(tasks), top = Set(tasks.map(\.id))
+        let rows = rows(tasks), top = Set(tasks.map(\.id)), around = around.with(rows.map(\.id))
         ForEach(rows) { row in
             TaskRow(
                 task: row.task, showProject: showProject && row.level == 0, showDate: showDate || row.level > 0, isGrouped: isGrouped, level: row.level,
                 unfolded: Binding(get: { shows(row.task) }, set: { folding.set(row.task, $0) })
             )
-            .environment(\.around, rows.map(\.id)).moveDisabled(row.level > 0)
+            .environment(\.around, around).moveDisabled(row.level > 0)
         }
             .onMove(perform: canMove ? { from, to in
                 // Those below a task come along with it.
