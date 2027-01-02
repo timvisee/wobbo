@@ -144,8 +144,12 @@ test('makes backups and shows how much happens', async ({ app }) => {
   await app.addTask('Counted')
   await app.api('PATCH', '/admin/options', { backup_days: 0 })
   await app.open('/admin/maintenance', 'Administration')
+  const backups = page.getByRole('link', { name: 'Download the backup' })
+  // There can be one already, which moves down when the next one is there.
+  const before = (await app.api<{ backups: unknown[] }>('GET', '/admin/jobs')).backups.length
   await page.getByRole('button', { name: 'Run now: Back up' }).click()
   await expect(page.getByText(/Saved backup-.+-\d+-\d+\.db/)).toBeVisible()
+  await expect(backups).toHaveCount(before + 1)
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download the backup' }).first().click()
   expect((await download).suggestedFilename()).toMatch(/^backup-.*\.db$/)
