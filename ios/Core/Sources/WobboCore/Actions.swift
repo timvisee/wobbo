@@ -392,7 +392,9 @@ extension Space {
         // The same as the others isn't a look of their own.
         if !onlyMe { saveShared(look, picture) } else if look == before { dropOwn() } else { saveOwn(look, picture) }
         // The server only keeps the pictures in use, so those can't come back.
-        let lost = [project.ownLook ? own?.image : nil, onlyMe ? nil : before?.image].contains { $0 != nil && $0 != look?.image }
+        // Their own picture becomes that of everyone, and would go with it.
+        let isOwnLost = project.ownLook && own?.image != nil && (!onlyMe || own?.image != look?.image)
+        let lost = isOwnLost || (!onlyMe && before?.image != nil && before?.image != look?.image)
         tell("Look saved", undo: lost ? nil : {
             if !onlyMe { saveShared(before) }
             if project.ownLook { saveOwn(own) } else if onlyMe { dropOwn() }
